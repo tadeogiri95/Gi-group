@@ -45,7 +45,7 @@ import { MARCA_MRP } from "../lib/materialMrp";
 import {
   CLAVE_PLANIFICACION, ETAPAS_PLAN, PARAMETROS, GRUPOS_PARAMETROS,
   leerNumero, errorParametro, normalizarParametros, normalizarFeriados, divisionPlan, etapasPlanDe,
-  otsPlanificables, ordenarPorPrioridad, buscarOts, tildarTodas, tildadasPrimero, quitarPrioridad, cambiosPrioridad, parametrosFaltantes,
+  otsPlanificables, ordenarPorPrioridad, buscarOts, tildadasPrimero, quitarPrioridad, cambiosPrioridad, parametrosFaltantes,
   numerarOt, conOrdenManual, ordenDelPlan, semanaVencida,
   MODOS_MECANIZADO, RELACIONES_TIPO,
 } from "../lib/planificacion";
@@ -58,6 +58,7 @@ import { feriadosDe } from "../lib/secuencia";
 import { TIPOS_FUERA, ausenciasDe, avisosCapacidad, maquinasParadas } from "../lib/capacidadReal";
 import NombreOt from "./NombreOt";
 import { textoOt } from "../lib/nombreOt";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const VISTAS = [
   { id: "carga", label: "📊 Carga" },
@@ -380,7 +381,6 @@ function CargaPlan({ empresaId, divisiones, etapas, division, params, onParametr
   // Arriba de todo las de semana vencida, después las tildadas
   const vencidasPrimero = (l) => [...l.filter((p) => semanaVencida(p, hoy)), ...l.filter((p) => !semanaVencida(p, hoy))];
   const visibles = vencidasPrimero(tildadasPrimero(buscarOts(ots, busca), elegidas));
-  const todasTildadas = visibles.length > 0 && visibles.every((p) => elegidas.has(p.id));
   // Avisos (Tadeo, 27/10): OT tildadas sin precio y sin placas, fondos ni canto
   const tildadas = ots.filter((p) => elegidas.has(p.id));
   const sinPrecio = verPrecios ? tildadas.filter((p) => !precios.has(String(p.ot))) : [];
@@ -415,11 +415,10 @@ function CargaPlan({ empresaId, divisiones, etapas, division, params, onParametr
         <div className="flex gap-2 mb-2 items-center">
           <input type="search" className="g-input flex-1 min-w-0" value={busca} onChange={(e) => setBusca(e.target.value)}
             placeholder="Buscar OT, cliente o proyecto" aria-label="Buscar OT" />
-          <button type="button" className="g-btn g-btn-secondary whitespace-nowrap" disabled={!visibles.length}
-            onClick={() => cambiarElegidas((s) => tildarTodas(s, visibles))}>
-            {todasTildadas ? "Destildar todas" : "Tildar todas"}
-          </button>
         </div>
+        <SeleccionarTodos etiqueta="las OT" total={visibles.length} elegidos={visibles.filter((p) => elegidas.has(p.id)).length}
+          onTodos={() => cambiarElegidas((s) => new Set([...s, ...visibles.map((p) => p.id)]))}
+          onNinguno={() => cambiarElegidas((s) => { const n = new Set(s); for (const p of visibles) n.delete(p.id); return n; })} />
         <div className="text-xs text-gypi-dim mb-2" role="status">
           {elegidas.size === 1 ? "1 OT tildada" : `${elegidas.size} OT tildadas`} de {ots.length}
           {busca.trim() ? ` · ${visibles.length === 1 ? "1 coincide" : `${visibles.length} coinciden`} con la búsqueda${visibles.length ? " (el botón tilda o destilda solo esas)" : ""}` : ""}

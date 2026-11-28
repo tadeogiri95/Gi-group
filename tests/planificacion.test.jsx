@@ -507,17 +507,17 @@ test("📊 Carga — buscador de OT y botón para tildar o destildar todas", asy
   fireEvent.change(screen.getByLabelText("Buscar OT"), { target: { value: "cevt" } });
   assert.equal(screen.queryByLabelText("Planificar OT M-7473"), null, "la que no coincide no se ve");
   assert.match(screen.getByText(/coinciden con la búsqueda/).textContent, /2 coinciden/);
-  fireEvent.click(screen.getByText("Tildar todas"));
+  fireEvent.click(screen.getByText(/☑ Seleccionar todo/));
   assert.equal(screen.getByLabelText("Planificar OT M-9000").checked, true);
   assert.equal(screen.getByLabelText("Planificar OT M-9100").checked, true);
   assert.match(screen.getByText(/OT tildadas de 3/).textContent, /3 OT tildadas de 3/);
-  fireEvent.click(screen.getByText("Destildar todas"));
+  fireEvent.click(screen.getByText("☐ Deseleccionar todo"));
   assert.equal(screen.getByLabelText("Planificar OT M-9000").checked, false);
   // Sin búsqueda: la M-7473 siguió tildada
   fireEvent.change(screen.getByLabelText("Buscar OT"), { target: { value: "" } });
   assert.equal(screen.getByLabelText("Planificar OT M-7473").checked, true);
-  fireEvent.click(screen.getByText("Tildar todas"));
-  fireEvent.click(screen.getByText("Destildar todas"));
+  fireEvent.click(screen.getByText(/☑ Seleccionar todo/));
+  fireEvent.click(screen.getByText("☐ Deseleccionar todo"));
   assert.ok(["M-7473", "M-9000", "M-9100"].every((ot) => !screen.getByLabelText(`Planificar OT ${ot}`).checked));
   fireEvent.change(screen.getByLabelText("Buscar OT"), { target: { value: "zzz" } });
   assert.ok(screen.getByText("Ninguna OT coincide con “zzz”."));

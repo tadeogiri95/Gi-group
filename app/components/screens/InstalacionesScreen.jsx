@@ -15,6 +15,7 @@ import Modal from "../ui/Modal";
 import EmptyState from "../ui/EmptyState";
 import { Button } from "../ui";
 import NombreOt from "../NombreOt";
+import SeleccionarTodos from "../ui/SeleccionarTodos";
 
 const MAX_FOTOS = 4;
 const fmtPct = (n) => (n === null || n === undefined ? "—" : `${String(n).replace(".", ",")}%`);
@@ -126,6 +127,9 @@ export function ReporteInstalacion({ ot, onClose, onEnviado }) {
             ) : (
               <fieldset className="border-none p-0 m-0">
                 <legend className="text-[14px] font-bold text-gypi-text mb-2">¿Qué módulos colocaron hoy?</legend>
+                <SeleccionarTodos etiqueta="los módulos" total={estado.modulos.filter((m) => !m.instalado).length}
+                  elegidos={estado.modulos.filter((m) => !m.instalado && colocados.includes(m.modulo)).length}
+                  onTodos={() => setColocados(estado.modulos.filter((m) => !m.instalado).map((m) => m.modulo))} onNinguno={() => setColocados([])} />
                 <div className="flex flex-col gap-1.5">
                   {estado.modulos.map((m) => (
                     <label key={m.modulo} className={`flex items-center gap-3 min-h-[48px] px-3 rounded-xl border border-gypi-border ${m.instalado ? "opacity-60" : "cursor-pointer"}`}>
@@ -168,6 +172,8 @@ export function ReporteInstalacion({ ot, onClose, onEnviado }) {
               {moduloElegido && (
                 <details className="text-[13px]">
                   <summary className="cursor-pointer text-gypi-dim min-h-11 flex items-center">¿Qué piezas faltan? (opcional: restan por su superficie)</summary>
+                  <SeleccionarTodos etiqueta="las piezas que faltan" total={moduloElegido.piezas.length} elegidos={nuevo.piezas.length}
+                    onTodos={() => setNuevo((n) => ({ ...n, piezas: moduloElegido.piezas.map((p) => p.id) }))} onNinguno={() => setNuevo((n) => ({ ...n, piezas: [] }))} />
                   <div className="flex flex-col gap-1 mt-1">
                     {moduloElegido.piezas.map((p) => (
                       <label key={p.id} className="flex items-center gap-2 min-h-[40px] cursor-pointer">

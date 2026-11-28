@@ -19,6 +19,7 @@ import { piezasConManual, normalizarAvanceManual } from "../lib/avanceManual";
 import NombreOt from "./NombreOt";
 import { textoOt } from "../lib/nombreOt";
 import { armarDestinos } from "../lib/destinosPiezas";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 function claseCelda(estado) {
   switch (estado) {
@@ -278,6 +279,10 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
             <div role="status" className="text-[12px] text-gypi-amber-ink mb-2 p-2 rounded-lg border border-yellow-500/60 bg-yellow-400/10">
               ⚠ {sinDefinir.length === 1 ? "1 pieza no tiene" : `${sinDefinir.length} piezas no tienen`} destino (ni módulo ni suelta): {sinDefinir.slice(0, 6).join(", ")}{sinDefinir.length > 6 ? "…" : ""}. Se define en 🧩 Piezas → 📍 Destinos.
             </div>
+          )}
+          {checklist.length > 0 && (
+            <SeleccionarTodos etiqueta="el checklist de liberación" total={checklist.length} elegidos={checklist.filter((t) => tildes.includes(t)).length}
+              onTodos={() => setTildes([...checklist])} onNinguno={() => setTildes([])} />
           )}
           {checklist.length > 0 ? (
             <div className="flex flex-col gap-1.5 mb-3">

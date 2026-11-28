@@ -14,6 +14,7 @@ import { AuthContext } from "../context/AuthContext";
 import { normalizarAvanceManual, etapasDeOt, tieneEscaneo, pctEscaneo, valorEtapasManual } from "../lib/avanceManual";
 import { esGestion } from "../lib/cargaInicio";
 import { fechaCorta } from "../lib/ot";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const AVISO_MIGRACION = "Para el checkeo manual falta correr la migración 141 en Supabase.";
 
@@ -103,6 +104,14 @@ export default function AvanceManualOt({ proyecto, etapas = [], divisiones = [],
           <span className="text-[14px] font-bold">Usar checkeo manual en esta OT</span>
         </label>
       )}
+      {activo && puedeEditar && (() => {
+        // K3 (28/11): completar a mano todas las etapas con escaneo de una vez
+        const elegibles = procesos.filter((e) => tieneEscaneo(piezas, ot, e.codigo) && (escaneo(e.codigo) < 100 || completar.has(String(e.codigo)))).map((e) => String(e.codigo));
+        return (
+          <SeleccionarTodos etiqueta="las etapas para completar a mano" total={elegibles.length} elegidos={elegibles.filter((c) => completar.has(c)).length}
+            onTodos={() => setCompletar((s) => new Set([...s, ...elegibles]))} onNinguno={() => setCompletar((s) => new Set([...s].filter((c) => !elegibles.includes(c))))} />
+        );
+      })()}
       {activo && (
         <ul className="list-none m-0 p-0 flex flex-col gap-1.5">
           {procesos.map((e) => {

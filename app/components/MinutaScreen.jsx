@@ -25,6 +25,7 @@ import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import { mapaOts, otCompleta, textoOt, textoRenglonOt } from "../lib/nombreOt";
 import { conteoBloques, ordenRenglones, renglonVecino, resumenRenglon, resumenSeccion, textoResumenSeccion } from "../lib/minutaVivo";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const MAX_SUGERENCIAS = 8;
 const OTRO = "__otro";
@@ -677,6 +678,17 @@ function EditarParticipantes({ abierto, inicial, personas, onCerrar, onGuardar }
       <p className="text-[13px] text-gypi-mute mt-0">Tildá del equipo a los que participan. El área es lo que cada uno cuenta (por ejemplo, Prod. muebles).</p>
       <input className="g-input w-full mb-2" aria-label="Buscar en el equipo" placeholder="Buscar en el equipo" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
       {personas.length === 0 && <p className="text-[13px] text-gypi-mute">No hay personas activas en el equipo. Cargalas en Equipo.</p>}
+      <SeleccionarTodos etiqueta="el equipo" total={equipo.length} elegidos={equipo.filter((p) => elegidos[p.label]).length}
+        onTodos={() => setElegidos((m) => {
+          const n = { ...m };
+          for (const p of equipo) if (!n[p.label]) n[p.label] = { nombre: p.label, area: p.detalle || "", empleado_id: p.valor };
+          return n;
+        })}
+        onNinguno={() => setElegidos((m) => {
+          const n = { ...m };
+          for (const p of equipo) delete n[p.label];
+          return n;
+        })} />
       <ul className="list-none m-0 p-0 max-h-[50vh] overflow-y-auto" aria-label="Equipo">
         {equipo.map((p) => {
           const el = elegidos[p.label];
