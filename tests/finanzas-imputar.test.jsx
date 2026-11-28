@@ -157,7 +157,7 @@ test("BarraImputar — elegir qué y a qué, y mandar las tildadas", async () =>
   let hecho = 0;
   render(<BarraImputar datos={CTX} ids={[7, 8]} total={5} onTodas={() => {}} onNinguna={() => {}} onHecho={() => { hecho += 1; }} />);
   assert.ok(screen.getByText("2 tildadas"));
-  assert.ok(screen.getByRole("button", { name: "Tildar las 5 de la lista" }));
+  assert.ok(screen.getByText("☑ Seleccionar todo (5)"));
   fireEvent.change(screen.getByLabelText("Qué imputar"), { target: { value: "vehiculo" } });
   fireEvent.change(screen.getByLabelText("Vehículo a imputar"), { target: { value: "2" } });
   fireEvent.click(screen.getByRole("button", { name: "Imputar" }));

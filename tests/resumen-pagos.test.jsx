@@ -233,7 +233,7 @@ test("pantalla — 📋 Resumen para el CFO: tildar órdenes, ver las dos sumas 
   };
   render(<FinanzasPagos />);
   fireEvent.click(await screen.findByRole("button", { name: "📋 Resumen para el CFO" }));
-  fireEvent.click(await screen.findByLabelText("Tildar todas"));
+  fireEvent.click(await screen.findByText("☑ Seleccionar todo (2)"));
   const totales = screen.getByLabelText("Totales del resumen");
   assert.match(totales.textContent, /inmediato\$ 250\.000,00/);
   assert.match(totales.textContent, /terceros\)\$ 130\.000,00/);

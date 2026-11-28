@@ -17,6 +17,7 @@ import { hoyAr } from "../lib/finanzasOperaciones";
 import { fechaCorta } from "../lib/finanzasPagos";
 import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
 const plata = (n, moneda = "ARS") => `${moneda === "USD" ? "US$" : "$"} ${(Number(n) || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -37,7 +38,7 @@ async function leerGypi() {
   return d;
 }
 
-function Caja({ c, elegidas, alternar }) {
+function Caja({ c, elegidas, alternar, poner }) {
   const quitado = c.sobran.reduce((s, x) => s + (elegidas.has(x.id) ? x.importe : 0), 0);
   const queda = Math.round((c.diferencia - quitado) * 100) / 100;
   const ok = Math.abs(c.diferencia) < 0.01 && !c.sobran.length && !c.faltan.length;
@@ -54,6 +55,8 @@ function Caja({ c, elegidas, alternar }) {
           {c.sobran.length > 0 && (
             <div>
               <p className="m-0 font-semibold">Está en Gypi y no en el libro ({c.sobran.length})</p>
+              <SeleccionarTodos etiqueta={`lo que sobra en ${c.nombre}`} total={c.sobran.length} elegidos={c.sobran.filter((s) => elegidas.has(s.id)).length}
+                onTodos={() => poner(c.sobran.map((s) => s.id), true)} onNinguno={() => poner(c.sobran.map((s) => s.id), false)} />
               <ul className="m-0 p-0 list-none flex flex-col gap-1 mt-1" aria-label={`Sobra en ${c.nombre}`}>
                 {c.sobran.map((s) => (
                   <li key={s.id}>
@@ -144,6 +147,11 @@ function Cuadrar({ onCerrar, onCambio }) {
     if (s.has(id)) s.delete(id); else s.add(id);
     setElegidas(s);
   }
+  function poner(ids, si) {
+    const s = new Set(sel);
+    for (const id of ids) { if (si) s.add(id); else s.delete(id); }
+    setElegidas(s);
+  }
 
   async function anular() {
     setAnulando(true);
@@ -204,7 +212,7 @@ function Cuadrar({ onCerrar, onCambio }) {
             </p>
             <div className="flex flex-col gap-2">
               {[...res.cajas].sort((a, b) => Math.abs(b.diferencia) - Math.abs(a.diferencia)).map((c) => (
-                <Caja key={c.cuenta} c={c} elegidas={sel} alternar={alternar} />
+                <Caja key={c.cuenta} c={c} elegidas={sel} alternar={alternar} poner={poner} />
               ))}
             </div>
             {faltan > 0 && (

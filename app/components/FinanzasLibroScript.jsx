@@ -6,6 +6,7 @@
 // cargó en Gypi.
 import { useCallback, useEffect, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 // La misma que CLAVE_LIBRO_FIN de app/lib/finanzasLibro.js (ese archivo usa crypto: no va al navegador)
 export const CLAVE_LIBRO_FIN = "finanzas_libro";
@@ -76,6 +77,9 @@ function EstadoDelPase({ estado, pedidos, onCambio }) {
         <div className="p-2 rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 flex flex-col gap-1.5">
           <b className="text-gypi-amber-ink">🔁 Renglones repetidos en T-OPERACIONES ({repetidos.length})</b>
           <p className="m-0 text-gypi-dim">Son renglones iguales en todo al de arriba. Elegí los que sean copias: se borran las copias y queda el primero.</p>
+          <SeleccionarTodos etiqueta="los renglones repetidos" total={repetidos.filter((r) => !pedidas.has(clave(r))).length}
+            elegidos={repetidos.filter((r) => !pedidas.has(clave(r)) && elegidas.has(clave(r))).length}
+            onTodos={() => setElegidas(new Set(repetidos.filter((r) => !pedidas.has(clave(r))).map(clave)))} onNinguno={() => setElegidas(new Set())} />
           <ul className="list-none m-0 p-0 flex flex-col gap-1">
             {repetidos.map((r) => (
               <li key={clave(r)}>

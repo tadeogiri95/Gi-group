@@ -17,6 +17,7 @@ import { descontadosDe, mesDeLiquidacion, nombreMesLargo } from "../lib/finanzas
 import { CLASES, numeroSueldo, pagadoPorEmpleado, renglonesDePegado, totalesLiquidacion } from "../lib/finanzasSueldos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const ESTADOS = { borrador: "📝 Borrador", confirmada: "✅ Confirmada", anulada: "🚫 Anulada" };
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -297,6 +298,9 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
                 ))}
               </div>
             </div>
+            <SeleccionarTodos etiqueta="a quién se paga" total={pendientes.length} elegidos={pendientes.filter((e) => filas[e.empleado_id]?.elegido).length}
+              onTodos={() => setFilas((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, { ...v, elegido: true }])))}
+              onNinguno={() => setFilas((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, { ...v, elegido: false }])))} />
             <ul className="list-none m-0 p-0 flex flex-col gap-1 max-h-[40vh] overflow-y-auto">
               {pendientes.map((e) => {
                 const f = filas[e.empleado_id] || { elegido: false, importe: textoNumero(falta(e)), cuenta: "" };

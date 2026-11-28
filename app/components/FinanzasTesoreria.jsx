@@ -39,6 +39,7 @@ import { repetidosEnCuenta } from "../lib/finanzasBanco";
 import FinanzasMovimientos, { Detalle } from "./FinanzasMovimientos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -193,6 +194,15 @@ function ConfigMiCaja({ datos, onCerrar, onGuardado }) {
   const listaDe = (lado, titulo) => (
     <fieldset className="border border-gypi-border rounded-lg p-2 m-0 min-w-0">
       <legend className="px-1 text-[13px] font-bold">{titulo} ({sirven[lado].filter((t) => !ocultos[lado].has(t.codigo)).length} de {sirven[lado].length})</legend>
+      {(() => {
+        // K4 (28/11): actúa sobre lo que se ve con la búsqueda
+        const vistos = sirven[lado].filter((t) => !b || normal(`${t.codigo} ${t.nombre} ${t.grupo || ""} ${t.leyenda || ""}`).includes(b)).map((t) => t.codigo);
+        return (
+          <SeleccionarTodos etiqueta={titulo} total={vistos.length} elegidos={vistos.filter((c) => !ocultos[lado].has(c)).length}
+            onTodos={() => setOcultos((x) => { const n = new Set(x[lado]); for (const c of vistos) n.delete(c); return { ...x, [lado]: n }; })}
+            onNinguno={() => setOcultos((x) => ({ ...x, [lado]: new Set([...x[lado], ...vistos]) }))} />
+        );
+      })()}
       <ul className="list-none m-0 p-0 max-h-[30vh] overflow-y-auto">
         {sirven[lado].filter((t) => !b || normal(`${t.codigo} ${t.nombre} ${t.grupo || ""} ${t.leyenda || ""}`).includes(b)).map((t) => (
           <li key={t.codigo}>

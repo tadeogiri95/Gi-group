@@ -34,6 +34,7 @@ import {
 import { fotoBase64, subirImagen } from "../lib/foto";
 import Comprobantes from "./FinanzasComprobantes";
 import RescateFci from "./RescateFci";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
@@ -184,6 +185,8 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
         {pendientes.length > 0 && (
           <fieldset className="border border-gypi-border rounded-lg p-2 m-0">
             <legend className="text-[13px] font-semibold px-1">Qué se paga</legend>
+            <SeleccionarTodos etiqueta="lo que se paga" total={pendientes.length} elegidos={pendientes.filter((p) => elegidas.has(p.op.id)).length}
+              onTodos={() => setElegidas(new Set(pendientes.map((p) => p.op.id)))} onNinguno={() => setElegidas(new Set())} />
             <ul className="list-none m-0 p-0 flex flex-col gap-1 max-h-[30vh] overflow-y-auto">
               {pendientes.map((p) => (
                 <li key={p.op.id}>
@@ -513,7 +516,6 @@ function NuevoResumen({ datos, onCerrar, onGuardado }) {
   const [guardando, setGuardando] = useState(false);
 
   const elegir = (id) => setElegidas((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const todas = elegidas.size === libres.length && libres.length > 0;
   const seleccion = libres.filter((o) => elegidas.has(o.id)).map((o) => ({ ...o, comprobante_url: comprobantes[o.id] || o.comprobante_url || null }));
 
   async function guardar(mandar) {
@@ -542,9 +544,8 @@ function NuevoResumen({ datos, onCerrar, onGuardado }) {
         {libres.length ? (
           <fieldset className="border border-gypi-border rounded-lg p-2 m-0">
             <legend className="text-[13px] font-semibold px-1">Órdenes de pago</legend>
-            <label className="flex items-center gap-2 text-[13px] min-h-[36px] cursor-pointer font-semibold">
-              <input type="checkbox" checked={todas} onChange={() => setElegidas(todas ? new Set() : new Set(libres.map((o) => o.id)))} aria-label="Tildar todas" /> Tildar todas
-            </label>
+            <SeleccionarTodos etiqueta="las órdenes de pago" total={libres.length} elegidos={libres.filter((o) => elegidas.has(o.id)).length}
+              onTodos={() => setElegidas(new Set(libres.map((o) => o.id)))} onNinguno={() => setElegidas(new Set())} />
             <ul className="list-none m-0 p-0 flex flex-col gap-1 max-h-[38vh] overflow-y-auto">
               {libres.map((o) => {
                 const est = ESTADOS_ORDEN[o.estado] || { nombre: o.estado, icono: "" };
