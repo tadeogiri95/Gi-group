@@ -1,0 +1,87 @@
+"use client";
+// ReportesGerencia — Un solo lugar de Reportes (N2, auditoría 28/11; era el
+// M5 del 12/11). Producción → 📊 Reportes junta los reportes de gerencia que
+// estaban en cinco lugares: producción, compras, flota, maquinaria y la plata
+// (los informes de Finanzas, solo el Dueño). Cada pestaña muestra el mismo
+// reporte que sigue estando en su pantalla de siempre: no hay dos versiones.
+// Quien no es de la oficina ve lo de antes (solo Producción, sin pestañas).
+import { useState } from "react";
+import dynamic from "next/dynamic";
+import { tieneModulo, moduloApagado } from "../lib/modulos";
+import { BOTONES_GESTION, comoDueno, RENGLONES_JUNTOS } from "../lib/menuGestion";
+import { Chip, FilaDeslizable, Spinner } from "./ui";
+
+const cargando = () => <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
+// Cada reporte se baja recién al abrir su pestaña
+const ReportesScreen = dynamic(() => import("../reportes_screen"), { ssr: false, loading: cargando });
+const ReportesCompras = dynamic(() => import("./ReportesCompras"), { ssr: false, loading: cargando });
+const FlotaScreen = dynamic(() => import("./FlotaScreen"), { ssr: false, loading: cargando });
+const MaquinariaScreen = dynamic(() => import("./MaquinariaScreen"), { ssr: false, loading: cargando });
+const INFORMES_FINANZAS = {
+  "fin-resultados": dynamic(() => import("./FinanzasResultados"), { ssr: false, loading: cargando }),
+  "fin-patrimonio": dynamic(() => import("./FinanzasPatrimonio"), { ssr: false, loading: cargando }),
+  "fin-flujo": dynamic(() => import("./FinanzasFlujo"), { ssr: false, loading: cargando }),
+  "fin-cxp": dynamic(() => import("./FinanzasCuentasPagarCobrar"), { ssr: false, loading: cargando }),
+  "fin-reporte": dynamic(() => import("./FinanzasReporte"), { ssr: false, loading: cargando }),
+  "fin-informe-tesoreria": dynamic(() => import("./FinanzasInformeTesoreria"), { ssr: false, loading: cargando }),
+  "fin-mayor": dynamic(() => import("./FinanzasMayor"), { ssr: false, loading: cargando }),
+};
+
+const usa = (empresa, modulo) => tieneModulo(empresa, modulo) && !moduloApagado(empresa, modulo);
+
+/** Las pestañas que ve esta persona en esta empresa. */
+export function areasReportes(empresa, usuario) {
+  const oficina = usuario?.rol === "gerencial" || usuario?.rol === "administrativo";
+  const gerencia = comoDueno(usuario);
+  return [
+    { id: "produccion", label: "🏭 Producción" },
+    gerencia && usa(empresa, "compras") && { id: "compras", label: "🛒 Compras" },
+    oficina && usa(empresa, "flota") && { id: "flota", label: "🚚 Flota" },
+    oficina && usa(empresa, "maquinaria") && { id: "maquinaria", label: "⚙️ Maquinaria" },
+    usuario?.rol === "gerencial" && usa(empresa, "finanzas") && { id: "plata", label: "💰 Plata" },
+  ].filter(Boolean);
+}
+
+/** Los informes de Finanzas, con el nombre de su pantalla. */
+export function informesPlata() {
+  const hijos = RENGLONES_JUNTOS.find((r) => r.id === "fin-informes").hijos;
+  return hijos.map((id) => ({ id, label: BOTONES_GESTION.finanzas.opciones.find((o) => o.id === id)?.label || id }));
+}
+
+function Plata() {
+  const informes = informesPlata();
+  const [actual, setActual] = useState(informes[0].id);
+  // eslint-disable-next-line security/detect-object-injection -- id sale de la lista fija
+  const Informe = INFORMES_FINANZAS[actual];
+  return (
+    <div className="flex-1 overflow-hidden flex flex-col">
+      <FilaDeslizable role="group" aria-label="Informes de Finanzas" activa={actual} className="gap-1.5 mx-[18px] mb-2 shrink-0">
+        {informes.map((i) => <Chip key={i.id} active={actual === i.id} onClick={() => setActual(i.id)}>{i.label}</Chip>)}
+      </FilaDeslizable>
+      <div className="flex-1 overflow-hidden flex flex-col">{Informe && <Informe />}</div>
+    </div>
+  );
+}
+
+export default function ReportesGerencia({ empresa, usuario }) {
+  const areas = areasReportes(empresa, usuario);
+  const [area, setArea] = useState("produccion");
+  const empresaId = usuario?.empresa_id || empresa?.id;
+  // Sin otras áreas, igual que antes
+  if (areas.length < 2) return <ReportesScreen grupo="produccion" />;
+  const actual = areas.some((a) => a.id === area) ? area : "produccion";
+  return (
+    <div className="flex-1 overflow-hidden flex flex-col">
+      <FilaDeslizable role="group" aria-label="Reportes de" activa={actual} className="gap-1.5 mx-[18px] mt-1 mb-3 shrink-0">
+        {areas.map((a) => <Chip key={a.id} active={actual === a.id} onClick={() => setArea(a.id)}>{a.label}</Chip>)}
+      </FilaDeslizable>
+      <div className="flex-1 overflow-hidden flex flex-col">
+        {actual === "produccion" && <ReportesScreen grupo="produccion" />}
+        {actual === "compras" && <div className="flex-1 overflow-y-auto px-[18px] pb-6"><ReportesCompras empresaId={empresaId} /></div>}
+        {actual === "flota" && <FlotaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial="costos" soloReporte />}
+        {actual === "maquinaria" && <MaquinariaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial="indicadores" soloReporte />}
+        {actual === "plata" && <Plata />}
+      </div>
+    </div>
+  );
+}
