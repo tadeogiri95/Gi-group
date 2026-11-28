@@ -23,6 +23,7 @@ import { OPCION_NUEVA, VentanaAltaPersona } from "./AltaPersona";
 import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const numTexto = (n) => (n === null || n === undefined ? "" : String(n).replace(".", ","));
 const fechaCorta = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
@@ -261,6 +262,9 @@ function OtraFacturaForm({ oc, items, otras, factura, proveedores, onCerrar, onG
         </>
       )}
       <div className="text-[12px] text-gypi-dim mb-1">Marcá lo que va en esta factura. Precio unitario sin IVA{usd ? " en dólares" : ""}.</div>
+      <SeleccionarTodos etiqueta="lo que va en esta factura" total={items.length} elegidos={items.filter((it) => renglones[it.id]?.va).length}
+        onTodos={() => setRenglones((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { ...v, va: true }])))}
+        onNinguno={() => setRenglones((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { ...v, va: false }])))} />
       {items.map((it) => {
         const r = renglones[it.id];
         const calc = r.va ? renglonFactura({ cantidad: leerCantidadMovimiento(r.cantidad), precio: r.precio.trim() ? leerImporte(r.precio) : null, iva: Number(r.iva) }) : null;
