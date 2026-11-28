@@ -16,6 +16,7 @@ import NoConformeForm from "./NoConformeForm";
 import { useEscape } from "../hooks/useEscape";
 import { TituloOt } from "./NombreOt";
 import PedirParaProblema from "./PedirParaProblema";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const BOTON_TILDE = "min-h-[44px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer";
 
@@ -116,6 +117,8 @@ export default function ActaOt({ ot, empresaId, empresa = null, checklist = [], 
     const nuevos = tildados.has(t) ? [...tildados].filter((x) => x !== t) : [...tildados, t];
     ponerActa(await accion({ accion: "checklist", ot: otStr, items: nuevos }));
   };
+  // K3 (28/11): tildar o destildar todo el checklist de una vez
+  const tildarChecklist = async (items) => { if (!guardando && !cerrada) ponerActa(await accion({ accion: "checklist", ot: otStr, items })); };
   const elegirFoto = async (file) => {
     if (!file) return;
     setGuardando(true);
@@ -209,6 +212,8 @@ export default function ActaOt({ ot, empresaId, empresa = null, checklist = [], 
 
       {lista.length > 0 && (
         <Seccion titulo="Checklist de instalación">
+          {!cerrada && <SeleccionarTodos etiqueta="el checklist" total={lista.length} elegidos={lista.filter((t) => tildados.has(t)).length} disabled={guardando}
+            onTodos={() => tildarChecklist(lista)} onNinguno={() => tildarChecklist([])} />}
           <div className="flex flex-col gap-1.5">
             {lista.map((t) => (
               <label key={t} className="flex items-start gap-2.5 bg-gypi-surface rounded-xl p-2.5 border border-gypi-border text-[13px] cursor-pointer">

@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { Modal } from "./ui";
 import { OPCIONES_DIAS, otSinMovimiento } from "../lib/otOrdenar";
 import NombreOt from "./NombreOt";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 export default function CerrarOtViejas({ abierto, proyectos, piezas, hoy, onCerrar, onClose }) {
   const [dias, setDias] = useState(60);
@@ -41,10 +42,8 @@ export default function CerrarOtViejas({ abierto, proyectos, piezas, hoy, onCerr
           <>
             <div className="flex items-center justify-between gap-2 text-[13px]">
               <span className="font-semibold">{elegidas.length} de {lista.length} elegidas</span>
-              <span className="flex gap-2">
-                <button type="button" className="min-h-[36px] px-2 bg-transparent border-none cursor-pointer text-gypi-amber-ink font-semibold" onClick={() => setFuera(new Set())}>Todas</button>
-                <button type="button" className="min-h-[36px] px-2 bg-transparent border-none cursor-pointer text-gypi-dim font-semibold" onClick={() => setFuera(new Set(lista.map((x) => x.p.id)))}>Ninguna</button>
-              </span>
+              <SeleccionarTodos etiqueta="las OT sin movimiento" total={lista.length} elegidos={elegidas.length}
+                onTodos={() => setFuera(new Set())} onNinguno={() => setFuera(new Set(lista.map((x) => x.p.id)))} />
             </div>
             <ul className="list-none m-0 p-0 max-h-[50vh] overflow-y-auto border border-gypi-border rounded-xl" aria-label="OT sin movimiento">
               {lista.map((x) => (

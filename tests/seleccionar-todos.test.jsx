@@ -76,3 +76,19 @@ test("Materiales y Compras usan el mismo botón (y no quedan los nombres viejos)
   assert.doesNotMatch(leer("AComprar.jsx"), /Seleccionar todos|Destildar todos/);
   assert.doesNotMatch(leer("StockScreen.jsx"), />Ninguno</);
 });
+
+test("K3 — Producción usa el mismo botón (y no quedan los nombres viejos)", () => {
+  const leer = (f) => readFileSync(new URL(`../app/components/${f}`, import.meta.url), "utf8");
+  for (const f of ["CargaOt.jsx", "ActaOt.jsx", "DestinosOt.jsx", "AvanceManualOt.jsx", "TableroOt.jsx", "screens/InstalacionesScreen.jsx", "MinutaScreen.jsx", "PlanificacionScreen.jsx", "CerrarOtViejas.jsx"]) {
+    assert.match(leer(f), /<SeleccionarTodos /, `${f} tiene Seleccionar todo`);
+  }
+  assert.doesNotMatch(leer("PlanificacionScreen.jsx"), /Tildar todas|Destildar todas/);
+  assert.doesNotMatch(leer("CerrarOtViejas.jsx"), />Todas<|>Ninguna</);
+  assert.equal((leer("screens/InstalacionesScreen.jsx").match(/<SeleccionarTodos /g) || []).length, 2, "módulos y piezas que faltan");
+});
+
+test("botón común — apagado mientras guarda (checklist de carga y acta)", () => {
+  render(<SeleccionarTodos total={3} elegidos={1} disabled onTodos={() => {}} onNinguno={() => {}} />);
+  assert.equal(screen.getByText(`☑ ${TEXTO_TODO} (3)`).disabled, true);
+  assert.equal(screen.getByText(`☐ ${TEXTO_NADA}`).disabled, true);
+});

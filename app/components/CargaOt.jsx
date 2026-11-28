@@ -18,6 +18,7 @@ import { bultosPegados, cotejarQr, leerQr, textoBarrasBulto } from "../lib/escan
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import { useEscape } from "../hooks/useEscape";
 import { TituloOt } from "./NombreOt";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 // Aparte de las etiquetas de pieza y de stock: acá se puede elegir 1/4 de A4
 const CLAVE_TAMANO = "gypi_tamano_rotulo";
@@ -216,6 +217,8 @@ export default function CargaOt({ ot, empresaId, empresa = null, usuario = null,
     const nuevos = tildados.has(t) ? [...tildados].filter((x) => x !== t) : [...tildados, t];
     ponerCarga(await accion({ accion: "checklist", ot: otStr, items: nuevos }));
   };
+  // K3 (28/11): tildar o destildar todo el checklist de una vez
+  const tildarChecklist = async (items) => { if (!guardando && !cerrada) ponerCarga(await accion({ accion: "checklist", ot: otStr, items })); };
   const guardarFaltantes = async () => {
     ponerCarga(await accion({ accion: "faltantes", ot: otStr, texto: faltantes.texto.trim() || null, fecha: faltantes.fecha || null }));
   };
@@ -384,6 +387,8 @@ export default function CargaOt({ ot, empresaId, empresa = null, usuario = null,
 
       {lista.length > 0 && (
         <Seccion titulo="Checklist de carga">
+          {!cerrada && <SeleccionarTodos etiqueta="el checklist" total={lista.length} elegidos={lista.filter((t) => tildados.has(t)).length} disabled={guardando}
+            onTodos={() => tildarChecklist(lista)} onNinguno={() => tildarChecklist([])} />}
           <div className="flex flex-col gap-1.5">
             {lista.map((t) => (
               <label key={t} className="flex items-start gap-2.5 bg-gypi-surface rounded-xl p-2.5 border border-gypi-border text-[13px] cursor-pointer">

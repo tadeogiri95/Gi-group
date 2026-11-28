@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { armarDestinos, textoDestinos, ARMADO, SUELTAS } from "../lib/destinosPiezas";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const BOTON = "min-h-[40px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer disabled:opacity-50";
 const activo = (si, color = "green") => (si
@@ -141,6 +142,8 @@ export default function DestinosOt({ ot, empresaId, piezas, onCambio }) {
                   <button onClick={aplicarLote} disabled={guardando} className="g-btn g-btn-primary text-xs min-h-[40px] px-3 shrink-0">Aplicar</button>
                 </div>
               )}
+              <SeleccionarTodos etiqueta="las piezas sin módulo" total={d.sinModulo.length} elegidos={d.sinModulo.filter((p) => tildadas.has(p.nombre)).length}
+                onTodos={() => setTildadas(new Set(d.sinModulo.map((p) => p.nombre)))} onNinguno={() => setTildadas(new Set())} />
               <ul className="list-none p-0 m-0 flex flex-col gap-1.5">
                 {d.sinModulo.map((p) => (
                   <li key={p.nombre} className={`flex items-center gap-2 rounded-xl p-2 border bg-gypi-surface ${p.destino ? "border-gypi-border" : "border-gypi-red/60"}`}>
