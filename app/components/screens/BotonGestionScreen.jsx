@@ -68,7 +68,8 @@ export function pestanasCelular(boton, opciones, actualId) {
 
 // Panel de control de la producción (23/11): se carga recién al abrirlo
 const PanelProduccion = dynamic(() => import("../PanelProduccion"), { ssr: false, loading: () => <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div> });
-const ReportesScreen = dynamic(() => import("../../reportes_screen"), { ssr: false, loading: () => <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div> });
+// N2 (28/11): Reportes junta producción, compras, flota, maquinaria y la plata
+const ReportesGerencia = dynamic(() => import("../ReportesGerencia"), { ssr: false, loading: () => <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div> });
 
 // Nombres viejos o con un pedido extra que abren una pestaña: Movimientos quedó
 // dentro de 💰 Tesorería (13/11) y el Panel de control abre Flota o Maquinaria
@@ -147,7 +148,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "planificacion" && <PlanificacionScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "minuta" && <MinutaPestana empresa={empresa} />}
         {!bloqueado && actual.id === "panel" && <PanelProduccion />}
-        {!bloqueado && actual.id === "reportes" && <ReportesScreen grupo="produccion" />}
+        {!bloqueado && actual.id === "reportes" && <ReportesGerencia empresa={empresa} usuario={usuario} />}
         {!bloqueado && actual.id === "fin-inicio" && <FinanzasInicio opciones={OPCIONES} onIr={(id) => (onIr ? onIr(id.includes(":") ? id : `${boton}:${id}`) : setOpcion(id))} />}
         {!bloqueado && actual.id === "fin-cheques" && <FinanzasCheques />}
         {!bloqueado && actual.id === "fin-tesoreria" && <FinanzasTesoreria onIr={setOpcion} />}

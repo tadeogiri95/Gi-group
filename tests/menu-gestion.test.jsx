@@ -206,7 +206,10 @@ test("Reportes — Equipo muestra los del personal y Proyectos los de producció
   const menu = readFileSync(new URL("../app/lib/menuGestion.js", import.meta.url), "utf8");
   assert.match(menu, /\{ id: "reportes", label: "Reportes", modulo: "actividad" \}/);
   const pantalla = readFileSync(new URL("../app/components/screens/BotonGestionScreen.jsx", import.meta.url), "utf8");
-  assert.match(pantalla, /<ReportesScreen grupo="produccion" \/>/);
+  // N2 (28/11): Reportes de Producción junta las demás áreas; Producción sigue primero
+  assert.match(pantalla, /<ReportesGerencia empresa=\{empresa\} usuario=\{usuario\} \/>/);
+  const hub = readFileSync(new URL("../app/components/ReportesGerencia.jsx", import.meta.url), "utf8");
+  assert.match(hub, /<ReportesScreen grupo="produccion" \/>/);
 });
 
 // ─── Cerrar sesión (desde R9 el tablero no tiene el botón arriba) ───────────

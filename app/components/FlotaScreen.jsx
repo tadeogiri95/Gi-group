@@ -27,7 +27,7 @@ import PlantillaChecklist from "./PlantillaChecklist";
 const ORDEN_NIVEL = { vencido: 0, pronto: 1, ok: 2 };
 const AVISO_MIGRACION = "Para usar Flota falta correr la migración 126 en Supabase.";
 
-export default function FlotaScreen({ empresaId, empresa = null, usuario = null, vistaInicial = "vehiculos" }) {
+export default function FlotaScreen({ empresaId, empresa = null, usuario = null, vistaInicial = "vehiculos", soloReporte = false }) {
   const [vehiculos, setVehiculos] = useState(null);
   const [papeles, setPapeles] = useState([]);
   const [empleados, setEmpleados] = useState([]);
@@ -161,13 +161,16 @@ export default function FlotaScreen({ empresaId, empresa = null, usuario = null,
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
-      <FilaDeslizable role="group" aria-label="Ver" activa={vista} className="gap-1.5 mb-3">
-        <Chip active={vista === "vehiculos"} onClick={() => setVista("vehiculos")}>🚚 Vehículos</Chip>
-        <Chip active={vista === "alertas"} onClick={() => setVista("alertas")}>🔔 Alertas{todasUrgentes.length ? ` (${todasUrgentes.length})` : ""}</Chip>
-        <Chip active={vista === "checklists" || vista === "plantilla"} onClick={() => setVista("checklists")}>📋 Revisiones hechas</Chip>
-        <Chip active={vista === "choferes"} onClick={() => setVista("choferes")}>🪪 Choferes</Chip>
-        {oficina && <Chip active={vista === "costos"} onClick={() => setVista("costos")}>💲 Costos</Chip>}
-      </FilaDeslizable>
+      {/* Desde Producción → Reportes (N2) se ve solo el reporte, sin las otras vistas */}
+      {!soloReporte && (
+        <FilaDeslizable role="group" aria-label="Ver" activa={vista} className="gap-1.5 mb-3">
+          <Chip active={vista === "vehiculos"} onClick={() => setVista("vehiculos")}>🚚 Vehículos</Chip>
+          <Chip active={vista === "alertas"} onClick={() => setVista("alertas")}>🔔 Alertas{todasUrgentes.length ? ` (${todasUrgentes.length})` : ""}</Chip>
+          <Chip active={vista === "checklists" || vista === "plantilla"} onClick={() => setVista("checklists")}>📋 Revisiones hechas</Chip>
+          <Chip active={vista === "choferes"} onClick={() => setVista("choferes")}>🪪 Choferes</Chip>
+          {oficina && <Chip active={vista === "costos"} onClick={() => setVista("costos")}>💲 Costos</Chip>}
+        </FilaDeslizable>
+      )}
       {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
 
       {vista === "vehiculos" && (

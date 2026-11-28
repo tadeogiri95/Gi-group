@@ -23,7 +23,7 @@ import { puedeGestionarMantenimiento } from "../lib/mantenimiento";
 const ORDEN_NIVEL = { vencido: 0, pronto: 1, ok: 2, fuera: 3 };
 const AVISO_MIGRACION = "Para usar Maquinaria falta correr la migración 132 en Supabase.";
 
-export default function MaquinariaScreen({ empresaId, empresa = null, usuario = null, vistaInicial = "maquinas" }) {
+export default function MaquinariaScreen({ empresaId, empresa = null, usuario = null, vistaInicial = "maquinas", soloReporte = false }) {
   const [maquinas, setMaquinas] = useState(null);
   const [tareas, setTareas] = useState([]);
   const [registros, setRegistros] = useState([]);
@@ -104,12 +104,15 @@ export default function MaquinariaScreen({ empresaId, empresa = null, usuario = 
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
-      <FilaDeslizable role="group" aria-label="Ver" activa={vista} className="gap-1.5 mb-3">
-        <Chip active={vista === "maquinas"} onClick={() => setVista("maquinas")}>⚙️ Máquinas</Chip>
-        <Chip active={vista === "alertas"} onClick={() => setVista("alertas")}>🔔 Alertas{alertas.length ? ` (${alertas.length})` : ""}</Chip>
-        <Chip active={vista === "fallas"} onClick={() => setVista("fallas")}>🔧 Fallas{pendientes.length ? ` (${pendientes.length})` : ""}</Chip>
-        {oficina && <Chip active={vista === "indicadores"} onClick={() => setVista("indicadores")}>📊 Indicadores</Chip>}
-      </FilaDeslizable>
+      {/* Desde Producción → Reportes (N2) se ve solo el reporte, sin las otras vistas */}
+      {!soloReporte && (
+        <FilaDeslizable role="group" aria-label="Ver" activa={vista} className="gap-1.5 mb-3">
+          <Chip active={vista === "maquinas"} onClick={() => setVista("maquinas")}>⚙️ Máquinas</Chip>
+          <Chip active={vista === "alertas"} onClick={() => setVista("alertas")}>🔔 Alertas{alertas.length ? ` (${alertas.length})` : ""}</Chip>
+          <Chip active={vista === "fallas"} onClick={() => setVista("fallas")}>🔧 Fallas{pendientes.length ? ` (${pendientes.length})` : ""}</Chip>
+          {oficina && <Chip active={vista === "indicadores"} onClick={() => setVista("indicadores")}>📊 Indicadores</Chip>}
+        </FilaDeslizable>
+      )}
       {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
 
       {vista === "maquinas" && (
