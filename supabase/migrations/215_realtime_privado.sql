@@ -12,7 +12,8 @@
 -- Después de correrla: en Vercel poner REALTIME_PRIVADO=on y volver a
 -- publicar. Sin esa variable Gypi sigue con el canal de antes.
 
-alter table realtime.messages enable row level security;
+-- realtime.messages ya viene con RLS prendida en Supabase (y su dueño es
+-- supabase_realtime_admin: un "alter table" desde el editor da 42501).
 
 drop policy if exists gypi_empresa_escucha_su_canal on realtime.messages;
 create policy gypi_empresa_escucha_su_canal
