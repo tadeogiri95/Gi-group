@@ -21,6 +21,7 @@ import { sbGet, sbPatch } from "../../lib/sbHelpers";
 import { unirseBody } from "../../lib/schemas";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
 import { checkRateLimit } from "../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../lib/rateLimit";
 import { hashCodigo, normalizarCodigo } from "../../lib/activacion";
 import { logAudit } from "../../lib/audit";
 import { problemaPin } from "../../lib/pin";
@@ -46,6 +47,13 @@ export async function POST(request) {
 
     if (normalizarCodigo(codigo).length !== 8) {
       return NextResponse.json({ error: CODIGO_INVALIDO }, { status: 404 });
+    }
+
+    // S2 (auditoría 28/11): contador en la base, común a todos los servidores de
+    // Vercel: 40 intentos cada 15 min por IP (adivinar códigos de activación). Va recién
+    // acá: un código mal escrito se rechaza sin tocar la base.
+    if (await limiteExcedido(`unirse:${ip}`, 40)) {
+      return NextResponse.json({ error: "Demasiados intentos. Esperá unos minutos." }, { status: 429 });
     }
 
     const slugClean = slug.toLowerCase().replace(/[^a-z0-9-]/g, "");

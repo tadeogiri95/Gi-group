@@ -42,6 +42,7 @@ function mockUnirse(rol = "operativo") {
     },
     { match: (u, o) => u.includes("/rest/v1/empleados?id=eq.") && o?.method === "PATCH", respond: (u, o) => { llamadas.patch = JSON.parse(o.body); return { status: 200, body: [{ id: OP }] }; } },
     { match: (u) => u.includes("/rest/v1/sesiones"), respond: () => ({ status: 200, body: [] }) },
+    { match: (u) => u.includes("/rest/v1/rpc/rpc_login_attempt"), respond: () => ({ status: 200, body: 1 }) },
   ]);
   return llamadas;
 }

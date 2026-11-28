@@ -30,6 +30,8 @@ function req(body) {
   });
 }
 
+let intentosEnBase = 1;
+
 function handlersBase({ empresaActiva = true, empresaFound = true, empleadoFound = true, expira = FUTURO, patchFilas = 1 } = {}) {
   const llamadas = { patchEmpleado: null, patchUrl: null, empleadoUrl: null, sesiones: null };
   const handlers = [
@@ -66,6 +68,11 @@ function handlersBase({ empresaActiva = true, empresaFound = true, empleadoFound
         return { status: 200, body: [] };
       },
     },
+    {
+      // S2: contador de intentos en la base (común a todos los servidores)
+      match: (url) => url.includes("/rest/v1/rpc/rpc_login_attempt"),
+      respond: () => ({ status: 200, body: intentosEnBase }),
+    },
   ];
   handlers.llamadas = llamadas;
   return handlers;
@@ -73,6 +80,7 @@ function handlersBase({ empresaActiva = true, empresaFound = true, empleadoFound
 
 beforeEach(() => {
   _resetBuckets();
+  intentosEnBase = 1;
   global.fetch = createFetchMock(handlersBase());
 });
 
@@ -203,4 +211,16 @@ test("unirse — rate limit: 21 intentos → 429", async () => {
     ultimo = await POST(req({ action: "verificar", slug: "empresa-test", codigo: "ZZZZ-ZZZZ" }));
   }
   assert.equal(ultimo.status, 429);
+});
+
+test("unirse — S2: el contador de la base frena aunque este servidor no haya visto los intentos", async () => {
+  intentosEnBase = 41; // 41 intentos en 15 minutos, repartidos entre servidores de Vercel
+  const res = await POST(req({ action: "verificar", slug: "empresa-test", codigo: CODIGO }));
+  assert.equal(res.status, 429);
+});
+
+test("unirse — S2: si la base no cuenta, no deja probar códigos (falla cerrado)", async () => {
+  global.fetch = async () => new Response("caída", { status: 500 });
+  const res = await POST(req({ action: "verificar", slug: "empresa-test", codigo: CODIGO }));
+  assert.equal(res.status, 429);
 });
