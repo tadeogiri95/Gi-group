@@ -6,7 +6,7 @@
 // Mantenimiento) con sus opciones a la vista, y Equipo, Permisos y Más.
 // Las opciones que la empresa no contrató se ven con 🔒, como en las pestañas.
 import { tieneModulo } from '../../lib/modulos';
-import { BOTONES_GESTION, ICONO_GESTION, conBoton, opcionesBoton } from '../../lib/menuGestion';
+import { BOTONES_GESTION, ICONO_GESTION, conBoton, opcionesBoton, renglonDe } from '../../lib/menuGestion';
 import { GRUPOS_FINANZAS } from '../../lib/finanzasInicio';
 
 const ICONO = ICONO_GESTION;
@@ -26,6 +26,26 @@ export function opcionAbierta(boton, empresa, usuario, seccion) {
 // renglones y en la computadora lo último quedaba fuera de la pantalla.
 const TEMA_FINANZAS = new Map(GRUPOS_FINANZAS.flatMap((g) => g.opciones.map((id) => [id, g.titulo])));
 
+/** Junta en un renglón las pantallas de RENGLONES_JUNTOS. Abre la primera
+ *  de sus pantallas y queda marcado con cualquiera de ellas. */
+function juntarRenglones(items) {
+  const vistos = new Set();
+  const out = [];
+  for (const it of items) {
+    const r = renglonDe(it.opcion);
+    if (!r) { out.push(it); continue; }
+    if (vistos.has(r.id)) continue;
+    vistos.add(r.id);
+    const hijos = r.hijos.filter((id) => items.some((x) => x.opcion === id));
+    const primera = items.find((x) => x.opcion === hijos[0]);
+    out.push({
+      ...primera, id: `finanzas:${r.id}`, label: r.label, icono: r.icono, hijos,
+      bloqueado: hijos.every((id) => items.find((x) => x.opcion === id)?.bloqueado),
+    });
+  }
+  return out;
+}
+
 /** Grupos y renglones del menú para esta empresa y este usuario.
  *  abierto: la pantalla que se está mirando (Finanzas se despliega solo ahí). */
 export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
@@ -37,6 +57,9 @@ export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
       label: o.label, icono: ICONO[o.id] || '•', bloqueado: !tieneModulo(empresa, o.modulo),
       ...(b === 'finanzas' && TEMA_FINANZAS.has(o.id) ? { tema: TEMA_FINANZAS.get(o.id) } : {}),
     }));
+    // N1 (28/11): Informes, Cierre de mes y Libro y S.O.S van en un renglón
+    // cada uno (las pantallas de adentro son pestañas): 12 renglones, no 20
+    if (b === 'finanzas') items = juntarRenglones(items);
     if (b === 'finanzas' && abierto !== 'finanzas') {
       items = items.filter((it) => !it.tema).map((it) => (it.opcion === 'fin-inicio' ? { ...it, label: 'Inicio y todo Finanzas' } : it));
     }
@@ -61,9 +84,12 @@ export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
 
 export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccion, onIr }) {
   const grupos = gruposMenu(empresa, usuario, pend, screen);
-  const activo = (it) => (it.opcion
-    ? screen === it.pantalla && opcionAbierta(it.pantalla, empresa, usuario, seccion) === it.opcion
-    : screen === it.pantalla);
+  const activo = (it) => {
+    if (!it.opcion) return screen === it.pantalla;
+    if (screen !== it.pantalla) return false;
+    const abierta = opcionAbierta(it.pantalla, empresa, usuario, seccion);
+    return it.hijos ? it.hijos.includes(abierta) : abierta === it.opcion;
+  };
   return (
     <aside aria-label="Menú" className="menu-lateral shrink-0 w-[232px] h-full overflow-y-auto border-r border-gypi-border bg-gypi-bg px-3 py-4 font-body">
       <div className="flex items-center gap-2 px-2 mb-4 min-h-[40px]">
@@ -78,7 +104,7 @@ export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccio
             {g.titulo && <div className="g-overline text-gypi-dim px-2 mb-1">{g.titulo}</div>}
             {g.items.map((it, i) => {
               const on = activo(it);
-              const tema = it.tema && it.tema !== g.items[i - 1]?.tema ? it.tema : null;
+              const tema = it.tema && it.tema !== g.items[i - 1]?.tema && it.tema !== it.label ? it.tema : null;
               return (
                 <div key={it.id}>
                 {tema && <div className="text-xs font-bold text-gypi-dim px-2 pt-2 pb-0.5 pl-9">{tema}</div>}

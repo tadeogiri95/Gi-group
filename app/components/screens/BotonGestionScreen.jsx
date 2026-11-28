@@ -10,7 +10,7 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import { tieneModulo } from "../../lib/modulos";
-import { BOTONES_GESTION, opcionesBoton } from "../../lib/menuGestion";
+import { BOTONES_GESTION, opcionesBoton, renglonDe, RENGLONES_JUNTOS } from "../../lib/menuGestion";
 import ModuloBloqueado from "../ModuloBloqueado";
 import ErrorBoundary from "../ErrorBoundary";
 import Pestanas from "../ui/Pestanas";
@@ -75,7 +75,17 @@ const ReportesScreen = dynamic(() => import("../../reportes_screen"), { ssr: fal
 // directo en 🔔 Alertas.
 // Clientes y Proveedores quedaron juntos en 📒 Cuentas corrientes (19/11).
 // La pestaña Instalaciones de Producción se sacó (23/11): los enlaces viejos abren OT.
-const ALIAS = { instalaciones: "ot", "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria" };
+// N1 (28/11): el nombre de un renglón que junta pantallas abre la primera.
+const ALIAS_JUNTOS = Object.fromEntries(RENGLONES_JUNTOS.map((r) => [r.id, r.hijos[0]]));
+
+/** En la computadora: las pestañas del renglón que junta pantallas (N1). */
+export function pestanasJuntas(opciones, actualId) {
+  const r = renglonDe(actualId);
+  if (!r) return [];
+  return r.hijos.map((id) => opciones.find((o) => o.id === id)).filter(Boolean);
+}
+
+const ALIAS = { instalaciones: "ot", "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", ...ALIAS_JUNTOS };
 
 export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlanes, seccion = null, onSeccion = null, onIr = null }) {
   const OPCIONES = opcionesBoton(boton, empresa, usuario);
@@ -95,6 +105,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   const actual = OPCIONES.find((o) => o.id === opcion) || primera;
   const bloqueado = !tieneModulo(empresa, actual.modulo);
   const pestanas = pestanasCelular(boton, OPCIONES, actual.id);
+  const juntas = pestanasJuntas(OPCIONES, actual.id);
   const empresaId = usuario?.empresa_id || empresa?.id;
   // Links de las planillas: en Más → Planillas conectadas (auditoría 01/11).
   // Solo la oficina (no el responsable de mantenimiento).
@@ -107,6 +118,13 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
       {pestanas.length > 0 && (
         <div className="solo-cel shrink-0">
           <Pestanas label={BOTONES_GESTION[boton].label} opciones={pestanas} actual={actual.id} onElegir={setOpcion} bloqueada={(o) => !tieneModulo(empresa, o.modulo)} />
+        </div>
+      )}
+      {/* N1 (28/11): Informes, Cierre de mes y Libro y S.O.S son un renglón del
+          menú de la izquierda; sus pantallas, pestañas acá arriba */}
+      {juntas.length > 1 && (
+        <div className="solo-pc shrink-0 pt-3">
+          <Pestanas label={renglonDe(actual.id).label} opciones={juntas} actual={actual.id} onElegir={setOpcion} bloqueada={(o) => !tieneModulo(empresa, o.modulo)} />
         </div>
       )}
       <div role="tabpanel" aria-label={actual.label} className="flex-1 overflow-hidden flex flex-col">
