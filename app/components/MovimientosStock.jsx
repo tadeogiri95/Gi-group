@@ -14,7 +14,7 @@ import { textoOt } from "../lib/nombreOt";
 import BotonNuevaPersona from "./AltaPersona";
 import { proveedorDeLista } from "../lib/elegirDeLista";
 import RemitosFoto from "./RemitosFoto";
-import { useTecladoLista, CLASE_MARCADA } from "../hooks/useTecladoLista";
+import { useTecladoLista, CLASE_MARCADA, enfocarLuego, enterVaA } from "../hooks/useTecladoLista";
 import MovimientoCorregir, { HistorialMovimiento, historialMovimiento } from "./MovimientoCorregir";
 import ConsumoOt from "./ConsumoOt";
 import { renglonTanda, heredado, leerTandaPegada, renglonesParaGuardar, leerBorrador, guardarBorrador, borrarBorrador, MAX_TANDA } from "../lib/tandaMovimientos";
@@ -160,7 +160,13 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
 
   const cambiarRenglon = (i, campo) => (e) => setForm((f) => ({ ...f, renglones: f.renglones.map((r, j) => (j === i ? { ...r, [campo]: e.target.value } : r)) }));
   const sacarRenglon = (i) => setForm((f) => ({ ...f, renglones: f.renglones.filter((_, j) => j !== i) }));
-  const elegirArticulo = (a) => setForm((f) => (esVarios(f.tipo) ? agregarRenglon(f, a) : { ...f, articulo: a }));
+  // K1: al elegir, el cursor va a la cantidad de ese artículo (en la tanda, la del renglón nuevo)
+  const elegirArticulo = (a) => {
+    const varios = esVarios(form.tipo);
+    if (varios && form.renglones.length >= MAX_TANDA) return;
+    setForm((f) => (esVarios(f.tipo) ? agregarRenglon(f, a) : { ...f, articulo: a }));
+    enfocarLuego(varios ? `[data-cantidad-renglon="${form.renglones.length}"]` : "#mov-cantidad");
+  };
   const teclado = useTecladoLista(sugeridos.lista, elegirArticulo, () => setForm((f) => ({ ...f, texto: "" })));
 
   const agregarPegado = () => {
@@ -362,7 +368,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
                         </div>
                         <div className="flex gap-2">
                           <label className="flex-1 min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">Cantidad{r.articulo.unidad ? ` (${r.articulo.unidad})` : ""}
-                            <input aria-label={`Cantidad de ${nombre}`} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={cambiarRenglon(i, "cantidad")} placeholder="Ej: 10" />
+                            <input aria-label={`Cantidad de ${nombre}`} data-cantidad-renglon={i} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={cambiarRenglon(i, "cantidad")} onKeyDown={enterVaA("#mov-articulo")} placeholder="Ej: 10" />
                           </label>
                           {form.tipo === "ingreso" ? (
                             <label className="flex-1 min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">Precio unitario (sin IVA)

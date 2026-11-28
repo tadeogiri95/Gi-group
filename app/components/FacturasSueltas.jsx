@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { sugerirArticulos, cantidadTexto } from "../lib/stock";
-import { useTecladoLista, CLASE_MARCADA } from "../hooks/useTecladoLista";
+import { useTecladoLista, CLASE_MARCADA, enfocarLuego } from "../hooks/useTecladoLista";
 import { fotoBase64 } from "../lib/foto";
 import { textoPrecio } from "../lib/preciosArticulos";
 import { COMO_ASOCIADO, MAX_ARCHIVO_B64, TIPOS_DOCUMENTO, netoFactura } from "../lib/facturasSueltas";
@@ -255,8 +255,8 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
                 {r.detalle && <div className="text-xs text-gypi-dim mt-1">{r.detalle}</div>}
                 <div className={`grid ${esLista ? "grid-cols-2" : "grid-cols-3"} gap-1.5 mt-1.5`}>
                   <input aria-label={`Código del renglón ${i + 1}`} className="g-input text-[13px]" value={r.codigo} placeholder="Código" onChange={(e) => cambiarRenglon(i, { codigo: e.target.value })} />
-                  {!esLista && <input aria-label={`Cantidad del renglón ${i + 1}`} className="g-input text-[13px] text-right" inputMode="decimal" value={r.cantidad} placeholder="Cantidad" onChange={(e) => cambiarRenglon(i, { cantidad: e.target.value })} />}
-                  <input aria-label={`Precio del renglón ${i + 1}`} className="g-input text-[13px] text-right" inputMode="decimal" value={r.precio} placeholder="Precio" onChange={(e) => cambiarRenglon(i, { precio: e.target.value })} />
+                  {!esLista && <input aria-label={`Cantidad del renglón ${i + 1}`} data-fs-cantidad={i} className="g-input text-[13px] text-right" inputMode="decimal" value={r.cantidad} placeholder="Cantidad" onChange={(e) => cambiarRenglon(i, { cantidad: e.target.value })} />}
+                  <input aria-label={`Precio del renglón ${i + 1}`} data-fs-precio={i} className="g-input text-[13px] text-right" inputMode="decimal" value={r.precio} placeholder="Precio" onChange={(e) => cambiarRenglon(i, { precio: e.target.value })} />
                 </div>
                 {r.sku ? (
                   <div className="text-xs mt-1 flex items-center gap-1.5">
@@ -266,7 +266,7 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
                 ) : (
                   <>
                     <div className="text-xs text-gypi-dim mt-1">Sin artículo: Gypi lo intenta reconocer al guardar; si no puede, queda en Sin asociar.</div>
-                    <ElegirArticulo articulos={articulos} etiqueta={`Artículo del renglón ${i + 1}`} onElegir={(a) => cambiarRenglon(i, { sku: a.sku, manual: true })} />
+                    <ElegirArticulo articulos={articulos} etiqueta={`Artículo del renglón ${i + 1}`} onElegir={(a) => { cambiarRenglon(i, { sku: a.sku, manual: true }); enfocarLuego(esLista ? `[data-fs-precio="${i}"]` : `[data-fs-cantidad="${i}"]`); }} />
                   </>
                 )}
               </li>
