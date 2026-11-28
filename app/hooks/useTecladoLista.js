@@ -51,3 +51,28 @@ export function useTecladoLista(items, onElegir, onBorrar) {
 
   return { activa: Math.min(activa, Math.max(0, n - 1)), onKeyDown, props };
 }
+
+/**
+ * K1 (auditoría 28/11, pedido de Tadeo): después de elegir un artículo, el
+ * cursor va a la cantidad de ESE artículo y no al buscador del siguiente.
+ * Espera a que la pantalla se dibuje (el campo puede aparecer recién ahora)
+ * y deja marcado lo que tenga para escribir encima.
+ */
+export function enfocarLuego(selector) {
+  if (typeof document === "undefined" || !selector) return;
+  setTimeout(() => {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    el.focus();
+    try { el.select?.(); } catch { /* algunos campos no dejan marcar */ }
+  }, 0);
+}
+
+/** Enter en la cantidad lleva al buscador para cargar el próximo artículo. */
+export function enterVaA(selector) {
+  return (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    enfocarLuego(selector);
+  };
+}

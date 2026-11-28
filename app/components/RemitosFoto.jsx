@@ -18,7 +18,7 @@ import BotonNuevaPersona from "./AltaPersona";
 import { sugerirArticulos } from "../lib/stock";
 import { COMO_ARTICULO, parecidosArticulo } from "../lib/remitosStock";
 import BotonFoto from "./BotonFoto";
-import { useTecladoLista, CLASE_MARCADA } from "../hooks/useTecladoLista";
+import { useTecladoLista, CLASE_MARCADA, enfocarLuego } from "../hooks/useTecladoLista";
 
 const PARA_TEXTO = 6;
 
@@ -143,10 +143,14 @@ export default function RemitosFoto({ articulos = [], onIngreso, onAbierto }) {
   const renglonVacio = () => ({ descripcion: "", codigo: "", cantidad: "", sku: null, como: null, opciones: null, texto: "" });
   const agregarRenglon = () => setEd((x) => ({ ...x, renglones: [...x.renglones, renglonVacio()] }));
   // Elegido de la lista del MRP: a mano sin descripción, la descripción es el nombre del artículo
-  const elegir = (i, art, como = "mano") => setEd((x) => ({
-    ...x,
-    renglones: x.renglones.map((r, j) => (j === i ? { ...r, sku: art.sku, como, texto: "", descripcion: r.descripcion || art.nombre || art.sku } : r)),
-  }));
+  // K1: elegido el artículo del renglón, el cursor va a su cantidad
+  const elegir = (i, art, como = "mano") => {
+    setEd((x) => ({
+      ...x,
+      renglones: x.renglones.map((r, j) => (j === i ? { ...r, sku: art.sku, como, texto: "", descripcion: r.descripcion || art.nombre || art.sku } : r)),
+    }));
+    enfocarLuego(`[data-rem-cantidad="${i}"]`);
+  };
   const aMano = () => abrir({ ...aEditor({ a_mano: true, renglones: [], fecha: new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }) }), renglones: [renglonVacio()] });
 
   const puedeConfirmar = !!datos?.puede_confirmar;
@@ -315,7 +319,7 @@ export default function RemitosFoto({ articulos = [], onIngreso, onAbierto }) {
               )}
               </div>
               <label className="flex flex-col gap-1 mt-1 md:w-48 md:shrink-0 text-[12px] font-semibold text-gypi-dim">Cantidad{a?.unidad ? ` (${a.unidad})` : ""}
-                <input aria-label={`Cantidad de ${nombre}`} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={(e) => cambiarRenglon(i, { cantidad: e.target.value })} placeholder="Ej: 10" />
+                <input aria-label={`Cantidad de ${nombre}`} data-rem-cantidad={i} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={(e) => cambiarRenglon(i, { cantidad: e.target.value })} placeholder="Ej: 10" />
               </label>
               </div>
             </li>
