@@ -28,7 +28,12 @@ async function ejecutar(request) {
   }
   const fecha = fechaDelReporte();
   const { data: empresas } = await sbGetAll("empresa?activa=eq.true&plan_activo=neq.free&select=id,nombre,nombre_corto,slug,admin_email&order=id.asc");
-  let enviados = 0, avisos = 0, vacios = 0, errores = 0, informes = 0;
+  let enviados = 0, avisos = 0, vacios = 0, errores = 0, informes = 0, sinCanal = 0;
+  let primerError = "";
+  // F1b (auditoría 28/11): sin RESEND_API_KEY no hay email. Si además nadie
+  // tiene el aviso al celular, no es una falla del cron: el reporte igual se ve
+  // en Reportes → Del día. Antes contaba como error y el cron quedaba "atrasado".
+  const hayEmail = Boolean(process.env.RESEND_API_KEY);
   for (const empresa of empresas) {
     // Informe de producción: con Proyectos (plan de producción), aparte del reporte
     try {
@@ -53,7 +58,11 @@ async function ejecutar(request) {
         data: { tipo: "reporte_diario", fecha, url: `/${empresa.slug}` },
       }).catch((e) => { logger.error(`[reporte-diario] push empresa ${empresa.id}`, e); return 0; });
       avisos += push;
-      if (!empresa.admin_email) { if (push > 0) enviados++; continue; }
+      if (!empresa.admin_email || !hayEmail) {
+        if (push > 0) enviados++;
+        else { sinCanal++; logger.warn(`[reporte-diario] empresa ${empresa.id}: sin email configurado ni celulares para avisar; queda en Reportes → Del día`); }
+        continue;
+      }
       const envio = await sendReporteDiario({
         to: empresa.admin_email,
         empresa: empresa.nombre_corto || empresa.nombre,
@@ -68,13 +77,14 @@ async function ejecutar(request) {
       enviados++;
     } catch (e) {
       errores++;
+      if (!primerError) primerError = String(e?.message || e).slice(0, 200);
       logger.error(`[reporte-diario] empresa ${empresa.id}`, e);
     }
   }
   if (errores > 0 && enviados === 0 && empresas.length > 0) {
-    throw new Error(`reporte-diario: fallaron las ${errores} empresas`);
+    throw new Error(`reporte-diario: fallaron las ${errores} empresas (${primerError})`);
   }
-  return NextResponse.json({ ok: true, fecha, empresas: empresas.length, enviados, avisos, vacios, errores, informes });
+  return NextResponse.json({ ok: true, fecha, empresas: empresas.length, enviados, avisos, vacios, errores, informes, sin_canal: sinCanal });
 }
 
 export const GET = conMonitoreoCron("reporte-diario", ejecutar);

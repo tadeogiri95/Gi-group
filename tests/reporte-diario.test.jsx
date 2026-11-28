@@ -158,6 +158,25 @@ test("cron/reporte-diario — si Resend falla con todas, el cron queda en error"
   await assert.rejects(cron.GET(cronReq()), /fallaron/);
 });
 
+test("cron/reporte-diario — F1b: sin email configurado ni celulares no es una falla (queda en Reportes)", async () => {
+  const emails = [];
+  mockBase({ emails, empresas: [E1] });
+  const clave = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
+  try {
+    const res = await cron.GET(cronReq());
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.deepEqual({ enviados: json.enviados, errores: json.errores, sin_canal: json.sin_canal }, { enviados: 0, errores: 0, sin_canal: 1 });
+    assert.equal(emails.length, 0);
+  } finally { process.env.RESEND_API_KEY = clave; }
+});
+
+test("cron/reporte-diario — F1b: si falla de verdad, el error dice por qué", async () => {
+  mockBase({ resendFalla: true, empresas: [{ ...E1, id: "e1" }] });
+  await assert.rejects(cron.GET(cronReq()), /fallaron las 1 empresas \(.+\)/);
+});
+
 test("cron/reporte-diario — está en vercel.json y en el monitoreo de crons", () => {
   const vercel = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   assert.ok(vercel.crons.some((c) => c.path === "/api/cron/reporte-diario" && c.schedule === "0 2 * * *"));

@@ -18,6 +18,9 @@
 export const SIN_CHEQUEO = ["111_etapas_tipo_pieza.sql"];
 
 export const MIGRACIONES = [
+  // F1b (auditoría 28/11): la 041 nunca se corrió en producción y el cron
+  // actualizar-precios fallaba por la columna que falta. La lista arrancaba en la 97.
+  { n: 41, archivo: "041_suscripciones_periodo.sql", nombre: "Suscripciones mensuales o anuales", tablas: { suscripciones: ["periodo"] } },
   { n: 97, archivo: "097_ot_entrega_cantidad.sql", nombre: "Entrega y cantidad de OT", tablas: { proyectos: ["cantidad", "fecha_entrega", "terminado_planilla"] } },
   { n: 98, archivo: "098_rutas_division.sql", nombre: "Rutas por división", tablas: { divisiones: ["ruta_etapas"] } },
   { n: 99, archivo: "099_paradas_cantidades.sql", nombre: "Paradas con cantidades", tablas: { v_resumen_diario: [], registro_actividades: ["cantidad"], etapas: ["unidad"] } },

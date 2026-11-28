@@ -172,6 +172,20 @@ test("cron/resumen-semanal — si Resend falla con todas, el cron queda en error
   await assert.rejects(GET(cronReq()), /fallaron/);
 });
 
+test("cron/resumen-semanal — F1b: sin email configurado no es una falla del cron", async () => {
+  const emails = [];
+  mockCron({ empresas: [E1], emails });
+  const clave = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
+  try {
+    const res = await GET(cronReq());
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.deepEqual({ enviados: json.enviados, errores: json.errores, sin_email: json.sin_email }, { enviados: 0, errores: 0, sin_email: 1 });
+    assert.equal(emails.length, 0);
+  } finally { process.env.RESEND_API_KEY = clave; }
+});
+
 test("cronMonitor — el resumen semanal se vigila con ventana de 8 días", () => {
   assert.equal(CRONS_ESPERADOS["resumen-semanal"], 8 * 24 * 60 * 60 * 1000);
 });
