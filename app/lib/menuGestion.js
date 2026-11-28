@@ -115,6 +115,23 @@ export const BOTONES_GESTION = {
   },
 };
 
+/**
+ * N1 (auditoría 28/11): en el menú de la computadora Finanzas tenía 20
+ * renglones. Estas pantallas van juntas en un solo renglón y, adentro, cada
+ * una es una pestaña. Los ids de siempre siguen andando (enlaces, avisos y
+ * las tarjetas del Inicio de Finanzas).
+ */
+export const RENGLONES_JUNTOS = [
+  { id: "fin-informes", label: "Informes", icono: "📊", hijos: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },
+  { id: "fin-cierre-mes", label: "Cierre de mes", icono: "🔍", hijos: ["fin-cierre", "fin-devengamiento"] },
+  { id: "fin-libro-sos", label: "Libro de Google y S.O.S", icono: "📗", hijos: ["fin-libro", "fin-sos"] },
+];
+
+/** El renglón que junta a esta pantalla (o null si tiene renglón propio). */
+export function renglonDe(id) {
+  return RENGLONES_JUNTOS.find((r) => r.hijos.includes(id)) || null;
+}
+
 /** El ícono de cada opción (menú de la izquierda y tarjetas del Inicio de Finanzas). */
 export const ICONO_GESTION = {
   vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", minuta: "📝",
