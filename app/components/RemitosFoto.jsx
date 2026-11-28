@@ -19,6 +19,7 @@ import { sugerirArticulos } from "../lib/stock";
 import { COMO_ARTICULO, parecidosArticulo } from "../lib/remitosStock";
 import BotonFoto from "./BotonFoto";
 import { useTecladoLista, CLASE_MARCADA, enfocarLuego } from "../hooks/useTecladoLista";
+import { confirmar } from "./ui/Confirmador";
 
 const PARA_TEXTO = 6;
 
@@ -167,7 +168,7 @@ export default function RemitosFoto({ articulos = [], onIngreso, onAbierto }) {
       const d = await res.json().catch(() => ({}));
       if (res.status === 409 && d.repetido) {
         setEnviando(false);
-        if (window.confirm(`${d.error}\n\n¿Es otra entrega y la querés cargar igual?`)) await enviar(accion, true);
+        if ((await confirmar(`${d.error}\n\n¿Es otra entrega y la querés cargar igual?`, { titulo: "Remito repetido", boton: "Cargar igual" }))) await enviar(accion, true);
         else setError(`${d.error} Si es el mismo remito, descartalo.`);
         return;
       }
@@ -185,7 +186,7 @@ export default function RemitosFoto({ articulos = [], onIngreso, onAbierto }) {
   };
 
   const descartar = async (r) => {
-    if (!window.confirm(`¿Descartar el remito ${titulo(r)}? No entra al stock.`)) return;
+    if (!(await confirmar(`¿Descartar el remito ${titulo(r)}? No entra al stock.`, { titulo: "Descartar remito", boton: "Descartar", peligro: true }))) return;
     setError(null);
     try {
       const res = await apiFetch("/api/stock/remitos", { method: "POST", body: JSON.stringify({ accion: "descartar", id: r.id }) });

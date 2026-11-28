@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/supabase";
 import { Spinner, Chip } from "../ui";
+import { confirmar } from "../ui/Confirmador";
 
 const ROL = { gerencial: "Dueño", administrativo: "Administración" };
 const rolDe = (p) => (p.supervisor ? "Supervisor" : ROL[p.rol] || p.rol);
@@ -46,8 +47,8 @@ export default function AccesosScreen() {
     guardar(p, { modulos_ocultos: ocultos });
   };
 
-  const pasarTitularidad = (p) => {
-    const ok = typeof window === "undefined" || window.confirm(`¿Pasar la titularidad de la cuenta a ${p.nombre}? Desde ese momento los accesos los da esa persona. Vos vas a seguir viendo todo y configurando.`);
+  const pasarTitularidad = async (p) => {
+    const ok = (await confirmar(`¿Pasar la titularidad de la cuenta a ${p.nombre}? Desde ese momento los accesos los da esa persona. Vos vas a seguir viendo todo y configurando.`, { titulo: "Pasar la titularidad", boton: "Pasar titularidad", peligro: true }));
     if (ok) guardar(p, { titular: true });
   };
 

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import { CLAVE_PDF_OT } from "../lib/pdfOt";
+import { confirmar } from "./ui/Confirmador";
 
 const fechaHora = (iso) => new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
 
@@ -30,7 +31,7 @@ export default function CarpetaPdfOt() {
   useEffect(() => { cargar(); }, [cargar]);
 
   const generar = async () => {
-    if (cfg?.hash && !window.confirm("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en Apps Script. ¿Seguimos?")) return;
+    if (cfg?.hash && !(await confirmar("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en Apps Script. ¿Seguimos?", { titulo: "Código nuevo", boton: "Generar código nuevo" }))) return;
     setGenerando(true);
     setError(null);
     try {

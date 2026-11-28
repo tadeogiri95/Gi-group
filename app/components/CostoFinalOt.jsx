@@ -11,6 +11,7 @@ import { textoHoras } from "../lib/horasOt";
 import { textoOt } from "../lib/nombreOt";
 import { MOTIVOS_COSTO, imprimirConstancia } from "../lib/costoFinal";
 import { useToast } from "./ui/Toast";
+import { confirmar } from "./ui/Confirmador";
 
 const fechaHora = (iso) => {
   if (!iso) return "";
@@ -40,7 +41,7 @@ export default function CostoFinalOt({ proyecto }) {
   }, [ot, estado, version]);
 
   const calcular = async (accion) => {
-    if (accion === "recalcular" && !window.confirm("¿Volver a calcular el costo final con los precios y horas de ahora? El de antes queda en el historial.")) return;
+    if (accion === "recalcular" && !(await confirmar("¿Volver a calcular el costo final con los precios y horas de ahora? El de antes queda en el historial.", { titulo: "Volver a calcular", boton: "Recalcular" }))) return;
     setTrabajando(true);
     try {
       const res = await apiFetch("/api/costo-final", { method: "POST", body: JSON.stringify({ accion, ot }) });

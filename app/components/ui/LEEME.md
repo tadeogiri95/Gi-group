@@ -11,7 +11,8 @@ puede bajar.
 | `Screen` | Pantalla con "← Volver", título y la acción principal fija abajo | `ui/Screen.jsx` |
 | `Button` | `primary`, `secondary`, `danger`, `ghost`; tamaños `sm` (44), `md` (48), `lg` (56) y `planta` (64, para usar con guantes) | `ui.jsx` |
 | `Modal` | Ventana que sube desde abajo, con "Cerrar" de 44 px | `ui/Modal.jsx` |
-| `useConfirm` | Pedir confirmación antes de algo que no se deshace | `ui/ConfirmDialog.jsx` |
+| `confirmar()` | Pedir confirmación antes de algo que no se deshace (`await confirmar(texto, { titulo, boton, peligro })`); nunca `window.confirm` | `ui/Confirmador.jsx` |
+| `useConfirm` | Lo mismo, como hook con su propio diálogo | `ui/ConfirmDialog.jsx` |
 | `EmptyState` | Pantalla vacía que explica el siguiente paso, con botón | `ui/EmptyState.jsx` |
 | `ListItem` | Renglón de lista de 56 px (ícono, título, detalle, estado) | `ui/ListItem.jsx` |
 | `Field` | Campo con etiqueta visible, ayuda y error en palabras | `ui/Field.jsx` |
@@ -28,4 +29,4 @@ puede bajar.
    (nunca `text-gypi-amber` sobre fondo claro); sobre el color de la empresa,
    `text-gypi-on-amber`. Nada por debajo de 11 px.
 5. **Cada pantalla vacía dice qué hacer** (`EmptyState` con `action`).
-6. **Lo que no se deshace se confirma** (`useConfirm`), lo demás avisa con `useToast`.
+6. **Lo que no se deshace se confirma** (`confirmar()` o `useConfirm`, nunca `window.confirm`), lo demás avisa con `useToast`.

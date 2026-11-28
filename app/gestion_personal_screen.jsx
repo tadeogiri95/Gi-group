@@ -13,6 +13,7 @@ import { useEscape } from "./hooks/useEscape";
 import { tieneModulo } from "./lib/modulos";
 import { leToca } from "./lib/mantenimiento";
 import { PUESTOS_PLANTA } from "./lib/cargaPlanta";
+import { confirmar } from "./components/ui/Confirmador";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
 // responsable o suplente. Se asigna desde Mantenimiento.
@@ -513,7 +514,7 @@ export default function GestionPersonalScreen({ empresaId }) {
   // gerente acá (si no, cualquiera podría usarla) y se abre el kiosco.
   const activarKioscoAqui = async () => {
     if (!empresa?.slug) return;
-    if (!window.confirm("Este dispositivo va a quedar como kiosco de fichaje y se va a cerrar tu sesión en él. ¿Seguir?")) return;
+    if (!(await confirmar("Este dispositivo va a quedar como kiosco de fichaje y se va a cerrar tu sesión en él. ¿Seguir?", { titulo: "Kiosco de fichaje", boton: "Usar como kiosco" }))) return;
     try {
       await activarKiosco();
       await apiFetch("/api/logout", { method: "POST" }).catch(() => {});

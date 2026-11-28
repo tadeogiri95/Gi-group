@@ -1,4 +1,6 @@
 import './globals.css';
+// N3 (28/11): la única ventana de confirmación de Gypi, para toda la app
+import Confirmador from './components/ui/Confirmador';
 
 /* ═══════════════════════════════════════════════════════
    ROOT LAYOUT — SEO + Open Graph + Structured Data
@@ -132,6 +134,7 @@ export default function RootLayout({ children }) {
           Saltar al contenido
         </a>
         <main id="main-content">{children}</main>
+        <Confirmador />
       </body>
     </html>
   );

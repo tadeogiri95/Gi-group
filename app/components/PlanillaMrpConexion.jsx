@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import { CLAVE_PLANILLA_MRP } from "../lib/movimientosStock";
+import { confirmar } from "./ui/Confirmador";
 
 const fechaHora = (iso) => new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
 
@@ -39,7 +40,7 @@ export function ConexionScript({ claveConfig, api, planilla, funcion, titulo, te
   useEffect(() => { cargar(); }, [cargar]);
 
   const generar = async () => {
-    if (cfg?.hash && !window.confirm("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en la planilla. ¿Seguimos?")) return;
+    if (cfg?.hash && !(await confirmar("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en la planilla. ¿Seguimos?", { titulo: "Código nuevo", boton: "Generar código nuevo" }))) return;
     setGenerando(true);
     setError(null);
     try {

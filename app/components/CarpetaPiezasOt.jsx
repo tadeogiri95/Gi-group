@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import { CLAVE_PLANILLAS_PIEZAS, cargasParaVer, textoCarga, excelsGrandes } from "../lib/planillaPiezas";
+import { confirmar } from "./ui/Confirmador";
 
 const fechaHora = (iso) => new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
 const VISIBLES = 15;
@@ -41,7 +42,7 @@ export default function CarpetaPiezasOt() {
   };
 
   const generar = async () => {
-    if (cfg?.hash && !window.confirm("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en Apps Script. ¿Seguimos?")) return;
+    if (cfg?.hash && !(await confirmar("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en Apps Script. ¿Seguimos?", { titulo: "Código nuevo", boton: "Generar código nuevo" }))) return;
     setGenerando(true);
     setError(null);
     try {

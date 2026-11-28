@@ -18,6 +18,7 @@ import { useTecladoLista, CLASE_MARCADA, enfocarLuego, enterVaA } from "../hooks
 import MovimientoCorregir, { HistorialMovimiento, historialMovimiento } from "./MovimientoCorregir";
 import ConsumoOt from "./ConsumoOt";
 import { renglonTanda, heredado, leerTandaPegada, renglonesParaGuardar, leerBorrador, guardarBorrador, borrarBorrador, MAX_TANDA } from "../lib/tandaMovimientos";
+import { confirmar } from "./ui/Confirmador";
 
 const CUANTOS = 100;
 const VACIO = { tipo: "ingreso", texto: "", articulo: null, cantidad: "", ot: "", proveedor: "", comprobante: "", precio: "", notas: "", fecha: "", renglones: [], otTodos: "" };
@@ -199,7 +200,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.repetido) {
         setEnviando(false);
-        if (window.confirm(`${data.error}\n\n¿Es otro ingreso y lo querés cargar igual?`)) await guardarVarios(true);
+        if ((await confirmar(`${data.error}\n\n¿Es otro ingreso y lo querés cargar igual?`, { titulo: "Ingreso repetido", boton: "Cargar igual" }))) await guardarVarios(true);
         else setError(`${data.error} Si es el mismo, no hace falta cargarlo de nuevo: sacá esos renglones.`);
         return;
       }
@@ -240,7 +241,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
       // El comprobante ya entró (una recepción de OC, una factura u otro ingreso): se confirma antes de repetirlo
       if (res.status === 409 && data.repetido) {
         setEnviando(false);
-        if (window.confirm(`${data.error}\n\n¿Es otro ingreso y lo querés cargar igual?`)) await guardar(true);
+        if ((await confirmar(`${data.error}\n\n¿Es otro ingreso y lo querés cargar igual?`, { titulo: "Ingreso repetido", boton: "Cargar igual" }))) await guardar(true);
         else setError(`${data.error} Si es el mismo, no hace falta cargarlo de nuevo.`);
         return;
       }
