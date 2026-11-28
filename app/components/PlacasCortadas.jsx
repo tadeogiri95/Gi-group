@@ -18,6 +18,7 @@ import { claseMaterialMrp } from "../lib/materialMrp";
 import { pendientesPorOt, otsConFalta, repartirPlacas, sumaReparto, repartoValido, notaCorte, leerReparto } from "../lib/repartoPlacas";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const MAX_VISIBLES = 30;
 const CAMPOS = "sku,nombre,unidad,division,familia,activo";
@@ -205,6 +206,10 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
             ) : !sugeridas.length ? (
               <div className="text-[13px] text-gypi-dim mb-2">Ninguna OT tiene pendiente esta placa en el MRP. Sumá las OT a mano.</div>
             ) : (
+              <>
+              <SeleccionarTodos className="mb-1" etiqueta="las OT que necesitan esta placa" total={sugeridas.length} elegidos={sugeridas.filter((f) => marcadas.includes(f.ot)).length}
+                onTodos={() => setMarcadas((m) => [...m, ...sugeridas.map((f) => f.ot).filter((ot) => !m.includes(ot))])}
+                onNinguno={() => setMarcadas((m) => m.filter((ot) => !sugeridas.some((f) => f.ot === ot)))} />
               <ul aria-label="OT que necesitan esta placa" className="list-none p-0 m-0 flex flex-col gap-1.5 mb-2">
                 {sugeridas.map((f) => {
                   const on = marcadas.includes(f.ot);
@@ -221,6 +226,7 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
                   );
                 })}
               </ul>
+              </>
             )}
             {extras.length > 0 && (
               <ul aria-label="Otras OT del corte" className="list-none p-0 m-0 flex flex-col gap-1.5 mb-2">

@@ -331,7 +331,7 @@ test("pantalla Stock — sincronizar y elegir etiquetas de lo filtrado", async (
   fireEvent.click(screen.getByText("🔄 Sincronizar"));
   await waitFor(() => assert.deepEqual(pedidos, ["sync"]));
   fireEvent.click(screen.getByText("ALUMINIO"));
-  fireEvent.click(screen.getByText("Elegir 1 de la lista"));
+  fireEvent.click(screen.getByText("☑ Seleccionar todo (1)"));
   assert.ok(screen.getByText(/1 elegidos/));
   assert.equal(screen.getByLabelText("Etiqueta de 0277 TABLILLA").checked, true);
 });
@@ -392,7 +392,7 @@ test("pantalla Stock — se ven todos de a 100 y los rótulos se eligen de a 300
   assert.equal(screen.getAllByRole("listitem").length, 100);
   fireEvent.click(screen.getByText(/Mostrar 100 más/));
   assert.equal(screen.getAllByRole("listitem").length, 200);
-  fireEvent.click(screen.getByText("Elegir 300 de la lista"));
+  fireEvent.click(screen.getByText("☑ Seleccionar todo (300)"));
   assert.ok(screen.getByText(/300 elegidos/));
   fireEvent.click(screen.getByText("Elegir los 300 siguientes"));
   assert.ok(screen.getByText(/300 elegidos/));

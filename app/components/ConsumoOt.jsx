@@ -15,6 +15,7 @@ import { otCompleta, textoOt } from "../lib/nombreOt";
 import { cantidadTexto, filtrarArticulos } from "../lib/stock";
 import { hoyMovimiento, fechaCorta, DIAS_ATRAS_MOVIMIENTO } from "../lib/movimientosStock";
 import { renglonesConsumoOt, renglonExtra, cambiarNecesidad, necesidadCambiada, consumoOtParaGuardar, esHerrajeOAccesorio } from "../lib/consumoOt";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const MAX_SUGERIDOS = 20;
 const COLS_ARTICULO = "sku,nombre,unidad,division,familia,disponible,stock,activo";
@@ -144,6 +145,8 @@ export default function ConsumoOt({ empresaId, usuario, otInicial = null, onClos
                 Marcá lo que juntaste. La cantidad viene con lo que falta; cambiala si llevás otra. Si cambió lo que lleva la OT, cambiá la necesidad.
               </div>
             )}
+            <SeleccionarTodos className="mb-1" etiqueta="los herrajes y accesorios" total={filas.length} elegidos={marcados.length}
+              onTodos={() => setFilas((fs) => fs.map((x) => ({ ...x, incluir: true })))} onNinguno={() => setFilas((fs) => fs.map((x) => ({ ...x, incluir: false })))} />
             <ul aria-label="Herrajes y accesorios de la OT" className="list-none p-0 m-0 flex flex-col gap-1.5 mb-3">
               {filas.map((f) => {
                 const cambiada = necesidadCambiada(f);

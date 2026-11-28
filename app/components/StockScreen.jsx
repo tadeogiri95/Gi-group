@@ -23,6 +23,7 @@ import RecortarFoto from "./RecortarFoto";
 import { BotonesCargar } from "./MovimientosStock";
 import ArticuloNuevo from "./ArticuloNuevo";
 import { textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const GREEN = "#16A34A";
 const RED = "#DC2626";
@@ -254,13 +255,8 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
       <div className="p-3 mb-3 rounded-[10px] border border-gypi-amber bg-gypi-surface">
         <div className="flex items-center gap-2 mb-2">
           <div className="flex-1 text-[14px] font-semibold">🏷 Rótulos con QR {elegidos.size ? `· ${elegidos.size} elegidos` : ""}</div>
-          {elegidos.size > 0 && <button onClick={() => setElegidos(new Set())} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] text-gypi-dim cursor-pointer">Ninguno</button>}
         </div>
         <div className="flex flex-wrap gap-x-3 mb-2">
-          <button onClick={elegirFiltrados} disabled={!filtrados.length}
-            className="min-h-[40px] px-0 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">
-            Elegir los primeros {Math.min(filtrados.length, MAX_ETIQUETAS_ARTICULO)} de la lista
-          </button>
           {siguientes.length > 0 && (
             <button onClick={elegirSiguientes}
               className="min-h-[40px] px-0 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">
@@ -299,19 +295,19 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
           </div>
           {!elegidos.size && (
             <div className="flex flex-wrap items-center gap-x-2 mb-2 text-[12px] text-gypi-dim">
-              <span>🏷 Rótulos con QR (y la foto, si tiene): tildá los artículos, o</span>
-              <button onClick={elegirFiltrados} disabled={!filtrados.length}
-                className="min-h-[32px] p-0 bg-transparent border-none text-[12px] font-semibold text-gypi-amber-ink cursor-pointer">
-                Elegir {Math.min(filtrados.length, MAX_ETIQUETAS_ARTICULO)} de la lista
-              </button>
+              <span>🏷 Rótulos con QR (y la foto, si tiene): tildá los artículos{conFotoTotal > 0 ? ", o" : "."}</span>
               {conFotoTotal > 0 && (
                 <button onClick={elegirConFoto}
-                  className="min-h-[32px] p-0 bg-transparent border-none text-[12px] font-semibold text-gypi-amber-ink cursor-pointer">
-                  · Elegir los que tienen foto
+                  className="min-h-[44px] p-0 bg-transparent border-none text-[12px] font-semibold text-gypi-amber-ink cursor-pointer">
+                  Elegir los que tienen foto
                 </button>
               )}
             </div>
           )}
+          {/* K2 (28/11): de a 300 como mucho, el tope de una impresión */}
+          <SeleccionarTodos className="mb-1" etiqueta="los artículos para rótulos" total={Math.min(filtrados.length, MAX_ETIQUETAS_ARTICULO)}
+            elegidos={filtrados.slice(0, MAX_ETIQUETAS_ARTICULO).filter((a) => elegidos.has(a.sku)).length}
+            onTodos={elegirFiltrados} onNinguno={() => setElegidos(new Set())} />
           <ul className="list-none m-0 p-0 lista-ancha flex flex-col gap-1.5">
             {filtrados.slice(0, mostrar).map((a) => (
               <li key={a.sku} className="flex items-center gap-2 p-2 rounded-[10px] border border-gypi-border bg-gypi-surface">
