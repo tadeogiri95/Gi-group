@@ -16,6 +16,7 @@ import { grillaDeArchivo } from "../lib/finanzasExtracto";
 import { cuentasPorDefecto, fechaPf, leerPlazosFijos } from "../lib/finanzasPlazosFijos";
 import { Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 async function postPf(body) {
   const res = await apiFetch("/api/finanzas/plazos-fijos", { method: "POST", body: JSON.stringify(body) });
@@ -105,6 +106,8 @@ function Importar({ datos, onCerrar, onCargado }) {
   const elegidas = conOps.filter((f) => !omitir.has(f.plazo.certificado));
   const operaciones = elegidas.reduce((n, f) => n + f.ops.length, 0);
   const tildar = (cert) => setOmitir((s) => { const n = new Set(s); if (n.has(cert)) n.delete(cert); else n.add(cert); return n; });
+  // K4 (28/11): "Seleccionar todo" no suma los que parecen estar ya en el banco (esos, de a uno)
+  const sinDudas = conOps.filter((f) => !f.repetidos?.length).map((f) => f.plazo.certificado);
 
   async function cargar() {
     setError(null);
@@ -159,6 +162,9 @@ function Importar({ datos, onCerrar, onCargado }) {
         {ocupado && <Spinner size={18} />}
         {plan && (
           <div className="overflow-x-auto border border-gypi-border rounded-lg">
+            <SeleccionarTodos etiqueta="los plazos fijos" total={sinDudas.length} elegidos={sinDudas.filter((c) => !omitir.has(c)).length}
+              onTodos={() => setOmitir((s) => { const n = new Set(s); for (const c of sinDudas) n.delete(c); return n; })}
+              onNinguno={() => setOmitir(new Set(conOps.map((f) => f.plazo.certificado)))} />
             <table className="w-full border-collapse text-[13px]" aria-label="Plazos fijos de la planilla">
               <thead>
                 <tr className="bg-gypi-surface text-left">

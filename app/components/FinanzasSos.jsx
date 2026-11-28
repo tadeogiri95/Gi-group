@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
 import { Chip, Modal, Spinner } from "./ui";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { useToast } from "./ui/Toast";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -96,6 +97,12 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
               ))}
             </div>
             {vista === "dudosa" && <p className="m-0 text-[13px] text-gypi-dim">Hay una compra con el mismo importe y fecha parecida, pero con otro nombre. Tildalos solo si no son la misma.</p>}
+            {vista === "nueva" && (() => {
+              // Solo las nuevas: las "¿ya está?" se tildan de a una a propósito.
+              const claves = lista.filter(elegible).map((f) => f.clave);
+              const poner = (si) => setTildadas((s) => { const n = new Set(s); claves.forEach((k) => (si ? n.add(k) : n.delete(k))); return n; });
+              return <SeleccionarTodos total={claves.length} elegidos={claves.filter((k) => tildadas.has(k)).length} onTodos={() => poner(true)} onNinguno={() => poner(false)} etiqueta="comprobantes nuevos" />;
+            })()}
             <div className="max-h-[45vh] overflow-y-auto border border-gypi-border rounded-lg">
               <table className="w-full border-collapse text-[13px]" aria-label="Comprobantes del S.O.S">
                 <thead>

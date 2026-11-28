@@ -17,6 +17,7 @@ import { plata } from "../lib/finanzasOperaciones";
 import { planListado, resumenListado } from "../lib/finanzasEcheqListado";
 import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const GRUPOS = [
@@ -145,6 +146,11 @@ export default function ListadoEcheq({ onCerrar, onAplicado }) {
                   <button type="button" className="w-full flex justify-between items-center px-3 py-2 bg-transparent border-0 cursor-pointer text-left font-semibold text-gypi-text" onClick={() => alternarGrupo(que)}>
                     <span>{titulo} ({del.length})</span><span aria-hidden>{abiertos.has(que) ? "▲" : "▼"}</span>
                   </button>
+                  {abiertos.has(que) && elegible && (
+                    <SeleccionarTodos className="px-3" etiqueta={titulo} total={del.length} elegidos={del.filter((f) => !fuera.has(f.c.id_banco)).length}
+                      onTodos={() => setFuera((s) => { const n = new Set(s); for (const f of del) n.delete(f.c.id_banco); return n; })}
+                      onNinguno={() => setFuera((s) => new Set([...s, ...del.map((f) => f.c.id_banco)]))} />
+                  )}
                   {abiertos.has(que) && (
                     <ul className="list-none m-0 px-3 pb-2 flex flex-col gap-1 text-[13px]">
                       {del.slice(0, MAX_VER).map((f) => (

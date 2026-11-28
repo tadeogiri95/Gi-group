@@ -4,7 +4,7 @@
 import "./helpers/domSetup.js";
 import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { zipSync, strToU8 } from "fflate";
 import {
@@ -595,7 +595,8 @@ test("Subir extracto — saldo por origen, repetidos para anular y \"Dejar como 
 
     // Repetidos: tildar las que sobran y anular
     fireEvent.click(screen.getByText(/Posibles repetidos en Gypi/));
-    fireEvent.click(screen.getByRole("button", { name: "Tildar las que sobran" }));
+    const repetidos = screen.getByText(/Posibles repetidos en Gypi/).closest("details");
+    fireEvent.click(within(repetidos).getByText(/☑ Seleccionar todo \(1\)/));
     assert.equal(screen.getByLabelText("Anular la operación 3").checked, true);
     assert.equal(screen.getByLabelText("Anular la operación 1").checked, false, "la ⭐ queda");
     fireEvent.click(screen.getByRole("button", { name: "🗑 Anular 1 elegidas" }));

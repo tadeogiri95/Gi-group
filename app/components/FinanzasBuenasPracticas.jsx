@@ -12,6 +12,7 @@ import { plata } from "../lib/finanzasOperaciones";
 import { fechaCorta } from "../lib/finanzasPagos";
 import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 function Revision({ onCerrar, onAplicado }) {
   const toast = useToast();
@@ -64,6 +65,8 @@ function Revision({ onCerrar, onAplicado }) {
           <section aria-label="Cuentas recomendadas">
             <h3 className="m-0 mb-1 text-[14px] font-bold">Cuentas recomendadas para cada tipo</h3>
             <p className="m-0 mb-2 text-[13px] text-gypi-dim">Son las que se proponen al cargar. Las operaciones que ya están cargadas no cambian. Tildá las que quieras usar.</p>
+            <SeleccionarTodos etiqueta="las cuentas recomendadas" total={d.recomendadas.length} elegidos={d.recomendadas.filter((r) => elegidos.has(r.codigo)).length}
+              onTodos={() => setElegidos(new Set(d.recomendadas.map((r) => r.codigo)))} onNinguno={() => setElegidos(new Set())} />
             <ul className="list-none m-0 p-0 flex flex-col gap-1.5">
               {d.recomendadas.map((r) => (
                 <li key={r.codigo} className="rounded-lg border border-gypi-border p-2">

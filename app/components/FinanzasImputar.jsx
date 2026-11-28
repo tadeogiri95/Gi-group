@@ -10,6 +10,7 @@ import { textoOt } from "../lib/nombreOt";
 import { CAMPOS_IMPUTAR } from "../lib/finanzasImputar";
 import { SelectBuscable } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const SIN = "__sin__";
 /** Los que se pueden sacar (dejar vacíos). */
@@ -71,8 +72,7 @@ export default function BarraImputar({ datos, ids, total, onTodas, onNinguna, on
     <section aria-label="Imputar las tildadas" className="sticky bottom-0 z-10 mb-3 p-3 rounded-lg border border-gypi-amber bg-gypi-surface flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-[13px] text-gypi-text">
         <b>{ids.length} tildada{ids.length === 1 ? "" : "s"}</b>
-        {ids.length < total && <button type="button" className="min-h-[40px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer" onClick={onTodas}>Tildar las {total} de la lista</button>}
-        {ids.length > 0 && <button type="button" className="min-h-[40px] p-0 bg-transparent border-none font-semibold text-gypi-dim cursor-pointer" onClick={onNinguna}>Destildar</button>}
+        <SeleccionarTodos etiqueta="los movimientos" total={total} elegidos={ids.length} onTodos={onTodas} onNinguno={onNinguna} />
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">

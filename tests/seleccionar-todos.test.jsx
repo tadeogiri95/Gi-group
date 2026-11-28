@@ -87,6 +87,17 @@ test("K3 — Producción usa el mismo botón (y no quedan los nombres viejos)", 
   assert.equal((leer("screens/InstalacionesScreen.jsx").match(/<SeleccionarTodos /g) || []).length, 2, "módulos y piezas que faltan");
 });
 
+test("K4 — Finanzas usa el mismo botón (y no quedan los nombres viejos)", () => {
+  const leer = (f) => readFileSync(new URL(`../app/components/${f}`, import.meta.url), "utf8");
+  for (const f of ["FinanzasExtracto.jsx", "FinanzasCuadrar.jsx", "FinanzasEcheqListado.jsx", "FinanzasLibroManual.jsx", "FinanzasLibroScript.jsx", "FinanzasPlazosFijos.jsx", "FinanzasSos.jsx", "FinanzasSueldos.jsx", "FinanzasBuenasPracticas.jsx", "FinanzasConfig.jsx", "FinanzasTesoreria.jsx", "FinanzasPagos.jsx", "FinanzasImputar.jsx"]) {
+    assert.match(leer(f), /<SeleccionarTodos /, `${f} tiene Seleccionar todo`);
+  }
+  assert.doesNotMatch(leer("FinanzasExtracto.jsx"), /Tildar las que sobran/);
+  assert.doesNotMatch(leer("FinanzasPagos.jsx"), /Tildar todas/);
+  assert.doesNotMatch(leer("FinanzasImputar.jsx"), /Tildar las \$\{/);
+  assert.doesNotMatch(leer("FinanzasLibroManual.jsx"), /Elegir todos/);
+});
+
 test("botón común — apagado mientras guarda (checklist de carga y acta)", () => {
   render(<SeleccionarTodos total={3} elegidos={1} disabled onTodos={() => {}} onNinguno={() => {}} />);
   assert.equal(screen.getByText(`☑ ${TEXTO_TODO} (3)`).disabled, true);

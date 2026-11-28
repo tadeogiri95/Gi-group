@@ -20,6 +20,7 @@ import { HOJA_FLUJO, HOJA_OPERACIONES, TABLAS_FIN, TIPOS_TESORERIA, leerLibro } 
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import { leyendaTipo } from "../lib/finanzasTipos";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const ORDEN_COPIA = ["cuentas", "tesoreria", "centros", "tipos"];
 const HOJAS_LIBRO = [...Object.values(TABLAS_FIN).map((t) => t.hoja), HOJA_OPERACIONES, HOJA_FLUJO];
@@ -121,6 +122,9 @@ function CopiarLibro({ nombres, onCopiado }) {
       {libro && (
         <div className="mt-4">
           <h3 className="m-0 mb-2 text-[14px] font-bold text-gypi-text">Qué se va a copiar</h3>
+          <SeleccionarTodos etiqueta="lo que se copia" total={ORDEN_COPIA.filter((t) => libro[t].filas.length).length}
+            elegidos={ORDEN_COPIA.filter((t) => libro[t].filas.length && elegidas.has(t)).length}
+            onTodos={() => setElegidas(new Set(ORDEN_COPIA.filter((t) => libro[t].filas.length)))} onNinguno={() => setElegidas(new Set())} />
           <ul className="list-none m-0 p-0 flex flex-col gap-2">
             {ORDEN_COPIA.map((t) => (
               <li key={t} className="rounded-lg border border-gypi-border p-3">
@@ -159,6 +163,8 @@ function CopiarLibro({ nombres, onCopiado }) {
                     Para cada tipo, la cuenta del debe y del haber que más usaste en {HOJA_OPERACIONES}, sin contar Ajuste De Capital.
                     Destildá las que no quieras; se pueden cambiar después.
                   </p>
+                  <SeleccionarTodos etiqueta="las cuentas sugeridas" total={libro.sugerencias.length} elegidos={libro.sugerencias.filter((s) => sugeridas.has(s.codigo)).length}
+                    onTodos={() => setSugeridas(new Set(libro.sugerencias.map((s) => s.codigo)))} onNinguno={() => setSugeridas(new Set())} />
                   <div className="overflow-x-auto">
                     <table className="w-full text-[13px] border-collapse">
                       <thead><tr className="text-left text-gypi-dim"><th className="p-1.5" scope="col">Usar</th><th className="p-1.5" scope="col">Tipo</th><th className="p-1.5" scope="col">Debe</th><th className="p-1.5" scope="col">Haber</th><th className="p-1.5" scope="col">Veces</th></tr></thead>

@@ -13,6 +13,7 @@ import { plata } from "../lib/finanzasOperaciones";
 import { fechaCorta } from "../lib/finanzasPagos";
 import { Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const hora = (iso) => (iso ? new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 
@@ -62,7 +63,6 @@ export default function FinanzasLibroManual() {
   }
 
   const alternar = (k) => setElegidas((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const todas = pendientes.length > 0 && elegidas.size === pendientes.length;
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
@@ -92,10 +92,8 @@ export default function FinanzasLibroManual() {
               {trabajando ? "Cargando…" : `Incorporar elegidos${elegidas.size ? ` (${elegidas.size})` : ""}`}
             </button>
           </div>
-          <label className="flex items-center gap-2 mb-1 text-[13px] text-gypi-text">
-            <input type="checkbox" checked={todas} onChange={() => setElegidas(todas ? new Set() : new Set(pendientes.map((o) => o.origen_id)))} />
-            Elegir todos
-          </label>
+          <SeleccionarTodos className="mb-1" etiqueta="los renglones a mano" total={pendientes.length} elegidos={pendientes.filter((o) => elegidas.has(o.origen_id)).length}
+            onTodos={() => setElegidas(new Set(pendientes.map((o) => o.origen_id)))} onNinguno={() => setElegidas(new Set())} />
           <ul className="m-0 p-0 list-none flex flex-col gap-2">
             {pendientes.map((o) => (
               <li key={o.origen_id} className="g-card p-3">

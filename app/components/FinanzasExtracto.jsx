@@ -27,6 +27,7 @@ import { puedeAnular, puedeCorregir } from "../lib/finanzasCorregir";
 import { Detalle } from "./FinanzasMovimientos";
 import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -101,7 +102,9 @@ export function Repetidos({ grupos, onVer, onAnuladas, titulo = "🔁 Posibles r
   const [anulando, setAnulando] = useState(false);
   if (!grupos?.length) return null;
   const alternar = (id) => setElegidas((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const sugerir = () => setElegidas(new Set(grupos.flatMap((g) => g.ops.filter((o) => o.id !== g.queda && puedeAnular(o)).map((o) => o.id))));
+  // K4 (28/11): "Seleccionar todo" tilda las que sobran; la ⭐ (la que conviene dejar) nunca
+  const sobrantes = grupos.flatMap((g) => g.ops.filter((o) => o.id !== g.queda && puedeAnular(o)).map((o) => o.id));
+  const sugerir = () => setElegidas(new Set(sobrantes));
   const anular = async () => {
     if (!window.confirm(`Se anulan ${elegidas.size} operaciones: quedan tachadas y dejan de sumar (si estaban en el libro, el libro las borra). ¿Seguimos?`)) return;
     setAnulando(true);
@@ -120,6 +123,8 @@ export function Repetidos({ grupos, onVer, onAnuladas, titulo = "🔁 Posibles r
   return (
     <details className="rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 p-2 text-[13px]" open={abierto || undefined}>
       <summary className="cursor-pointer font-semibold text-gypi-amber-ink">{titulo} ({grupos.length})</summary>
+      <SeleccionarTodos className="mt-1" etiqueta="las que sobran" total={sobrantes.length} elegidos={sobrantes.filter((id) => elegidas.has(id)).length}
+        onTodos={sugerir} onNinguno={() => setElegidas(new Set())} />
       <p className="m-0 mt-2 text-gypi-dim">Mismo importe y hasta 3 días de diferencia en esta cuenta. Tildá las que sobran: se anulan. ⭐ = la que conviene dejar: la copiada del libro si la hay (al anular la otra, el libro también queda bien), si no la del extracto o la más vieja.</p>
       <ul className="list-none m-0 mt-1 p-0 flex flex-col gap-2">
         {grupos.map((g) => (
@@ -143,7 +148,6 @@ export function Repetidos({ grupos, onVer, onAnuladas, titulo = "🔁 Posibles r
         ))}
       </ul>
       <div className="flex flex-wrap gap-2 mt-2">
-        <button type="button" className="g-btn g-btn-secondary" onClick={sugerir}>Tildar las que sobran</button>
         <button type="button" className="g-btn g-btn-primary disabled:opacity-50" disabled={!elegidas.size || anulando} onClick={anular}>{anulando ? "Anulando…" : `🗑 Anular ${elegidas.size} elegidas`}</button>
       </div>
     </details>
@@ -247,6 +251,9 @@ export function CargasAnteriores({ caja, recargar = 0, onDeshecho }) {
               <div className="pl-2 flex flex-col gap-1">
                 {!ops ? <Spinner /> : (
                   <>
+                    <SeleccionarTodos etiqueta="los movimientos de la carga" total={ops.filter((o) => !o.anulada_at).length}
+                      elegidos={ops.filter((o) => !o.anulada_at && elegidos.has(o.id)).length}
+                      onTodos={() => setElegidos(new Set(ops.filter((o) => !o.anulada_at).map((o) => o.id)))} onNinguno={() => setElegidos(new Set())} />
                     <ul className="list-none m-0 p-0 flex flex-col gap-0.5" aria-label="Movimientos de la carga">
                       {ops.map((o) => (
                         <li key={o.id} className={o.anulada_at ? "line-through text-gypi-dim" : ""}>
@@ -529,6 +536,11 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
           <div className="overflow-x-auto">
             <datalist id="fin-tipos">{tipos.map((t) => <option key={t.codigo} value={t.codigo}>{t.nombre || ""}</option>)}</datalist>
             <datalist id="fin-cuentas">{(datos.cuentas || []).filter((c) => c.activa !== false).map((c) => <option key={c.codigo} value={etiquetaCuenta(c.codigo)} />)}</datalist>
+            {/* K4 (28/11): los que parecen repetidos se tildan de a uno, a propósito */}
+            <SeleccionarTodos etiqueta="los movimientos para cargar" total={pendientes.slice(0, MAX_FILAS).filter((f) => !f.sospecha).length}
+              elegidos={pendientes.slice(0, MAX_FILAS).filter((f) => !f.sospecha && f.elegida).length}
+              onTodos={() => { const ids = new Set(pendientes.slice(0, MAX_FILAS).filter((f) => !f.sospecha).map((f) => f.i)); setFilas((fs) => fs.map((f) => (ids.has(f.i) ? { ...f, elegida: true } : f))); }}
+              onNinguno={() => { const ids = new Set(pendientes.slice(0, MAX_FILAS).map((f) => f.i)); setFilas((fs) => fs.map((f) => (ids.has(f.i) ? { ...f, elegida: false } : f))); }} />
             <table className="w-full text-[13px] border-collapse" aria-label="Movimientos para cargar">
               <thead>
                 <tr className="text-gypi-dim text-left">
