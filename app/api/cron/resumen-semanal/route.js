@@ -30,12 +30,17 @@ async function ejecutar(request) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
   const empresas = await empresasDestino();
-  let enviados = 0, vacios = 0, errores = 0;
+  let enviados = 0, vacios = 0, errores = 0, sinEmail = 0;
+  let primerError = "";
+  // F1b (auditoría 28/11): sin RESEND_API_KEY no hay cómo mandarlo; no es una
+  // falla del cron (antes quedaba "atrasado" en el chequeo de salud).
+  const hayEmail = Boolean(process.env.RESEND_API_KEY);
   // De a una: cada empresa son 5 consultas y no hay apuro
   for (const empresa of empresas) {
     try {
       const resumen = await resumenDeEmpresa(empresa);
       if (resumenVacio(resumen)) { vacios++; continue; }
+      if (!hayEmail || !empresa.admin_email) { sinEmail++; continue; }
       const envio = await sendResumenSemanal({
         to: empresa.admin_email,
         empresa: empresa.nombre_corto || empresa.nombre,
@@ -48,13 +53,15 @@ async function ejecutar(request) {
       enviados++;
     } catch (e) {
       errores++;
+      if (!primerError) primerError = String(e?.message || e).slice(0, 200);
       logger.error(`[resumen-semanal] empresa ${empresa.id}`, e);
     }
   }
   if (errores > 0 && enviados === 0 && empresas.length > 0) {
-    throw new Error(`resumen-semanal: fallaron las ${errores} empresas`);
+    throw new Error(`resumen-semanal: fallaron las ${errores} empresas (${primerError})`);
   }
-  return NextResponse.json({ ok: true, empresas: empresas.length, enviados, vacios, errores });
+  if (sinEmail > 0) logger.warn(`[resumen-semanal] ${sinEmail} empresas sin email configurado`);
+  return NextResponse.json({ ok: true, empresas: empresas.length, enviados, vacios, errores, sin_email: sinEmail });
 }
 
 export const GET = conMonitoreoCron("resumen-semanal", ejecutar);
