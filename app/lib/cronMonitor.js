@@ -92,3 +92,49 @@ export function cronsAtrasados(filas, ahora = Date.now()) {
     })
     .map(([nombre]) => nombre);
 }
+
+// Qué hace cada cron, en palabras simples (F1, auditoría 28/11: el panel de
+// superadmin dice cuál está atrasado y con qué error).
+export const CRONS_DESCRIPCION = {
+  "auto-fichaje": "Ficha solo a los empleados según su turno",
+  "limpiar-tokens": "Borra sesiones y códigos vencidos",
+  "trial-reminder": "Avisa a las empresas que se les termina la prueba",
+  "vencer-trials": "Vence las pruebas gratis que terminaron",
+  "push-ausencias": "Avisa al celular quién no fichó entrada al mediodía",
+  "health-check": "Revisa que Gypi esté funcionando",
+  "reengagement-onboarding": "Recuerda terminar la puesta en marcha",
+  "reconciliacion-mp": "Compara las suscripciones con Mercado Pago",
+  "purgar-empresas": "Borra las empresas dadas de baja hace más de 30 días",
+  "actualizar-precios": "Guarda el dólar del día y ajusta el precio de los planes",
+  "resumen-semanal": "Manda el resumen de los lunes",
+  "sync-ot": "Trae las OT y el stock de las planillas a la mañana",
+  "reporte-diario": "Manda el reporte del día a la noche",
+  "flota-alertas": "Avisa vencimientos de la flota",
+  "costos-ot": "Calcula el costo de las OT cerradas",
+};
+
+/**
+ * Estado de cada cron esperado, para mostrarlo (superadmin → Tareas
+ * automáticas). Los atrasados primero.
+ * @returns {{ nombre: string, descripcion: string, atrasado: boolean, nunca: boolean, ultima_ok: string|null, ultima_corrida: string|null, ultimo_error: string|null, horas_sin_ok: number|null }[]}
+ */
+export function estadoCrons(filas, ahora = Date.now()) {
+  const porNombre = new Map((filas || []).map((f) => [f.nombre, f]));
+  const atrasados = new Set(cronsAtrasados(filas, ahora));
+  return Object.keys(CRONS_ESPERADOS)
+    .map((nombre) => {
+      const f = porNombre.get(nombre) || {};
+      const t = f.ultima_ok ? Date.parse(f.ultima_ok) : NaN;
+      return {
+        nombre,
+        descripcion: CRONS_DESCRIPCION[nombre] || "",
+        atrasado: atrasados.has(nombre),
+        nunca: !Number.isFinite(t),
+        ultima_ok: f.ultima_ok || null,
+        ultima_corrida: f.ultima_corrida || null,
+        ultimo_error: f.ultimo_error || null,
+        horas_sin_ok: Number.isFinite(t) ? Math.floor((ahora - t) / HORA) : null,
+      };
+    })
+    .sort((a, b) => Number(b.atrasado) - Number(a.atrasado));
+}
