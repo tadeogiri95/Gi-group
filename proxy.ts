@@ -19,12 +19,16 @@ export function proxy(request: NextRequest) {
   const res = NextResponse.next();
 
   // ── Content-Security-Policy ──────────────────────────────────────────────
-  // 'unsafe-eval' requerido por Next.js (code splitting dinámico).
-  // 'unsafe-inline' requerido por React inline styles y los estilos hidratados.
+  // 'unsafe-inline' requerido por los scripts que Next.js mete en la página y
+  // por los estilos hidratados.
+  // S3 (auditoría 28/11): 'unsafe-eval' solo en desarrollo (lo usa la recarga
+  // en caliente de next dev). La app compilada no evalúa texto como código, así
+  // que en producción un script inyectado no puede usar eval() ni new Function().
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  const evalSoloEnDesarrollo = process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'";
   const csp = [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    `script-src 'self' 'unsafe-inline'${evalSoloEnDesarrollo}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     // data: para favicons/logos en base64, blob: para exports PDF/CSV
     "img-src 'self' data: blob: https:",
