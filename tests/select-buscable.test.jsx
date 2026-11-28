@@ -3,8 +3,8 @@ import "./helpers/domSetup.js";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { useState } from "react";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import SelectBuscable, { filtrarOpciones, opcionesDe } from "../app/components/ui/SelectBuscable.jsx";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import SelectBuscable, { filtrarOpciones, opcionesDe, campoSiguiente } from "../app/components/ui/SelectBuscable.jsx";
 
 afterEach(() => cleanup());
 
@@ -89,4 +89,60 @@ test("SelectBuscable — con listaAncha la lista se abre más ancha que el casil
   assert.doesNotMatch(lista.className, /right-0/);
   assert.match(lista.className, /min-w-full w-max max-w-\[min\(34rem,calc\(100vw-2rem\)\)\]/);
   assert.match(screen.getByRole("option", { name: /BANCO CREDICOOP/ }).className, /whitespace-normal/);
+});
+
+// K5 (auditoría 28/11): elegir con Enter pasa al casillero siguiente, como en una planilla
+function Formulario({ avanzar = true }) {
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  return (
+    <form>
+      <SelectBuscable aria-label="Cuenta" value={a} onChange={(e) => setA(e.target.value)} avanzar={avanzar}>
+        <option value="">Elegí…</option>
+        <option value="L">Gastos de logística</option>
+      </SelectBuscable>
+      <input aria-label="Desactivado" disabled />
+      <SelectBuscable aria-label="Caja" value={b} onChange={(e) => setB(e.target.value)}>
+        <option value="">Elegí…</option>
+        <option value="1">Caja chica</option>
+      </SelectBuscable>
+      <input aria-label="Importe" type="number" />
+      <button type="submit">Guardar</button>
+    </form>
+  );
+}
+
+test("K5 — Enter elige y el cursor pasa al casillero siguiente (salta los apagados, nunca al botón)", async () => {
+  render(<Formulario />);
+  const cuenta = screen.getByRole("combobox", { name: "Cuenta" });
+  cuenta.focus();
+  fireEvent.change(cuenta, { target: { value: "logis" } });
+  fireEvent.keyDown(cuenta, { key: "Enter" });
+  assert.equal(cuenta.value, "Gastos de logística");
+  const enfocado = () => document.activeElement?.getAttribute("aria-label");
+  await waitFor(() => assert.equal(enfocado(), "Caja"));
+  const caja = document.activeElement;
+  fireEvent.change(caja, { target: { value: "chica" } });
+  fireEvent.keyDown(caja, { key: "Enter" });
+  await waitFor(() => assert.equal(enfocado(), "Importe"));
+  assert.equal(campoSiguiente(screen.getByLabelText("Importe")) === null, true, "el último no salta al botón Guardar");
+});
+
+test("K5 — con el mouse o con avanzar={false} el cursor se queda", async () => {
+  render(<Formulario avanzar={false} />);
+  const cuenta = screen.getByRole("combobox", { name: "Cuenta" });
+  cuenta.focus();
+  fireEvent.change(cuenta, { target: { value: "logis" } });
+  fireEvent.keyDown(cuenta, { key: "Enter" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(document.activeElement === cuenta, true);
+  cleanup();
+  render(<Formulario />);
+  const c2 = screen.getByRole("combobox", { name: "Cuenta" });
+  c2.focus();
+  fireEvent.change(c2, { target: { value: "logis" } });
+  fireEvent.mouseDown(screen.getByRole("option", { name: "Gastos de logística" }));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(document.activeElement === c2, true);
+  assert.equal(c2.value, "Gastos de logística");
 });

@@ -7,6 +7,9 @@
 // (sin importar mayúsculas ni tildes, cada palabra en cualquier orden). Con
 // las flechas se recorre, Enter elige y Escape cierra. onChange recibe
 // { target: { value } }, como el de un <select>, así no cambia nada más.
+// K5 (28/11): al elegir con Enter el cursor pasa solo al casillero siguiente
+// (como en una planilla); con el mouse se queda donde está. avanzar={false}
+// lo apaga.
 // Un <option data-detalle="…"> muestra debajo una explicación corta, que
 // también se busca (13/11: "nafta" encuentra Combustibles).
 import { Children, Fragment, isValidElement, useId, useMemo, useRef, useState } from 'react';
@@ -53,6 +56,32 @@ export function filtrarOpciones(opciones, texto) {
   });
 }
 
+/** Casilleros donde se escribe o se elige (no botones: Enter ahí no guarda nada por error). */
+const CAMPOS = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([disabled]), select:not([disabled]), textarea:not([disabled])';
+
+/**
+ * El casillero que sigue a `el`, dentro del mismo formulario o ventana
+ * (o de la página si no hay ninguno). null si es el último.
+ */
+export function campoSiguiente(el) {
+  if (!el || typeof document === 'undefined') return null;
+  const caja = el.closest?.('form, [role="dialog"], dialog') || document;
+  const todos = Array.from(caja.querySelectorAll(CAMPOS)).filter((c) => c.tabIndex >= 0 && !c.closest('[hidden], [aria-hidden="true"]') && !c.readOnly);
+  const i = todos.indexOf(el);
+  return i >= 0 ? todos[i + 1] || null : null;
+}
+
+/** Pasa el cursor al casillero siguiente cuando ya se dibujó lo que cambió. */
+export function pasarAlSiguiente(el) {
+  if (!el) return;
+  setTimeout(() => {
+    const prox = campoSiguiente(el);
+    if (!prox) return;
+    prox.focus();
+    try { if (prox.tagName === 'INPUT' && prox.type !== 'checkbox' && prox.type !== 'radio') prox.select?.(); } catch { /* nada */ }
+  }, 0);
+}
+
 /** El renglón "➕ Nuevo…" del final (prop nuevo). */
 const NUEVO = '__nuevo__';
 
@@ -67,7 +96,7 @@ const NUEVO = '__nuevo__';
  */
 export default function SelectBuscable({
   value, onChange, children, className = 'g-input w-full', disabled = false, id, placeholder,
-  'aria-label': ariaLabel, nuevo, listaAncha = false, ...rest
+  'aria-label': ariaLabel, nuevo, listaAncha = false, avanzar = true, ...rest
 }) {
   // El ancho (w-*, min-w-*, max-w-*, flex-1…) va a la caja de afuera; el
   // casillero de adentro siempre ocupa todo
@@ -86,6 +115,7 @@ export default function SelectBuscable({
   const [texto, setTexto] = useState('');
   const [activa, setActiva] = useState(0);
   const lista = useRef(null);
+  const campo = useRef(null);
 
   const encontradas = useMemo(() => filtrarOpciones(opciones, texto), [opciones, texto]);
   const escrito = texto.trim();
@@ -120,7 +150,14 @@ export default function SelectBuscable({
   const teclas = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); mover(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); mover(-1); }
-    else if (e.key === 'Enter') { if (abierta) { e.preventDefault(); elegir(visibles[activa]); } }
+    else if (e.key === 'Enter') {
+      if (!abierta) return;
+      e.preventDefault();
+      const o = visibles[activa];
+      elegir(o);
+      // K5: elegido con Enter, el cursor sigue al próximo casillero ("➕ Nuevo" abre su ventana)
+      if (avanzar && o && !o.disabled && o.value !== NUEVO) pasarAlSiguiente(campo.current);
+    }
     else if (e.key === 'Escape') { if (abierta) { e.preventDefault(); e.stopPropagation(); setAbierta(false); setTexto(''); } }
   };
 
@@ -141,6 +178,7 @@ export default function SelectBuscable({
     <div className={contenedor}>
       <input
         {...rest}
+        ref={campo}
         id={idInput}
         type="text"
         role="combobox"
