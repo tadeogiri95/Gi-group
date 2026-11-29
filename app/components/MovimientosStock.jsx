@@ -357,45 +357,51 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
           {esVarios(form.tipo) && (
             <>
               {form.renglones.length > 0 && (
-                <ul aria-label="Artículos a cargar" className="list-none p-0 m-0 mb-2 flex flex-col gap-2">
+                <>
+                {/* P1 (28/11): en la PC la tanda es una planilla: un renglón por
+                    artículo con los títulos arriba, y Tab recorre cantidad,
+                    precio, proveedor y comprobante antes de pasar al siguiente.
+                    En el celular cada renglón sigue siendo una tarjeta. */}
+                <div aria-hidden="true" className={`tanda-encabezado tanda-cols-${form.tipo === "ingreso" ? "ingreso" : "consumo"} solo-pc`}>
+                  <span>Artículo</span><span>Cantidad</span>
+                  {form.tipo === "ingreso" ? <><span>Precio unit. (sin IVA)</span><span>Proveedor</span><span>Comprobante</span></> : <span>OT</span>}
+                  <span />
+                </div>
+                <ul aria-label="Artículos a cargar" className="list-none p-0 m-0 mb-2 flex flex-col gap-2 tanda-lista">
                   {form.renglones.map((r, i) => {
                     const nombre = r.articulo.nombre || r.articulo.sku;
                     const provMal = form.tipo === "ingreso" && String(r.proveedor || "").trim() && proveedores.length > 0 && !proveedorDeLista({ nombre: r.proveedor.trim() }, proveedores);
                     return (
-                      <li key={r.id || `${r.articulo.sku}-${i}`} className="p-2 rounded-lg border border-gypi-border bg-gypi-bg">
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 min-w-0 text-[14px] font-semibold truncate"><span className="text-gypi-dim font-normal">{i + 1}.</span> {nombre} <span className="text-gypi-dim font-normal">· {r.articulo.sku}</span></div>
-                          <button onClick={() => sacarRenglon(i)} aria-label={`Sacar ${nombre}`} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold text-gypi-red cursor-pointer">Sacar</button>
-                        </div>
-                        <div className="flex gap-2">
-                          <label className="flex-1 min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">Cantidad{r.articulo.unidad ? ` (${r.articulo.unidad})` : ""}
-                            <input aria-label={`Cantidad de ${nombre}`} data-cantidad-renglon={i} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={cambiarRenglon(i, "cantidad")} onKeyDown={enterVaA("#mov-articulo")} placeholder="Ej: 10" />
-                          </label>
-                          {form.tipo === "ingreso" ? (
-                            <label className="flex-1 min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">Precio unitario (sin IVA)
+                      <li key={r.id || `${r.articulo.sku}-${i}`} className={`tanda-fila tanda-cols-${form.tipo === "ingreso" ? "ingreso" : "consumo"} relative grid grid-cols-2 gap-x-2 gap-y-1 p-2 rounded-lg border border-gypi-border bg-gypi-bg`}>
+                        <div className="tanda-nombre col-span-2 min-w-0 pr-16 min-h-[44px] flex items-center text-[14px] font-semibold"><span className="truncate"><span className="text-gypi-dim font-normal">{i + 1}.</span> {nombre} <span className="text-gypi-dim font-normal">· {r.articulo.sku}</span></span></div>
+                        <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Cantidad{r.articulo.unidad ? ` (${r.articulo.unidad})` : ""}</span>
+                          <input aria-label={`Cantidad de ${nombre}`} data-cantidad-renglon={i} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={cambiarRenglon(i, "cantidad")} onKeyDown={enterVaA("#mov-articulo")} placeholder={r.articulo.unidad ? `Ej: 10 ${r.articulo.unidad}` : "Ej: 10"} />
+                        </label>
+                        {form.tipo === "ingreso" ? (
+                          <>
+                            <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Precio unitario (sin IVA)</span>
                               <input aria-label={`Precio de ${nombre}`} className="g-input w-full" inputMode="decimal" value={r.precio} onChange={cambiarRenglon(i, "precio")} placeholder="Opcional" />
                             </label>
-                          ) : (
-                            <label className="flex-1 min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">OT (opcional)
-                              <input aria-label={`OT de ${nombre}`} className="g-input w-full" list="mov-ots" value={r.ot} onChange={cambiarRenglon(i, "ot")} placeholder="Sin OT" maxLength={40} />
-                            </label>
-                          )}
-                        </div>
-                        {form.tipo === "ingreso" && (
-                          <div className="flex gap-2 mt-1">
-                            <label className="flex-1 min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">Proveedor
+                            <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Proveedor</span>
                               <input aria-label={`Proveedor de ${nombre}`} className="g-input w-full" list="mov-proveedores" value={r.proveedor} onChange={cambiarRenglon(i, "proveedor")} maxLength={120} />
                             </label>
-                            <label className="flex-1 min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">Comprobante
+                            <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Comprobante</span>
                               <input aria-label={`Comprobante de ${nombre}`} className="g-input w-full" value={r.comprobante} onChange={cambiarRenglon(i, "comprobante")} maxLength={60} />
                             </label>
-                          </div>
+                          </>
+                        ) : (
+                          <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">OT (opcional)</span>
+                            <input aria-label={`OT de ${nombre}`} className="g-input w-full" list="mov-ots" value={r.ot} onChange={cambiarRenglon(i, "ot")} placeholder="Sin OT" maxLength={40} />
+                          </label>
                         )}
-                        {provMal && <div className="text-[12px] text-gypi-amber-ink mt-1">Ese proveedor no está en la lista: elegilo de la lista o dalo de alta arriba.</div>}
+                        {/* Al final: Tab recorre primero los campos del renglón */}
+                        <button onClick={() => sacarRenglon(i)} aria-label={`Sacar ${nombre}`} className="tanda-sacar absolute top-2 right-2 min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold text-gypi-red cursor-pointer">Sacar</button>
+                        {provMal && <div className="tanda-aviso col-span-2 text-[12px] text-gypi-amber-ink">Ese proveedor no está en la lista: elegilo de la lista o dalo de alta arriba.</div>}
                       </li>
                     );
                   })}
                 </ul>
+                </>
               )}
               <datalist id="mov-ots">{[...porOt.values()].slice(0, 300).map((o) => <option key={o.ot} value={String(o.ot)}>{textoOt(o)}</option>)}</datalist>
             </>

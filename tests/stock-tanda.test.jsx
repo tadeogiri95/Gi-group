@@ -213,3 +213,44 @@ test("pantalla — lo cargado queda guardado si se cierra y se recupera al volve
   assert.ok(screen.getByText(/Recuperé los 1 renglones/));
   assert.ok(screen.getByLabelText(`Cantidad de ${CANTO.nombre}`));
 });
+
+// ─── P1 (auditoría 28/11): en la PC, la tanda como planilla ───
+
+test("P1 — tanda de ingresos: un renglón por artículo y Tab pasa por cantidad, precio, proveedor y comprobante antes del siguiente", () => {
+  mockPantalla();
+  render(<MovimientosStock usuario={OFICINA} articulos={ARTS} />);
+  fireEvent.click(screen.getByText("📥 Cargar ingreso"));
+  for (const [texto, nombre] of [["placa", PLACA.nombre], ["canto", CANTO.nombre]]) {
+    fireEvent.change(document.getElementById("mov-articulo"), { target: { value: texto } });
+    fireEvent.click(screen.getByText(nombre, { selector: "b" }));
+  }
+  const filas = [...document.querySelectorAll("li.tanda-fila")];
+  assert.equal(filas.length, 2);
+  assert.ok(filas.every((f) => f.classList.contains("tanda-cols-ingreso")));
+  // Orden de Tab dentro de la tanda: los campos del renglón y recién después Sacar
+  const orden = [...document.querySelector('ul[aria-label="Artículos a cargar"]').querySelectorAll("input, button")].map((el) => el.getAttribute("aria-label"));
+  assert.deepEqual(orden, [
+    `Cantidad de ${PLACA.nombre}`, `Precio de ${PLACA.nombre}`, `Proveedor de ${PLACA.nombre}`, `Comprobante de ${PLACA.nombre}`, `Sacar ${PLACA.nombre}`,
+    `Cantidad de ${CANTO.nombre}`, `Precio de ${CANTO.nombre}`, `Proveedor de ${CANTO.nombre}`, `Comprobante de ${CANTO.nombre}`, `Sacar ${CANTO.nombre}`,
+  ]);
+  // Los títulos van una vez arriba (solo en la PC); cada campo guarda su etiqueta para el celular
+  const titulos = [...document.querySelector(".tanda-encabezado").children].map((c) => c.textContent);
+  assert.deepEqual(titulos, ["Artículo", "Cantidad", "Precio unit. (sin IVA)", "Proveedor", "Comprobante", ""]);
+  assert.ok(document.querySelector(".tanda-encabezado").classList.contains("solo-pc"));
+  assert.equal(filas[0].querySelectorAll(".tanda-etiqueta").length, 4);
+});
+
+test("P1 — tanda de consumos: columnas Artículo, Cantidad y OT; la planilla de la PC está en el CSS", async () => {
+  mockPantalla();
+  render(<MovimientosStock usuario={OFICINA} articulos={ARTS} />);
+  fireEvent.click(screen.getByText("📤 Cargar consumo"));
+  fireEvent.change(document.getElementById("mov-articulo"), { target: { value: "tornillo" } });
+  fireEvent.click(screen.getByText(TORNILLO.nombre, { selector: "b" }));
+  assert.ok(document.querySelector("li.tanda-fila").classList.contains("tanda-cols-consumo"));
+  assert.deepEqual([...document.querySelector(".tanda-encabezado").children].map((c) => c.textContent), ["Artículo", "Cantidad", "OT", ""]);
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.app-shell--pc \.tanda-cols-ingreso \{ grid-template-columns:/);
+  assert.match(css, /\.app-shell--pc \.tanda-encabezado \{\s*display: grid;/);
+  assert.match(css, /\.app-shell--pc \.tanda-sacar \{ position: static;/);
+});
