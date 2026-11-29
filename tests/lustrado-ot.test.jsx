@@ -154,3 +154,49 @@ test("Detalle OT — sin permiso solo se ve en qué está", () => {
   assert.match(screen.getByRole("region", { name: "Lustrado tercerizado" }).textContent, /En el lustrador/);
   assert.ok(!screen.queryByRole("button"));
 });
+
+// ─── Parte 2: Gantt ───
+import { tramoLustrado, esperarLustrado } from "../app/lib/lustradoOt.js";
+
+test("Gantt — tramo del lustrado: estimado, afuera, atrasado y vuelto", () => {
+  const fila = { procesos: [{ etapa: "mecanizado", hasta: "2026-12-02" }, { etapa: "armado", hasta: "2026-12-04" }] };
+  assert.deepEqual(tramoLustrado({ momento: "antes_armado", dias_previstos: 5 }, fila, "2026-11-30"),
+    { desde: "2026-12-02", hasta: "2026-12-07", estado: "por_enviar", estimado: true, atrasado: false });
+  assert.equal(tramoLustrado({ momento: "despues_armado", dias_previstos: 5 }, fila, "2026-11-30").desde, "2026-12-04");
+  assert.equal(tramoLustrado({ momento: "despues_armado" }, null, "2026-11-30").desde, "2026-11-30", "sin plan, desde hoy");
+  assert.deepEqual(tramoLustrado(AFUERA, fila, "2026-11-26", el("2026-11-26T12:00:00Z")),
+    { desde: "2026-11-23", hasta: "2026-11-30", estado: "en_lustrador", estimado: false, atrasado: false });
+  const tarde = tramoLustrado(AFUERA, fila, "2026-12-03", el("2026-12-03T12:00:00Z"));
+  assert.equal(tarde.atrasado, true);
+  assert.equal(tarde.hasta, "2026-12-03", "atrasado: hasta hoy");
+  assert.equal(tramoLustrado({ ...AFUERA, vuelto_at: "2026-11-27T12:00:00Z" }, fila, "2026-12-03").hasta, "2026-11-27");
+  assert.equal(tramoLustrado({ ...AFUERA, enviado_at: null, anulado_at: "2026-11-21T12:00:00Z" }, fila, "2026-12-03"), null);
+});
+
+test("Instalación — espera que vuelva el lustrado", () => {
+  const fin = new Map([["7100", { fin: "2026-11-27" }], ["7200", { fin: "2026-12-20" }]]);
+  const producidas = new Set(["7300"]);
+  const porOt = lustradoPorOt([
+    AFUERA,
+    { id: 5, ot: "7200", momento: "despues_armado", dias_previstos: 3, created_at: "2026-11-20T12:00:00Z" },
+    { id: 6, ot: "7300", momento: "despues_armado", dias_previstos: 4, created_at: "2026-11-20T12:00:00Z" },
+    { id: 7, ot: "7400", momento: "despues_armado", dias_previstos: 4, created_at: "2026-11-20T12:00:00Z" },
+  ]);
+  const filas = new Map([["7200", { procesos: [{ etapa: "armado", hasta: "2026-12-20" }] }]]);
+  const esperan = esperarLustrado(fin, producidas, porOt, filas, "2026-11-26", el("2026-11-26T12:00:00Z"));
+  assert.equal(fin.get("7100").fin, "2026-11-30", "vuelve el 30/11");
+  assert.equal(fin.get("7200").fin, "2026-12-23", "sale cuando termina Armado y tarda 3 días");
+  assert.equal(fin.get("7300").fin, "2026-11-30", "ya producida: espera desde hoy 4 días");
+  assert.equal(producidas.has("7300"), false);
+  assert.equal(fin.has("7400"), false, "sin producción en el plan no se toca");
+  assert.deepEqual([...esperan].sort(), ["7100", "7200", "7300"]);
+});
+
+test("Gantt — renglón y aviso del lustrador", () => {
+  const src = readFileSync(new URL("../app/components/GanttOt.jsx", import.meta.url), "utf8");
+  assert.match(src, /aria-label="OT en el lustrador"/);
+  assert.match(src, /data-lustrado=\{t\.estado\}/);
+  assert.match(src, /lustrados=\{props\.lustrados\}/, "el Gantt de instalación también");
+  const inst = readFileSync(new URL("../app/components/GanttInstalacion.jsx", import.meta.url), "utf8");
+  assert.match(inst, /esperarLustrado\(finProduccion, producidas/);
+});

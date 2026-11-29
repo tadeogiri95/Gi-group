@@ -43,6 +43,7 @@
 // "🔄 Refrescar" (Tadeo, 30/10) vuelve a leer las OT, el avance, el plan y los
 // ajustes sin salir de la pantalla completa.
 import { pausasAbiertas, textoPausa } from "../lib/pausaOt";
+import { lustradoPorOt, estadoLustrado, lustradoAtrasado, textoLustrado, tramoLustrado, fechaCortaLustrado, diasEnLustrador, DIAS_PREVISTOS_LUSTRADO } from "../lib/lustradoOt";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chip } from "./ui";
 import { useEscape } from "../hooks/useEscape";
@@ -110,9 +111,10 @@ const alertasTexto = (q) => [q.tarde ? `termina ${dias(q.diasTarde)} después de
  * @param {object[]} [props.empleados]  personal operativo con su grilla de horarios (junto con planes)
  */
 const SIN_PAUSAS = [];
+const SIN_LUSTRADOS = [];
 const SIN_LISTA = []; // por defecto fijos: el Gantt de instalación se vuelve a dibujar cuando cambia el plan vivo
 
-function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones = SIN_LISTA, avanceHoras = null, modo = MODO_POR_DEFECTO, planes: planesProp, cfgValor: cfgProp, empleados: empleadosProp = SIN_EMPLEADOS, onVerDetalle, empresaId = null, puedeReordenar = false, puedeAjustar = false, usuarioNombre = null, onRefrescar = null, pausas = SIN_PAUSAS, onPlanVivo = null, planDT = null }) {
+function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones = SIN_LISTA, avanceHoras = null, modo = MODO_POR_DEFECTO, planes: planesProp, cfgValor: cfgProp, empleados: empleadosProp = SIN_EMPLEADOS, onVerDetalle, empresaId = null, puedeReordenar = false, puedeAjustar = false, usuarioNombre = null, onRefrescar = null, pausas = SIN_PAUSAS, lustrados = SIN_LUSTRADOS, onPlanVivo = null, planDT = null }) {
   const hoy = hoyArg();
   // Cada "🔄 Refrescar" suma una vuelta y se vuelve a leer todo
   const [vuelta, setVuelta] = useState(0);
@@ -187,6 +189,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   // En pausa (151): salen del plan vivo y las otras toman su lugar
   const pausaPorOt = useMemo(() => pausasAbiertas(pausas), [pausas]);
   const pausadas = useMemo(() => new Set(pausaPorOt.keys()), [pausaPorOt]);
+  const lustradoDeOt = useMemo(() => lustradoPorOt(lustrados), [lustrados]);
   const enPausa = useMemo(() => [...pausaPorOt].filter(([ot]) => abiertasPorOt.has(ot)).map(([ot, p]) => ({ ot, pausa: p, proyecto: abiertasPorOt.get(ot) })), [pausaPorOt, abiertasPorOt]);
   const previa = useMemo(() => {
     if (!cambio || !modulos) return null;
@@ -389,8 +392,12 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   const enPlan = new Set((renglones || []).map((r) => r.ot));
   const esperanTecnica = (renglones || []).filter((r) => r.esperaTecnica);
   const tecnicaAbierta = espera ? [...espera].filter(([ot, e]) => enPlan.has(ot) && (e.excel || e.sinPlan)).map(([ot, e]) => ({ ot, ...e, proyecto: abiertasPorOt.get(ot) })) : [];
-  const hayAvisos = porTerminar.length > 0 || enPausa.length > 0 || tardes.length > 0 || corridas.length > 0 || sinMotivo.length > 0 || esperanTecnica.length > 0 || tecnicaAbierta.length > 0;
-  const cantAvisos = porTerminar.length + enPausa.length + tardes.length + corridas.length + sinMotivo.length + esperanTecnica.length + tecnicaAbierta.length;
+  // 🎨 Lustrado tercerizado (221): las que están en el lustrador (las atrasadas primero)
+  const enLustrador = [...lustradoDeOt].filter(([ot, l]) => abiertasPorOt.has(ot) && estadoLustrado(l) === "en_lustrador")
+    .map(([ot, l]) => ({ ot, l, atrasado: lustradoAtrasado(l), proyecto: abiertasPorOt.get(ot) }))
+    .sort((a, b) => b.atrasado - a.atrasado || diasEnLustrador(b.l) - diasEnLustrador(a.l));
+  const hayAvisos = enLustrador.length > 0 || porTerminar.length > 0 || enPausa.length > 0 || tardes.length > 0 || corridas.length > 0 || sinMotivo.length > 0 || esperanTecnica.length > 0 || tecnicaAbierta.length > 0;
+  const cantAvisos = enLustrador.length + porTerminar.length + enPausa.length + tardes.length + corridas.length + sinMotivo.length + esperanTecnica.length + tecnicaAbierta.length;
   // En pantalla completa en el celular, botones, colores y avisos ocupaban media pantalla (Tadeo, 05/11):
   // quedan plegados detrás de "☰ Opciones" y "🔔" para que el Gantt use toda la pantalla.
   const [verOpciones, setVerOpciones] = useState(false);
@@ -509,6 +516,29 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
         <text x={Math.max(x0, x1) + 6} y={18 + dy} className={`text-[13px] font-bold ${q.tarde ? "fill-gypi-red" : "fill-gypi-text"}`}>
           {q.completo ? "✓" : fmtH(q.horas)}{q.personas && !q.completo ? ` · 👷 ${q.personas}` : ""}{q.manual && !q.completo ? " ⏱" : ""}{q.retrabajo > 0 ? ` 🔁 ${fmtH(q.retrabajo)}` : ""}{q.tarde ? " ⚠" : q.corrido ? " ↪" : ""}
         </text>
+      </>
+    );
+  };
+  // 🎨 Lustrado (221): el tiempo afuera, sin horas de planta. Estimado = solo contorno punteado
+  const tramoDe = (r) => {
+    const l = lustradoDeOt.get(String(r.ot));
+    return l ? tramoLustrado(l, r, hoy) : null;
+  };
+  const barraLustrado = (r) => {
+    const t = tramoDe(r);
+    if (!t || t.hasta < desde) return null;
+    const x0 = t.desde < desde ? 0 : x(t.desde);
+    const x1 = Math.max(x0 + 3, Math.min(finVentana, x(t.hasta) + px));
+    const l = lustradoDeOt.get(String(r.ot));
+    const previstos = Number(l?.dias_previstos) || DIAS_PREVISTOS_LUSTRADO;
+    const texto = t.estado === "volvio" ? "✓ volvió" : t.estado === "en_lustrador" ? (t.atrasado ? `⚠ día ${Math.floor(diasEnLustrador(l)) + 1}, eran ${previstos}` : `vuelve ~${fechaCortaLustrado(t.hasta)}`) : `sale ~${fechaCortaLustrado(t.desde)} · ${previstos} d`;
+    return (
+      <>
+        <rect data-lustrado={t.estado} data-estimado={t.estimado ? "si" : undefined} x={x0} y={BARRA.y} width={x1 - x0} height={BARRA.alto} rx={3}
+          className={t.estimado ? "stroke-pink-500" : t.atrasado ? "fill-pink-500 stroke-gypi-red" : "fill-pink-500"}
+          fill={t.estimado ? "transparent" : undefined} fillOpacity={t.estado === "volvio" ? 0.4 : undefined}
+          strokeWidth={t.estimado || t.atrasado ? 3 : 0} strokeDasharray={t.estimado ? "6 3" : undefined} />
+        <text x={x1 + 6} y={18} className={`text-[13px] font-bold ${t.atrasado ? "fill-gypi-red" : "fill-gypi-text"}`}>{texto}</text>
       </>
     );
   };
@@ -671,6 +701,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
             <span>🔔 Avisos:</span>
             {porTerminar.length > 0 && <span className="text-gypi-amber-ink">⏰ {porTerminar.length} por terminar</span>}
             {enPausa.length > 0 && <span>⏸ {enPausa.length} en pausa</span>}
+            {enLustrador.length > 0 && <span className={enLustrador.some((x) => x.atrasado) ? "text-gypi-red" : ""}>🎨 {enLustrador.length} en el lustrador</span>}
             {tardes.length > 0 && <span className="text-gypi-red">⚠ {tardes.length} después de su fecha límite</span>}
             {corridas.length > 0 && <span className="text-gypi-amber-ink">↪ {corridas.length} {corridas.length === 1 ? "corrida" : "corridas"} del plan</span>}
             {sinMotivo.length > 0 && <span>📝 {sinMotivo.length} sin motivo</span>}
@@ -713,6 +744,22 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
                     <li key={`a-${x.ot}`}>
                       <button type="button" onClick={() => verDetalle(x.proyecto)} className="w-full text-left bg-transparent border-0 p-0 min-h-11 cursor-pointer text-[15px] text-gypi-amber-ink font-bold">
                         <NombreOt proyecto={x.proyecto || { ot: x.ot }} /> · ⚠ {x.excel ? "Técnica sin terminar (EXCEL hecho)" : "Técnica sin planificar (faltan horas o arquitectas)"}{x.finTecnica ? `: termina el ${fechaCorta(x.finTecnica)}` : ""}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              )}
+              {enLustrador.length > 0 && (
+              <section aria-label="OT en el lustrador" className="rounded-xl border border-gypi-border bg-gypi-bg p-3">
+                <div className="text-[15px] font-bold mb-1">🎨 En el lustrador · {enLustrador.length}</div>
+                <div className="text-[13px] text-gypi-dim mb-1">No se pueden entregar ni instalar hasta que vuelvan. Si el lustrado es antes del armado, se arma lo demás.</div>
+                <ul className="list-none m-0 p-0 flex flex-col gap-1">
+                  {enLustrador.map((x) => (
+                    <li key={x.ot}>
+                      <button type="button" onClick={() => verDetalle(x.proyecto)}
+                        className={`w-full text-left bg-transparent border-0 p-0 min-h-11 cursor-pointer text-[15px] ${x.atrasado ? "text-gypi-red font-bold" : "text-gypi-text"}`}>
+                        <NombreOt proyecto={x.proyecto || { ot: x.ot }} /> · {textoLustrado(x.l).replace(/^🎨 /, "")}
                       </button>
                     </li>
                   ))}
@@ -898,6 +945,11 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
                           <div key={e.id} className="h-[26px] px-2 flex items-center gap-1.5 text-[13px] text-gypi-text">{nombre}</div>
                         );
                       })}
+                      {tramoDe(r) && (
+                        <div className="h-[26px] px-2 flex items-center gap-1.5 text-[13px] text-gypi-text" data-lustrado-etiqueta>
+                          <span aria-hidden="true" className="inline-block w-3 h-3 rounded-sm shrink-0 bg-pink-500" />Lustrado
+                        </div>
+                      )}
                     </div>
                     <div>
                       {procesos.map((e) => {
@@ -909,6 +961,12 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
                           </svg>
                         );
                       })}
+                      {tramoDe(r) && (
+                        <svg width={ancho} height={FILA} aria-hidden="true" className="block">
+                          {fondo}
+                          {barraLustrado(r)}
+                        </svg>
+                      )}
                     </div>
                   </div>
                 );
@@ -958,7 +1016,7 @@ export default function GanttOt(props) {
       )}
       {tipo === "instalacion" && (
         <GanttInstalacion vivo={vivo} proyectos={props.proyectos} etapas={props.etapas} divisiones={props.divisiones}
-          avanceHoras={props.avanceHoras} pausas={props.pausas} empresaId={props.empresaId} onVerDetalle={props.onVerDetalle} puedeConfirmar={!!props.puedeAjustar} usuarioNombre={props.usuarioNombre} />
+          avanceHoras={props.avanceHoras} pausas={props.pausas} lustrados={props.lustrados} empresaId={props.empresaId} onVerDetalle={props.onVerDetalle} puedeConfirmar={!!props.puedeAjustar} usuarioNombre={props.usuarioNombre} />
       )}
     </>
   );
