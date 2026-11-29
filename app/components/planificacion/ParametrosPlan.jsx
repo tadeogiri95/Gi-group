@@ -5,7 +5,7 @@ import { sb, sbGetAll } from "../../lib/supabase";
 import { operariosDePlanta, personalPlanta, PUESTOS_PLANTA } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta } from "../../lib/ganttPlan";
 import {
-  CLAVE_PLANIFICACION, ETAPAS_PLAN, PARAMETROS, GRUPOS_PARAMETROS, leerNumero, errorParametro,
+  CALCULO_PROCESO, CLAVE_PLANIFICACION, ETAPAS_PLAN, PARAMETROS, GRUPOS_PARAMETROS, leerNumero, errorParametro,
   normalizarParametros, normalizarFeriados, divisionPlan, etapasPlanDe, MODOS_MECANIZADO,
   RELACIONES_TIPO,
 } from "../../lib/planificacion";
@@ -53,6 +53,8 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
   const [divisionId, setDivisionId] = useState(cfg.division_id || divisionPlan(divisiones, null)?.id || "");
   const division = divisionPlan(divisiones, divisionId);
   const [elegidas, setElegidas] = useState(() => etapasPlanDe(etapas, division, cfg.etapas));
+  // O2 (28/11): los procesos que la empresa no hace (no suman horas ni ocupan máquinas)
+  const [sinProceso, setSinProceso] = useState(() => new Set(cfg.sin_proceso || []));
   const [modoMec, setModoMec] = useState(cfg.modo_mecanizado || "tipo");
   const [textosTipo, setTextosTipo] = useState(() => Object.fromEntries(TIPOS_TABLA.map((t) => [t.id,
     Object.fromEntries(RELACIONES_TIPO.map((r) => [r.id, conComa(cfg.por_tipo?.[t.id]?.[r.id])]))])));
@@ -88,7 +90,8 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
       ? "Escribí solo el número" : errorInstalacion("gab_por_dia", valoresInst.gab_por_dia[t.id])])),
   };
   const { valores: valoresDt, errores: erroresDt } = leerDisenoTecnica(textosDt);
-  const hayError = Object.values(errores).some(Boolean) || Object.values(erroresTipo).some(Boolean) || Object.values(erroresInst).some(Boolean)
+  const todosApagados = ETAPAS_PLAN.every((ep) => sinProceso.has(ep.id));
+  const hayError = todosApagados || Object.values(errores).some(Boolean) || Object.values(erroresTipo).some(Boolean) || Object.values(erroresInst).some(Boolean)
     || Object.values(erroresDt).some(Boolean);
   const productivas = (etapas || []).filter((e) => e.codigo > 0);
 
@@ -96,7 +99,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
     if (hayError) return;
     setGuardando(true);
     setEstado(null);
-    const valor = { ...valores, modo_mecanizado: modoMec, por_tipo: valoresTipo, division_id: division?.id || null, etapas: elegidas, feriados: normalizarFeriados(feriados), instalacion: valoresInst, diseno_tecnica: valoresDt };
+    const valor = { ...valores, modo_mecanizado: modoMec, por_tipo: valoresTipo, division_id: division?.id || null, etapas: elegidas, sin_proceso: ETAPAS_PLAN.map((ep) => ep.id).filter((id) => sinProceso.has(id)), feriados: normalizarFeriados(feriados), instalacion: valoresInst, diseno_tecnica: valoresDt };
     try {
       const rows = await sb.get(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}&select=clave&limit=1`);
       if (rows?.length) await sb.patch(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}`, { valor });
@@ -123,16 +126,30 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
           <option value="">Elegí la división</option>
           {(divisiones || []).filter((d) => d.id).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
         </select>
-        {ETAPAS_PLAN.map((ep) => (
-          <div key={ep.id} className="mb-2">
-            <label htmlFor={`plan-etapa-${ep.id}`} className="text-xs text-gypi-dim block mb-1">{ep.nombre} es la etapa…</label>
-            <select id={`plan-etapa-${ep.id}`} className="g-input w-full" value={elegidas[ep.id] ?? ""}
-              onChange={(e) => setElegidas({ ...elegidas, [ep.id]: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">Ninguna</option>
-              {productivas.map((e) => <option key={e.codigo} value={e.codigo}>{e.icon ? `${e.icon} ` : ""}{e.nombre}</option>)}
-            </select>
-          </div>
-        ))}
+        <div className="text-xs text-gypi-dim mb-2">Gypi calcula las horas con cuatro procesos: {ETAPAS_PLAN.map((ep) => CALCULO_PROCESO[ep.id]).join(", ")}. Elegí cuál de tus etapas hace cada uno (se ve con su nombre en el plan y el Gantt), o marcá los que tu planta no hace.</div>
+        {ETAPAS_PLAN.map((ep) => {
+          const no = sinProceso.has(ep.id);
+          const cambiar = (v) => {
+            const s = new Set(sinProceso);
+            if (v === "no") s.add(ep.id); else s.delete(ep.id);
+            setSinProceso(s);
+            setElegidas({ ...elegidas, [ep.id]: v && v !== "no" ? Number(v) : null });
+          };
+          return (
+            <div key={ep.id} className="mb-2">
+              <div className="flex items-baseline gap-1.5 mb-1">
+                <label htmlFor={`plan-etapa-${ep.id}`} className="text-xs text-gypi-dim">{ep.nombre} es la etapa…</label>
+                <span className="text-xs text-gypi-dim">(se calcula {CALCULO_PROCESO[ep.id]})</span>
+              </div>
+              <select id={`plan-etapa-${ep.id}`} className="g-input w-full" value={no ? "no" : (elegidas[ep.id] ?? "")} onChange={(e) => cambiar(e.target.value)}>
+                <option value="">Ninguna</option>
+                <option value="no">🚫 Mi planta no hace este proceso</option>
+                {productivas.map((e) => <option key={e.codigo} value={e.codigo}>{e.icon ? `${e.icon} ` : ""}{e.nombre}</option>)}
+              </select>
+            </div>
+          );
+        })}
+        {todosApagados && <div role="alert" className="text-[13px] text-gypi-red">Tiene que quedar al menos un proceso: si no, no hay nada que planificar.</div>}
       </div>
 
       {GRUPOS_PARAMETROS.map((g) => (

@@ -1547,3 +1547,53 @@ test("feriados — el calendario los salta salvo con horas extra, y quedan vací
   assert.deepEqual(["2026-11-22", "2026-11-23", "2026-11-24"].map(lab), [false, false, true]);
   assert.deepEqual(normalizarParametros({ feriados: [{ fecha: "2026-11-23" }, { fecha: "mal" }, { fecha: "2026-11-23", nombre: "x" }] }).feriados, [{ fecha: "2026-11-23", nombre: "x" }]);
 });
+
+// ─── O2 (auditoría 28/11): etapas propias, con los cálculos de GI ──────────
+const { procesosDeEmpresa, procesoActivo, parametrosFaltantes: faltantesO2 } = await import("../app/lib/planificacion.js");
+const { personasMaquinas } = await import("../app/lib/cargaPlanta.js");
+
+test("O2 — los procesos de la empresa con el nombre de sus etapas; los que no hace, afuera", () => {
+  const etapasEmpresa = [{ codigo: 1, nombre: "Seccionado" }, { codigo: 2, nombre: "Enchapado" }, { codigo: 4, nombre: "Ensamble" }];
+  const params = normalizarParametros({ sin_proceso: ["mecanizado", "cualquiera"] });
+  assert.deepEqual(params.sin_proceso, ["mecanizado"], "solo procesos que existen");
+  assert.deepEqual(normalizarParametros({}).sin_proceso, [], "sin marcar nada, los cuatro (como GI)");
+  assert.equal(procesoActivo(params, "mecanizado"), false);
+  assert.equal(procesoActivo(normalizarParametros({}), "mecanizado"), true);
+  assert.deepEqual(procesosDeEmpresa(etapasEmpresa, { corte: 1, canteado: 2, armado: 4 }, params).map((q) => [q.id, q.nombre]),
+    [["corte", "Seccionado"], ["canteado", "Enchapado"], ["armado", "Ensamble"]]);
+  assert.deepEqual(procesosDeEmpresa([], {}, null).map((q) => q.nombre), ["Corte", "Canteado", "Mecanizado", "Armado"], "sin etapas elegidas, los nombres de siempre");
+});
+
+test("O2 — un proceso que la empresa no hace no suma horas, no ocupa máquina ni gente y su tiempo no hace falta", () => {
+  const sinCnc = { ...PARAMS, sin_proceso: ["mecanizado"] };
+  const h = horasOt(OT_A, sinCnc);
+  assert.equal(h.etapas.mecanizado.gente, 0);
+  assert.equal(h.etapas.corte.gente, horasOt(OT_A, PARAMS).etapas.corte.gente, "lo demás igual");
+  assert.ok(h.total < horasOt(OT_A, PARAMS).total);
+  assert.equal(personasMaquinas(sinCnc).mecanizado, 0);
+  assert.equal(personasMaquinas(PARAMS).mecanizado, PARAMS.maquinas_cnc);
+  const ops = operariosDePlanta(EMPLEADOS, DIVISIONES, DIVISIONES[0]);
+  const cap = capacidadPlanta(ops, diasDelPeriodo("2026-10-25", "2026-10-31"));
+  const c = cargaPeriodo({ ots: [h], params: sinCnc, capacidad: cap, nombres: { corte: "Seccionado" } });
+  assert.deepEqual(c.maquinas.map((m) => m.id), ["corte", "canteado"]);
+  assert.equal(c.porEtapa.mecanizado.activo, false);
+  assert.equal(c.porEtapa.corte.nombre, "Seccionado");
+  assert.ok(!faltantesO2(normalizarParametros({ sin_proceso: ["mecanizado"] })).includes("Tiempo promedio por mecanizado"));
+  assert.ok(faltantesO2(normalizarParametros({})).includes("Tiempo promedio por mecanizado"));
+});
+
+test("O2 — ⚙ Parámetros: marcar un proceso que la planta no hace; no se pueden apagar los cuatro", async () => {
+  const pedidos = mockData({ cfg: [] });
+  pantalla();
+  fireEvent.click(await screen.findByText("⚙ Parámetros"));
+  const form = await screen.findByRole("region", { name: "Parámetros de la planificación" });
+  fireEvent.change(within(form).getByLabelText("Mecanizado es la etapa…"), { target: { value: "no" } });
+  fireEvent.click(screen.getByText("Guardar parámetros"));
+  await screen.findByText("✅ Parámetros guardados");
+  const post = pedidos.find((p) => p.method === "POST");
+  assert.deepEqual(post.body.valor.sin_proceso, ["mecanizado"]);
+  assert.equal(post.body.valor.etapas.mecanizado, null);
+  for (const n of ["Corte", "Canteado", "Armado"]) fireEvent.change(within(form).getByLabelText(`${n} es la etapa…`), { target: { value: "no" } });
+  assert.ok(within(form).getAllByRole("alert").some((a) => a.textContent.includes("al menos un proceso")));
+  assert.equal(screen.getByText("Guardar parámetros").disabled, true);
+});

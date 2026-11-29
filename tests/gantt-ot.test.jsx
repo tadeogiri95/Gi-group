@@ -181,7 +181,7 @@ test("📅 Gantt — plan vivo: lo que no se hizo pasa a hoy, todo se corre y av
     const ot = container.querySelector('[data-ot="7100"]');
     assert.equal(ot.querySelector("svg").getAttribute("height"), "26", "filas bajas para que entren más OT (29/10)");
     assert.equal(ot.querySelectorAll("svg").length, 4, "un renglón por proceso");
-    assert.deepEqual([...ot.querySelectorAll(".h-\\[26px\\]")].map((d) => d.textContent), ["Corte", "Canteado", "Mecanizado", "Armado"]);
+    assert.deepEqual([...ot.querySelectorAll(".h-\\[26px\\]")].map((d) => d.textContent), ["Corte", "Canteado", "Mecanizado CNC", "Armado"], "O2: con el nombre de la etapa de la empresa");
     // El Corte no se hizo: arranca hoy y termina el martes (12 h con 8 h por día), se corrió 7 días;
     // el Armado (6 h) termina el miércoles 28: la OT pasa 4 días su semana (sábado 24)
     const colores = screen.getByLabelText("Colores del Gantt").textContent;

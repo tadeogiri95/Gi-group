@@ -20,7 +20,7 @@
 // máquinas paradas no suman (auditoría 12/11, parte 7). La eficiencia se aplica
 // a las horas de trabajo: con 85 %, una hora de reloj rinde 51 minutos.
 import { buscarDivision } from "./rutas";
-import { ETAPAS_PLAN, relacionesTipo } from "./planificacion";
+import { ETAPAS_PLAN, procesoActivo, relacionesTipo } from "./planificacion";
 import { tipoDeOt } from "./tipoProyecto";
 import { materialProduccion } from "./materialMrp";
 
@@ -115,7 +115,9 @@ export function operariosDePlanta(empleados, divisiones, division) {
 
 /** Personas que necesita cada máquina: 1 por seccionadora, las de la canteadora y 1 por CNC. */
 export function personasMaquinas(params) {
-  return { corte: params?.maquinas_corte || 1, canteado: params?.personas_canteadora || 1, mecanizado: params?.maquinas_cnc || 1 };
+  // O2: una máquina de un proceso que la empresa no hace no necesita a nadie
+  const si = (id, n) => (procesoActivo(params, id) ? n : 0);
+  return { corte: si("corte", params?.maquinas_corte || 1), canteado: si("canteado", params?.personas_canteadora || 1), mecanizado: si("mecanizado", params?.maquinas_cnc || 1) };
 }
 
 /**
@@ -257,6 +259,8 @@ export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = []
     mecanizado: mecanizados * (params.min_mecanizado || 0),
     armado: gabinetes * (params.min_armado_gabinete || 0),
   };
+  // O2: lo que la empresa no hace no suma horas (y el plan lo saltea)
+  for (const id of Object.keys(base)) if (!procesoActivo(params, id)) base[id] = 0;
   const etapas = {};
   let completo = 0; // horas de gente de toda la OT, lo hecho y lo que falta (valorización, 142)
   for (const { id } of ETAPAS_PLAN) {
@@ -279,13 +283,14 @@ const MAQUINAS = [
 
 /**
  * Carga del período contra la capacidad, todo en horas de reloj.
+ * nombres (O2): proceso → nombre de la etapa de la empresa (procesosDeEmpresa).
  * @returns {{ necesarias, disponibles, extra, viable, porEtapa, maquinas, cuello, ots }}
  */
-export function cargaPeriodo({ ots, params, capacidad }) {
+export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
   const ef = (params.eficiencia || 100) / 100;
   const reloj = (h) => h / ef;
   const porEtapa = Object.fromEntries(ETAPAS_PLAN.map(({ id, nombre }) => [id, {
-    id, nombre,
+    id, nombre: nombres?.[id] || nombre, activo: procesoActivo(params, id),
     gente: reloj(ots.reduce((s, o) => s + o.etapas[id].gente, 0)),
     maquina: reloj(ots.reduce((s, o) => s + o.etapas[id].maquina, 0)),
   }]));
@@ -293,7 +298,7 @@ export function cargaPeriodo({ ots, params, capacidad }) {
   const disponibles = capacidad.gente;
   const extra = Math.max(0, necesarias - disponibles);
 
-  const maquinas = MAQUINAS.map((m) => {
+  const maquinas = MAQUINAS.filter((m) => procesoActivo(params, m.id)).map((m) => {
     // Las máquinas paradas o fuera de servicio no trabajan (12/11, parte 7)
     const paradas = Math.min(m.cantidad(params), capacidad.paradas?.[m.id] || 0);
     const cantidad = m.cantidad(params) - paradas;
@@ -309,14 +314,14 @@ export function cargaPeriodo({ ots, params, capacidad }) {
   const personasArmado = Math.max(1, Math.min((params.max_armadores_ot || 1) * otsArmado, capacidad.personas || 1));
   const dispArmado = capacidad.maquina * personasArmado;
   const necArmado = porEtapa.armado.gente;
-  const armado = { id: "armado", nombre: "Armado", personas: personasArmado, ots: otsArmado, necesarias: necArmado, disponibles: dispArmado,
+  const armado = { id: "armado", nombre: porEtapa.armado.nombre, activo: porEtapa.armado.activo, personas: personasArmado, ots: otsArmado, necesarias: necArmado, disponibles: dispArmado,
     extra: Math.max(0, necArmado - dispArmado), uso: dispArmado > 0 ? necArmado / dispArmado : (necArmado > 0 ? Infinity : 0) };
 
   // Cuello de botella: lo más cargado entre la gente, cada máquina y Armado
   const candidatos = [
     { id: "gente", nombre: "Gente", uso: disponibles > 0 ? necesarias / disponibles : (necesarias > 0 ? Infinity : 0), extra },
     ...maquinas.map((m) => ({ id: m.id, nombre: m.nombre, uso: m.uso, extra: m.extra })),
-    { id: armado.id, nombre: armado.nombre, uso: armado.uso, extra: armado.extra },
+    ...(armado.activo ? [{ id: armado.id, nombre: armado.nombre, uso: armado.uso, extra: armado.extra }] : []),
   ];
   const cuello = candidatos.reduce((a, b) => (b.uso > a.uso ? b : a));
   const viable = candidatos.every((c) => c.extra <= 0.0001);
