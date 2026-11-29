@@ -74,6 +74,7 @@ test("NombreOt — en un renglón y en bloque; TituloOt para las ventanas", () =
 test("pantallas — ninguna arma el nombre de la OT a mano con la columna C", () => {
   const PANTALLAS = [
     "app/proyectos_screen.jsx", "app/components/TableroOt.jsx", "app/components/PlanificacionScreen.jsx",
+    "app/components/planificacion/CargaPlan.jsx", "app/components/planificacion/ResumenPlan.jsx", "app/components/planificacion/PrioridadTildadas.jsx",
     "app/components/CerrarOtViejas.jsx", "app/components/DetalleOp.jsx", "app/components/PiezasOt.jsx",
     "app/components/SueltosOt.jsx", "app/components/EtiquetasModulos.jsx", "app/components/CargaOt.jsx",
     "app/components/ActaOt.jsx", "app/dashboard_gerencia.jsx", "app/actividad_screen.jsx",
