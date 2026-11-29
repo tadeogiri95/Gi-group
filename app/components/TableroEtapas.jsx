@@ -196,7 +196,7 @@ export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], 
         <span><span className="inline-block w-3 h-3 rounded-sm border-2 border-orange-500 align-middle mr-1" aria-hidden="true" />Avanza sin terminar la etapa anterior</span>
         <span><span className="inline-block w-3 h-3 rounded-sm border-2 border-purple-600 align-middle mr-1" aria-hidden="true" />Fuera del Gantt</span>
         <span>⏳ Esperando: terminó la etapa anterior y esta no empezó</span>
-        <button type="button" onClick={leer} disabled={cargando} className="ml-auto bg-transparent border border-gypi-border rounded-lg px-2.5 min-h-[36px] text-xs font-semibold text-gypi-text cursor-pointer">
+        <button type="button" onClick={leer} disabled={cargando} className="ml-auto bg-transparent border border-gypi-border rounded-lg px-2.5 min-h-[44px] text-xs font-semibold text-gypi-text cursor-pointer">
           {cargando ? "Actualizando…" : "🔄 Actualizar"}
         </button>
       </div>

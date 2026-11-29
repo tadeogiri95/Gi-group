@@ -53,7 +53,7 @@ export default function ChecklistActivacion({ empresa, goto, cargar = estadoActi
           <div className="text-sm font-bold text-gypi-text">Primeros pasos · {hechos} de {pasos.length}</div>
           <div className="text-xs text-gypi-dim">Te quedan {diasRestantes(empresa?.created_at)} días de puesta en marcha.</div>
         </div>
-        <button onClick={cerrar} aria-label="Ocultar primeros pasos" className="min-w-[36px] min-h-[36px] rounded-lg border-none bg-transparent text-gypi-dim cursor-pointer">✕</button>
+        <button onClick={cerrar} aria-label="Ocultar primeros pasos" className="min-w-[44px] min-h-[44px] rounded-lg border-none bg-transparent text-gypi-dim cursor-pointer">✕</button>
       </div>
       <div className="h-1.5 rounded bg-gypi-surf-hi mb-2 overflow-hidden">
         <div className="h-full bg-gypi-green" style={{ width: `${Math.round((hechos / pasos.length) * 100)}%` }} />
@@ -67,7 +67,7 @@ export default function ChecklistActivacion({ empresa, goto, cargar = estadoActi
               {!p.hecho && <div className="text-xs text-gypi-dim">{p.detalle}</div>}
             </div>
             {!p.hecho && p.ir && goto && (
-              <button onClick={() => goto(p.ir)} className="min-h-[36px] px-3 rounded-lg border border-gypi-border bg-transparent text-gypi-text text-xs font-bold cursor-pointer">Ir</button>
+              <button onClick={() => goto(p.ir)} className="min-h-[44px] px-3 rounded-lg border border-gypi-border bg-transparent text-gypi-text text-xs font-bold cursor-pointer">Ir</button>
             )}
           </li>
         ))}

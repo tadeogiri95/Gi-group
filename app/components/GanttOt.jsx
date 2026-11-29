@@ -331,12 +331,12 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
     return (
       <>
         <button type="button" aria-label={`Subir OT ${ot}${de}`} disabled={lugar <= 0 || confirmando} onClick={() => moverA(ot, lugar - 1, etapa)}
-          className={`${boton} ${etapa ? "min-w-[28px] h-full" : "w-full min-h-[30px]"}`}>▲</button>
+          className={`${boton} ${etapa ? "min-w-[28px] h-full" : "w-full min-h-[44px]"}`}>▲</button>
         <button type="button" aria-label={`Arrastrar OT ${ot}${de}`} disabled={confirmando}
           onPointerDown={(e) => empezarArrastre(e, ot, etapa)} onPointerMove={moverArrastre} onPointerUp={soltarArrastre} onPointerCancel={() => setArrastre(null)}
-          className={`touch-none select-none bg-transparent border-none text-xl text-gypi-dim cursor-grab ${etapa ? "min-w-[28px] h-full" : "w-full min-h-[36px]"}`}>⠿</button>
+          className={`touch-none select-none bg-transparent border-none text-xl text-gypi-dim cursor-grab ${etapa ? "min-w-[28px] h-full" : "w-full min-h-[44px]"}`}>⠿</button>
         <button type="button" aria-label={`Bajar OT ${ot}${de}`} disabled={lugar < 0 || lugar >= lista.length - 1 || confirmando} onClick={() => moverA(ot, lugar + 1, etapa)}
-          className={`${boton} ${etapa ? "min-w-[28px] h-full" : "w-full min-h-[30px]"}`}>▼</button>
+          className={`${boton} ${etapa ? "min-w-[28px] h-full" : "w-full min-h-[44px]"}`}>▼</button>
       </>
     );
   };

@@ -190,7 +190,7 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
             <ul className="list-none m-0 p-0 flex flex-col gap-1 max-h-[30vh] overflow-y-auto">
               {pendientes.map((p) => (
                 <li key={p.op.id}>
-                  <label className="flex items-baseline gap-2 text-[13px] min-h-[36px] cursor-pointer">
+                  <label className="flex items-baseline gap-2 text-[13px] min-h-[44px] cursor-pointer">
                     <input type="checkbox" checked={elegidas.has(p.op.id)} onChange={() => elegir(p.op.id)} aria-label={`Pagar ${p.op.tipo} del ${fechaCorta(p.op.fecha)}`} />
                     <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(p.op.fecha)}</span>
                     <span className="flex-1 min-w-0 truncate">{p.op.tipo}{p.op.descripcion ? ` · ${p.op.descripcion}` : ""}</span>
@@ -223,7 +223,7 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
               )}
               {f.forma === "echeq" && (
                 <div className="order-last w-full flex flex-col gap-2">
-                  <label className="flex items-center gap-2 text-[13px] min-h-[36px] cursor-pointer">
+                  <label className="flex items-center gap-2 text-[13px] min-h-[44px] cursor-pointer">
                     <input type="checkbox" checked={!!f.pf} onChange={tildarPlazo(i)} aria-label="Agregar el plazo fijo que calza este e-cheq" />
                     🏦 Plazo fijo que lo calza (opcional)
                   </label>
@@ -552,7 +552,7 @@ function NuevoResumen({ datos, onCerrar, onGuardado }) {
                 const comp = comprobantes[o.id] || o.comprobante_url;
                 return (
                   <li key={o.id} className="flex flex-wrap items-center gap-2 border-t border-gypi-border pt-1">
-                    <label className="flex items-baseline gap-2 text-[13px] min-h-[40px] cursor-pointer flex-1 min-w-[220px]">
+                    <label className="flex items-baseline gap-2 text-[13px] min-h-[44px] cursor-pointer flex-1 min-w-[220px]">
                       <input type="checkbox" checked={elegidas.has(o.id)} onChange={() => elegir(o.id)} aria-label={`Sumar la orden N° ${o.numero}`} />
                       <span className="font-mono text-[12px] text-gypi-dim">N° {o.numero} · {fechaCorta(o.fecha)}</span>
                       <span className="flex-1 min-w-0 truncate font-semibold">{o.proveedor_nombre}</span>

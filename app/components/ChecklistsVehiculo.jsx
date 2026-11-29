@@ -57,7 +57,7 @@ export function VerChecklist({ checklist, vehiculo, empresaNombre = "", onVolver
             {i.foto && <a href={i.foto} target="_blank" rel="noopener noreferrer" className="ml-1">📷</a>}
             {(i.estado === "mal" || i.estado === "revisar") && conArreglo.has(i.nombre) && <span className="text-gypi-dim"> · 🔧 en arreglos</span>}
             {i.estado === "revisar" && !conArreglo.has(i.nombre) && onArreglo && (
-              <button onClick={() => onArreglo(i)} className="ml-1 min-h-[32px] bg-transparent border-none p-0 text-[12px] font-semibold text-gypi-dim cursor-pointer font-body underline">🔧 Anotar arreglo</button>
+              <button onClick={() => onArreglo(i)} className="ml-1 min-h-[44px] bg-transparent border-none p-0 text-[12px] font-semibold text-gypi-dim cursor-pointer font-body underline">🔧 Anotar arreglo</button>
             )}
           </li>
         ))}

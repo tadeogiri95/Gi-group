@@ -127,7 +127,7 @@ export default function DocumentosScreen() {
                 <button
                   onClick={() => fileRefs.current[tipo.id]?.click()}
                   disabled={subiendo}
-                  className="w-full py-2.5 rounded-lg border-none text-xs font-bold cursor-pointer min-h-[40px]"
+                  className="w-full py-2.5 rounded-lg border-none text-xs font-bold cursor-pointer min-h-[44px]"
                   style={{ background: subiendo ? "var(--color-surf-hi)" : `color-mix(in srgb, ${AMBER} 9%, transparent)`, color: subiendo ? "var(--color-text-dim)" : AMBER }}
                 >
                   {labelBoton}

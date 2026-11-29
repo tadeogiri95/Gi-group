@@ -139,7 +139,7 @@ export default function CarpetaPiezasOt() {
                     {c.sin_codigo?.length > 0 && <div className="text-gypi-dim">Sin código: {c.sin_codigo.join(", ")}{c.sin_codigo_total > c.sin_codigo.length ? "…" : ""}</div>}
                     {c.errores?.length > 0 && <div className="text-gypi-dim">{c.errores.join(" · ")}</div>}
                   </div>
-                  <button onClick={() => releer(c.ot)} className="g-btn g-btn-secondary text-[12px] min-h-[36px] px-2.5 shrink-0" title="La próxima vuelta del script la vuelve a leer">🔄 Volver a leer</button>
+                  <button onClick={() => releer(c.ot)} className="g-btn g-btn-secondary text-[12px] min-h-[44px] px-2.5 shrink-0" title="La próxima vuelta del script la vuelve a leer">🔄 Volver a leer</button>
                 </div>
               </li>
             ))}

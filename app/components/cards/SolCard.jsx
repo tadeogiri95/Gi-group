@@ -79,7 +79,7 @@ export default function SolCard({ s, showActions, onResolve, enEspera, onDeshace
           <span className="text-xs font-semibold" style={{ color: enEspera.estado === "aprobado" ? GREEN : RED }}>
             {enEspera.estado === "aprobado" ? "Aprobada" : "Rechazada"} · se envía en <Segundos hasta={enEspera.hasta} /> s
           </span>
-          <button onClick={() => onDeshacer?.(s.id)} className="min-h-[40px] px-4 rounded-lg border border-gypi-border bg-transparent text-gypi-text text-xs font-bold cursor-pointer">Deshacer</button>
+          <button onClick={() => onDeshacer?.(s.id)} className="min-h-[44px] px-4 rounded-lg border border-gypi-border bg-transparent text-gypi-text text-xs font-bold cursor-pointer">Deshacer</button>
         </div>
       )}
 

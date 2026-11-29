@@ -259,13 +259,13 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
         <div className="flex flex-wrap gap-x-3 mb-2">
           {siguientes.length > 0 && (
             <button onClick={elegirSiguientes}
-              className="min-h-[40px] px-0 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">
+              className="min-h-[44px] px-0 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">
               Elegir los {siguientes.length} siguientes
             </button>
           )}
           {conFotoTotal > 0 && (
             <button onClick={elegirConFoto}
-              className="min-h-[40px] px-0 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">
+              className="min-h-[44px] px-0 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">
               Elegir los que tienen foto
             </button>
           )}

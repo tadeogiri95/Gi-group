@@ -325,7 +325,7 @@ export default function PiezasOt({ proyecto, empresaId, empresa = null, esGestio
                       if (!esGestion) return activa ? <span key={codigo} className="text-xs font-bold px-2 py-1 rounded-lg bg-gypi-green/15 text-gypi-green">{nombre}{cuenta}</span> : null;
                       return (
                         <button key={codigo} onClick={() => cambiarEtapa(r, codigo)} disabled={guardando} aria-pressed={activa} aria-label={`${nombre} en ${r.nombre}`}
-                          className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer ${activa ? "bg-gypi-green/15 border-gypi-green text-gypi-green" : "bg-transparent border-gypi-border text-gypi-dim"}`}>
+                          className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer ${activa ? "bg-gypi-green/15 border-gypi-green text-gypi-green" : "bg-transparent border-gypi-border text-gypi-dim"}`}>
                           {activa ? "✓ " : ""}{nombre}{cuenta}
                         </button>
                       );

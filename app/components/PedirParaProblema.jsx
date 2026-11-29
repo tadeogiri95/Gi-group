@@ -119,7 +119,7 @@ function Pedir({ origen, origenId, texto, ot = null, onPedido }) {
             <ul aria-label="Artículos del stock" className="list-none m-0 p-0 mb-2 flex flex-col gap-1">
               {sugeridos.lista.map((a, i) => (
                 <li key={a.sku}>
-                  <button type="button" {...teclado.props(i)} onClick={() => elegirArt(a)} className={`w-full min-h-[40px] text-left bg-gypi-surface border border-gypi-border rounded-lg px-2 text-[13px] cursor-pointer font-body text-gypi-text ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
+                  <button type="button" {...teclado.props(i)} onClick={() => elegirArt(a)} className={`w-full min-h-[44px] text-left bg-gypi-surface border border-gypi-border rounded-lg px-2 text-[13px] cursor-pointer font-body text-gypi-text ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
                     {a.nombre} <span className="text-gypi-dim">· {a.sku}{a.unidad ? ` · ${a.unidad}` : ""}</span>
                   </button>
                 </li>

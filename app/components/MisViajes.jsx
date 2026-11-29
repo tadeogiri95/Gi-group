@@ -437,7 +437,7 @@ function ViajeChofer({ viaje, paradas, lugares, onVolver, onAbrirParada, onAbrir
                 <span className="text-[12px] whitespace-nowrap">{proxima ? "👉 Sigue" : `${e.emoji} ${e.label}`}</span>
               </button>
               {tieneRemito(p) && (
-                <button type="button" className="g-btn g-btn-secondary !min-h-[40px] mt-1 ml-9 text-[13px]" onClick={() => onAbrirRemito(p.id)} aria-label={`Remito de la parada ${p.orden}`}>
+                <button type="button" className="g-btn g-btn-secondary !min-h-[44px] mt-1 ml-9 text-[13px]" onClick={() => onAbrirRemito(p.id)} aria-label={`Remito de la parada ${p.orden}`}>
                   📄 Remito{p.sin_firma && !p.firma_url ? " · falta firma" : ""}
                 </button>
               )}

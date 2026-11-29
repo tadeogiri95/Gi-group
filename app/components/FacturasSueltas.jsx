@@ -85,7 +85,7 @@ export function ElegirArticulo({ articulos, etiqueta, onElegir }) {
           {lista.map((a, i) => (
             <li key={a.sku}>
               <button type="button" {...teclado.props(i)} onClick={() => elegir(a)}
-                className={`w-full text-left min-h-[40px] px-2.5 rounded-lg border border-gypi-border bg-gypi-bg cursor-pointer text-[13px] text-gypi-text ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
+                className={`w-full text-left min-h-[44px] px-2.5 rounded-lg border border-gypi-border bg-gypi-bg cursor-pointer text-[13px] text-gypi-text ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
                 {a.nombre} <span className="text-xs text-gypi-dim">· {a.sku}</span>
               </button>
             </li>
@@ -186,7 +186,7 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
       <div role="radiogroup" aria-label="Tipo de documento" className="flex gap-1.5 mb-2">
         {Object.entries(TIPOS_DOCUMENTO).map(([id, label]) => (
           <button key={id} type="button" role="radio" aria-checked={f.tipo === id} onClick={() => setF((x) => ({ ...x, tipo: id }))}
-            className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${f.tipo === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
+            className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${f.tipo === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
             {label}
           </button>
         ))}
@@ -195,7 +195,7 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
         <div role="alert" className="text-xs font-semibold text-gypi-red mb-2 flex flex-wrap items-center gap-2">
           <span className="flex-1">⚠ Los precios parecen tener IVA incluido. Tienen que quedar sin IVA.</span>
           <button type="button" onClick={() => setF((x) => ({ ...x, renglones: sacarIva(x.renglones, 21), precios_con_iva: false }))}
-            className="min-h-[36px] px-2 rounded-lg border border-gypi-red bg-transparent cursor-pointer text-xs text-gypi-red font-semibold">➗ Sacar el IVA (21 %)</button>
+            className="min-h-[44px] px-2 rounded-lg border border-gypi-red bg-transparent cursor-pointer text-xs text-gypi-red font-semibold">➗ Sacar el IVA (21 %)</button>
         </div>
       )}
       {f.planilla && <ColumnasPlanilla planilla={f.planilla} onCambiar={cambiarColumnas} />}
@@ -251,7 +251,7 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
                   <input aria-label={`Descripción del renglón ${i + 1}`} className="g-input flex-1 min-w-0 text-[13px]" value={r.descripcion} placeholder="Descripción"
                     onChange={(e) => cambiarRenglon(i, { descripcion: e.target.value })} />
                   <button type="button" aria-label={`Quitar renglón ${i + 1}`} onClick={() => setF((x) => ({ ...x, renglones: x.renglones.filter((_, j) => j !== i) }))}
-                    className="min-w-[40px] min-h-[40px] rounded-lg border border-gypi-border bg-transparent cursor-pointer text-gypi-dim">✕</button>
+                    className="min-w-[44px] min-h-[44px] rounded-lg border border-gypi-border bg-transparent cursor-pointer text-gypi-dim">✕</button>
                 </div>
                 {r.detalle && <div className="text-xs text-gypi-dim mt-1">{r.detalle}</div>}
                 <div className={`grid ${esLista ? "grid-cols-2" : "grid-cols-3"} gap-1.5 mt-1.5`}>
@@ -262,7 +262,7 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
                 {r.sku ? (
                   <div className="text-xs mt-1 flex items-center gap-1.5">
                     <span className="flex-1 text-gypi-green font-semibold">✓ {nombres.get(r.sku) || r.nombre_articulo || r.sku} <span className="text-gypi-dim font-normal">· {COMO_ASOCIADO[r.manual ? "manual" : r.como] || COMO_ASOCIADO.manual}</span></span>
-                    <button type="button" onClick={() => cambiarRenglon(i, { sku: null, manual: false, como: null })} className="min-h-[36px] px-2 bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline">Cambiar</button>
+                    <button type="button" onClick={() => cambiarRenglon(i, { sku: null, manual: false, como: null })} className="min-h-[44px] px-2 bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline">Cambiar</button>
                   </div>
                 ) : (
                   <>
@@ -342,7 +342,7 @@ function DetalleFactura({ id, articulos, onCambio }) {
           {r.sku ? <div className="text-gypi-green">✓ {nombres.get(r.sku) || r.sku}</div>
             : r.asociado_como === "descartado" ? (
               <div className="text-gypi-dim">{COMO_ASOCIADO.descartado}{" "}
-                <button type="button" onClick={() => restaurar(r)} className="min-h-[32px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">Deshacer</button>
+                <button type="button" onClick={() => restaurar(r)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">Deshacer</button>
               </div>
             ) : <div className="text-gypi-red">Sin asociar</div>}
         </li>
@@ -376,7 +376,7 @@ function RenglonSinAsociar({ r, articulos, elegido, onTildar, onAsociar, onDesca
         <div className="flex flex-wrap gap-1 mt-1">
           {parecidos.slice(0, 3).map((a) => (
             <button key={a.sku} type="button" onClick={() => onAsociar(r, a)}
-              className="min-h-[36px] px-2 rounded-lg border border-gypi-border bg-gypi-surface cursor-pointer text-xs text-gypi-text text-left">
+              className="min-h-[44px] px-2 rounded-lg border border-gypi-border bg-gypi-surface cursor-pointer text-xs text-gypi-text text-left">
               ¿Es {a.nombre}?
             </button>
           ))}
@@ -384,9 +384,9 @@ function RenglonSinAsociar({ r, articulos, elegido, onTildar, onAsociar, onDesca
       )}
       <ElegirArticulo articulos={articulos} etiqueta={`Artículo para ${r.descripcion}`} onElegir={(a) => onAsociar(r, a)} />
       <div className="flex flex-wrap gap-3 mt-1">
-        <button type="button" onClick={() => onDescartar(r)} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">🚫 No es del MRP</button>
+        <button type="button" onClick={() => onDescartar(r)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">🚫 No es del MRP</button>
         {onArticuloNuevo && !creando && (
-          <button type="button" onClick={() => setCreando(true)} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs text-gypi-text font-semibold underline p-0">➕ Cargar artículo nuevo en MRP</button>
+          <button type="button" onClick={() => setCreando(true)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-text font-semibold underline p-0">➕ Cargar artículo nuevo en MRP</button>
         )}
       </div>
       {creando && (
@@ -451,11 +451,11 @@ function SinAsociar({ datos, articulos, onAsociar, onDescartar, onDescartarDoc, 
         </button>
       )}
       <div className="flex flex-wrap items-center gap-2 mb-2">
-        <button type="button" onClick={tildarVisibles} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">☑ Tildar los {visibles.length} que se ven</button>
+        <button type="button" onClick={tildarVisibles} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">☑ Tildar los {visibles.length} que se ven</button>
         {tildados.length > 0 && (
           <>
             <button type="button" onClick={descartarTildados} disabled={marcando} className="g-btn g-btn-secondary">{marcando ? "Marcando…" : `🚫 No es del MRP (${tildados.length})`}</button>
-            <button type="button" onClick={() => setElegidos(new Set())} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">Destildar</button>
+            <button type="button" onClick={() => setElegidos(new Set())} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">Destildar</button>
           </>
         )}
       </div>
@@ -639,7 +639,7 @@ export default function FacturasSueltas() {
       <div role="tablist" aria-label="Facturas y listas" className="flex gap-1.5 mb-2">
         {[["facturas", "Documentos"], ["sin", `Sin asociar${datos?.sinAsociar ? ` (${datos.sinAsociar})` : ""}`]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={vista === id} onClick={() => setVista(id)}
-            className={`min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold cursor-pointer ${vista === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
+            className={`min-h-[44px] px-3 rounded-lg border text-[13px] font-semibold cursor-pointer ${vista === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
             {label}
           </button>
         ))}
@@ -668,11 +668,11 @@ export default function FacturasSueltas() {
                     {f.anulada_at ? ` · anulada${f.anulada_por_nombre ? ` por ${f.anulada_por_nombre}` : ""}` : ""}
                   </div>
                   <div className="flex gap-2 mt-1">
-                    <button type="button" onClick={() => setAbierta(abierta === f.id ? null : f.id)} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">{abierta === f.id ? "Ocultar renglones" : "Ver renglones"}</button>
+                    <button type="button" onClick={() => setAbierta(abierta === f.id ? null : f.id)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">{abierta === f.id ? "Ocultar renglones" : "Ver renglones"}</button>
                     {!f.anulada_at && !esLista && (f.en_stock
                       ? <span className="min-h-[36px] inline-flex items-center text-xs font-semibold text-gypi-green-ink">📦 En el stock</span>
-                      : asociados > 0 && <button type="button" onClick={() => mandarAlStock(f)} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs font-semibold text-gypi-amber-ink underline p-0">📦 Mandar al stock</button>)}
-                    {!f.anulada_at && <button type="button" onClick={() => anular(f)} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs text-gypi-red underline p-0">Anular</button>}
+                      : asociados > 0 && <button type="button" onClick={() => mandarAlStock(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs font-semibold text-gypi-amber-ink underline p-0">📦 Mandar al stock</button>)}
+                    {!f.anulada_at && <button type="button" onClick={() => anular(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-red underline p-0">Anular</button>}
                   </div>
                   {abierta === f.id && <DetalleFactura id={f.id} articulos={articulos} onCambio={recargar} />}
                 </li>

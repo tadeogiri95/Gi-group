@@ -215,7 +215,7 @@ export default function SelectBuscable({
                 <li role="option" data-i={i} aria-selected={marcada} aria-disabled={o.disabled || undefined}
                   onMouseDown={(e) => { e.preventDefault(); elegir(o); }}
                   onMouseEnter={() => setActiva(i)}
-                  className={`px-3 py-2 min-h-[40px] text-[14px] text-gypi-text cursor-pointer ${listaAncha ? 'whitespace-normal break-words leading-snug' : ''} ${i === activa ? 'bg-gypi-surface' : ''} ${o.disabled ? 'opacity-50' : ''} ${marcada ? 'font-semibold' : ''}`}>
+                  className={`px-3 py-2 min-h-[44px] text-[14px] text-gypi-text cursor-pointer ${listaAncha ? 'whitespace-normal break-words leading-snug' : ''} ${i === activa ? 'bg-gypi-surface' : ''} ${o.disabled ? 'opacity-50' : ''} ${marcada ? 'font-semibold' : ''}`}>
                   {o.detalle ? (
                     <span className="flex flex-col">
                       <span>{o.label}</span>

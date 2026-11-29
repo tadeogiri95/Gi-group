@@ -26,19 +26,19 @@ function Numero({ lado, etiqueta, onGuardar }) {
         <input aria-label={etiqueta} value={texto} onChange={(e) => setTexto(e.target.value)} inputMode="decimal" autoFocus
           onKeyDown={(e) => { if (e.key === "Enter") guardar(); if (e.key === "Escape") setEditando(false); }}
           className="g-input w-[72px] text-[13px] text-right" />
-        <button onClick={guardar} aria-label="Guardar" className="min-w-[36px] min-h-[36px] rounded-lg border border-gypi-border bg-transparent cursor-pointer text-gypi-text">✓</button>
+        <button onClick={guardar} aria-label="Guardar" className="min-w-[44px] min-h-[44px] rounded-lg border border-gypi-border bg-transparent cursor-pointer text-gypi-text">✓</button>
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1">
       <button onClick={abrir} aria-label={`Cambiar ${etiqueta}`} title={lado.aMano ? `A mano (automático: ${textoHoras(lado.auto)})` : "Automático"}
-        className="min-h-[36px] px-1.5 rounded-lg border border-transparent hover:border-gypi-border bg-transparent cursor-pointer text-[13px] font-semibold text-gypi-text">
+        className="min-h-[44px] px-1.5 rounded-lg border border-transparent hover:border-gypi-border bg-transparent cursor-pointer text-[13px] font-semibold text-gypi-text">
         {lado.aMano ? "✏" : "🤖"} {textoHoras(lado.valor)}
       </button>
       {lado.aMano && (
         <button onClick={() => onGuardar(null)} aria-label={`Volver al automático: ${etiqueta}`} title="Volver al automático"
-          className="min-w-[32px] min-h-[36px] rounded-lg bg-transparent border-none cursor-pointer text-gypi-dim">↺</button>
+          className="min-w-[32px] min-h-[44px] rounded-lg bg-transparent border-none cursor-pointer text-gypi-dim">↺</button>
       )}
     </span>
   );

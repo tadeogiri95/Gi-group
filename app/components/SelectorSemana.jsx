@@ -37,7 +37,7 @@ export default function SelectorSemana({ proyecto, modo, hoy, onCambio, compacto
       <label className="flex items-center gap-2 text-xs text-gypi-dim">
         <span className="shrink-0">Semana</span>
         <select aria-label={`Semana de la OT ${proyecto.ot}`} value={actual || ""} disabled={guardando}
-          onChange={(e) => elegir(e.target.value)} className="g-input text-xs py-1 min-h-9 flex-1 min-w-0">
+          onChange={(e) => elegir(e.target.value)} className="g-input text-xs py-1 min-h-11 flex-1 min-w-0">
           {!actual && <option value="">Sin semana</option>}
           {opciones.map((o) => <option key={o.semana} value={o.semana}>{o.texto}</option>)}
         </select>

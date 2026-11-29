@@ -234,7 +234,7 @@ function EditarFila({ tabla, fila, nueva, cuentas, personal, onCerrar, onGuardad
 
   const input = (k, extra = {}) => <input className="g-input w-full" value={f[k] ?? ""} onChange={set(k)} {...extra} />;
   const casilla = (k, label) => (
-    <label className="flex items-center gap-2 text-[14px] text-gypi-text cursor-pointer min-h-[36px]">
+    <label className="flex items-center gap-2 text-[14px] text-gypi-text cursor-pointer min-h-[44px]">
       <input type="checkbox" checked={!!f[k]} onChange={set(k)} /> {label}
     </label>
   );

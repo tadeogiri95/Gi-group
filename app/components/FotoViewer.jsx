@@ -43,7 +43,7 @@ export default function FotoViewer({ fotos, index = 0, onClose, onNav }) {
       {/* Close button */}
       <button
         onClick={onClose}
-        className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 border-none text-white text-xl font-bold cursor-pointer z-[301] hover:bg-white/25"
+        className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 border-none text-white text-xl font-bold cursor-pointer z-[301] hover:bg-white/25"
         aria-label="Cerrar"
       >
         ✕

@@ -136,13 +136,13 @@ export default function PanelProduccion() {
         <h2 className="m-0 text-[17px] font-bold text-gypi-text font-heading mr-auto">📈 Panel de control de producción</h2>
         <div className="flex items-center gap-1">
           <button type="button" aria-label="Semana anterior" onClick={() => setFecha(sumarDias(delLunes, -7))} disabled={cargando}
-            className="min-h-[40px] min-w-[40px] rounded-lg border border-gypi-border bg-transparent text-gypi-text cursor-pointer">◀</button>
+            className="min-h-[44px] min-w-[44px] rounded-lg border border-gypi-border bg-transparent text-gypi-text cursor-pointer">◀</button>
           <span className="text-[13px] font-semibold text-gypi-text px-1" data-semana>{s ? `Semana del ${corta(s.desde)} al ${corta(s.hasta)}` : "…"}</span>
           <button type="button" aria-label="Semana siguiente" onClick={() => setFecha(sumarDias(delLunes, 7) > hoy ? hoy : sumarDias(delLunes, 7))} disabled={cargando || esActual}
-            className="min-h-[40px] min-w-[40px] rounded-lg border border-gypi-border bg-transparent text-gypi-text cursor-pointer disabled:opacity-40">▶</button>
+            className="min-h-[44px] min-w-[44px] rounded-lg border border-gypi-border bg-transparent text-gypi-text cursor-pointer disabled:opacity-40">▶</button>
         </div>
         <button type="button" onClick={() => leer(fecha)} disabled={cargando}
-          className="min-h-[40px] rounded-lg border border-gypi-border bg-transparent px-3 text-xs font-semibold text-gypi-text cursor-pointer">
+          className="min-h-[44px] rounded-lg border border-gypi-border bg-transparent px-3 text-xs font-semibold text-gypi-text cursor-pointer">
           {cargando ? "Actualizando…" : "🔄 Actualizar"}
         </button>
       </div>

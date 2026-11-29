@@ -176,7 +176,7 @@ export function ReporteInstalacion({ ot, onClose, onEnviado }) {
                     onTodos={() => setNuevo((n) => ({ ...n, piezas: moduloElegido.piezas.map((p) => p.id) }))} onNinguno={() => setNuevo((n) => ({ ...n, piezas: [] }))} />
                   <div className="flex flex-col gap-1 mt-1">
                     {moduloElegido.piezas.map((p) => (
-                      <label key={p.id} className="flex items-center gap-2 min-h-[40px] cursor-pointer">
+                      <label key={p.id} className="flex items-center gap-2 min-h-[44px] cursor-pointer">
                         <input type="checkbox" checked={nuevo.piezas.includes(p.id)} onChange={() => tildarPieza(p.id)} />
                         <span className="text-gypi-text">{nombrePieza(p)}</span>
                       </label>

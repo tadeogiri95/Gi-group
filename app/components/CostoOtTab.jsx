@@ -116,10 +116,10 @@ export default function CostoOtTab({ fechaDesde, fechaHasta, labelPeriodo = "", 
             <span className="flex-1" />
             <label className="text-xs text-gypi-dim flex items-center gap-1.5">
               Margen mínimo
-              <input aria-label="Margen mínimo" inputMode="decimal" className="g-input !w-[70px] !min-h-[36px] text-right" value={minimoTxt ?? String(minimo).replace(".", ",")} onChange={(e) => setMinimoTxt(e.target.value)} />
+              <input aria-label="Margen mínimo" inputMode="decimal" className="g-input !w-[70px] !min-h-[44px] text-right" value={minimoTxt ?? String(minimo).replace(".", ",")} onChange={(e) => setMinimoTxt(e.target.value)} />
               %
             </label>
-            {minimoTxt != null && <button type="button" onClick={guardarMinimo} disabled={guardando} className="g-btn g-btn-primary !min-h-[36px]">{guardando ? "Guardando…" : "Guardar"}</button>}
+            {minimoTxt != null && <button type="button" onClick={guardarMinimo} disabled={guardando} className="g-btn g-btn-primary !min-h-[44px]">{guardando ? "Guardando…" : "Guardar"}</button>}
           </div>
           <button type="button" onClick={exportar} className="g-btn g-btn-secondary mb-3">⬇ Exportar a Excel</button>
           {vista !== "ot" && (

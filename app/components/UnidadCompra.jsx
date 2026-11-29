@@ -46,7 +46,7 @@ export default function UnidadCompra({ id, descripcion, unidadBase, unidad, fact
           {otra ? `📏 Se compra por ${unidad || "unidad"}: 1 ${unidad || "unidad"} = ${numTexto(factor)} ${base}` : `📏 Se compra en ${base}`}
         </span>
         <button type="button" onClick={abrir} aria-label={`Cambiar unidad de ${descripcion}`}
-          className="min-h-[36px] px-2 bg-transparent border-none text-[12px] font-semibold text-gypi-amber-ink cursor-pointer shrink-0">Cambiar unidad</button>
+          className="min-h-[44px] px-2 bg-transparent border-none text-[12px] font-semibold text-gypi-amber-ink cursor-pointer shrink-0">Cambiar unidad</button>
       </div>
     );
   }

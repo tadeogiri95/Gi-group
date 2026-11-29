@@ -189,7 +189,7 @@ export default function LogisticaTablero({ empresaId }) {
                     <span className="block font-semibold truncate">{p.nombre}{p.ots?.length ? ` · OT ${p.ots.join(", ")}` : ""}</span>
                     <span className="block text-gypi-dim">Viaje {viajeDe(p)?.numero} · {fechaCorta(viajeDe(p)?.fecha)}</span>
                   </span>
-                  <button type="button" className="g-btn g-btn-secondary !min-h-[40px] text-[13px]" aria-label={`Mandar el remito de ${p.nombre}`} onClick={() => setRemito(p)}>📄 Mandar link</button>
+                  <button type="button" className="g-btn g-btn-secondary !min-h-[44px] text-[13px]" aria-label={`Mandar el remito de ${p.nombre}`} onClick={() => setRemito(p)}>📄 Mandar link</button>
                 </li>
               ))}
             </ul>
