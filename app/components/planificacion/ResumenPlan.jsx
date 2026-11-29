@@ -1,0 +1,311 @@
+// app/components/planificacion/ResumenPlan.jsx — las piezas que muestra
+// 📊 Carga: valorización, avisos, horas extra, el resumen del plan y guardarlo.
+import { useState } from "react";
+import { apiFetch } from "../../lib/supabase";
+import { fechaCorta } from "../../lib/ot";
+import { fmtH } from "../../lib/cargaPlanta";
+import { nombreMes } from "../../lib/valorizacion";
+import { fmtPesos } from "../../lib/costo";
+import { inicioDeSemana } from "../../lib/semanaObjetivo";
+import { TIPOS_PROYECTO, tipoDeOt, nombreTipo } from "../../lib/tipoProyecto";
+import { textoOt } from "../../lib/nombreOt";
+import { textoPeriodo } from "./comun";
+
+// 💲 Valorización (142): precio de las OT tildadas y lo que el plan fabrica,
+// por semana o por mes según cómo se ve la planificación (Tadeo, 27/10): el
+// valor del período que se está viendo, el de cada semana o mes, y el total.
+export function Valorizacion({ valor, conPlan, per }) {
+  const fila = (key, label, v, { fuerte = false, actual = false } = {}) => (
+    <tr key={key} aria-current={actual ? "true" : undefined}
+      className={`border-t border-gypi-border first:border-t-0 ${actual ? "bg-gypi-amber/15" : ""}`}>
+      <td className={`py-1 pr-2 ${fuerte || actual ? "font-bold" : ""}`}>{label}</td>
+      <td className={`py-1 pl-2 text-right whitespace-nowrap ${fuerte || actual ? "font-bold" : ""}`}>{fmtPesos(v)}</td>
+    </tr>
+  );
+  const porMes = per.tipo === "mes";
+  const filas = porMes
+    ? valor.porMes.map((m) => ({ key: m.mes, label: nombreMes(m.mes), valor: m.valor, actual: m.mes === per.desde.slice(0, 7) }))
+    : valor.porSemana.map((s) => ({ key: s.desde, label: `Semana del ${fechaCorta(s.desde)}`, valor: s.valor, actual: s.desde === per.desde }));
+  const delPeriodo = filas.find((f) => f.actual)?.valor || 0;
+  return (
+    <div className="g-card mb-3" aria-label="Valorización">
+      <div className="g-label mb-1">💲 Valorización</div>
+      <div className="flex items-baseline gap-2 mb-1">
+        <div className="text-[13px] flex-1">OT tildadas con valor: {valor.conPrecio}</div>
+        <div className="font-heading text-lg font-bold">{fmtPesos(valor.total)}</div>
+      </div>
+      {valor.estimadas > 0 && <div className="text-xs text-gypi-dim mb-1">De eso, ≈ {fmtPesos(valor.totalEstimado)} es estimado: {valor.estimadas === 1 ? "1 OT no tiene" : `${valor.estimadas} OT no tienen`} PRECIO en el Plan y se valoriza{valor.estimadas === 1 ? "" : "n"} por sus materiales.</div>}
+      {valor.sinPrecio > 0 && <div className="text-xs text-gypi-dim mb-1">{valor.sinPrecio === 1 ? "1 OT tildada no tiene" : `${valor.sinPrecio} OT tildadas no tienen`} PRECIO en el Plan ni materiales para estimar su valor.</div>}
+      {!conPlan ? (
+        <div className="text-xs text-gypi-dim">Tildá OT para ver cuánto se fabrica cada {porMes ? "mes" : "semana"}.</div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 my-2">
+            <div className="bg-gypi-surf-hi rounded-xl p-2.5" aria-label="Valor del período">
+              <div className="text-xs text-gypi-dim">{textoPeriodo(per)}</div>
+              <div className="text-base font-bold">{fmtPesos(delPeriodo)}</div>
+            </div>
+            <div className="bg-gypi-surf-hi rounded-xl p-2.5" aria-label="Total del plan">
+              <div className="text-xs text-gypi-dim">Total del plan</div>
+              <div className="text-base font-bold">{fmtPesos(valor.enPlan)}</div>
+            </div>
+          </div>
+          <div className="text-xs text-gypi-dim mb-1">Cada OT reparte su valor según las horas que el plan pone en cada {porMes ? "mes" : "semana"}. Con ◀ ▶ arriba cambiás {porMes ? "el mes" : "la semana"} que se ve.</div>
+          <table className="w-full text-[13px] mb-2" aria-label={porMes ? "Valorización por mes" : "Valorización por semana"}>
+            <tbody>
+              {filas.map((f) => fila(f.key, f.label, f.valor, { actual: f.actual }))}
+              {fila("total", "Total del plan", valor.enPlan, { fuerte: true })}
+            </tbody>
+          </table>
+          {(valor.pasa > 0.5 || valor.hecho > 0.5 || valor.sinHoras > 0.5) && (
+            <table className="w-full text-[13px]">
+              <tbody>
+                {valor.pasa > 0.5 && fila("pasa", "No entra en el próximo año", valor.pasa)}
+                {valor.hecho > 0.5 && fila("hecho", "Ya fabricado antes", valor.hecho)}
+                {valor.sinHoras > 0.5 && fila("sin", "Sin horas para repartir (faltan datos de la planilla)", valor.sinHoras)}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ⚠ Avisos de la planificación: cuántas OT tildadas no tienen PRECIO (solo
+// para quien ve precios) y cuántas no tienen placas, fondos ni canto en la
+// planilla (sin eso no se calculan sus tiempos). Cada aviso abre la lista.
+export function AvisosOt({ sinTiempos, sinPrecio }) {
+  const [abierto, setAbierto] = useState(null);
+  const avisos = [
+    { id: "tiempos", lista: sinTiempos, texto: (n) => `${n === 1 ? "1 OT tildada no tiene" : `${n} OT tildadas no tienen`} placas, fondos ni canto: sin eso no se calculan sus tiempos y no entran en el plan.` },
+    { id: "precio", lista: sinPrecio, texto: (n) => `${n === 1 ? "1 OT tildada no tiene" : `${n} OT tildadas no tienen`} PRECIO en el Plan de trabajo ni materiales para estimarlo: no suman a la valorización.` },
+  ].filter((a) => a.lista.length);
+  if (!avisos.length) return null;
+  return (
+    <div role="alert" aria-label="Avisos de la planificación" className="g-card mb-3 border-gypi-amber/60 bg-gypi-amber/10">
+      {avisos.map((a) => (
+        <div key={a.id} className="text-[13px] mb-1.5 last:mb-0" data-aviso={a.id}>
+          <div className="flex items-start gap-2">
+            <span aria-hidden="true">⚠️</span>
+            <div className="flex-1"><b>{a.texto(a.lista.length)}</b></div>
+            <button type="button" className="bg-transparent border-none p-0 text-xs font-bold text-gypi-amber-ink cursor-pointer min-h-[44px] whitespace-nowrap"
+              aria-expanded={abierto === a.id} onClick={() => setAbierto(abierto === a.id ? null : a.id)}>
+              {abierto === a.id ? "Ocultar ▲" : "Ver cuáles ▼"}
+            </button>
+          </div>
+          {abierto === a.id && (
+            <ul className="list-none m-0 mt-1 pl-6 p-0 text-xs">
+              {a.lista.map((p) => <li key={p.id}>{textoOt(p)}</li>)}
+            </ul>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function TipoOt({ proyecto, onCambiar }) {
+  const { id, manual } = tipoDeOt(proyecto);
+  const automatico = manual ? tipoDeOt({ descripcion: proyecto.descripcion }).id : id;
+  return (
+    <div className="flex items-center gap-2 mt-1.5 pl-[30px]">
+      <label htmlFor={`tipo-${proyecto.id}`} className="text-xs text-gypi-dim whitespace-nowrap">Tipo</label>
+      <select id={`tipo-${proyecto.id}`} aria-label={`Tipo de proyecto de la OT ${proyecto.ot}`} className="g-input flex-1 min-w-0"
+        value={manual ? id : ""} onChange={(e) => onCambiar(e.target.value)}>
+        <option value="">{automatico ? `${nombreTipo(automatico)} (automático)` : "Sin tipo (sin descripción)"}</option>
+        {TIPOS_PROYECTO.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+      </select>
+    </div>
+  );
+}
+
+const nombreDia = (f) => new Date(`${f}T00:00:00Z`).toLocaleDateString("es-AR", { weekday: "short", timeZone: "UTC" });
+
+function textoTarde(t) {
+  const semana = t.objetivo ? `su fecha límite era el ${fechaCorta(t.objetivo)}` : "";
+  if (t.motivo === "sin_capacidad") return "no entra en el próximo año con la gente cargada";
+  if (t.motivo === "atrasada") return `${semana}${t.fin ? `; termina el ${fechaCorta(t.fin)}` : ""}`;
+  const hasta = `fecha límite el ${fechaCorta(t.objetivo)}`;
+  if (t.motivo === "no_llega") return `${hasta}; ni con sábados y domingos llega: termina el ${fechaCorta(t.fin)}`;
+  return `${hasta}; termina el ${fechaCorta(t.fin)}`;
+}
+
+const cuantas = (n) => (n === 1 ? "1 OT" : `${n} OT`);
+const personasTxt = (n) => (n === 1 ? "1 persona" : `${n} personas`);
+
+/**
+ * Cartel de horas extra, arriba de todo (Tadeo, 24/11: "debe resaltarse esa
+ * necesidad para que visualmente se entienda rápido"): cada día extra con
+ * cuántas personas y en qué proceso.
+ */
+export function CartelHorasExtra({ dias }) {
+  const total = dias.reduce((t, d) => t + d.horas, 0);
+  return (
+    <div role="alert" aria-label="Horas extra necesarias" className="rounded-xl border-2 border-gypi-red bg-gypi-red/10 p-3 mb-3">
+      <div className="font-heading text-lg font-bold text-gypi-red mb-1">⏱ Hacen falta {fmtH(total)} de horas extra</div>
+      <div className="text-[13px] text-gypi-dim mb-2">Para que las OT lleguen a su fecha límite, en {dias.length === 1 ? "1 día" : `${dias.length} días`} que hoy no se trabajan:</div>
+      <ul className="list-none m-0 p-0 text-[14px]">
+        {dias.map((d) => (
+          <li key={d.fecha} className="py-1 border-t border-gypi-red/30 first:border-t-0">
+            <b>{nombreDia(d.fecha)} {fechaCorta(d.fecha)}</b>: {personasTxt(d.personas)}, {fmtH(d.horas)}
+            <span className="block text-[13px]">{d.procesos.map((x) => `${x.personas} en ${x.nombre} (${fmtH(x.horas)})`).join(" · ")}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Qué frena el plan en el período (Tadeo, 24/11): lo más ocupado entre cada
+ * máquina, Armado y la gente. Si la gente tiene horas libres pero otra cosa
+ * está llena, lo dice: sumar gente no hace llegar más OT.
+ */
+export function FrenoDelPlan({ carga, params }) {
+  const c = carga.cuello;
+  const pct = (u) => (Number.isFinite(u) ? `${Math.round(u * 100)} %` : "sin horas disponibles");
+  const porque = c.id === "armado"
+    ? `${carga.armado.ots > 1 ? `hasta ${carga.armado.ots} OT a la vez` : "va de a una OT por vez"}, con hasta ${carga.armado.personas === 1 ? "1 armador" : `${carga.armado.personas} armadores`} en total`
+    : c.id === "gente" ? "no alcanzan las horas de los operarios"
+      : `cada máquina hace una OT a la vez${carga.maquinas.find((m) => m.id === c.id)?.cantidad > 1 ? ` (hay ${carga.maquinas.find((m) => m.id === c.id).cantidad})` : ""}`;
+  const libres = Math.max(0, carga.disponibles - carga.necesarias);
+  const genteTraba = c.id !== "gente" && carga.uso != null && Number.isFinite(c.uso) && c.uso - carga.uso > 0.15 && libres > 0.5;
+  return (
+    <div className="rounded-lg border border-gypi-border p-2 mt-1 text-[13px]" aria-label="Lo que frena el plan">
+      <div>🔻 Lo que frena el plan: <b>{c.nombre}</b> ({pct(c.uso)} ocupado): {porque}.</div>
+      {genteTraba && (
+        <div className="text-gypi-dim mt-1">
+          La gente tiene {fmtH(libres)} libres, pero no se pueden usar para adelantar OT: el plan va en fila (Corte → Canteado → Mecanizado → Armado, una OT a la vez en cada máquina). Para que lleguen más OT hay que destrabar {c.nombre}{c.id === "armado" ? ` (por ejemplo, en ⚙ Parámetros subir el máximo de armadores por OT, hoy ${params.max_armadores_ot || 1}, o las OT a la vez en Armado, hoy ${params.ots_armado_paralelo || 1})` : ""}, no sumar gente.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Resumen de todo el plan: hasta cuándo va, horas extra por semana (según
+// fechas objetivo) y las OT que no llegan a su semana.
+export function ResumenHorizonte({ plan, base, modo, ots = [] }) {
+  const porId = new Map(ots.map((p) => [p.id, p]));
+  const horasExtra = plan.diasExtra.reduce((t, d) => t + d.horas, 0);
+  const dias = (Date.parse(`${plan.hasta}T00:00:00Z`) - Date.parse(`${plan.desde}T00:00:00Z`)) / 86400000 + 1;
+  const semanas = Math.ceil(dias / 7);
+  const vencidas = plan.tarde.filter((t) => t.motivo === "atrasada");
+  const noLlegan = plan.tarde.filter((t) => t.motivo !== "atrasada");
+  return (
+    <div className="mb-2 text-[13px]" aria-label="Resumen del plan">
+      {plan.segmentos.length > 0 && (
+        <div className="mb-2">🗓 El plan va del <b>{fechaCorta(plan.desde)}</b> al <b>{fechaCorta(plan.hasta)}</b> ({semanas === 1 ? "1 semana" : `${semanas} semanas`}).</div>
+      )}
+      {base === "objetivo" && plan.diasExtra.length > 0 && (
+        <div className="mb-2" aria-label="Horas extra por semana">
+          <div className="font-bold text-gypi-red mb-1">⏱ Horas extra en todo el plan (todas las semanas): {fmtH(horasExtra)}</div>
+          <ul className="list-none m-0 p-0">
+            {plan.extraPorSemana.map((s) => (
+              <li key={s.desde}>
+                Semana del {fechaCorta(s.desde)}: <b>{fmtH(s.horas)}</b>
+                <span className="text-gypi-dim"> ({plan.diasExtra.filter((d) => inicioDeSemana(d.fecha, modo) === s.desde).map((d) => `${nombreDia(d.fecha)} ${fechaCorta(d.fecha)}`).join(", ")})</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!plan.tarde.length && plan.segmentos.length > 0 && (
+        <div className="font-bold text-gypi-green mb-2">
+          {base === "capacidad" ? "✅ Con el horario normal todas las OT llegan a su fecha límite." : plan.diasExtra.length ? "✅ Con esas horas extra todas las OT llegan a su fecha límite." : "✅ Todas las OT llegan a su fecha límite sin horas extra."}
+        </div>
+      )}
+      {/* Las que ya estaban vencidas, aparte (Tadeo, 24/11): ninguna hora extra las salva */}
+      {noLlegan.length > 0 && (
+        <div className="mb-2" aria-label="OT que no llegan a su fecha límite">
+          <div className="font-bold text-gypi-red mb-1">{base === "capacidad" ? `🔴 ${cuantas(noLlegan.length)} ${noLlegan.length === 1 ? "termina" : "terminan"} después de su fecha límite` : `🔴 ${cuantas(noLlegan.length)} no ${noLlegan.length === 1 ? "llega" : "llegan"} a su fecha límite`}</div>
+          <ul className="list-none m-0 p-0">
+            {noLlegan.map((t) => <li key={t.id} className="text-gypi-red-ink">{textoOt(porId.get(t.id) || t)}: {textoTarde(t)}</li>)}
+          </ul>
+        </div>
+      )}
+      {vencidas.length > 0 && (
+        <div className="mb-2" aria-label="OT ya vencidas">
+          <div className="font-bold text-gypi-red mb-1">⚫ {cuantas(vencidas.length)} ya {vencidas.length === 1 ? "tenía" : "tenían"} la fecha límite vencida antes de hoy</div>
+          <div className="text-xs text-gypi-dim mb-1">No hay horas extra que las hagan llegar: conviene ponerles fecha nueva o terminarlas primero.</div>
+          <ul className="list-none m-0 p-0">
+            {vencidas.map((t) => <li key={t.id} className="text-gypi-red-ink">{textoOt(porId.get(t.id) || t)}: {textoTarde(t)}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FinDeCadaOt({ plan, ots, limites }) {
+  const fin = (id) => plan.finPorOt.get(id);
+  const pendiente = new Set(plan.pendientes.map((p) => p.id));
+  return (
+    <ul className="list-none m-0 p-0 mt-2 text-xs text-gypi-dim" aria-label="Fin de cada OT">
+      {ots.filter((p) => fin(p.id)).map((p) => (
+        pendiente.has(p.id)
+          ? <li key={p.id}>{textoOt(p)} avanza hasta el {fechaCorta(fin(p.id))} y no termina en el próximo año</li>
+          : <li key={p.id}>{textoOt(p)} termina el {fechaCorta(fin(p.id))}{limites.get(p.id) && fin(p.id) > limites.get(p.id) ? ` · después de su fecha límite (${fechaCorta(limites.get(p.id))})` : ""}</li>
+      ))}
+    </ul>
+  );
+}
+
+const fechaHora = (iso) => new Date(iso).toLocaleString("es-AR", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+
+export function EstadoGuardado({ guardado, faltaMigracion, empleados }) {
+  if (faltaMigracion) return <div role="alert" className="text-[13px] text-gypi-red mb-2">Para guardar el plan falta correr la migración 138 en Supabase.</div>;
+  if (!guardado) return null;
+  const nombre = (id) => (empleados || []).find((e) => e.id === id)?.nombre;
+  if (guardado.estado === "confirmado") {
+    const quien = nombre(guardado.confirmado_por);
+    return (
+      <div role="status" className="text-[13px] font-bold text-gypi-green mb-2">
+        ✅ Plan confirmado{guardado.confirmado_at ? ` el ${fechaHora(guardado.confirmado_at)}` : ""}{quien ? ` por ${quien}` : ""}. La planta lo ve en 📅 Plan de la semana.
+      </div>
+    );
+  }
+  return <div role="status" className="text-[13px] text-gypi-amber-ink font-bold mb-2">📝 Hay un borrador guardado{guardado.updated_at ? ` (${fechaHora(guardado.updated_at)})` : ""}. La planta todavía no lo ve.</div>;
+}
+
+export function GuardarPlan({ cuerpo, confirmado, onGuardado, onFaltaMigracion }) {
+  const [enviando, setEnviando] = useState(null);
+  const [error, setError] = useState(null);
+  const guardar = async (estado) => {
+    setEnviando(estado); setError(null);
+    try {
+      const r = await apiFetch("/api/planificacion", { method: "POST", body: JSON.stringify(cuerpo(estado)) });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 409) onFaltaMigracion();
+      if (!r.ok) throw new Error(d.error || "No se pudo guardar el plan.");
+      onGuardado(d.plan);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setEnviando(null);
+    }
+  };
+  return (
+    <div className="mt-3">
+      {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => guardar("borrador")} disabled={!!enviando} className="g-btn g-btn-secondary">
+          {enviando === "borrador" ? "Guardando…" : confirmado ? "Volver a borrador" : "Guardar borrador"}
+        </button>
+        <button type="button" onClick={() => guardar("confirmado")} disabled={!!enviando} className="g-btn g-btn-primary">
+          {enviando === "confirmado" ? "Confirmando…" : confirmado ? "Confirmar de nuevo" : "Confirmar plan"}
+        </button>
+      </div>
+      <div className="text-xs text-gypi-dim mt-1">El borrador lo ve solo gerencia. Al confirmar, la planta ve qué OT y qué etapa toca cada día. Confirmar reemplaza, desde hoy, el plan confirmado anterior.</div>
+    </div>
+  );
+}
+
+export function Dato({ label, valor }) {
+  return (
+    <div className="bg-gypi-surf-hi rounded-xl p-2.5">
+      <div className="text-xs text-gypi-dim">{label}</div>
+      <div className="text-base font-bold">{valor}</div>
+    </div>
+  );
+}

@@ -79,10 +79,10 @@ test("Materiales y Compras usan el mismo botón (y no quedan los nombres viejos)
 
 test("K3 — Producción usa el mismo botón (y no quedan los nombres viejos)", () => {
   const leer = (f) => readFileSync(new URL(`../app/components/${f}`, import.meta.url), "utf8");
-  for (const f of ["CargaOt.jsx", "ActaOt.jsx", "DestinosOt.jsx", "AvanceManualOt.jsx", "TableroOt.jsx", "screens/InstalacionesScreen.jsx", "MinutaScreen.jsx", "PlanificacionScreen.jsx", "CerrarOtViejas.jsx"]) {
+  for (const f of ["CargaOt.jsx", "ActaOt.jsx", "DestinosOt.jsx", "AvanceManualOt.jsx", "TableroOt.jsx", "screens/InstalacionesScreen.jsx", "minuta/Ventanas.jsx", "planificacion/CargaPlan.jsx", "CerrarOtViejas.jsx"]) {
     assert.match(leer(f), /<SeleccionarTodos /, `${f} tiene Seleccionar todo`);
   }
-  assert.doesNotMatch(leer("PlanificacionScreen.jsx"), /Tildar todas|Destildar todas/);
+  for (const f of ["PlanificacionScreen.jsx", "planificacion/CargaPlan.jsx", "planificacion/PrioridadTildadas.jsx"]) assert.doesNotMatch(leer(f), /Tildar todas|Destildar todas/);
   assert.doesNotMatch(leer("CerrarOtViejas.jsx"), />Todas<|>Ninguna</);
   assert.equal((leer("screens/InstalacionesScreen.jsx").match(/<SeleccionarTodos /g) || []).length, 2, "módulos y piezas que faltan");
 });

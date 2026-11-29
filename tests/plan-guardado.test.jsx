@@ -522,7 +522,8 @@ test("📅 Plan de producción — 🧮 resumen de materiales: la semana que vie
       { ot: "7500", sku: "CAN", cantidad: 30 },
     ],
     movimientos_stock: [],
-    config_sistema: [{ valor: { etapas: { corte: 1, canteado: 2, mecanizado: 3, armado: 4 } } }],
+    // modo explícito: sin él la semana del Plan arranca el domingo y, un domingo, "la que viene" no es la de semanaQueViene(hoy, "semana_lunes")
+    config_sistema: [{ valor: { modo: "semana_lunes", etapas: { corte: 1, canteado: 2, mecanizado: 3, armado: 4 } } }],
     articulos_stock: [
       { sku: "PL1", nombre: "Melamina blanca", familia: "Placas, chapas, mallas y paneles", marca: "Masisa", unidad: "u", stock: 12 },
       { sku: "CAN", nombre: "Canto blanco 22", familia: "Herrajes y Accesorios", marca: "Egger", tipo: "PVC 22 mm", unidad: "m", stock: 10 },
