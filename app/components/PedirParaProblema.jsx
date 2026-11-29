@@ -4,12 +4,12 @@
 // del 12/11, parte 8; migración 185). Se elige el artículo del stock o se
 // escribe; el pedido va a Compras → A comprar con para qué es, y acá se ve en
 // qué está. Lo piden los que pueden pedir material (no los operarios).
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { AuthContext } from "../context/AuthContext";
 import { puedePedir } from "../lib/compras";
 import { apiFetch, sbGetAll } from "../lib/supabase";
-import { sugerirArticulos } from "../lib/stock";
-import { useTecladoLista, CLASE_MARCADA, enfocarLuego } from "../hooks/useTecladoLista";
+import { enfocarLuego } from "../hooks/useTecladoLista";
+import BuscadorArticulo from "./ui/BuscadorArticulo";
 import { notaDelProblema, textoPedidosProblema } from "../lib/pedidoProblema";
 
 let articulosCache = null;
@@ -57,10 +57,8 @@ function Pedir({ origen, origenId, texto, ot = null, onPedido }) {
     articulos().then((a) => { if (vivo) setLista(a); });
     return () => { vivo = false; };
   }, [abierto]);
-  const sugeridos = useMemo(() => (art ? { lista: [], resto: 0 } : sugerirArticulos(lista, busca, 6)), [lista, busca, art]);
   // K1: elegido el artículo, el cursor va a la cantidad
   const elegirArt = (a) => { setArt(a); enfocarLuego(`[id="pp-cant-${origen}-${origenId}"]`); };
-  const teclado = useTecladoLista(sugeridos.lista, elegirArt, () => setBusca(""));
   const todos = [...pedidos, ...hechos];
   const resumen = textoPedidosProblema(todos);
 
@@ -114,18 +112,7 @@ function Pedir({ origen, origenId, texto, ot = null, onPedido }) {
       ) : (
         <>
           <label className="g-label" htmlFor={`pp-busca-${origen}-${origenId}`}>Artículo del stock o qué hace falta</label>
-          <input id={`pp-busca-${origen}-${origenId}`} className="g-input w-full mb-1" maxLength={200} value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={teclado.onKeyDown} placeholder="Ej: correa, bisagra, aceite" autoComplete="off" />
-          {sugeridos.lista.length > 0 && (
-            <ul aria-label="Artículos del stock" className="list-none m-0 p-0 mb-2 flex flex-col gap-1">
-              {sugeridos.lista.map((a, i) => (
-                <li key={a.sku}>
-                  <button type="button" {...teclado.props(i)} onClick={() => elegirArt(a)} className={`w-full min-h-[44px] text-left bg-gypi-surface border border-gypi-border rounded-lg px-2 text-[13px] cursor-pointer font-body text-gypi-text ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
-                    {a.nombre} <span className="text-gypi-dim">· {a.sku}{a.unidad ? ` · ${a.unidad}` : ""}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <BuscadorArticulo id={`pp-busca-${origen}-${origenId}`} articulos={lista} texto={busca} onTexto={setBusca} onElegir={elegirArt} max={6} titulo="Artículos del stock" placeholder="Ej: correa, bisagra, aceite" />
         </>
       )}
       <div className="flex gap-2 mb-2">

@@ -4,9 +4,8 @@
 // devolvió desde la app, carga ingresos de compras y ajustes de inventario, y
 // anula lo que se cargó mal. La planilla MRP los trae sola (parte 15). Un
 // artículo que no está en la planilla se carga como nuevo (124).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
-import { sugerirArticulos } from "../lib/stock";
 import ArticuloNuevo from "./ArticuloNuevo";
 import { TIPOS_MOVIMIENTO, leerCantidadMovimiento, puedeAnular, textoMovimiento, hoyMovimiento, fechaCorta, DIAS_ATRAS_MOVIMIENTO } from "../lib/movimientosStock";
 import { useOts } from "../hooks/useOts";
@@ -14,7 +13,8 @@ import { textoOt } from "../lib/nombreOt";
 import BotonNuevaPersona from "./AltaPersona";
 import { proveedorDeLista } from "../lib/elegirDeLista";
 import RemitosFoto from "./RemitosFoto";
-import { useTecladoLista, CLASE_MARCADA, enfocarLuego, enterVaA } from "../hooks/useTecladoLista";
+import { enfocarLuego, enterVaA } from "../hooks/useTecladoLista";
+import BuscadorArticulo from "./ui/BuscadorArticulo";
 import MovimientoCorregir, { HistorialMovimiento, historialMovimiento } from "./MovimientoCorregir";
 import ConsumoOt from "./ConsumoOt";
 import { renglonTanda, heredado, leerTandaPegada, renglonesParaGuardar, leerBorrador, guardarBorrador, borrarBorrador, MAX_TANDA } from "../lib/tandaMovimientos";
@@ -153,10 +153,6 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
   // 14/11: el proveedor tiene que estar en la lista (misma regla que la Agenda: "STOM" = "STOM SAS")
   const provConocido = !provEscrito || !!proveedorDeLista({ nombre: provEscrito }, proveedores);
 
-  const sugeridos = useMemo(
-    () => (form && !form.articulo && form.texto.trim() ? sugerirArticulos(articulos, form.texto) : { lista: [], resto: 0 }),
-    [form, articulos]
-  );
   const cambiar = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
 
   const cambiarRenglon = (i, campo) => (e) => setForm((f) => ({ ...f, renglones: f.renglones.map((r, j) => (j === i ? { ...r, [campo]: e.target.value } : r)) }));
@@ -168,7 +164,6 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
     setForm((f) => (esVarios(f.tipo) ? agregarRenglon(f, a) : { ...f, articulo: a }));
     enfocarLuego(varios ? `[data-cantidad-renglon="${form.renglones.length}"]` : "#mov-cantidad");
   };
-  const teclado = useTecladoLista(sugeridos.lista, elegirArticulo, () => setForm((f) => ({ ...f, texto: "" })));
 
   const agregarPegado = () => {
     const leido = leerTandaPegada(textoPegado, articulos, form.tipo);
@@ -418,21 +413,8 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
             <div role="status" className="text-[13px] text-gypi-amber-ink mb-2">Llegaste a {MAX_TANDA} renglones: guardá esta tanda y seguí con otra.</div>
           ) : (
             <>
-              <input id="mov-articulo" className="g-input w-full mb-1" value={form.texto} onChange={cambiar("texto")} onKeyDown={teclado.onKeyDown} autoComplete="off" placeholder="Nombre o código" />
-              {sugeridos.lista.length > 0 && (
-                <ul aria-label="Artículos encontrados" className="list-none p-0 m-0 mb-2 flex flex-col gap-1">
-                  {sugeridos.lista.map((a, i) => (
-                    <li key={a.sku}>
-                      <button {...teclado.props(i)} onClick={() => elegirArticulo(a)} className={`w-full min-h-[44px] text-left bg-gypi-bg rounded-lg px-2 border border-gypi-border cursor-pointer font-body text-gypi-text text-[13px] ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
-                        <b>{a.nombre || a.sku}</b> <span className="text-gypi-dim">· {a.sku}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {sugeridos.resto > 0 && (
-                <div role="status" className="text-[12px] text-gypi-dim mb-2">Hay {sugeridos.resto} más. Escribí otra palabra del nombre o el código para encontrarlo.</div>
-              )}
+              {/* D1 (28/11): el mismo buscador de artículos en toda la app */}
+              <BuscadorArticulo id="mov-articulo" articulos={articulos} texto={form.texto} onTexto={(t) => setForm((f) => ({ ...f, texto: t }))} onElegir={elegirArticulo} />
               {puedeCrear && form.texto.trim() && (creando ? (
                 <ArticuloNuevo articulos={articulos} nombreInicial={form.texto.trim()} onCancelar={() => setCreando(false)}
                   onCreado={(a) => { setCreando(false); onArticuloNuevo?.(a); elegirArticulo(a); }} />

@@ -66,10 +66,14 @@ test("Teclado — en Facturas sueltas, buscar y Enter elige el primero", () => {
   assert.equal(input.value, "", "después de elegir queda listo para el siguiente");
 });
 
-test("Teclado — los 5 buscadores de artículos usan flechas y Enter", () => {
+test("Teclado — los 5 buscadores de artículos son el mismo (D1, 28/11), con flechas y Enter", () => {
+  const unico = readFileSync(new URL("../app/components/ui/BuscadorArticulo.jsx", import.meta.url), "utf8");
+  assert.match(unico, /useTecladoLista\(/);
+  assert.match(unico, /onKeyDown=\{teclado\.onKeyDown\}/);
+  assert.match(unico, /sugerirArticulos\(/);
   for (const f of ["ComprasScreen", "MovimientosStock", "RemitosFoto", "FacturasSueltas", "PedirParaProblema"]) {
     const src = readFileSync(new URL(`../app/components/${f}.jsx`, import.meta.url), "utf8");
-    assert.match(src, /useTecladoLista\(/, f);
-    assert.match(src, /onKeyDown=\{teclado\.onKeyDown\}/, f);
+    assert.match(src, /<BuscadorArticulo /, f);
+    assert.doesNotMatch(src, /sugerirArticulos\(/, `${f}: la búsqueda va por BuscadorArticulo`);
   }
 });

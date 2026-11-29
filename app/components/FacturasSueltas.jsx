@@ -10,8 +10,9 @@
 // materiales entran al stock (app/lib/stockIngresos.js).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
-import { sugerirArticulos, cantidadTexto } from "../lib/stock";
-import { useTecladoLista, CLASE_MARCADA, enfocarLuego } from "../hooks/useTecladoLista";
+import { cantidadTexto } from "../lib/stock";
+import { enfocarLuego } from "../hooks/useTecladoLista";
+import BuscadorArticulo from "./ui/BuscadorArticulo";
 import { fotoBase64 } from "../lib/foto";
 import { textoPrecio } from "../lib/preciosArticulos";
 import { COMO_ASOCIADO, MAX_ARCHIVO_B64, TIPOS_DOCUMENTO, netoFactura } from "../lib/facturasSueltas";
@@ -71,30 +72,9 @@ function borradorDePlanilla(hojas, indice, archivo) {
   };
 }
 
-/** Buscador de artículos del MRP (el mismo filtro que Pedir material). */
+/** Buscador de artículos del MRP: desde D1 (28/11) es el mismo de toda la app. */
 export function ElegirArticulo({ articulos, etiqueta, onElegir }) {
-  const [texto, setTexto] = useState("");
-  const { lista, resto } = useMemo(() => sugerirArticulos(articulos, texto, 8), [articulos, texto]);
-  const elegir = (a) => { onElegir(a); setTexto(""); };
-  const teclado = useTecladoLista(lista, elegir, () => setTexto(""));
-  return (
-    <div className="mt-1">
-      <input aria-label={etiqueta} className="g-input w-full text-[13px]" value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclado.onKeyDown} autoComplete="off" placeholder="Buscar artículo del MRP por nombre o código" />
-      {lista.length > 0 && (
-        <ul className="list-none m-0 p-0 mt-1 flex flex-col gap-1">
-          {lista.map((a, i) => (
-            <li key={a.sku}>
-              <button type="button" {...teclado.props(i)} onClick={() => elegir(a)}
-                className={`w-full text-left min-h-[44px] px-2.5 rounded-lg border border-gypi-border bg-gypi-bg cursor-pointer text-[13px] text-gypi-text ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
-                {a.nombre} <span className="text-xs text-gypi-dim">· {a.sku}</span>
-              </button>
-            </li>
-          ))}
-          {resto > 0 && <li className="text-xs text-gypi-dim">Hay {resto} más: escribí más letras.</li>}
-        </ul>
-      )}
-    </div>
-  );
+  return <BuscadorArticulo className="mt-1" articulos={articulos} etiqueta={etiqueta} onElegir={onElegir} max={8} placeholder="Buscar artículo del MRP por nombre o código" />;
 }
 
 /** Columnas de la planilla: Gypi las elige solo y se pueden cambiar. */
