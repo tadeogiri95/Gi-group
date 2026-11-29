@@ -7,7 +7,8 @@
 // reconoce con un artículo del MRP; lo que no, queda "Sin asociar" hasta
 // elegirlo (Gypi lo recuerda para ese proveedor) o marcarlo "No es del MRP".
 // Suman precio a la lista de precios; con "📦 Mandar al stock" (11/11) sus
-// materiales entran al stock (app/lib/stockIngresos.js).
+// materiales entran al stock (app/lib/stockIngresos.js). En 🧠 Lo que Gypi
+// recuerda (O1, 28/11) se ven y corrigen las equivalencias por proveedor.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { cantidadTexto } from "../lib/stock";
@@ -19,6 +20,7 @@ import { COMO_ASOCIADO, MAX_ARCHIVO_B64, TIPOS_DOCUMENTO, netoFactura } from "..
 import { detectarColumnas, letraColumna, parsearCsv, proveedorDeArchivo, renglonesDeGrilla, sacarIva, sugerirParecidos } from "../lib/listasPrecios";
 import { useToast } from "./ui/Toast";
 import ArticuloNuevo from "./ArticuloNuevo";
+import MemoriaProveedores from "./MemoriaProveedores";
 import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
 import { confirmar } from "./ui/Confirmador";
 
@@ -633,8 +635,8 @@ export default function FacturasSueltas({ abrir = null }) {
           <input ref={archivo} type="file" accept="application/pdf,image/*,.xlsx,.xlsm,.xls,.csv,text/csv" className="hidden" aria-label="Archivo de la factura o lista" onChange={subir} />
         </div>
       )}
-      <div role="tablist" aria-label="Facturas y listas" className="flex gap-1.5 mb-2">
-        {[["facturas", "Documentos"], ["sin", `Sin asociar${datos?.sinAsociar ? ` (${datos.sinAsociar})` : ""}`]].map(([id, label]) => (
+      <div role="tablist" aria-label="Facturas y listas" className="flex flex-wrap gap-1.5 mb-2">
+        {[["facturas", "Documentos"], ["sin", `Sin asociar${datos?.sinAsociar ? ` (${datos.sinAsociar})` : ""}`], ["memoria", "🧠 Lo que Gypi recuerda"]].map(([id, label]) => (
           <button key={id} role="tab" aria-selected={vista === id} onClick={() => setVista(id)}
             className={`min-h-[44px] px-3 rounded-lg border text-[13px] font-semibold cursor-pointer ${vista === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
             {label}
@@ -677,7 +679,7 @@ export default function FacturasSueltas({ abrir = null }) {
             })}
           </ul>
         )
-      ) : !sinAsociar?.ok ? <div className="text-[13px] text-gypi-dim">Cargando…</div> : (
+      ) : vista === "memoria" ? <MemoriaProveedores articulos={articulos} /> : !sinAsociar?.ok ? <div className="text-[13px] text-gypi-dim">Cargando…</div> : (
         <SinAsociar datos={sinAsociar} articulos={articulos} onAsociar={asociar} onDescartar={descartar} onDescartarDoc={descartarDoc}
           onDescartarVarios={descartarVarios} onArticuloNuevo={articuloNuevo} />
       )}

@@ -1473,6 +1473,9 @@ export const facturasSueltasBody = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("asociar"), renglon_id: idEntrada, sku: z.string().max(200) }),
   z.object({ accion: z.literal("descartar"), renglon_ids: z.array(idEntrada).max(500).optional(), factura_id: idEntrada.nullable().optional() }),
   z.object({ accion: z.literal("restaurar"), renglon_id: idEntrada }),
+  // O1: lo que Gypi recuerda de cada proveedor
+  z.object({ accion: z.literal("recordar"), proveedor: valorEntrada(500), descripcion: valorEntrada(500), codigo: valorEntrada(200), sku: z.string().max(200) }),
+  z.object({ accion: z.literal("olvidar"), proveedor_clave: z.string().max(200), tipo: z.string().max(20), clave: z.string().max(300) }),
   z.object({ accion: z.literal("anular"), id: idEntrada }),
   z.object({ accion: z.literal("stock"), id: idEntrada, forzar: siNo }),
 ]);
