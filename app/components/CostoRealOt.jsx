@@ -141,7 +141,7 @@ export default function CostoRealOt({ ot }) {
         {datos.avisos.length > 0 && <div className="text-xs font-semibold text-gypi-amber-ink mt-2">⚠ {datos.avisos.join(" · ")}</div>}
         <div className="text-xs text-gypi-dim mt-1">Instalación: 8 h por persona por cada día previsto o con reporte. Las facturas de OC no se suman como gasto: su material ya está en el stock o en las compras sin stock.</div>
         {hayDetalle && (
-          <button type="button" onClick={() => setVerDetalle((x) => !x)} className="min-h-[40px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0 mt-1">
+          <button type="button" onClick={() => setVerDetalle((x) => !x)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0 mt-1">
             {verDetalle ? "Ocultar" : "Ver"} qué suma fuera de lo previsto
           </button>
         )}

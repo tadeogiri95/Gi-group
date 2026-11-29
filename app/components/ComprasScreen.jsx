@@ -564,7 +564,7 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
                     </div>
                     {p.editado_at && (
                       <button onClick={() => verHistorial(p)} aria-expanded={historial?.id === p.id}
-                        className="min-h-[32px] p-0 bg-transparent border-none text-left text-[12px] font-semibold text-gypi-amber-ink cursor-pointer">
+                        className="min-h-[44px] p-0 bg-transparent border-none text-left text-[12px] font-semibold text-gypi-amber-ink cursor-pointer">
                         ✏️ Corregido por {p.editado_por_nombre || "—"} el {fecha(p.editado_at)}
                       </button>
                     )}

@@ -67,7 +67,7 @@ export function LinkPdfOt({ ot, indice }) {
   return (
     <a href={pdfs[0].url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
       aria-label={`Ver el PDF de la OT ${ot}`} title="Ver el PDF"
-      className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] mr-1 rounded-lg border border-gypi-border no-underline">
+      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] mr-1 rounded-lg border border-gypi-border no-underline">
       📄
     </a>
   );

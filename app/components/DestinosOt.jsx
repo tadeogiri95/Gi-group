@@ -12,7 +12,7 @@ import { apiFetch, sbGetAll } from "../lib/supabase";
 import { armarDestinos, textoDestinos, ARMADO, SUELTAS } from "../lib/destinosPiezas";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 
-const BOTON = "min-h-[40px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer disabled:opacity-50";
+const BOTON = "min-h-[44px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer disabled:opacity-50";
 const activo = (si, color = "green") => (si
   ? (color === "amber" ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-green/15 border-gypi-green text-gypi-green")
   : "bg-transparent border-gypi-border text-gypi-dim");
@@ -139,7 +139,7 @@ export default function DestinosOt({ ot, empresaId, piezas, onCambio }) {
                     <option value={SUELTA}>Suelta</option>
                     {opcionesModulo.map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
                   </select>
-                  <button onClick={aplicarLote} disabled={guardando} className="g-btn g-btn-primary text-xs min-h-[40px] px-3 shrink-0">Aplicar</button>
+                  <button onClick={aplicarLote} disabled={guardando} className="g-btn g-btn-primary text-xs min-h-[44px] px-3 shrink-0">Aplicar</button>
                 </div>
               )}
               <SeleccionarTodos etiqueta="las piezas sin módulo" total={d.sinModulo.length} elegidos={d.sinModulo.filter((p) => tildadas.has(p.nombre)).length}

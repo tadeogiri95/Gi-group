@@ -19,7 +19,7 @@ const fechaHora = (iso) => {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 
-const boton = "min-h-[40px] px-3 rounded-lg border border-gypi-border bg-transparent text-[13px] font-semibold text-gypi-text cursor-pointer disabled:opacity-50";
+const boton = "min-h-[44px] px-3 rounded-lg border border-gypi-border bg-transparent text-[13px] font-semibold text-gypi-text cursor-pointer disabled:opacity-50";
 
 export default function CostoFinalOt({ proyecto }) {
   const toast = useToast();
@@ -115,7 +115,7 @@ export default function CostoFinalOt({ proyecto }) {
       )}
       {datos.historial?.length > 0 && (
         <div className="mt-1.5">
-          <button onClick={() => setVerHistorial((x) => !x)} className="min-h-[36px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">
+          <button onClick={() => setVerHistorial((x) => !x)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0">
             {verHistorial ? "Ocultar" : "Ver"} historial ({datos.historial.length})
           </button>
           {verHistorial && (

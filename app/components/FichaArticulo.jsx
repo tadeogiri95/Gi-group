@@ -136,7 +136,7 @@ export function FotoArticulo({ sku, nombre, foto, puedeEditar, onCambio }) {
           {foto && <Button variant="secondary" disabled={guardando} onClick={() => setRecortando(true)}>✂️ Recortar la foto</Button>}
           {foto && (
             <button onClick={() => guardar(null)} disabled={guardando}
-              className="min-h-[36px] p-0 bg-transparent border-none text-[13px] font-semibold text-gypi-red cursor-pointer text-left">Sacar la foto</button>
+              className="min-h-[44px] p-0 bg-transparent border-none text-[13px] font-semibold text-gypi-red cursor-pointer text-left">Sacar la foto</button>
           )}
           {!foto && <div className="text-[12px] text-gypi-dim">Sale en el rótulo con QR que se imprime desde la lista de Stock.</div>}
           {guardando && <div className="text-[12px] text-gypi-dim" role="status">Guardando…</div>}

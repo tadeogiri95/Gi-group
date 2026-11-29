@@ -42,7 +42,7 @@ export default function Comprobantes({ lista = [], onCambio, disabled = false, t
               <span aria-hidden="true">{c.tipo === "pdf" ? "📄" : "🖼"}</span>
               <a href={c.url} target="_blank" rel="noopener noreferrer" className="flex-1 min-w-0 truncate text-gypi-cyan underline">{c.nombre || `Comprobante ${i + 1}`}</a>
               {!disabled && (
-                <button type="button" className="min-h-[36px] px-2 rounded border border-gypi-border bg-transparent text-gypi-dim cursor-pointer text-[12px]"
+                <button type="button" className="min-h-[44px] px-2 rounded border border-gypi-border bg-transparent text-gypi-dim cursor-pointer text-[12px]"
                   aria-label={`Quitar ${c.nombre || `comprobante ${i + 1}`}`} onClick={() => onCambio(lista.filter((x) => x.url !== c.url))}>✕ Quitar</button>
               )}
             </li>

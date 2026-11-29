@@ -289,7 +289,7 @@ export function Historial({ eventos, editable, onVerChecklist, onCambio }) {
               {(ev.mantenimiento?.fotos || []).map((u) => <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="ml-1">📷</a>)}
             </span>
             {editable && ev.mantenimiento && (
-              <button onClick={() => borrar(ev.mantenimiento)} aria-label={`Borrar ${ev.texto}`} className="min-h-[32px] bg-transparent border-none text-[12px] text-gypi-dim cursor-pointer">Borrar</button>
+              <button onClick={() => borrar(ev.mantenimiento)} aria-label={`Borrar ${ev.texto}`} className="min-h-[44px] bg-transparent border-none text-[12px] text-gypi-dim cursor-pointer">Borrar</button>
             )}
           </li>
         ))}

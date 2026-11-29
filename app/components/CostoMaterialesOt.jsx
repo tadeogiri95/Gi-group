@@ -105,7 +105,7 @@ export default function CostoMaterialesOt({ ot }) {
                 </div>
               )}
               <button onClick={() => rebuscar(f.sku)} disabled={buscando === f.sku}
-                className="mt-1.5 min-h-[36px] px-2.5 rounded-lg border border-gypi-border bg-transparent text-xs font-semibold text-gypi-text cursor-pointer disabled:opacity-50">
+                className="mt-1.5 min-h-[44px] px-2.5 rounded-lg border border-gypi-border bg-transparent text-xs font-semibold text-gypi-text cursor-pointer disabled:opacity-50">
                 {buscando === f.sku ? "Buscando…" : f.sinPrecio ? "🔄 Buscar precio" : "🔄 Volver a buscar precio"}
               </button>
             </li>

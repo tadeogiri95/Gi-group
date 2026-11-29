@@ -34,7 +34,7 @@ export default function ResumenSemanalSwitch({ empresa, onUpdate }) {
           aria-label="Resumen semanal por email"
           onClick={cambiar}
           disabled={guardando}
-          className={`shrink-0 min-h-[40px] px-3 rounded-lg border-none text-xs font-bold cursor-pointer ${activo ? "bg-gypi-green/15 text-gypi-green" : "bg-gypi-surface text-gypi-dim"}`}
+          className={`shrink-0 min-h-[44px] px-3 rounded-lg border-none text-xs font-bold cursor-pointer ${activo ? "bg-gypi-green/15 text-gypi-green" : "bg-gypi-surface text-gypi-dim"}`}
         >
           {activo ? "Activado" : "Desactivado"}
         </button>

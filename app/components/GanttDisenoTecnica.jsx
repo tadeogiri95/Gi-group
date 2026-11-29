@@ -64,7 +64,7 @@ export const AVISO_MIGRACION_161 = "Para confirmar el plan de Diseño y Técnica
 
 /** Panel para ordenar las planillas, elegir arquitecta y confirmar (parte 50). */
 function OrdenarPlan({ renglones, deTecnica, editando, setEditando, cambio, confirmando, confirmado, corridas, aviso, arrastre, moverA, elegir, empezarArrastre, moverArrastre, soltarArrastre, deshacer, confirmar }) {
-  const boton = "bg-transparent border-none text-gypi-dim cursor-pointer min-w-8 min-h-8 disabled:opacity-30";
+  const boton = "bg-transparent border-none text-gypi-dim cursor-pointer min-w-11 min-h-11 disabled:opacity-30";
   return (
     <section aria-label="Ordenar y confirmar el plan de Diseño y Técnica" className={`mb-2 rounded-xl border-2 p-3 ${cambio ? "border-gypi-amber bg-gypi-amber/10" : "border-gypi-border"}`}>
       <div className="flex flex-wrap items-center gap-2">

@@ -65,7 +65,7 @@ function ResultadoParada({ p, empleados, onCambio }) {
       {p.sin_firma && <span className="block text-[12px]">✍️ Sin firma: no había nadie para firmar</span>}
       {p.firmada_link_at && <span className="block text-[12px] text-gypi-dim">Firmó después, desde el link del remito</span>}
       {tieneRemito(p) && (
-        <button type="button" className="g-btn g-btn-secondary !min-h-[40px] mt-1 text-[13px]" onClick={() => setRemito(true)} aria-label={`Remito de ${p.nombre}`}>
+        <button type="button" className="g-btn g-btn-secondary !min-h-[44px] mt-1 text-[13px]" onClick={() => setRemito(true)} aria-label={`Remito de ${p.nombre}`}>
           📄 Remito{p.remito_numero ? ` N° ${numeroRemito(p.remito_numero)}` : ""}{p.remito_oficial ? ` · oficial ${p.remito_oficial}` : ""}
         </button>
       )}

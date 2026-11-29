@@ -447,7 +447,7 @@ function CargaPlan({ empresaId, divisiones, etapas, division, params, onParametr
                 </label>
                 <TipoOt proyecto={p} onCambiar={(v) => cambiarTipo(p, v)} />
                 <div className="pl-[30px] mt-1.5">
-                  <button type="button" className="bg-transparent border-none p-0 text-xs font-bold text-gypi-amber-ink cursor-pointer min-h-[32px]"
+                  <button type="button" className="bg-transparent border-none p-0 text-xs font-bold text-gypi-amber-ink cursor-pointer min-h-[44px]"
                     aria-expanded={manualAbierto === p.id} onClick={() => setManualAbierto(manualAbierto === p.id ? null : p.id)}>
                     ✍ Checkeo manual{normalizarAvanceManual(p.avance_manual).activo ? " (activo)" : ""} {manualAbierto === p.id ? "▲" : "▼"}
                   </button>
@@ -678,7 +678,7 @@ function AvisosOt({ sinTiempos, sinPrecio }) {
           <div className="flex items-start gap-2">
             <span aria-hidden="true">⚠️</span>
             <div className="flex-1"><b>{a.texto(a.lista.length)}</b></div>
-            <button type="button" className="bg-transparent border-none p-0 text-xs font-bold text-gypi-amber-ink cursor-pointer min-h-[32px] whitespace-nowrap"
+            <button type="button" className="bg-transparent border-none p-0 text-xs font-bold text-gypi-amber-ink cursor-pointer min-h-[44px] whitespace-nowrap"
               aria-expanded={abierto === a.id} onClick={() => setAbierto(abierto === a.id ? null : a.id)}>
               {abierto === a.id ? "Ocultar ▲" : "Ver cuáles ▼"}
             </button>
@@ -1010,7 +1010,7 @@ function PrioridadTildadas({ ots, sinColumna, aviso, onAplicar, onOrdenar, onNum
                   className={`flex items-center gap-2 bg-gypi-surface rounded-xl p-2.5 border ${destino ? "border-gypi-amber" : "border-gypi-border"} ${arrastre?.desde === i ? "opacity-60" : ""}`}>
                   <button type="button" aria-label={`Arrastrar OT ${p.ot}`} disabled={sinColumna || filtrando}
                     onPointerDown={(e) => empezar(e, i)} onPointerMove={moverPuntero} onPointerUp={soltar} onPointerCancel={() => setArrastre(null)}
-                    className="touch-none select-none min-w-[36px] min-h-[44px] bg-transparent border-none text-xl text-gypi-dim cursor-grab">⠿</button>
+                    className="touch-none select-none min-w-[44px] min-h-[44px] bg-transparent border-none text-xl text-gypi-dim cursor-grab">⠿</button>
                   <NumeroPrioridad key={`${p.id}-${p.prioridad || 0}`} p={p} total={lista.length} disabled={sinColumna}
                     onNumero={(n) => onNumero(p.id, n)} onQuitar={() => aplicar(quitarPrioridad(lista, p.id))} />
                   <div className="flex-1 min-w-0">
@@ -1021,13 +1021,13 @@ function PrioridadTildadas({ ots, sinColumna, aviso, onAplicar, onOrdenar, onNum
                   </div>
                   <div className="flex flex-col">
                     <button type="button" aria-label={`Subir OT ${p.ot}`} disabled={sinColumna || i === 0} onClick={() => mover(i, i - 1)}
-                      className="min-w-[36px] min-h-[22px] bg-transparent border-none text-gypi-dim cursor-pointer disabled:opacity-30">▲</button>
+                      className="min-w-[44px] min-h-[44px] bg-transparent border-none text-gypi-dim cursor-pointer disabled:opacity-30">▲</button>
                     <button type="button" aria-label={`Bajar OT ${p.ot}`} disabled={sinColumna || i === lista.length - 1} onClick={() => mover(i, i + 1)}
-                      className="min-w-[36px] min-h-[22px] bg-transparent border-none text-gypi-dim cursor-pointer disabled:opacity-30">▼</button>
+                      className="min-w-[44px] min-h-[44px] bg-transparent border-none text-gypi-dim cursor-pointer disabled:opacity-30">▼</button>
                   </div>
                   {p.prioridad > 0 && (
                     <button type="button" aria-label={`Quitar prioridad de la OT ${p.ot}`} onClick={() => aplicar(quitarPrioridad(lista, p.id))}
-                      className="min-w-[36px] min-h-[44px] bg-transparent border-none text-gypi-dim cursor-pointer">✕</button>
+                      className="min-w-[44px] min-h-[44px] bg-transparent border-none text-gypi-dim cursor-pointer">✕</button>
                   )}
                 </li>
               );
@@ -1394,7 +1394,7 @@ function FeriadosPlan({ feriados, onChange }) {
           {feriados.map((f) => (
             <li key={f.fecha} className="flex items-center justify-between border-t border-gypi-border py-1 text-[13px]">
               <span><b>{corta(f.fecha)}</b>{f.nombre ? ` · ${f.nombre}` : ""}</span>
-              <button type="button" className="g-btn min-h-9" aria-label={`Quitar el feriado del ${corta(f.fecha)}`} onClick={() => onChange(feriados.filter((x) => x.fecha !== f.fecha))}>✕</button>
+              <button type="button" className="g-btn min-h-11" aria-label={`Quitar el feriado del ${corta(f.fecha)}`} onClick={() => onChange(feriados.filter((x) => x.fecha !== f.fecha))}>✕</button>
             </li>
           ))}
         </ul>

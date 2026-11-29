@@ -28,7 +28,7 @@ export default function EstadoConexion({ cola }) {
             </div>
           )}
           {pendientes.length > 0 && enLinea && !sincronizando && (
-            <button onClick={enviarAhora} className="mt-2 min-h-[36px] px-3 rounded-lg border border-gypi-border bg-transparent text-gypi-text text-xs font-bold cursor-pointer">Reintentar ahora</button>
+            <button onClick={enviarAhora} className="mt-2 min-h-[44px] px-3 rounded-lg border border-gypi-border bg-transparent text-gypi-text text-xs font-bold cursor-pointer">Reintentar ahora</button>
           )}
         </div>
       )}
@@ -36,7 +36,7 @@ export default function EstadoConexion({ cola }) {
         <div key={op.op_id} role="alert" className="p-3 rounded-xl bg-gypi-red/10 text-xs text-gypi-text">
           <div className="font-bold text-gypi-red">No se pudo registrar: {describir(op)} de las {horaDeOp(op)}</div>
           <div className="mt-1">{op.error}</div>
-          <button onClick={() => descartarFallida(op.op_id)} className="mt-2 min-h-[36px] px-3 rounded-lg border-none bg-transparent text-gypi-dim text-xs font-bold cursor-pointer">Entendido</button>
+          <button onClick={() => descartarFallida(op.op_id)} className="mt-2 min-h-[44px] px-3 rounded-lg border-none bg-transparent text-gypi-dim text-xs font-bold cursor-pointer">Entendido</button>
         </div>
       ))}
     </div>

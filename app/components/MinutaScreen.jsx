@@ -323,7 +323,7 @@ function RevisionAyer({ items, cambiar, sacar, disabled, anterior, porOt = null 
                     <div className="flex gap-1.5 mt-1">
                       <Chip active={res === "si"} disabled={disabled} color="var(--color-green)" onClick={() => marcar("si")}>{t.si}</Chip>
                       <Chip active={res === "no"} disabled={disabled} color="var(--color-red)" onClick={() => marcar("no")}>{t.no}</Chip>
-                      {!disabled && <button type="button" aria-label={`Sacar de la revisión: ${textoRevision(it, porOt)}`} className="ml-auto min-h-[40px] min-w-[40px] bg-transparent border-none text-gypi-mute cursor-pointer" onClick={() => sacar(it.id)}>✕</button>}
+                      {!disabled && <button type="button" aria-label={`Sacar de la revisión: ${textoRevision(it, porOt)}`} className="ml-auto min-h-[44px] min-w-[44px] bg-transparent border-none text-gypi-mute cursor-pointer" onClick={() => sacar(it.id)}>✕</button>}
                     </div>
                   </div>
                 );

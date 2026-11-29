@@ -109,7 +109,7 @@ export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccio
                 <div key={it.id}>
                 {tema && <div className="text-xs font-bold text-gypi-dim px-2 pt-2 pb-0.5 pl-9">{tema}</div>}
                 <button type="button" onClick={() => onIr(it.destino)} aria-current={on ? 'page' : undefined}
-                  className={`w-full min-h-[40px] flex items-center gap-2 px-2 rounded-lg border-none cursor-pointer text-left text-[14px] ${on ? 'bg-gypi-amber/15 text-gypi-text font-bold' : 'bg-transparent text-gypi-dim font-medium hover:bg-gypi-surface'}`}>
+                  className={`w-full min-h-[44px] flex items-center gap-2 px-2 rounded-lg border-none cursor-pointer text-left text-[14px] ${on ? 'bg-gypi-amber/15 text-gypi-text font-bold' : 'bg-transparent text-gypi-dim font-medium hover:bg-gypi-surface'}`}>
                   <span aria-hidden="true" className="w-5 text-center">{it.icono}</span>
                   <span className="flex-1 min-w-0 truncate">{it.label}</span>
                   {it.bloqueado && <span aria-label="No contratado">🔒</span>}

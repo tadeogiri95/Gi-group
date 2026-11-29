@@ -123,7 +123,7 @@ export default function ArticuloNuevo({ articulos = [], nombreInicial = "", inic
               <div className="flex flex-wrap gap-1">
                 {paraCopiar.map((a) => (
                   <button key={a.sku} type="button" onClick={() => copiar(a)}
-                    className="min-h-[36px] px-2 rounded-lg border border-gypi-border bg-gypi-bg cursor-pointer text-xs text-gypi-text text-left">
+                    className="min-h-[44px] px-2 rounded-lg border border-gypi-border bg-gypi-bg cursor-pointer text-xs text-gypi-text text-left">
                     📋 {a.nombre || a.sku}
                   </button>
                 ))}

@@ -46,7 +46,7 @@ function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo
     <fieldset className="m-0 p-2 rounded-lg border border-gypi-border bg-gypi-surface flex flex-col gap-2" aria-label={`Pago ${i + 1}`} disabled={deshabilitado}>
       <div className="flex items-center gap-2">
         <span className="text-[13px] font-bold text-gypi-text flex-1">Pago {i + 1}</span>
-        {!solo && <button type="button" className="g-btn g-btn-secondary min-h-[40px]" aria-label={`Quitar el pago ${i + 1}`} onClick={() => quitar(i)}>✕ Quitar</button>}
+        {!solo && <button type="button" className="g-btn g-btn-secondary min-h-[44px]" aria-label={`Quitar el pago ${i + 1}`} onClick={() => quitar(i)}>✕ Quitar</button>}
       </div>
       <div className="flex flex-wrap gap-2">
         <Campo label="A quién" className="flex-1 min-w-[200px]">

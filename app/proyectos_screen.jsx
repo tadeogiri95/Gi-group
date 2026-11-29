@@ -519,12 +519,12 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           <span key={f.id} className="flex items-center gap-1">
             {i > 0 && <span aria-hidden="true" className="text-gypi-mute">·</span>}
             <button type="button" onClick={() => setFiltro(f.id)} aria-pressed={filtro === f.id}
-              className={`min-h-[36px] px-1.5 rounded-lg border-none bg-transparent cursor-pointer ${filtro === f.id ? "text-gypi-text font-extrabold underline underline-offset-4 decoration-2 decoration-gypi-amber" : f.fuerte ? "text-gypi-amber-ink font-bold" : "text-gypi-dim font-semibold"}`}>
+              className={`min-h-[44px] px-1.5 rounded-lg border-none bg-transparent cursor-pointer ${filtro === f.id ? "text-gypi-text font-extrabold underline underline-offset-4 decoration-2 decoration-gypi-amber" : f.fuerte ? "text-gypi-amber-ink font-bold" : "text-gypi-dim font-semibold"}`}>
               {f.texto}
             </button>
           </span>
         ))}
-        <select value={filtroDiv} onChange={e => setFiltroDiv(e.target.value)} aria-label="División" className="g-input ml-auto !w-auto min-h-[36px] !py-1 text-[14px]">
+        <select value={filtroDiv} onChange={e => setFiltroDiv(e.target.value)} aria-label="División" className="g-input ml-auto !w-auto min-h-[44px] !py-1 text-[14px]">
           <option value="">Todas las divisiones</option>
           {divisiones.filter(d => d.id).map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
         </select>
@@ -571,7 +571,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                   aria-label="Escanear OT con la cámara"
                   onClick={cambiarEscaner}
                   disabled={guardandoEscaner}
-                  className={`shrink-0 min-h-[40px] px-3 rounded-lg border-none text-xs font-bold cursor-pointer ${empresa?.escaner_ot ? "bg-gypi-green/15 text-gypi-green" : "bg-gypi-surface text-gypi-dim"}`}
+                  className={`shrink-0 min-h-[44px] px-3 rounded-lg border-none text-xs font-bold cursor-pointer ${empresa?.escaner_ot ? "bg-gypi-green/15 text-gypi-green" : "bg-gypi-surface text-gypi-dim"}`}
                 >
                   {empresa?.escaner_ot ? "Activado" : "Desactivado"}
                 </button>
@@ -666,7 +666,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                       className={`px-3 py-2.5 font-bold ${c.id === "avance" ? "w-[170px]" : ""} ${c.id === "valor" ? "text-right" : ""}`}>
                       <button type="button" onClick={() => setOrdenTabla((o) => siguienteOrden(o, c.id))}
                         aria-label={`Ordenar por ${c.label}${dir === "asc" ? " (de menor a mayor)" : dir === "desc" ? " (de mayor a menor)" : ""}`}
-                        className="bg-transparent border-none p-0 cursor-pointer uppercase tracking-wide font-bold text-xs text-gypi-dim hover:text-gypi-text inline-flex items-center gap-1 min-h-[32px]">
+                        className="bg-transparent border-none p-0 cursor-pointer uppercase tracking-wide font-bold text-xs text-gypi-dim hover:text-gypi-text inline-flex items-center gap-1 min-h-[44px]">
                         {c.label}<span aria-hidden="true" className={dir ? "text-gypi-text" : "opacity-40"}>{dir === "asc" ? "▲" : dir === "desc" ? "▼" : "↕"}</span>
                       </button>
                     </th>
@@ -674,7 +674,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                 })}
                 <th scope="col" className="px-3 py-2.5 text-right">
                   {hayFiltrosTabla ? (
-                    <button type="button" onClick={() => setFiltrosTabla({})} className="bg-transparent border-none p-0 cursor-pointer text-xs font-semibold text-gypi-cyan normal-case tracking-normal min-h-[32px]">Limpiar filtros</button>
+                    <button type="button" onClick={() => setFiltrosTabla({})} className="bg-transparent border-none p-0 cursor-pointer text-xs font-semibold text-gypi-cyan normal-case tracking-normal min-h-[44px]">Limpiar filtros</button>
                   ) : <span className="sr-only">Acciones</span>}
                 </th>
               </tr>
@@ -682,10 +682,10 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                 {columnasTabla.map((c) => (
                   <td key={c.id} className="px-2 py-1.5">
                     {c.filtro === "texto" ? (
-                      <input className="g-input !min-h-[32px] !py-1 !text-xs w-full" aria-label={`Filtrar ${c.label}`} placeholder="Filtrar…"
+                      <input className="g-input !min-h-[44px] !py-1 !text-xs w-full" aria-label={`Filtrar ${c.label}`} placeholder="Filtrar…"
                         value={filtrosTabla[c.id] || ""} onChange={(e) => setFiltrosTabla((f) => ({ ...f, [c.id]: e.target.value }))} />
                     ) : (
-                      <select className="g-input !min-h-[32px] !py-1 !text-xs w-full" aria-label={`Filtrar ${c.label}`}
+                      <select className="g-input !min-h-[44px] !py-1 !text-xs w-full" aria-label={`Filtrar ${c.label}`}
                         value={filtrosTabla[c.id] || ""} onChange={(e) => setFiltrosTabla((f) => ({ ...f, [c.id]: e.target.value }))}>
                         <option value="">Todos</option>
                         {(c.filtro === "lista" ? estadosPresentes(filasBase).map((t) => ({ id: t, label: t })) : c.filtro === "rango" ? RANGOS_AVANCE : c.filtro === "clase" ? OPCIONES_CLASE : RANGOS_VALOR)
@@ -731,7 +731,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                     <td className="px-2 py-1.5 text-right whitespace-nowrap">
                       <LinkPdfOt ot={p.ot} indice={indicePdf} />
                       <button type="button" onClick={(e) => { e.stopPropagation(); setAcciones(p); }} aria-label={`Acciones de la OT ${p.ot}`}
-                        className="min-h-[36px] px-2.5 rounded-lg border border-gypi-border bg-transparent text-gypi-text cursor-pointer font-semibold">⋯</button>
+                        className="min-h-[44px] px-2.5 rounded-lg border border-gypi-border bg-transparent text-gypi-text cursor-pointer font-semibold">⋯</button>
                     </td>
                   </tr>
                 );

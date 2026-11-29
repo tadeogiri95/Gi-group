@@ -538,7 +538,7 @@ export default function FichaVehiculo({ vehiculo, papeles, empleados, divisiones
                 {editable && (
                   <div className="flex flex-col gap-1">
                     <button onClick={() => setPapelForm({ renovar: p })} className="g-btn g-btn-secondary">Renovar</button>
-                    <button onClick={() => setPapelForm({ papel: p })} className="min-h-[36px] bg-transparent border-none text-[12px] font-semibold text-gypi-dim cursor-pointer">Corregir</button>
+                    <button onClick={() => setPapelForm({ papel: p })} className="min-h-[44px] bg-transparent border-none text-[12px] font-semibold text-gypi-dim cursor-pointer">Corregir</button>
                   </div>
                 )}
               </div>
@@ -565,8 +565,8 @@ export default function FichaVehiculo({ vehiculo, papeles, empleados, divisiones
               {historial.map((p) => (
                 <li key={p.id} className="flex items-center gap-2 text-[13px] text-gypi-dim">
                   <span className="flex-1 min-w-0 truncate">{nombrePapel(p)}{p.vencimiento ? ` · venció el ${fechaCorta(p.vencimiento)}` : ""}{p.compania ? ` · ${p.compania}` : ""}</span>
-                  {p.archivo_path && <button onClick={() => descargar(p)} aria-label={`Descargar el PDF de ${nombrePapel(p)} anterior`} className="min-h-[36px] bg-transparent border-none text-[12px] font-semibold text-gypi-dim cursor-pointer">⬇ PDF</button>}
-                  {editable && <button onClick={() => accion({ accion: "papel_borrar", id: p.id })} aria-label={`Borrar ${nombrePapel(p)} anterior`} className="min-h-[36px] bg-transparent border-none text-[12px] text-gypi-dim cursor-pointer">Borrar</button>}
+                  {p.archivo_path && <button onClick={() => descargar(p)} aria-label={`Descargar el PDF de ${nombrePapel(p)} anterior`} className="min-h-[44px] bg-transparent border-none text-[12px] font-semibold text-gypi-dim cursor-pointer">⬇ PDF</button>}
+                  {editable && <button onClick={() => accion({ accion: "papel_borrar", id: p.id })} aria-label={`Borrar ${nombrePapel(p)} anterior`} className="min-h-[44px] bg-transparent border-none text-[12px] text-gypi-dim cursor-pointer">Borrar</button>}
                 </li>
               ))}
             </ul>

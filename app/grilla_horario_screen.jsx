@@ -33,14 +33,14 @@ const fmtHorario = (row) => {
 
 // Interruptor de "trabaja / franco": 48×28 (antes 34×20, difícil de tocar)
 const Toggle = ({ on, onClick, label }) => (
-  <button onClick={onClick} aria-pressed={on} aria-label={label || (on ? "Desactivar" : "Activar")} className={`relative border-none cursor-pointer shrink-0 rounded-full w-12 h-7 transition-colors duration-200 ${on ? "bg-gypi-green" : "bg-(--color-text-muted)"}`}>
+  <button onClick={onClick} aria-pressed={on} aria-label={label || (on ? "Desactivar" : "Activar")} className={`relative border-none cursor-pointer shrink-0 rounded-full w-12 h-7 transition-colors after:absolute after:-inset-2 after:content-[""] duration-200 ${on ? "bg-gypi-green" : "bg-(--color-text-muted)"}`}>
     <div className={`absolute rounded-full bg-white w-[22px] h-[22px] top-[3px] transition-all duration-200 ${on ? "left-[23px]" : "left-[3px]"}`} />
   </button>
 );
 
 // Fuera del componente: definida adentro se volvía a crear en cada tecla y el campo perdía el foco
 const TimeInput = ({ value, onChange, className = "" }) => (
-  <input type="time" value={value} onChange={onChange} className={`bg-gypi-surf-hi border border-gypi-border rounded-lg py-1.5 px-1.5 min-h-10 text-gypi-text text-[15px] font-mono font-semibold outline-none w-[92px] ${className}`} />
+  <input type="time" value={value} onChange={onChange} className={`bg-gypi-surf-hi border border-gypi-border rounded-lg py-1.5 px-1.5 min-h-11 text-gypi-text text-[15px] font-mono font-semibold outline-none w-[92px] ${className}`} />
 );
 
 export default function GrillaHorarioScreen({ empresaId }) {

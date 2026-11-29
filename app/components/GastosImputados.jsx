@@ -45,7 +45,7 @@ export default function GastosImputados({ tipo, id, usuario }) {
             ))}
           </ul>
           {ops.length > VER && (
-            <button type="button" onClick={() => setTodos((v) => !v)} className="min-h-[40px] p-0 bg-transparent border-none text-[13px] font-semibold text-gypi-dim cursor-pointer">
+            <button type="button" onClick={() => setTodos((v) => !v)} className="min-h-[44px] p-0 bg-transparent border-none text-[13px] font-semibold text-gypi-dim cursor-pointer">
               {todos ? "Ver menos" : `Ver las ${ops.length}`}
             </button>
           )}

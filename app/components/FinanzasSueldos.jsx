@@ -177,7 +177,7 @@ function Editor({ datos, liquidacion, onCerrar, onCambio, onRecargar }) {
                     </td>
                   ))}
                   <td className="px-2 py-1 text-right font-mono font-semibold whitespace-nowrap">{plata(tot.porEmpleado[i]?.total)}</td>
-                  <td className="px-1"><button type="button" className="g-btn g-btn-secondary min-h-[36px]" aria-label={`Quitar a ${r.nombre}`} onClick={() => quitar(i)}>✕</button></td>
+                  <td className="px-1"><button type="button" className="g-btn g-btn-secondary min-h-[44px]" aria-label={`Quitar a ${r.nombre}`} onClick={() => quitar(i)}>✕</button></td>
                 </tr>
               ))}
               {renglones.length > 0 && (
@@ -306,7 +306,7 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
                 const f = filas[e.empleado_id] || { elegido: false, importe: textoNumero(falta(e)), cuenta: "" };
                 return (
                   <li key={e.empleado_id} className="flex flex-wrap items-center gap-2 text-[13px]">
-                    <label className="flex items-center gap-2 flex-1 min-w-[160px] min-h-[40px] cursor-pointer">
+                    <label className="flex items-center gap-2 flex-1 min-w-[160px] min-h-[44px] cursor-pointer">
                       <input type="checkbox" checked={!!f.elegido} onChange={(ev) => cambiar(e.empleado_id, "elegido", ev.target.checked)} aria-label={`Pagar a ${e.nombre}`} />
                       <span className="font-semibold">{e.nombre}</span>
                       <span className="text-gypi-dim">falta {plata(falta(e))}</span>
@@ -355,7 +355,7 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
                   <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(o.fecha)}</span>
                   <span className="flex-1 min-w-0 truncate">{o.entidad} · {nombreLugar(o.cuenta_haber)}</span>
                   <span className="font-mono">{plata(o.total_ars ?? o.total)}</span>
-                  <button type="button" className="g-btn g-btn-secondary min-h-[36px]" disabled={!!haciendo} aria-label={`Anular el pago a ${o.entidad}`} onClick={() => hacer("anular_pago", { op_id: o.id }, "Pago anulado")}>🚫</button>
+                  <button type="button" className="g-btn g-btn-secondary min-h-[44px]" disabled={!!haciendo} aria-label={`Anular el pago a ${o.entidad}`} onClick={() => hacer("anular_pago", { op_id: o.id }, "Pago anulado")}>🚫</button>
                 </li>
               ))}
             </ul>
@@ -431,9 +431,9 @@ function Conceptos({ datos, onCerrar, onGuardado }) {
                 <label className="flex items-center gap-1 text-[12px]"><input type="checkbox" checked={!!c.usa_area} onChange={(e) => cambiar(i, "usa_area", e.target.checked)} /> Al área</label>
               )}
               <label className="flex items-center gap-1 text-[12px]"><input type="checkbox" checked={c.activo !== false} onChange={(e) => cambiar(i, "activo", e.target.checked)} /> Se usa</label>
-              <button type="button" className="g-btn g-btn-secondary min-h-[36px]" aria-label={`Subir ${c.nombre}`} onClick={() => mover(i, -1)}>↑</button>
-              <button type="button" className="g-btn g-btn-secondary min-h-[36px]" aria-label={`Bajar ${c.nombre}`} onClick={() => mover(i, 1)}>↓</button>
-              {!c.base && <button type="button" className="g-btn g-btn-secondary min-h-[36px]" aria-label={`Quitar ${c.nombre}`} onClick={() => setConceptos((x) => x.filter((_, j) => j !== i))}>✕</button>}
+              <button type="button" className="g-btn g-btn-secondary min-h-[44px]" aria-label={`Subir ${c.nombre}`} onClick={() => mover(i, -1)}>↑</button>
+              <button type="button" className="g-btn g-btn-secondary min-h-[44px]" aria-label={`Bajar ${c.nombre}`} onClick={() => mover(i, 1)}>↓</button>
+              {!c.base && <button type="button" className="g-btn g-btn-secondary min-h-[44px]" aria-label={`Quitar ${c.nombre}`} onClick={() => setConceptos((x) => x.filter((_, j) => j !== i))}>✕</button>}
             </li>
           ))}
         </ul>

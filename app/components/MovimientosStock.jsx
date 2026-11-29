@@ -68,9 +68,9 @@ export function BotonesCargar({ puedeIngresar = true, onElegir }) {
         <button onClick={() => onElegir("consumo")} className={`g-btn g-btn-primary min-h-[52px] text-[15px] whitespace-nowrap ${puedeIngresar ? "" : "col-span-2"}`}>📤 Cargar consumo</button>
       </div>
       <div className="flex flex-wrap gap-x-3 mt-1 text-[13px]">
-        <button onClick={() => onElegir("devolucion")} className="min-h-[40px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">↩️ Devolución</button>
+        <button onClick={() => onElegir("devolucion")} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">↩️ Devolución</button>
         {puedeIngresar && (
-          <button onClick={() => onElegir("ajuste")} className="min-h-[40px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">⚖️ Ajuste de inventario</button>
+          <button onClick={() => onElegir("ajuste")} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">⚖️ Ajuste de inventario</button>
         )}
       </div>
     </div>
@@ -311,7 +311,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
           {recuperado && form.renglones.length > 0 && (
             <div role="status" className="p-2 mb-2 rounded-lg bg-gypi-amber/10 text-[13px] text-gypi-amber-ink">
               Recuperé los {form.renglones.length} renglones que estabas cargando.{" "}
-              <button onClick={() => { setForm((f) => ({ ...VACIO, tipo: f.tipo })); setRecuperado(false); }} className="min-h-[32px] p-0 bg-transparent border-none font-semibold underline text-gypi-amber-ink cursor-pointer font-body">Empezar de nuevo</button>
+              <button onClick={() => { setForm((f) => ({ ...VACIO, tipo: f.tipo })); setRecuperado(false); }} className="min-h-[44px] p-0 bg-transparent border-none font-semibold underline text-gypi-amber-ink cursor-pointer font-body">Empezar de nuevo</button>
             </div>
           )}
 
