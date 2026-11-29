@@ -544,3 +544,41 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allo
 /* ── Scrollbar hidden (already global, but class for opt-in) ── */
 .g-scroll-hidden::-webkit-scrollbar { display: none; }
 .g-scroll-hidden { scrollbar-width: none; }
+
+/* P1 (auditoría 28/11): la tanda de ingresos y consumos como planilla en la
+   PC. Un renglón por artículo, los títulos una vez arriba y Tab de un campo al
+   siguiente. En el celular cada renglón sigue siendo una tarjeta. */
+@media (min-width: 1024px) {
+  .app-shell--pc .tanda-cols-ingreso { grid-template-columns: minmax(180px, 2.2fr) minmax(90px, 1fr) minmax(110px, 1fr) minmax(140px, 1.4fr) minmax(110px, 1fr) 64px; }
+  .app-shell--pc .tanda-cols-consumo { grid-template-columns: minmax(200px, 3fr) minmax(100px, 1fr) minmax(120px, 1fr) 64px; }
+  .app-shell--pc .tanda-encabezado {
+    display: grid;
+    column-gap: 8px;
+    padding: 0 8px 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-text-dim, inherit);
+  }
+  .app-shell--pc .tanda-lista { gap: 0; }
+  .app-shell--pc .tanda-fila {
+    align-items: center;
+    row-gap: 2px;
+    padding: 2px 8px;
+    border-radius: 0;
+    border-top-width: 0;
+  }
+  .app-shell--pc .tanda-fila:first-child { border-top-width: 1px; border-radius: 8px 8px 0 0; }
+  .app-shell--pc .tanda-fila:last-child { border-radius: 0 0 8px 8px; }
+  .app-shell--pc .tanda-fila:only-child { border-radius: 8px; }
+  .app-shell--pc .tanda-nombre { grid-column: auto; padding-right: 0; }
+  .app-shell--pc .tanda-sacar { position: static; justify-self: end; }
+  .app-shell--pc .tanda-aviso { grid-column: 1 / -1; }
+  .app-shell--pc .tanda-etiqueta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
