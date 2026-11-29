@@ -41,7 +41,14 @@ async function postCompras(body) {
  * IVA %; neto, IVA y total los calcula Gypi. Otros impuestos van una sola vez
  * para toda la factura. Si cambia el precio, los ingresos de stock se reemplazan.
  */
-function FacturaOrden({ oc, items, onGuardada }) {
+function FacturaOrden({ oc, items, onGuardada, enfocar = false }) {
+  // D2 (28/11): llegando desde 🧾 Cargar factura, el cursor va al N° de factura
+  useEffect(() => {
+    if (!enfocar || oc.factura_numero) return;
+    const campo = document.getElementById("fac-numero");
+    campo?.scrollIntoView?.({ block: "center" });
+    campo?.focus();
+  }, [enfocar, oc.factura_numero]);
   const [numero, setNumero] = useState(oc.factura_numero || "");
   const [fecha, setFecha] = useState(oc.factura_fecha || "");
   const [tc, setTc] = useState(numTexto(oc.tipo_cambio));
@@ -569,7 +576,7 @@ function CotizacionesOrden({ oc, ocVista, items, empresa, onCambio }) {
   );
 }
 
-function DetalleOrden({ oc, empresa, onVolver, onCambio }) {
+function DetalleOrden({ oc, empresa, onVolver, onCambio, aFactura = false }) {
   const porOt = useOts();
   const [items, setItems] = useState(null);
   const [proveedor, setProveedor] = useState(null);
@@ -809,7 +816,7 @@ function DetalleOrden({ oc, empresa, onVolver, onCambio }) {
             </div>
           )}
 
-          {!borrador && oc.estado !== "anulada" && items.length > 0 && <FacturaOrden key={`${oc.id}-${oc.updated_at}`} oc={oc} items={items} onGuardada={async () => { await onCambio(); await cargar(); }} />}
+          {!borrador && oc.estado !== "anulada" && items.length > 0 && <FacturaOrden key={`${oc.id}-${oc.updated_at}`} oc={oc} items={items} enfocar={aFactura} onGuardada={async () => { await onCambio(); await cargar(); }} />}
           {!borrador && oc.estado !== "anulada" && items.length > 0 && <OtrasFacturas oc={oc} items={items} />}
 
           {aCotizar && <CotizacionesOrden oc={oc} ocVista={ocVista} items={vista} empresa={empresa} onCambio={onCambio} />}
@@ -862,7 +869,7 @@ function DetalleOrden({ oc, empresa, onVolver, onCambio }) {
   );
 }
 
-export default function OrdenesCompra({ empresaId, empresa = null, abrirId = null, filtroInicial = "abiertas" }) {
+export default function OrdenesCompra({ empresaId, empresa = null, abrirId = null, filtroInicial = "abiertas", aFactura = false }) {
   const [ordenes, setOrdenes] = useState(null);
   const [faltaMigracion, setFaltaMigracion] = useState(false);
   const [filtro, setFiltro] = useState(filtroInicial);
@@ -891,7 +898,7 @@ export default function OrdenesCompra({ empresaId, empresa = null, abrirId = nul
   }), [ordenes, filtro]);
   const actual = (ordenes || []).find((o) => o.id === abierta);
 
-  if (actual) return <DetalleOrden key={actual.id} oc={actual} empresa={empresa} onVolver={() => setAbierta(null)} onCambio={cargar} />;
+  if (actual) return <DetalleOrden key={actual.id} oc={actual} empresa={empresa} aFactura={aFactura && actual.id === abrirId} onVolver={() => setAbierta(null)} onCambio={cargar} />;
 
   return (
     <div>

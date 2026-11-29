@@ -149,7 +149,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "minuta" && <MinutaPestana empresa={empresa} />}
         {!bloqueado && actual.id === "panel" && <PanelProduccion />}
         {!bloqueado && actual.id === "reportes" && <ReportesGerencia empresa={empresa} usuario={usuario} />}
-        {!bloqueado && actual.id === "fin-inicio" && <FinanzasInicio opciones={OPCIONES} onIr={(id) => (onIr ? onIr(id.includes(":") ? id : `${boton}:${id}`) : setOpcion(id))} />}
+        {!bloqueado && actual.id === "fin-inicio" && <FinanzasInicio opciones={OPCIONES} conCompras={Boolean(onIr) && tieneModulo(empresa, "compras")} onIr={(id) => (onIr ? onIr(id.includes(":") ? id : `${boton}:${id}`) : setOpcion(id))} />}
         {!bloqueado && actual.id === "fin-cheques" && <FinanzasCheques />}
         {!bloqueado && actual.id === "fin-tesoreria" && <FinanzasTesoreria onIr={setOpcion} />}
         {!bloqueado && actual.id === "fin-cuentas" && <FinanzasCuentasCorrientes seccion={seccion} />}
