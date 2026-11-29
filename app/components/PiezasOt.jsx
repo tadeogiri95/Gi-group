@@ -74,7 +74,7 @@ export default function PiezasOt({ proyecto, empresaId, empresa = null, esGestio
     }
   }, [ot, empresaId]);
 
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   // Si las piezas llegaron solas desde la carpeta de planillas (solo gestión ve config_sistema)
   useEffect(() => {

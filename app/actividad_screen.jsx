@@ -136,7 +136,7 @@ export default function ActividadScreen({
     if (tareaActiva && !tareaActiva.hora_fin) {
       setState("active");
     } else if (!loading && !tareaActiva) {
-      if (state === "active") setState("idle");
+      setState((s) => (s === "active" ? "idle" : s));
     }
   }, [tareaActiva, loading]);
 
@@ -312,7 +312,7 @@ export default function ActividadScreen({
   }
 
   /* ── Error banner (reusable) ── */
-  const ErrorBanner = () => errorMsg ? (
+  const errorBanner = errorMsg ? (
     <div className="p-3 rounded-[10px] text-xs flex items-center justify-between mb-3.5 bg-gypi-red/10 text-gypi-red">
       <span>{errorMsg}</span>
       <span className="flex items-center gap-1 shrink-0">
@@ -329,7 +329,7 @@ export default function ActividadScreen({
     return (
       <div className="font-body flex flex-col flex-1 overflow-y-auto">
         <div className="py-6 px-5 flex-1">
-          <ErrorBanner />
+          {errorBanner}
           <div className="rounded-3xl p-8 text-center relative overflow-hidden bg-gypi-surface border border-gypi-border">
             <div className="relative">
               <div className="w-[72px] h-[72px] rounded-[20px] flex items-center justify-center mx-auto mb-4 text-gypi-amber-ink bg-gypi-amber/10"><Icon name="hammer" size={32} /></div>
@@ -650,7 +650,7 @@ export default function ActividadScreen({
   return (
     <div className="font-body flex flex-col flex-1 overflow-y-auto">
       <div className="p-5 flex-1 flex flex-col gap-4">
-        <ErrorBanner />
+        {errorBanner}
         <div className="rounded-3xl p-6 relative overflow-hidden" style={{ background: `linear-gradient(135deg, color-mix(in srgb, ${accentColor} 7%, transparent), var(--color-surface) 60%)`, border: `1px solid color-mix(in srgb, ${accentColor} 19%, transparent)` }}>
           <div className="absolute -top-[80px] -right-[80px] w-[240px] h-[240px] rounded-full blur-[80px]" style={{ background: `color-mix(in srgb, ${accentColor} 7%, transparent)` }} />
           <div className="relative">

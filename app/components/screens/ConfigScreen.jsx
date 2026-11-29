@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import CuentaDatos from "../CuentaDatos";
 import { useAuth } from "../../context/AuthContext";
 import ModuloBloqueado from "../ModuloBloqueado";
@@ -47,10 +48,10 @@ function PrivacidadPanel({ usuario, empresa }) {
       <div>
         <p className="g-overline text-gypi-dim mb-1">Más información</p>
         <div className="bg-gypi-surface border border-gypi-border rounded-xl">
-          <a href="/privacy#cookies" className="flex items-center justify-between px-4 py-3 text-[13px] text-gypi-text no-underline">
+          <Link href="/privacy#cookies" className="flex items-center justify-between px-4 py-3 text-[13px] text-gypi-text no-underline">
             <span>Política de privacidad y cookies</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-          </a>
+          </Link>
         </div>
       </div>
     </div>

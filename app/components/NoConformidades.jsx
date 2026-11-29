@@ -92,7 +92,7 @@ export default function NoConformidades({ empresaId, proyectos = [], etapas = []
     setCargando(false);
   }, [empresaId]);
 
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   const porOt = useMemo(() => new Map(proyectos.map((p) => [String(p.ot), p])), [proyectos]);
   const sinDecidir = filas.filter((f) => !f.decision);

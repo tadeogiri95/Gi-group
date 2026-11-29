@@ -11,7 +11,7 @@
     "test": "node --import tsx/esm --experimental-test-module-mocks --test \"tests/*.test.{js,jsx,ts,tsx,mjs}\"",
     "test:coverage": "node --import tsx/esm --experimental-test-module-mocks --test --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"tests/*.test.{js,jsx,ts,tsx,mjs}\"",
     "test:e2e": "playwright test",
-    "lint": "eslint ."
+    "lint": "eslint . --max-warnings 0"
   },
   "keywords": [],
   "author": "",

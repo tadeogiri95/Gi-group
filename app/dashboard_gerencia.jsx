@@ -188,10 +188,10 @@ export default function DashboardGerencia({ goto, ctx, reload, empresa, isDemo =
     }
   }, [isDemo, empresaId, conFlota]);
 
-  useEffect(() => { cargarOt(); cargarFlota(); }, [cargarOt, cargarFlota]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargarOt(); cargarFlota(); }, [cargarOt, cargarFlota]);
   // Los escaneos, al abrir y cada minuto con la pestaña a la vista (F3-04)
   useRefrescoVisible(cargarEscaneos, { intervaloMs: 60000 });
-  useEffect(() => { cargarEscaneos(); }, [cargarEscaneos]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargarEscaneos(); }, [cargarEscaneos]);
 
   // Alertas de los vehículos: lo vencido y lo que vence pronto, lo más urgente primero
   const alertasFlota = useMemo(() => {

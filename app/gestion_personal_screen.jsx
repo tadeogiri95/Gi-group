@@ -13,7 +13,6 @@ import { useEscape } from "./hooks/useEscape";
 import { tieneModulo } from "./lib/modulos";
 import { leToca } from "./lib/mantenimiento";
 import { PUESTOS_PLANTA } from "./lib/cargaPlanta";
-import { confirmar } from "./components/ui/Confirmador";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
 // responsable o suplente. Se asigna desde Mantenimiento.

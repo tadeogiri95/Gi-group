@@ -1,3 +1,4 @@
+import Link from "next/link";
 export const metadata = {
   title: "Política de Privacidad — Gypi",
   description: "Cómo Gypi recopila, usa y protege los datos de fichaje y gestión laboral de tu empresa.",
@@ -16,7 +17,7 @@ export default function PrivacyPolicy() {
 
   return (
     <div style={S.wrap}>
-      <a href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</a>
+      <Link href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</Link>
       <h1 style={S.h1}>Política de Privacidad</h1>
       <p style={S.date}>Última actualización: 7 de octubre de 2026</p>
 
@@ -55,15 +56,15 @@ export default function PrivacyPolicy() {
       <p style={S.p}>Si tenés preguntas sobre esta política, contactanos en:{"\n"}Email: contacto@gypi.app{"\n"}Dirección: Córdoba, Argentina</p>
 
       <footer style={{ marginTop: 48, paddingTop: 24, borderTop: "1px solid #2A2520", textAlign: "center", fontSize: 12, color: "#615A52" }}>
-        <a href="/" style={{ color: "#615A52", textDecoration: "none" }}>Gypi</a>
+        <Link href="/" style={{ color: "#615A52", textDecoration: "none" }}>Gypi</Link>
         {" · "}
-        <a href="/pricing" style={{ color: "#615A52", textDecoration: "none" }}>Precios</a>
+        <Link href="/pricing" style={{ color: "#615A52", textDecoration: "none" }}>Precios</Link>
         {" · "}
-        <a href="/docs" style={{ color: "#615A52", textDecoration: "none" }}>Docs</a>
+        <Link href="/docs" style={{ color: "#615A52", textDecoration: "none" }}>Docs</Link>
         {" · "}
-        <a href="/terms" style={{ color: "#615A52", textDecoration: "none" }}>Términos</a>
+        <Link href="/terms" style={{ color: "#615A52", textDecoration: "none" }}>Términos</Link>
         {" · "}
-        <a href="/privacy" style={{ color: "#615A52", textDecoration: "none" }}>Privacidad</a>
+        <Link href="/privacy" style={{ color: "#615A52", textDecoration: "none" }}>Privacidad</Link>
       </footer>
     </div>
   );

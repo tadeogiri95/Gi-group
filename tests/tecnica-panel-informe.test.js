@@ -3,7 +3,6 @@
 // informe y el cron fin-proceso) también espera el fin de Técnica (parte 49).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createFetchMock } from "./helpers/mockFetch.js";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";

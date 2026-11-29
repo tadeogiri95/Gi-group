@@ -457,7 +457,6 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
       obra: [p.obra || p.proyecto, p.division && nombreDivisionOt(divisionesCtx || [], p.division)].filter(Boolean).join(" · "),
       valor: verPrecios && precios.has(String(p.ot)) ? Number(precios.get(String(p.ot))) : null,
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [filtrados, pctEscaneo, filaEnCurso, pausaPorOt, modoObjetivo, divisionesCtx, verPrecios, precios]);
   const filasTabla = useMemo(() => filasTablaOt(filasBase, { orden: ordenTabla, filtros: filtrosTabla }), [filasBase, ordenTabla, filtrosTabla]);
   const hayFiltrosTabla = Object.values(filtrosTabla).some(Boolean);

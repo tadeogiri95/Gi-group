@@ -46,6 +46,7 @@ function numeroComoTexto(v) {
 }
 
 const atributo = (attrs, nombre) => {
+  // eslint-disable-next-line security/detect-non-literal-regexp -- armada con constantes del código (o un id ya limpiado), no con texto del usuario
   const m = attrs.match(new RegExp(`\\b${nombre}="([^"]*)"`));
   return m ? decodificarXml(m[1]) : null;
 };

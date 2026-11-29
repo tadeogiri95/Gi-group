@@ -16,6 +16,7 @@ const TITULOS = [
   "cuit", "cuil", "dni", "domicilio", "localidad", "provincia", "cp", "codigo", "accesorios", "gnc", "km", "plan", "franquicia",
   "valor", "prima", "premio", "infoauto", "codia", "okm", "0km", "fecha", "vencimiento", "nro", "numero", "n°", "categoria", "zona",
 ];
+// eslint-disable-next-line security/detect-non-literal-regexp -- armada con constantes del código (o un id ya limpiado), no con texto del usuario
 const CORTE = new RegExp(`\\s{2,}|\\s\\|\\s|\\s(?:${TITULOS.map((t) => t.replace(/\s/g, "\\s+")).join("|")})\\b\\s*[:.]`, "i");
 
 export const ASEGURADORAS = [
@@ -60,6 +61,7 @@ export function fechaISO(texto) {
  * abajo. Con extraer, sigue buscando hasta que extraer devuelva algo.
  */
 function despues(original, norm, titulo, extraer = (x) => x) {
+  // eslint-disable-next-line security/detect-non-literal-regexp -- armada con constantes del código (o un id ya limpiado), no con texto del usuario
   const re = new RegExp(`(?:^|[^a-z])(?:${titulo})(?![a-z])\\s*(?:n\\s*°|nro\\.?|numero)?\\s*[:.\\-]?[ \\t]*`, "gi");
   let m;
   while ((m = re.exec(norm))) {
@@ -84,6 +86,7 @@ const token = (re) => (v) => {
   return m ? m[0] : null;
 };
 // Motor y chasis: un código con al menos un número
+// eslint-disable-next-line security/detect-non-literal-regexp -- armada con constantes del código (o un id ya limpiado), no con texto del usuario
 const CODIGO = (min) => new RegExp(`\\b(?=[A-Z0-9-]*\\d)[A-Z0-9][A-Z0-9-]{${min - 1},}\\b`);
 
 function tipoVehiculo(norm) {
@@ -160,6 +163,7 @@ export function leerPoliza(texto) {
   s.fecha = fecha;
   s.vencimiento = vencimiento && (!fecha || vencimiento > fecha) ? vencimiento : null;
   const minus = norm.toLowerCase();
+  // eslint-disable-next-line security/detect-non-literal-regexp -- armada con constantes del código (o un id ya limpiado), no con texto del usuario
   const aseg = ASEGURADORAS.find(([clave]) => new RegExp(`\\b${clave}\\b`).test(minus));
   s.compania = aseg ? aseg[1] : null;
   const cob = COBERTURAS.find(([re]) => re.test(norm));

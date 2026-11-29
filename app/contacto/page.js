@@ -1,4 +1,5 @@
 import ContactoForm from "./ContactoForm";
+import Link from "next/link";
 
 export const metadata = {
   title: "Contacto — Gypi",
@@ -16,7 +17,7 @@ export default function Contacto() {
 
   return (
     <div style={S.wrap}>
-      <a href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</a>
+      <Link href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</Link>
       <h1 style={S.h1}>Contacto</h1>
       <p style={S.p}>¿Tenés dudas sobre Gypi, querés una demo o necesitás ayuda con tu cuenta? Escribinos por el canal que prefieras.</p>
 

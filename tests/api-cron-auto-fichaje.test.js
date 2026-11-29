@@ -1,5 +1,5 @@
 // tests/api-cron-auto-fichaje.test.js — Tests de GET /api/cron/auto-fichaje
-import { test, before, beforeEach } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createFetchMock } from "./helpers/mockFetch.js";
 

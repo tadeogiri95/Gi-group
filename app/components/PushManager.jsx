@@ -29,7 +29,7 @@ export default function PushManager({ legajo, empresaId, onNotification }) {
   const [toast, setToast] = useState(null);
   const [registering, setRegistering] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  useEffect(() => { if (avisoCerradoHace()) setDismissed(true); }, []); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { if (avisoCerradoHace()) setDismissed(true); }, []);
   const cerrar = () => { recordarCierre(); setDismissed(true); };
 
   useEffect(() => {

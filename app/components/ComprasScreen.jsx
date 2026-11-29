@@ -370,6 +370,7 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
   const [cargarGasto, setCargarGasto] = useState(false);
   const [verCaja, setVerCaja] = useState(false);
   const [ocFactura, setOcFactura] = useState(false);
+  const [filtroOrdenes, setFiltroOrdenes] = useState(null); // "sin_factura" desde el aviso de arriba o 🧾 Cargar factura
   const irAFactura = useCallback(({ camino, ocId = null, proveedor = "", archivo = null, modo = "mano" }) => {
     setCreadas(null);
     if (camino === "oc") {
@@ -423,7 +424,6 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
 
   // Órdenes recibidas sin factura (11/11): sin factura la compra no entra a Finanzas
   const [sinFactura, setSinFactura] = useState(0);
-  const [filtroOrdenes, setFiltroOrdenes] = useState(null);
   useEffect(() => {
     if (!comprador) return;
     sb.get(`ordenes_compra?estado=in.(${ESTADOS_OC_RECIBIDA.join(",")})&select=id,estado,factura_numero,factura_fecha&limit=1000`)

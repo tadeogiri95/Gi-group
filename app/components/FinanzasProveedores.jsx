@@ -197,7 +197,7 @@ function SelectCuenta({ value, onChange, opciones, label }) {
 
 export function CuentasDeProveedores({ datos, cuentasProv, aprendidas, onCerrar, onGuardadas }) {
   const toast = useToast();
-  const guardadas = datos.cuentas_guardadas || {};
+  const guardadas = useMemo(() => datos.cuentas_guardadas || {}, [datos.cuentas_guardadas]);
   const opciones = useMemo(() => opcionesCuenta(datos, cuentasProv), [datos, cuentasProv]);
   const nombreCuenta = useMemo(() => new Map((datos.cuentas || []).map((c) => [c.codigo, c.nombre])), [datos]);
   const [elegidas, setElegidas] = useState(() => {

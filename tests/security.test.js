@@ -1,6 +1,6 @@
 // tests/security.test.js — Tests de seguridad: inyección de campos,
 // payloads malformados, XSS en inputs, rate limiting in-memory
-import { test, describe, before, beforeEach, after } from "node:test";
+import { test, describe, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 // ═══ 1. Schemas — rechazan payloads malformados ═══

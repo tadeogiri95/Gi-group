@@ -82,7 +82,7 @@ export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", onCe
     // Las OT de este cliente: manda el cliente de la OT (184)
     const mias = datos.proyectos.filter((p) => clienteDeOt(p, datos.clientes) === Number(cliente.id));
     return mias.length ? mias : datos.proyectos;
-  }, [datos.proyectos, cliente]);
+  }, [datos.proyectos, datos.clientes, cliente]);
   const set = (i, k, v) => setFormas((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v, ...(k === "forma" ? { cuenta: "" } : {}) } : x)));
   const totalPesos = formas.reduce((s, x) => s + (x.forma === "dolares" ? numero(x.importe) * numero(x.tipo_cambio) : numero(x.importe)), 0);
 

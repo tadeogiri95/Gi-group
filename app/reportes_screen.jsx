@@ -116,7 +116,7 @@ function ReporteProduccionTab({ fechaDesde, fechaHasta, labelPeriodo, empresaId 
       } catch (e) { console.error(e); }
       finally { setLoading(false); }
     })();
-  }, [fechaDesde, fechaHasta]);
+  }, [fechaDesde, fechaHasta, empresaId]);
 
   const resumen = useMemo(() => {
     const map = {};

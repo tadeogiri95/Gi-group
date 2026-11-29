@@ -71,6 +71,7 @@ export default function UnirseScreen() {
     } else {
       if (!password || password.length < 8) { setError("Mínimo 8 caracteres con mayúscula, minúscula y número"); return; }
       if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) { setError("Debe tener mayúscula, minúscula y número"); return; }
+      // eslint-disable-next-line security/detect-possible-timing-attacks -- compara las dos contraseñas que escribió la persona en el formulario, no un secreto
       if (password !== confirm) { setError("Las contraseñas no coinciden"); return; }
     }
     setLoading(true); setError("");

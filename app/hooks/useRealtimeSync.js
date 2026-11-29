@@ -23,7 +23,7 @@ async function pedirPase() {
 export function useRealtimeSync(empresaId, onRefresh) {
   const channelRef = useRef(null);
   const onRefreshRef = useRef(onRefresh);
-  onRefreshRef.current = onRefresh; // siempre la última versión sin re-suscribir
+  useEffect(() => { onRefreshRef.current = onRefresh; }, [onRefresh]); // siempre la última versión sin re-suscribir
 
   useEffect(() => {
     if (!empresaId) return;

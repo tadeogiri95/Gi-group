@@ -51,7 +51,6 @@ export function informesPlata() {
 function Plata() {
   const informes = informesPlata();
   const [actual, setActual] = useState(informes[0].id);
-  // eslint-disable-next-line security/detect-object-injection -- id sale de la lista fija
   const Informe = INFORMES_FINANZAS[actual];
   return (
     <div className="flex-1 overflow-hidden flex flex-col">

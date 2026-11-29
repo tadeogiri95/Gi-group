@@ -114,7 +114,7 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
     setCargando(false);
   }, [empresaId]);
 
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   const hoy = hoyArg();
   const filas = useMemo(() => filasTablero(proyectos, { etapas, divisiones, avance, horas, hoy }), [proyectos, etapas, divisiones, avance, horas, hoy]);

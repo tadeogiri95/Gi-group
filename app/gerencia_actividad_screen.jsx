@@ -86,7 +86,7 @@ export default function GerenciaActividadScreen({ empresaId }) {
     sb.get(`etapas?empresa_id=eq.${empresaId}&activa=eq.true&order=orden.asc`)
       .then(setEtapas)
       .catch(e => console.error("Error cargando etapas:", e));
-  }, []);
+  }, [empresaId]);
 
   const cargarResumen = useCallback(async () => {
     setLoading(true);

@@ -245,7 +245,7 @@ export default function CalendarioScreen({ empresaId }) {
       setNotas([]);
       setTurnos([]);
     } finally { setLoading(false); }
-  }, [mesStr, empresaId]);
+  }, [mesStr, empresaId, ultimoDiaMes]);
 
   useEffect(() => { cargarDatos(); }, [cargarDatos]);
 

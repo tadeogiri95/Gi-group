@@ -4,7 +4,7 @@
 import "./helpers/domSetup.js";
 import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { PLANILLA_EJEMPLO, grillaDeCsv, movimientosDeGrilla } from "../app/lib/finanzasExtracto.js";
 

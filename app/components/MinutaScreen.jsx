@@ -18,7 +18,7 @@ import {
 import { nombreDivisionOt } from "../lib/avance";
 import { sugerenciasPendientes } from "../lib/minutasPrecarga";
 import { calendarioMinuta, nombreEvento, iconoEvento, fechaCorta as ddmmCal, DIAS_CORTOS } from "../lib/minutasCalendario";
-import { armarRevision, textoRevision, tipoRevision, TIPOS_REVISION, ESTADO_PEDIDO, SECCION_REVISION } from "../lib/minutasRevision";
+import { armarRevision, textoRevision, TIPOS_REVISION, ESTADO_PEDIDO, SECCION_REVISION } from "../lib/minutasRevision";
 import { useAuth } from "../context/AuthContext";
 import { tieneModulo } from "../lib/modulos";
 import { Chip, Modal, Spinner } from "./ui";

@@ -1,5 +1,5 @@
 // tests/api-superadmin-empresas.test.js — Tests de GET /api/superadmin/empresas
-import { test, before, beforeEach } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createFetchMock } from "./helpers/mockFetch.js";
 import { withNextCookies } from "./helpers/withNextCookies.js";

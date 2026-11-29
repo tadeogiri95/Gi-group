@@ -116,7 +116,7 @@ export default function CargaOt({ ot, empresaId, empresa = null, usuario = null,
     }
   }, [ot, empresaId]);
 
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   const enviar = async (url, body) => {
     setGuardando(true);

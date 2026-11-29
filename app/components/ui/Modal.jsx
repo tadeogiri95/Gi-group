@@ -47,14 +47,14 @@ export default function Modal({
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [open]);
+  }, [open, enPagina]);
 
   useEffect(() => {
     if (open && !enPagina) {
       document.body.style.overflow = 'hidden';
       return () => { document.body.style.overflow = ''; };
     }
-  }, [open]);
+  }, [open, enPagina]);
 
   useEffect(() => {
     if (!open || enPagina || !contentRef.current) return;
@@ -62,7 +62,7 @@ export default function Modal({
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
     );
     if (focusable.length > 0) focusable[0].focus();
-  }, [open]);
+  }, [open, enPagina]);
 
   if (!open) return null;
 

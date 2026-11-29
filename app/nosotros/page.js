@@ -1,3 +1,4 @@
+import Link from "next/link";
 export const metadata = {
   title: "Quiénes somos — Gypi",
   description: "Conocé Gypi: por qué creamos una plataforma de gestión y productividad para empresas industriales y de servicios en Argentina.",
@@ -14,7 +15,7 @@ export default function Nosotros() {
 
   return (
     <div style={S.wrap}>
-      <a href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</a>
+      <Link href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</Link>
       <h1 style={S.h1}>Quiénes somos</h1>
       <p style={S.p}>
         Gypi (Gestión y productividad industrial) es desarrollada por Gypi Software, un equipo argentino con base en Córdoba. Construimos software de gestión enfocado en empresas que operan en planta, obra o campo — donde el fichaje, las planillas en papel y los grupos de WhatsApp todavía hacen de sistema de gestión.
@@ -39,7 +40,7 @@ export default function Nosotros() {
 
       <h2 style={S.h2}>Dónde estamos</h2>
       <p style={S.p}>
-        Operamos desde Córdoba, Argentina, y damos soporte a empresas en todo el país. Podés conocer más sobre cómo funciona la plataforma en nuestra <a href="/docs" style={{ color: "#F97316" }}>documentación</a> o escribirnos desde la página de <a href="/contacto" style={{ color: "#F97316" }}>contacto</a>.
+        Operamos desde Córdoba, Argentina, y damos soporte a empresas en todo el país. Podés conocer más sobre cómo funciona la plataforma en nuestra <Link href="/docs" style={{ color: "#F97316" }}>documentación</Link> o escribirnos desde la página de <Link href="/contacto" style={{ color: "#F97316" }}>contacto</Link>.
       </p>
     </div>
   );

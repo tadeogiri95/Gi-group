@@ -38,7 +38,7 @@ export default function ReporteDiaTab() {
 
   useEffect(() => {
     let vivo = true;
-    setEstado((e) => ({ ...e, cargando: true, error: null })); // eslint-disable-line react-hooks/set-state-in-effect
+    setEstado((e) => ({ ...e, cargando: true, error: null }));
     apiFetch(`/api/reportes/dia?fecha=${fecha}`)
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));

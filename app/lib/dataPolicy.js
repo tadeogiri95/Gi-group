@@ -333,6 +333,7 @@ const COLUMNAS_SENSIBLES = [
   "token_hash", "jti", "refresh_jti", "activacion_codigo_hash",
   "pin_hash", "pin_intentos", "pin_bloqueado_hasta",
 ];
+// eslint-disable-next-line security/detect-non-literal-regexp -- armada con constantes del código (o un id ya limpiado), no con texto del usuario
 const RE_SENSIBLE = new RegExp(`(^|[^a-z0-9_])(${COLUMNAS_SENSIBLES.join("|")})([^a-z0-9_]|$)`, "i");
 
 // Datos relacionados (embebidos de PostgREST) permitidos, por tabla:
