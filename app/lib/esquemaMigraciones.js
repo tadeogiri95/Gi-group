@@ -7,7 +7,7 @@
 // columna, una vista o una función. Se mira eso, solo leyendo, sin migración
 // propia: primero con el índice de la API de Supabase (una sola consulta) y,
 // si no está disponible, preguntando tabla por tabla con limit=0.
-// Las que solo cambian permisos, crons o restricciones (090-096, 119, 143, 216, 217, 218, 219) no
+// Las que solo cambian permisos, crons o restricciones (090-096, 119, 143, 216, 217, 218, 219, 220) no
 // dejan rastro visible y no se chequean. La 111 tampoco: su columna la saca la
 // 112. Si una migración nueva borra o renombra algo de otra, corregir acá la
 // de antes para no avisar de más.

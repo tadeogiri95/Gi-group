@@ -15,6 +15,15 @@
 //   POST { accion: "descartar", renglon_ids | factura_id } → "No es del MRP":
 //        salen de Sin asociar (de una lista, todos los que quedan sin asociar).
 //   POST { accion: "restaurar", renglon_id } → vuelve a Sin asociar.
+// Lo que Gypi recuerda (O1 de la auditoría del 28/11, migración 220): las
+// equivalencias entre el nombre o el código del artículo de cada proveedor y
+// el nuestro, que se usan al leer facturas, listas y remitos por foto.
+//   GET ?vista=memoria → todas, con el nombre de nuestro artículo
+//   POST { accion: "recordar", proveedor, descripcion?, codigo?, sku } → una
+//        a mano (por ejemplo "BISAG. CAZOLETA 35" de ese proveedor = nuestra
+//        bisagra), o cambia el artículo de una que ya estaba.
+//   POST { accion: "olvidar", proveedor_clave, tipo, clave } → la borra (una
+//        equivalencia mal elegida deja de usarse).
 // Desde la 169 una "factura" puede ser una lista de precios (tipo 'lista'):
 // hasta 5000 renglones, cantidad 1; se guarda en tandas.
 //   POST { accion: "anular", id } → anula la factura y saca sus precios de la lista
@@ -43,7 +52,7 @@ import { logAudit } from "../../lib/audit";
 import { ipCliente } from "../../lib/ip";
 import {
   MAX_ARCHIVO_B64, TIPOS_ARCHIVO, borradorDeLectura, claveProveedor, filaPrecioFactura, filasAsociacion,
-  reconocerRenglon, validarFactura,
+  normalizarTexto, reconocerRenglon, validarFactura,
 } from "../../lib/facturasSueltas";
 import { ErrorIa, leerFacturaIa } from "../../lib/facturaIa";
 import { requireModuloSesion } from "../../lib/accesosServidor";
@@ -128,6 +137,14 @@ export async function GET(request) {
         if (!factura) return NextResponse.json({ error: "No encontré esa factura" }, { status: 404 });
         const { data: renglones } = await sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&select=*&order=orden.asc,id.asc`, { maxFilas: 10000, sesion });
         return NextResponse.json({ ok: true, factura, renglones });
+      }
+      if (params.get("vista") === "memoria") {
+        const [{ data: memoria }, articulos] = await Promise.all([
+          sbGetAll(`asociaciones_articulos?empresa_id=eq.${e}&select=proveedor_clave,tipo,clave,sku,creado_por_nombre,updated_at&order=proveedor_clave.asc,clave.asc`, { maxFilas: 20000, sesion }),
+          articulosDe(sesion),
+        ]);
+        const nombres = new Map(articulos.map((a) => [a.sku, a.nombre]));
+        return NextResponse.json({ ok: true, memoria: (memoria || []).map((m) => ({ ...m, articulo: nombres.get(m.sku) || null })) });
       }
       if (params.get("vista") === "sin_asociar") {
         const { data } = await sbGetAll(`facturas_sueltas_renglones?empresa_id=eq.${e}&${SIN_ASOCIAR}&select=id,descripcion,codigo,detalle,cantidad,precio,factura_id,facturas_sueltas!inner(tipo,proveedor,numero,fecha,moneda,anulada_at)&facturas_sueltas.anulada_at=is.null&order=id.desc`, { maxFilas: 5000, sesion });
@@ -257,6 +274,34 @@ async function asociar(sesion, d) {
   return NextResponse.json({ ok: true });
 }
 
+/** O1: una equivalencia a mano, o cambiar el artículo de una que ya estaba. */
+async function recordarAMano(sesion, d) {
+  const e = sesion.empresa_id;
+  const sku = String(d?.sku ?? "");
+  if (!SKU_VALIDO.test(sku)) return NextResponse.json({ error: "Elegí nuestro artículo" }, { status: 400 });
+  if (!claveProveedor(d?.proveedor)) return NextResponse.json({ error: "Falta el proveedor" }, { status: 400 });
+  const renglon = { descripcion: d?.descripcion ?? "", codigo: d?.codigo ?? "" };
+  if (!normalizarTexto(renglon.descripcion) && !normalizarTexto(renglon.codigo)) {
+    return NextResponse.json({ error: "Escribí cómo lo llama el proveedor (el nombre o el código)" }, { status: 400 });
+  }
+  const [art] = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=eq.${encodeURIComponent(sku)}&select=sku&limit=1`, { sesion })) || [];
+  if (!art) return NextResponse.json({ error: "Ese artículo no está en el MRP" }, { status: 400 });
+  const filas = filasAsociacion(e, d.proveedor, renglon, sku, await nombreDe(sesion));
+  await recordar(sesion, filas);
+  return NextResponse.json({ ok: true, guardadas: filas.length });
+}
+
+/** O1: borra una equivalencia (por ejemplo, una elegida por error). */
+async function olvidar(sesion, d) {
+  const e = sesion.empresa_id;
+  const prov = String(d?.proveedor_clave ?? "");
+  const tipo = String(d?.tipo ?? "");
+  const clave = String(d?.clave ?? "");
+  if (!prov || !clave || !["texto", "codigo"].includes(tipo)) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
+  await sbDelete(`asociaciones_articulos?empresa_id=eq.${e}&proveedor_clave=eq.${encodeURIComponent(prov)}&tipo=eq.${tipo}&clave=eq.${encodeURIComponent(clave)}`, { sesion });
+  return NextResponse.json({ ok: true });
+}
+
 async function descartar(sesion, d) {
   const e = sesion.empresa_id;
   const nombre = await nombreDe(sesion);
@@ -360,6 +405,8 @@ export async function POST(request) {
         case "asociar": return await asociar(sesion, d);
         case "descartar": return await descartar(sesion, d);
         case "restaurar": return await restaurar(sesion, d);
+        case "recordar": return await recordarAMano(sesion, d);
+        case "olvidar": return await olvidar(sesion, d);
         case "anular": return await anular(sesion, d);
         case "stock": return await mandarAlStock(sesion, d);
         default: return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
