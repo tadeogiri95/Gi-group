@@ -170,7 +170,7 @@ test("datos — todos leen el stock; nadie lo escribe por /api/data", () => {
 
 // ─── Sincronización ───
 
-function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", articulos: "https://docs.google.com/art.csv" }, falla = null } = {}) {
+function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", articulos: "https://docs.google.com/art.csv" }, falla = null, lecturas = null } = {}) {
   const escrito = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -180,6 +180,8 @@ function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", arti
     {
       match: (u, o) => u.includes(`/rest/v1/config_sistema`) && (!o?.method || o.method === "GET"),
       respond: (u) => {
+        // O3: hasta qué movimiento ya anotó el script de la planilla
+        if (u.includes("clave=eq.stock_planilla_clave")) return { status: 200, body: lecturas ? [{ valor: { lecturas } }] : [] };
         assert.match(u, new RegExp(`clave=eq\\.${CLAVE_STOCK_CSV}`));
         return { status: 200, body: urls ? [{ valor: urls }] : [] };
       },
@@ -214,6 +216,15 @@ test("sincronizar — sube todo por SKU, apaga lo que ya no está y guarda la fe
   assert.equal(config.body.valor.inventario, "https://docs.google.com/inv.csv", "no pierde los links");
   assert.equal(config.body.valor.articulos_sync, 4);
   assert.ok(config.body.valor.ultima_sync);
+  assert.equal(config.body.valor.movs_incluidos, null, "sin script de la planilla no hay stock en vivo");
+});
+
+test("sincronizar — anota hasta qué movimiento de Gypi ya estaba en la planilla (O3, stock en vivo)", async () => {
+  const hace = (min) => new Date(Date.now() - min * 60_000).toISOString();
+  const escrito = mockSync({ lecturas: [{ at: hace(120), hasta: 30 }, { at: hace(60), hasta: 42 }, { at: hace(5), hasta: 50 }] });
+  await syncStockEmpresa(E);
+  const config = escrito.find((x) => x.url.includes("clave=eq.stock_csv_url"));
+  assert.equal(config.body.valor.movs_incluidos.hasta, 42, "lo que el script anotó hace 5 minutos todavía puede no estar publicado");
 });
 
 test("sincronizar — sin link de INVENTARIO o con la hoja equivocada avisa claro", async () => {

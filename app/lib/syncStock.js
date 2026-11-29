@@ -25,6 +25,8 @@ import { CLAVE_TABLAS_MRP, leerTablas } from "./articulosNuevos";
 import { recalcularClases } from "./syncComplejidad";
 import { recalcularMaterialMrp } from "./syncMaterialMrp";
 import { leerIngresosMrp } from "./preciosArticulos";
+import { CLAVE_PLANILLA_MRP } from "./movimientosStock";
+import { incluidosAlSincronizar } from "./stockVivo";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -77,6 +79,8 @@ export async function syncStockEmpresa(empresaId, { sesion } = {}) {
   const urls = cfg?.valor || {};
   if (!urls.inventario) throw aviso("Falta el link de la hoja INVENTARIO de la planilla MRP");
 
+  // O3: lo que el script de la planilla ya había anotado antes de bajar la hoja
+  const bajadaAt = new Date().toISOString();
   const [inventario, articulos] = await Promise.all([
     descargarHoja(urls.inventario, "INVENTARIO"),
     urls.articulos ? descargarHoja(urls.articulos, "ARTICULOS") : null,
@@ -122,13 +126,23 @@ export async function syncStockEmpresa(empresaId, { sesion } = {}) {
   const tab = urls.tablas ? await syncTablas(empresaId, urls.tablas, ahora, sesion) : { avisoTablas: null };
   const pre = urls.ingresos ? await syncPrecios(empresaId, urls.ingresos, ahora, sesion) : { precios: 0, avisoPrecios: null };
 
+  // Stock en vivo (O3, app/lib/stockVivo.js): hasta qué movimiento de Gypi
+  // ya estaba en la planilla. Sin script conectado queda null (sin stock en vivo).
+  let incluidos = null;
+  try {
+    const [plan] = (await sbFetch(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_PLANILLA_MRP}&select=valor&limit=1`, {}, sesion)) || [];
+    incluidos = incluidosAlSincronizar(plan?.valor?.lecturas, bajadaAt);
+  } catch (e) {
+    logger.warn(`[stock/sync] stock en vivo: ${e?.message}`);
+  }
+
   try {
     await sbFetch(
       `config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_STOCK_CSV}`,
       {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ valor: { ...urls, ultima_sync: ahora, articulos_sync: filas.length } }),
+        body: JSON.stringify({ valor: { ...urls, ultima_sync: ahora, articulos_sync: filas.length, movs_incluidos: incluidos } }),
       },
       sesion
     );

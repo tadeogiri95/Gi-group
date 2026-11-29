@@ -18,6 +18,7 @@ import {
   AVISO_DEMORA_GOOGLE, CLAVE_STOCK_CSV, MAX_ETIQUETAS_ARTICULO, cantidadTexto, divisionesDe, filtrarArticulos, imprimirEtiquetasArticulos, syncAtrasada,
 } from "../lib/stock";
 import FichaArticulo, { Semaforo, guardarFotoArticulo } from "./FichaArticulo";
+import { cambiosEnVivo, conStockEnVivo } from "../lib/stockVivo";
 import { subirImagen } from "../lib/foto";
 import RecortarFoto from "./RecortarFoto";
 import { BotonesCargar } from "./MovimientosStock";
@@ -71,7 +72,9 @@ function FotoRenglon({ articulo, onFoto }) {
 
 export default function StockScreen({ empresa, empresaId, usuario = null, onPlanillas = null, onCargar = null }) {
   const toast = useToast();
-  const [articulos, setArticulos] = useState([]);
+  // Lo que trajo la planilla; `articulos` (más abajo) es con el stock en vivo (O3)
+  const [base, setArticulos] = useState([]);
+  const [enVivo, setEnVivo] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [faltaMigracion, setFaltaMigracion] = useState(false);
   const [cfg, setCfg] = useState({ inventario: "", articulos: "", necesidades: "", tablas: "", ingresos: "", ultima_sync: null });
@@ -110,12 +113,31 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
       const rows = await sb.get(`config_sistema?clave=eq.${CLAVE_STOCK_CSV}&select=valor&limit=1`);
       const v = rows?.[0]?.valor;
       if (v) {
-        setCfg({ inventario: v.inventario || "", articulos: v.articulos || "", necesidades: v.necesidades || "", tablas: v.tablas || "", ingresos: v.ingresos || "", ultima_sync: v.ultima_sync || null });
+        setCfg({ inventario: v.inventario || "", articulos: v.articulos || "", necesidades: v.necesidades || "", tablas: v.tablas || "", ingresos: v.ingresos || "", ultima_sync: v.ultima_sync || null, movs_incluidos: v.movs_incluidos || null });
       }
     } catch { /* sin config todavía */ }
   }, []);
 
   useEffect(() => { cargar(); cargarCfg(); }, [cargar, cargarCfg]);
+
+  // O3 (28/11): la planilla sigue siendo la base; se suma lo cargado en Gypi
+  // que la planilla todavía no tenía al sincronizar (app/lib/stockVivo.js)
+  const incluidos = cfg.movs_incluidos;
+  const cargarVivo = useCallback(async () => {
+    if (!incluidos || !Number.isFinite(Number(incluidos.hasta))) { setEnVivo(null); return; }
+    try {
+      const cols = "select=sku,tipo,cantidad,anulado";
+      const [nuevos, anulados] = await Promise.all([
+        sbGetAll(`movimientos_stock?id=gt.${Number(incluidos.hasta)}&${cols}&order=id.asc`, { maxFilas: 20000 }),
+        sbGetAll(`movimientos_stock?id=lte.${Number(incluidos.hasta)}&anulado=eq.true&anulado_at=gt.${encodeURIComponent(incluidos.at)}&${cols}&order=id.asc`, { maxFilas: 5000 }),
+      ]);
+      setEnVivo({ cambios: cambiosEnVivo(nuevos.data || [], anulados.data || []), movimientos: (nuevos.data || []).filter((m) => !m.anulado).length });
+    } catch {
+      setEnVivo(null);
+    }
+  }, [incluidos]);
+  useEffect(() => { cargarVivo(); }, [cargarVivo, base]);
+  const articulos = useMemo(() => conStockEnVivo(base, enVivo?.cambios), [base, enVivo]);
 
   const cargarPrecios = useCallback(async () => {
     if (!conPrecios || !empresaId) return;
@@ -146,6 +168,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
       else if (data.avisoNecesidades || data.avisoTablas || data.avisoPrecios) toast.show(`⚠️ ${data.articulos} artículos sincronizados. ${data.avisoNecesidades || data.avisoTablas || data.avisoPrecios}`, AMBER);
       else toast.show(`✅ ${data.articulos} artículos sincronizados${data.desactivados ? ` (${data.desactivados} ya no están en la planilla)` : ""}`, GREEN);
       setCfg((c) => ({ ...c, ultima_sync: new Date().toISOString() }));
+      cargarCfg(); // trae hasta qué movimiento ya estaba en la planilla (stock en vivo)
       await cargar();
       cargarPrecios();
     } catch (e) {
@@ -202,6 +225,9 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
             </button>
           ) : <span className="font-semibold text-gypi-text">🔗 Planilla MRP</span>}
           <div>{cfg.ultima_sync ? `Sincronizado el ${new Date(cfg.ultima_sync).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}` : "Todavía no se sincronizó."}</div>
+          {enVivo?.movimientos > 0 && (
+            <div>📡 En vivo: suma {enVivo.movimientos} movimiento(s) cargados en Gypi que la planilla todavía no tenía.</div>
+          )}
           {syncAtrasada(cfg.ultima_sync) && (
             <div className="text-gypi-amber-ink font-bold">⚠️ Hace más de un día que no se sincroniza: tocá Sincronizar.</div>
           )}
@@ -326,6 +352,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
                 </button>
                 <div className="text-right shrink-0">
                   <div className="text-[14px] font-bold">{cantidadTexto(a.disponible ?? a.stock)} <span className="text-[12px] font-semibold text-gypi-dim">{a.unidad || ""}</span></div>
+                  {a.en_vivo ? <div className="text-[12px] text-gypi-dim" title="Cargado en Gypi después de la última sincronización con la planilla">📡 {a.en_vivo > 0 ? "+" : ""}{cantidadTexto(a.en_vivo)} en vivo</div> : null}
                   <Semaforo texto={a.semaforo} />
                 </div>
               </li>
