@@ -24,7 +24,7 @@ export async function leerTodoPlazos(sesion) {
   const hoy = hoyAr();
   const [tesoreria, cfg] = await Promise.all([
     leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa&order=nombre.asc`),
-    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLAZOS_FIJOS}&select=valor&limit=1`, { silent: true, fallback: [] }),
+    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLAZOS_FIJOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   const cuentasPf = tesoreria.filter((t) => t.tipo === "plazo_fijo").map((t) => t.cuenta);
   const guardados = leerGuardados(cfg?.[0]?.valor);

@@ -23,14 +23,14 @@ import { CARGADA_POR_MANUAL, operacionManual, sinClaves, sumarIgnorados } from "
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const filtroCfg = (e) => `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_LIBRO_FIN}`;
-const leerCfg = async (e) => (await sbGet(`${filtroCfg(e)}&select=valor&limit=1`, { silent: true, fallback: [] }))?.[0]?.valor || null;
+const leerCfg = async (sesion) => (await sbGet(`${filtroCfg(sesion.empresa_id)}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0]?.valor || null;
 
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
   if (response) return response;
   const e = sesion.empresa_id;
   try {
-    const valor = await leerCfg(e);
+    const valor = await leerCfg(sesion);
     const m = valor?.manuales || null;
     const usadas = [...new Set((m?.pendientes || []).flatMap((o) => [o.cuenta_debe, o.cuenta_haber]))];
     const cuentas = usadas.length
@@ -64,10 +64,10 @@ export async function POST(request) {
   if (!claves.length) return NextResponse.json({ error: "Elegí qué renglones" }, { status: 400 });
   if (claves.length > 500) return NextResponse.json({ error: "Hasta 500 por vez" }, { status: 400 });
   try {
-    const valor = await leerCfg(e);
+    const valor = await leerCfg(sesion);
     if (!valor?.hash) return NextResponse.json({ error: "El libro no está conectado" }, { status: 400 });
     if (d.accion === "ignorar") {
-      await sbPatch(filtroCfg(e), { valor: { ...valor, manuales: sinClaves(valor.manuales, claves), manuales_ignorados: sumarIgnorados(valor.manuales_ignorados, claves) } });
+      await sbPatch(filtroCfg(e), { valor: { ...valor, manuales: sinClaves(valor.manuales, claves), manuales_ignorados: sumarIgnorados(valor.manuales_ignorados, claves) } }, { sesion });
       return NextResponse.json({ ok: true, ignorados: claves.length });
     }
     if (d.accion !== "incorporar") return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
@@ -94,8 +94,8 @@ export async function POST(request) {
     }
     if (filas.length) await sbPost("fin_operaciones", filas, { sesion });
     // Se vuelve a leer por si el script escribió en el medio
-    const actual = (await leerCfg(e)) || valor;
-    await sbPatch(filtroCfg(e), { valor: { ...actual, manuales: sinClaves(actual.manuales, elegidas.map((o) => o.origen_id)) } });
+    const actual = (await leerCfg(sesion)) || valor;
+    await sbPatch(filtroCfg(e), { valor: { ...actual, manuales: sinClaves(actual.manuales, elegidas.map((o) => o.origen_id)) } }, { sesion });
     broadcastRefresh(e, "fin_operaciones");
     return NextResponse.json({ ok: true, incorporadas: filas.length, ya_estaban: elegidas.length - filas.length });
   } catch (err) {

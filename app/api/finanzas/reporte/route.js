@@ -21,7 +21,7 @@ import { entregasDelPlan } from "../../../lib/finanzasEntregasPlan";
 
 const COLUMNAS = "id,fecha,tipo,proveedor_id,cliente_id,entidad,proyecto_id,centro_costo,neto,total,total_ars,moneda,cuenta_debe,cuenta_haber,estado,origen,origen_id,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
-const config = async (e, clave) => (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${clave}&select=valor&limit=1`, { silent: true, fallback: [] }))?.[0]?.valor || null;
+const config = async (sesion, clave) => (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${clave}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0]?.valor || null;
 
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
@@ -41,12 +41,12 @@ export async function GET(request) {
       leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa&order=nombre.asc`),
       leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,division`, 20000),
       leer(sesion, `fin_centros_costo?empresa_id=eq.${e}&select=codigo,division`).catch(() => []),
-      config(e, CLAVE_RESULTADOS),
-      config(e, CLAVE_FLUJO),
+      config(sesion, CLAVE_RESULTADOS),
+      config(sesion, CLAVE_FLUJO),
       leer(sesion, `fin_cheques?empresa_id=eq.${e}&estado=in.(pendiente,en_cartera)&select=clase,tipo,estado,fecha_pago,importe,banco,numero,librador,beneficiario`, 20000).catch(() => []),
       leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,alias,activo,unido_a&order=id.asc`, 10000).catch(() => []),
       leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre&order=id.asc`, 10000),
-      sbGet(`empresa?id=eq.${e}&select=nombre&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`empresa?id=eq.${e}&select=nombre&limit=1`, { sesion, silent: true, fallback: [] }),
     ]);
     // Las OT terminadas sin precio en el Plan, con su valor estimado (18/11)
     const { estimadas } = await entregasEstimadas(sesion, periodo.desde, periodo.hasta);

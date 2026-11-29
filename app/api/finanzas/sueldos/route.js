@@ -45,8 +45,8 @@ async function nombreEmpleado(sesion) {
   return emp?.nombre ? String(emp.nombre).slice(0, 120) : null;
 }
 
-async function leerConfig(e, cuentas) {
-  const cfg = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_SUELDOS}&select=valor&limit=1`, { silent: true, fallback: [] });
+async function leerConfig(sesion, cuentas) {
+  const cfg = await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_SUELDOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] });
   return { guardada: Boolean(cfg?.length), ...leerConfigSueldos(cfg?.[0]?.valor, cuentas) };
 }
 
@@ -57,7 +57,7 @@ async function contexto(sesion) {
     leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa,responsable_id&order=nombre.asc`),
     leer(sesion, `empleados?empresa_id=eq.${e}&select=id,nombre,legajo,division,activo&order=nombre.asc`),
   ]);
-  const config = await leerConfig(e, cuentas || []);
+  const config = await leerConfig(sesion, cuentas || []);
   return { cuentas: cuentas || [], tesoreria: tesoreria || [], empleados: empleados || [], config };
 }
 
@@ -123,9 +123,9 @@ async function guardarConfig(sesion, d) {
   const ctx = await contexto(sesion);
   const { valor, errores } = validarConfigSueldos(d, ctx.cuentas);
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
-  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_SUELDOS}&select=clave&limit=1`, { silent: true, fallback: [] });
-  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_SUELDOS}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_SUELDOS, valor });
+  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_SUELDOS}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
+  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_SUELDOS}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_SUELDOS, valor }, { sesion });
   return NextResponse.json({ ok: true, ...leerConfigSueldos(valor, ctx.cuentas) });
 }
 

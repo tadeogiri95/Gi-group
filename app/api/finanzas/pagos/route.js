@@ -86,7 +86,7 @@ async function contexto(sesion) {
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,activo,whatsapp&order=nombre.asc,id.asc`),
     leer(sesion, `fin_cheques?empresa_id=eq.${e}&clase=eq.tercero&estado=eq.en_cartera&select=*&order=fecha_pago.asc,id.asc`, 20000),
     // 27/11: los días sin bancos, para saber qué día se debita cada e-cheq
-    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`, { silent: true, fallback: [] }).then((r) => r?.[0]?.valor || null).catch(() => null),
+    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => r?.[0]?.valor || null).catch(() => null),
   ]);
   return { cuentas, tesoreria, proveedores, cheques, feriados: [...feriadosFinanzas(planificacion)].sort() };
 }
@@ -114,8 +114,8 @@ export async function GET(request) {
     const [ctx, ordenes, empresas, cfg, resumenes] = await Promise.all([
       contexto(sesion),
       leer(sesion, `fin_ordenes_pago?empresa_id=eq.${e}${anuladas ? "" : "&estado=neq.anulada"}&select=*&order=numero.desc`, 5000),
-      sbGet(`empresa?id=eq.${e}&select=nombre,razon_social,logo_url&limit=1`, { silent: true, fallback: [] }),
-      sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CFO}&select=valor&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`empresa?id=eq.${e}&select=nombre,razon_social,logo_url&limit=1`, { sesion, silent: true, fallback: [] }),
+      sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CFO}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
       // Sin la 186 (o si falla esta lectura) la pantalla sigue andando, solo sin resúmenes
       leer(sesion, `fin_resumenes_pago?empresa_id=eq.${e}&estado=neq.anulado&select=*&order=numero.desc`, 2000).catch((err) => (falta186(err) ? null : [])),
     ]);
@@ -476,9 +476,9 @@ async function guardarCfo(sesion, d) {
     nombre: String(d.nombre ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
     telefono: String(d.telefono ?? "").replace(/[^\d+ -]/g, "").trim().slice(0, 30),
   };
-  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CFO}&select=clave&limit=1`, { silent: true, fallback: [] });
-  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CFO}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CFO, valor });
+  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CFO}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
+  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CFO}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CFO, valor }, { sesion });
   return NextResponse.json({ ok: true, cfo: valor });
 }
 

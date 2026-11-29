@@ -55,14 +55,14 @@ const COLUMNAS = "id,fecha,cuenta_debe,cuenta_haber,neto,total,total_ars,proyect
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data);
 
 /** Materiales reales (MRP + de más + compras sin stock) de las OT con entregas en la ventana, por id de OT. */
-async function materialesDeEntregas(e, ops, cuentas, otrasIds = []) {
+async function materialesDeEntregas(sesion, ops, cuentas, otrasIds = []) {
   const ent = new Set(cuentas.filter((c) => /^ING_ENT/i.test(String(c.linea_eerr || ""))).map((c) => c.codigo));
   const ids = [...new Set([...ops.filter((o) => o.proyecto_id && (ent.has(o.cuenta_haber) || ent.has(o.cuenta_debe))).map((o) => Number(o.proyecto_id)), ...otrasIds])].slice(0, 400);
   if (!ids.length) return new Map();
   try {
     const proyectos = [];
-    for (let i = 0; i < ids.length; i += 150) proyectos.push(...((await sbGetAll(`proyectos?empresa_id=eq.${e}&id=in.(${ids.slice(i, i + 150).join(",")})&select=*`, { maxFilas: 1000 })).data || []));
-    const reales = await materialesRealesDeOts(e, proyectos);
+    for (let i = 0; i < ids.length; i += 150) proyectos.push(...((await sbGetAll(`proyectos?empresa_id=eq.${sesion.empresa_id}&id=in.(${ids.slice(i, i + 150).join(",")})&select=*`, { sesion, maxFilas: 1000 })).data || []));
+    const reales = await materialesRealesDeOts(sesion.empresa_id, proyectos);
     return new Map(proyectos.map((p) => [Number(p.id), reales.get(String(p.ot)) || 0]));
   } catch (err) {
     // Sin las migraciones del costo o la base no respondió: queda el %
@@ -85,8 +85,8 @@ async function entregasDelMes(sesion, e, cuentas, meses, hasta, proyectos, entre
   }
 }
 
-async function leerConfig(e) {
-  const cfg = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}&select=valor&limit=1`, { silent: true, fallback: [] });
+async function leerConfig(sesion) {
+  const cfg = await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_RESULTADOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] });
   return configResultados(cfg?.[0]?.valor);
 }
 
@@ -96,7 +96,7 @@ export async function GET(request) {
   const e = sesion.empresa_id;
   const q = new URL(request.url).searchParams;
   // 19/11 (punto 9): solo el % de materiales, para Finanzas → Configuración
-  if (q.get("solo") === "config") return NextResponse.json({ config: await leerConfig(e) });
+  if (q.get("solo") === "config") return NextResponse.json({ config: await leerConfig(sesion) });
   const pedido = q.get("hasta");
   const hasta = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(pedido || "")) ? pedido : hoyAr().slice(0, 7);
   const pedidoDesde = q.get("desde");
@@ -108,7 +108,7 @@ export async function GET(request) {
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,rubro,linea_eerr,atribucion&order=codigo.asc`),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=gte.${meses[0]}-01&fecha=lte.${finDeMes(hasta)}&select=${COLUMNAS}&order=fecha.asc,id.asc`, 200000),
       leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,obra,division&order=id.asc`, 20000),
-      leerConfig(e),
+      leerConfig(sesion),
       leer(sesion, `fin_centros_costo?empresa_id=eq.${e}&select=codigo,division`).catch(() => []),
     ]);
     // Las OT terminadas sin precio en el Plan, con su valor estimado (13/11)
@@ -118,7 +118,7 @@ export async function GET(request) {
       entregasDelPlan(sesion, `${meses[0]}-01`, finDeMes(hasta)),
     ]);
     // Costo real de materiales de cada OT entregada (auditoría 12/11, parte 4), si el Dueño lo eligió
-    const materialesOt = config.materiales_real ? await materialesDeEntregas(e, ops || [], cuentas || [], [...estimadas, ...plan.entregas].map((x) => x.proyecto_id)) : null;
+    const materialesOt = config.materiales_real ? await materialesDeEntregas(sesion, ops || [], cuentas || [], [...estimadas, ...plan.entregas].map((x) => x.proyecto_id)) : null;
     const base = { ops: ops || [], cuentas: cuentas || [], proyectos: proyectos || [], centros: centros || [], hasta, desde, materialesPct: config.materiales_pct, ponderador: config.ponderador, materialesOt, entregasEstimadas: estimadas, entregasPlan: plan.entregas };
     const pedida = q.get("division") || "";
     const division = Object.keys(config.ponderador).includes(pedida) ? pedida : "";
@@ -164,11 +164,11 @@ export async function POST(request) {
   if (!Object.keys(cambios).length) return NextResponse.json({ error: "No vino nada para guardar" }, { status: 400 });
   try {
     // Lo que no vino queda como estaba
-    const valor = { ...(await leerConfig(e)), ...cambios };
+    const valor = { ...(await leerConfig(sesion)), ...cambios };
     if (!valor.materiales_real) delete valor.materiales_real;
-    const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}&select=clave&limit=1`, { silent: true, fallback: [] });
-    if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}`, { valor });
-    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_RESULTADOS, valor });
+    const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
+    if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}`, { valor }, { sesion });
+    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_RESULTADOS, valor }, { sesion });
     return NextResponse.json({ ok: true, config: valor });
   } catch (err) {
     return errorFinanzas(err, "resultados config");

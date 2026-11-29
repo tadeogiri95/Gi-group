@@ -61,7 +61,7 @@ export async function GET(request) {
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa&order=codigo.asc`),
       leer(sesion, `empleados?empresa_id=eq.${e}&activo=eq.true&select=id,nombre&order=nombre.asc`),
       leer(sesion, `fin_tipos_operacion?empresa_id=eq.${e}&select=codigo,nombre,grupo,cuenta_debe,cuenta_haber,activo&order=codigo.asc`),
-      sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_MI_CAJA}&select=valor&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_MI_CAJA}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
     ]);
     const lista = encodeURIComponent(tesoreria.map((t) => `"${String(t.cuenta).replace(/"/g, "")}"`).join(","));
     const path = (cols) => `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=${cols}&order=fecha.asc,id.asc`;
@@ -206,9 +206,9 @@ async function configMiCaja(sesion, d) {
     },
   };
   // config_sistema va con la clave de servicio, como el dato del CFO (F2b)
-  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_MI_CAJA}&select=clave&limit=1`, { silent: true, fallback: [] });
-  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_MI_CAJA}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_MI_CAJA, valor });
+  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_MI_CAJA}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
+  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_MI_CAJA}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_MI_CAJA, valor }, { sesion });
   return NextResponse.json({ ok: true, mi_caja: valor });
 }
 

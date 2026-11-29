@@ -124,7 +124,7 @@ export async function GET(request) {
     const [ctx, cheques, planificacion] = await Promise.all([
       contexto(sesion),
       leer(sesion, `fin_cheques?empresa_id=eq.${e}${anulados ? "" : "&estado=neq.anulado"}&select=*&order=fecha_pago.asc,id.asc`, 20000),
-      sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`, { silent: true, fallback: [] }).then((r) => r?.[0]?.valor || null).catch(() => null),
+      sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => r?.[0]?.valor || null).catch(() => null),
     ]);
     const repetidos = await repetidosDeCheques(sesion, ctx.tesoreria).catch(() => []);
     // Los días sin bancos, para saber cuándo se debita o acredita cada cheque

@@ -27,7 +27,7 @@ import {
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 // Sin el módulo (o sin su migración) la tabla no está: esa parte queda vacía
 const leerSiHay = (sesion, path, maxFilas) => leer(sesion, path, maxFilas).catch(() => []);
-const filaQuitados = async (e) => (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_QUITADOS}&select=valor&limit=1`, { silent: true, fallback: [] }))?.[0] || null;
+const filaQuitados = async (sesion) => (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_QUITADOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0] || null;
 
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
@@ -49,7 +49,7 @@ export async function GET(request) {
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa&order=codigo.asc`),
       leerSiHay(sesion, `articulos_stock?empresa_id=eq.${e}&activo=eq.true&stock=gt.0&select=sku,familia,division,stock,ultimo_precio,activo`, 20000),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.like.01.01.04*,cuenta_haber.like.01.01.04*)&select=cuenta_debe,cuenta_haber,total,total_ars,estado,anulada_at`, 200000),
-      filaQuitados(e),
+      filaQuitados(sesion),
     ]);
     const costos = costosMantenimiento({ mantenimientos, fallas, vehiculos, maquinas, ops: gastos, quitados: leerQuitados(quitados?.valor) });
     return NextResponse.json({
@@ -76,12 +76,12 @@ export async function POST(request) {
   }
   try {
     const [fila, [emp]] = await Promise.all([
-      filaQuitados(e),
+      filaQuitados(sesion),
       sesion.empleado_id ? leer(sesion, `empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=nombre&limit=1`).catch(() => []) : [],
     ]);
     const valor = cambiarQuitados(fila?.valor, d.vinculo, d.accion === "quitar", { at: new Date().toISOString(), por: emp?.nombre || null });
-    if (fila) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_QUITADOS}`, { valor });
-    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_QUITADOS, valor });
+    if (fila) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_QUITADOS}`, { valor }, { sesion });
+    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_QUITADOS, valor }, { sesion });
     return NextResponse.json({ ok: true, quitados: Object.keys(valor).length });
   } catch (err) {
     return errorFinanzas(err, "integracion POST");

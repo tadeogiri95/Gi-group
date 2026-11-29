@@ -35,7 +35,7 @@ async function leerTodo(sesion) {
     leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre`),
     leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,cuit,alias,activo,unido_a&order=nombre.asc,id.asc`, 10000),
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,cuit,activo&order=nombre.asc,id.asc`, 10000),
-    sbGet(`${filtroConfig(e)}&select=valor&limit=1`, { silent: true, fallback: [] }),
+    sbGet(`${filtroConfig(e)}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
     leer(sesion, `fin_personas?empresa_id=eq.${e}&select=id,nombre,alias,cliente_id,proveedor_id,activo,unido_a`, 20000).catch(() => []),
   ]);
   const cuentasDeu = cuentasDeudores(cuentas);
@@ -51,10 +51,10 @@ async function leerTodo(sesion) {
   return { clientes, proveedores, personas, guardados, pares, unificadas, cuentaDeudores: [...cuentasDeu][0] || null, cuentaProveedores: [...cuentasProv][0] || null, existe: Boolean(cfg?.[0]) };
 }
 
-async function guardarPares(e, pares, existe) {
+async function guardarPares(sesion, pares, existe) {
   const valor = { pares, actualizado_at: new Date().toISOString() };
-  if (existe) await sbPatch(filtroConfig(e), { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_UNIFICADOS, valor });
+  if (existe) await sbPatch(filtroConfig(sesion.empresa_id), { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: sesion.empresa_id, clave: CLAVE_UNIFICADOS, valor }, { sesion });
 }
 
 const vivas = (personas) => personas.filter((p) => p.activo !== false && !p.unido_a);
@@ -121,14 +121,14 @@ export async function POST(request) {
       const otro = datos.pares.find((x) => x.proveedor_id === proveedorId && x.cliente_id !== clienteId);
       if (otro) return NextResponse.json({ error: `${p.nombre} ya está unido con otro cliente` }, { status: 409 });
       const pares = [...datos.guardados.filter((x) => x.cliente_id !== clienteId), { cliente_id: clienteId, proveedor_id: proveedorId }];
-      await guardarPares(e, pares, datos.existe);
+      await guardarPares(sesion, pares, datos.existe);
       await unirEnAgenda(sesion, datos.personas, clienteId, proveedorId, c.nombre);
       broadcastRefresh(e, "finanzas");
       return NextResponse.json({ ok: true });
     }
     if (d.accion === "separar") {
       if (!datos.pares.some((x) => x.cliente_id === clienteId)) return NextResponse.json({ error: "Ese cliente no está unido" }, { status: 400 });
-      await guardarPares(e, datos.guardados.filter((x) => x.cliente_id !== clienteId), datos.existe);
+      await guardarPares(sesion, datos.guardados.filter((x) => x.cliente_id !== clienteId), datos.existe);
       await separarEnAgenda(sesion, datos.personas, datos.clientes, clienteId);
       broadcastRefresh(e, "finanzas");
       return NextResponse.json({ ok: true });

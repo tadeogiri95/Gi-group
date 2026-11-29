@@ -38,7 +38,7 @@ export async function entregasEstimadas(sesion, desde, hasta) {
     .catch(() => leer(sesion, `proyectos?empresa_id=eq.${e}&${filtro}&fecha_entrega=gte.${a}&fecha_entrega=lte.${b}&select=${COLS_SIN_135}`, 20000))
     .catch(() => []);
   try {
-    const [fila] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_ENTREGAS_ESTIMADAS}&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
+    const [fila] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_ENTREGAS_ESTIMADAS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] })) || [];
     const anotadas = new Map(Object.entries(fila?.valor?.fechas || {})
       .map(([k, f]) => [Number(String(k).slice(1)), String(f || "")])
       .filter(([id, f]) => id > 0 && f));

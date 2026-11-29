@@ -60,7 +60,7 @@ async function contexto(sesion) {
     leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa&order=nombre.asc`),
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,cuit,activo&order=nombre.asc,id.asc`),
     leer(sesion, `fin_cheques?empresa_id=eq.${e}&select=id,clase,tipo,estado,numero,importe,fecha_pago,banco,beneficiario,recibido_de,librador,proveedor_id,cuenta_banco,op_alta_id,id_banco&order=id.asc`, 20000),
-    sbGet(`empresa?id=eq.${e}&select=cuit&limit=1`, { silent: true, fallback: [] }),
+    sbGet(`empresa?id=eq.${e}&select=cuit&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   return { cuentas, tesoreria, proveedores, gypi, cuit_empresa: cuitLimpio(empresa?.[0]?.cuit) };
 }

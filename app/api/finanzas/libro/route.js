@@ -175,7 +175,7 @@ async function revisarManuales(e, cfg, d) {
 async function borrarRepetidos(sesion, d) {
   const e = sesion.empresa_id;
   const filtro = `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_LIBRO_FIN}`;
-  const [cfg] = (await sbGet(`${filtro}&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
+  const [cfg] = (await sbGet(`${filtro}&select=valor&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   if (!cfg?.valor?.hash) return NextResponse.json({ error: "El libro no está conectado" }, { status: 400 });
   const conocidos = new Map((cfg.valor.estado?.repetidos || []).map((r) => [`${r.fila}|${r.firma}`, r]));
   // Solo lo que el script mostró como repetido
@@ -184,7 +184,7 @@ async function borrarRepetidos(sesion, d) {
     .filter(Boolean)
     .map((r) => ({ fila: r.fila, copias: r.copias, firma: r.firma }));
   if (!borrar.length) return NextResponse.json({ error: "Elegí qué repetidos borrar" }, { status: 400 });
-  await sbPatch(filtro, { valor: { ...cfg.valor, borrar } });
+  await sbPatch(filtro, { valor: { ...cfg.valor, borrar } }, { sesion });
   return NextResponse.json({ ok: true, pedidos: borrar.length, copias: borrar.reduce((s, r) => s + r.copias, 0) });
 }
 
@@ -192,13 +192,13 @@ async function borrarRepetidos(sesion, d) {
 async function pasarAEspejoCompleto(sesion) {
   const e = sesion.empresa_id;
   const filtro = `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_LIBRO_FIN}`;
-  const [cfg] = (await sbGet(`${filtro}&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
+  const [cfg] = (await sbGet(`${filtro}&select=valor&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   if (cfg?.valor?.espejo_completo_at) return NextResponse.json({ ok: true, espejo_completo_at: cfg.valor.espejo_completo_at });
-  const hayHistorico = !!(await leerDesdeManuales(e).catch(() => null));
+  const hayHistorico = !!(await leerDesdeManuales(e, sesion).catch(() => null));
   const req = requisitosEspejo({ cfg: cfg?.valor || null, hayHistorico });
   if (!req.ok) return NextResponse.json({ error: req.motivo }, { status: 409 });
   const espejo_completo_at = new Date().toISOString();
-  await sbPatch(filtro, { valor: { ...cfg.valor, espejo_completo_at } });
+  await sbPatch(filtro, { valor: { ...cfg.valor, espejo_completo_at } }, { sesion });
   return NextResponse.json({ ok: true, espejo_completo_at });
 }
 
@@ -213,11 +213,11 @@ export async function POST(request) {
     const e = sesion.empresa_id;
     const { clave, hash } = generarClave(e);
     const filtro = `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_LIBRO_FIN}`;
-    const [previa] = (await sbGet(`${filtro}&select=clave,valor&limit=1`, { silent: true, fallback: [] })) || [];
+    const [previa] = (await sbGet(`${filtro}&select=clave,valor&limit=1`, { sesion, silent: true, fallback: [] })) || [];
     // Con una clave nueva el libro sigue siendo copia completa si ya lo era
     const valor = { hash, creada_at: new Date().toISOString(), ultima_lectura: null, ...(previa?.valor?.espejo_completo_at ? { espejo_completo_at: previa.valor.espejo_completo_at } : {}) };
-    if (previa) await sbPatch(filtro, { valor });
-    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_LIBRO_FIN, valor });
+    if (previa) await sbPatch(filtro, { valor }, { sesion });
+    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_LIBRO_FIN, valor }, { sesion });
     const url = `${(process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin).replace(/\/+$/, "")}/api/finanzas/libro`;
     return NextResponse.json({ ok: true, script: scriptLibro({ url, clave }), creada_at: valor.creada_at });
   } catch (err) {

@@ -105,7 +105,7 @@ export async function GET(request) {
   const e = sesion.empresa_id;
   try {
     const [empresas, cli, prov] = await Promise.all([
-      sbGet(`empresa?id=eq.${e}&select=nombre,razon_social,cuit,domicilio_fiscal,logo_url,color_primario&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`empresa?id=eq.${e}&select=nombre,razon_social,cuit,domicilio_fiscal,logo_url,color_primario&limit=1`, { sesion, silent: true, fallback: [] }),
       cliente ? datosCliente(sesion, cliente) : null,
       proveedor ? datosProveedor(sesion, proveedor) : null,
     ]);

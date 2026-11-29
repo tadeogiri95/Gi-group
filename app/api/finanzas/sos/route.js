@@ -34,7 +34,7 @@ async function leerTodo(sesion) {
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,cuit,activo&order=id.asc`, 10000),
     leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta`),
     leer(sesion, `fin_tipos_operacion?empresa_id=eq.${e}&codigo=eq.${encodeURIComponent(TIPO_COMPRA_SOS)}&select=codigo,cuenta_debe`),
-    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CUENTAS_PROV}&select=valor&limit=1`, { silent: true, fallback: [] }),
+    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CUENTAS_PROV}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   const prov = [...cuentasProveedores(cuentas)];
   const [operaciones, conComprobante] = await Promise.all([

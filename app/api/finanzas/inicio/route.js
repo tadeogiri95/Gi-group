@@ -27,7 +27,7 @@ import { CLAVE_LIBRO_FIN } from "../../../lib/finanzasLibro";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const leerSiHay = (sesion, path, maxFilas) => leer(sesion, path, maxFilas).catch(() => []);
-const config = async (e, clave) => (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${clave}&select=valor&limit=1`, { silent: true, fallback: [] }))?.[0]?.valor || null;
+const config = async (sesion, clave) => (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${clave}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0]?.valor || null;
 
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
@@ -47,17 +47,17 @@ export async function GET(request) {
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&estado=eq.para_revisar&anulada_at=is.null&select=id,origen,total`, 2000),
       leerSiHay(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,estado,total`),
       leerSiHay(sesion, `fin_cheques?empresa_id=eq.${e}&estado=in.(pendiente,en_cartera)&select=id,clase,estado,fecha_pago,importe`, 20000),
-      config(e, CLAVE_PLANIFICACION),
+      config(sesion, CLAVE_PLANIFICACION),
       leerSiHay(sesion, `vehiculo_mantenimientos?empresa_id=eq.${e}&fecha=gte.${haceUnAnio}&costo=gt.0&select=id,vehiculo_id,tipo,fecha,costo`),
       leerSiHay(sesion, `maquina_fallas?empresa_id=eq.${e}&estado=eq.resuelta&cerrado_at=gte.${haceUnAnio}&costo=gt.0&select=id,maquina_id,estado,costo,cerrado_at,created_at`),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_GASTO}&anulada_at=is.null&or=(origen_id.like.ga*,origen_id.like.gb*)&select=origen_id,total,anulada_at`, 20000),
-      config(e, CLAVE_PLAZOS_FIJOS),
+      config(sesion, CLAVE_PLAZOS_FIJOS),
       cuentasPf.length ? leerOpsPlazos((path) => leerSiHay(sesion, path, 20000), e, cuentasPf, hoy) : { ops: [], cuentasInteres: [] },
       // Órdenes de compra con mercadería recibida y sin factura (sin el módulo Compras queda vacío)
       leerSiHay(sesion, `ordenes_compra?empresa_id=eq.${e}&estado=in.(${ESTADOS_OC_RECIBIDA.join(",")})&select=id,estado,factura_numero,factura_fecha`, 2000),
-      config(e, CLAVE_QUITADOS),
+      config(sesion, CLAVE_QUITADOS),
       // Etapa 7: lo cargado a mano en el libro de Google (lo deja el script)
-      config(e, CLAVE_LIBRO_FIN),
+      config(sesion, CLAVE_LIBRO_FIN),
       // Migración 193: cuentas usadas que no están en el plan (sin la migración, nada)
       sbRpc("fin_cuentas_sin_plan", { p_empresa: e }, { sesion, silent: true, fallback: [] }),
     ]);
