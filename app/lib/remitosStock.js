@@ -19,7 +19,7 @@
 // "parecido" para revisar; si no, se ofrecen los tres más parecidos. El
 // remito también se carga a mano, eligiendo los artículos del MRP.
 import { clavePersona } from "./finanzasPersonas";
-import { normalizarTexto, reconocerRenglon } from "./facturasSueltas";
+import { reconocerRenglon } from "./facturasSueltas";
 
 export const MAX_RENGLONES_REMITO = 200;
 export const ESTADOS_REMITO = { para_revisar: "🕓 Para revisar", confirmado: "✅ En el stock", descartado: "🗑 Descartado" };

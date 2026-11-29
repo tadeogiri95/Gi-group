@@ -1,4 +1,4 @@
-import { ZodSchema, ZodError } from "zod";
+import { ZodSchema } from "zod";
 import { NextResponse } from "next/server";
 import { CAMPOS_PERMITIDOS } from "./schemas";
 import { mesCerradoDeError, textoMesCerrado } from "./finanzasMeses";

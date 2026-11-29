@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { PLANES, LINEAS, ADDONS, TRAMOS } from "../lib/plans";
+import Link from "next/link";
 
 const S = {
   // height + overflowY (no minHeight): html/body llevan overflow:hidden en mobile,
@@ -136,7 +137,7 @@ export default function DocsPage() {
 
   return (
     <div style={S.wrap}>
-      <a href="/" style={S.backLink}>← Volver a Gypi</a>
+      <Link href="/" style={S.backLink}>← Volver a Gypi</Link>
 
       <div style={S.header}>
         <div style={S.logo}>Gypi</div>
@@ -156,7 +157,7 @@ export default function DocsPage() {
           <p style={S.p}>Desde que te registrás hasta que tu equipo empieza a fichar: menos de 10 minutos.</p>
 
           {[
-            { n: 1, title: "Registrá tu empresa", body: <>Entrá a <a href="/" style={{ color: "#F97316" }}>gypi.app</a>, hacé clic en <strong>Probar gratis</strong> y completá el formulario. Elegí un slug único (ej: <span style={S.code}>mi-empresa</span>) — será la URL de acceso de tus empleados.</> },
+            { n: 1, title: "Registrá tu empresa", body: <>Entrá a <Link href="/" style={{ color: "#F97316" }}>gypi.app</Link>, hacé clic en <strong>Probar gratis</strong> y completá el formulario. Elegí un slug único (ej: <span style={S.code}>mi-empresa</span>) — será la URL de acceso de tus empleados.</> },
             { n: 2, title: "Completá el onboarding", body: "Al entrar por primera vez como gerente verás el asistente de configuración. En 3 pasos: definí divisiones de trabajo, etapas de producción y el horario de tu equipo." },
             { n: 3, title: "Agregá empleados", body: <>Desde <strong>Gestión → Personal → + Empleado</strong>. Necesitás: legajo (número único), nombre y contraseña inicial. Podés cargar decenas a la vez desde el panel.</> },
             { n: 4, title: "Compartí la URL", body: <>Informale a tu equipo la URL de acceso: <span style={S.code}>gypi.app/[tu-slug]</span>. Ingresan con legajo y contraseña desde cualquier celular, sin instalar nada.</> },

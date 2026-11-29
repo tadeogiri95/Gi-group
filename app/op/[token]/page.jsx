@@ -39,7 +39,6 @@ export default async function PaginaOrdenPago({ params }) {
     <main className="min-h-dvh bg-gypi-bg text-gypi-text font-body overflow-y-auto">
       <div className="max-w-[560px] mx-auto px-4 py-6 flex flex-col gap-4">
         <header className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- logo de la empresa, URL de Supabase */}
           {empresa.logo && <img src={empresa.logo} alt="" className="w-12 h-12 rounded-xl object-contain bg-gypi-surface" />}
           <div className="min-w-0">
             <div className="text-[17px] font-bold font-heading truncate">{empresa.nombre}</div>

@@ -1,5 +1,5 @@
 // tests/api-billing-portal.test.js — Tests HTTP de GET/POST /api/billing/portal
-import { test, before, beforeEach } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 

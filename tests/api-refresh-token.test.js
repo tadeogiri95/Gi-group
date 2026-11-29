@@ -1,7 +1,7 @@
 // tests/api-refresh-token.test.js — Tests HTTP de POST /api/refresh-token
-import { test, before, beforeEach } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
+import { createFetchMock } from "./helpers/mockFetch.js";
 
 before(() => {
   if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";

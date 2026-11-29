@@ -72,7 +72,6 @@ export default function RemitoPublico({ token, datos }) {
     <main className="min-h-dvh bg-gypi-bg text-gypi-text font-body overflow-y-auto">
       <div className="max-w-[620px] mx-auto px-4 py-6 flex flex-col gap-4">
         <header className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- logo de la empresa, URL de Supabase */}
           {empresa.logo && <img src={empresa.logo} alt="" className="w-12 h-12 rounded-xl object-contain bg-gypi-surface" />}
           <div className="min-w-0 flex-1">
             <div className="text-[17px] font-bold font-heading truncate">{empresa.nombre}</div>
@@ -112,7 +111,6 @@ export default function RemitoPublico({ token, datos }) {
           <section aria-label="Fotos" className="flex flex-wrap gap-2">
             {parada.fotos.map((u, i) => (
               <a key={u} href={u} target="_blank" rel="noopener noreferrer">
-                {/* eslint-disable-next-line @next/next/no-img-element -- foto de la entrega, URL de Supabase */}
                 <img src={u} alt={`Foto ${i + 1} de la entrega`} className="w-[100px] h-[100px] object-cover rounded-lg border border-gypi-border" />
               </a>
             ))}
@@ -123,7 +121,6 @@ export default function RemitoPublico({ token, datos }) {
           <h2 className="m-0 mb-2 text-[16px] font-bold">Recibió</h2>
           {parada.firma_url ? (
             <>
-              {/* eslint-disable-next-line @next/next/no-img-element -- firma, URL de Supabase */}
               <img src={parada.firma_url} alt="Firma de quien recibió" className="w-full max-w-[320px] bg-white rounded-xl border border-gypi-border" />
               <div className="text-[14px] mt-1">{[parada.firma_nombre, parada.firma_dni && `DNI ${parada.firma_dni}`].filter(Boolean).join(" · ")}</div>
               {parada.firmada_link_at && <div className="text-[12px] text-gypi-dim">Firmó desde este link el {fechaHora(parada.firmada_link_at)}</div>}

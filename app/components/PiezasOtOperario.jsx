@@ -96,7 +96,7 @@ export default function PiezasOtOperario({ empresaId, ot, onClose }) {
     }
   }, [empresaId, ot]);
 
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   const piezas = useMemo(() => datos?.piezas || [], [datos]);
   const reglas = useMemo(() => reglasPieza(datos?.etapas || []), [datos]);

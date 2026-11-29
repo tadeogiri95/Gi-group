@@ -1,3 +1,4 @@
+import Link from "next/link";
 export const metadata = {
   title: "Términos y Condiciones — Gypi",
   description: "Términos y condiciones de uso de la plataforma Gypi de gestión y productividad industrial.",
@@ -20,7 +21,7 @@ export default function TermsOfService() {
 
   return (
     <div style={S.wrap}>
-      <a href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</a>
+      <Link href="/" style={{ fontSize: 13, color: "#F97316", textDecoration: "none", display: "inline-block", marginBottom: 24 }}>← Volver a Gypi</Link>
       <h1 style={S.h1}>Términos y Condiciones de Uso</h1>
       <p style={S.date}>Última actualización: 7 de octubre de 2026</p>
 
@@ -80,15 +81,15 @@ export default function TermsOfService() {
       <p style={S.p}>Para consultas sobre estos términos:<br />Email: contacto@gypi.app<br />Dirección: Córdoba, Argentina</p>
 
       <footer style={{ marginTop: 48, paddingTop: 24, borderTop: "1px solid #2A2520", textAlign: "center", fontSize: 12, color: "#615A52" }}>
-        <a href="/" style={{ color: "#615A52", textDecoration: "none" }}>Gypi</a>
+        <Link href="/" style={{ color: "#615A52", textDecoration: "none" }}>Gypi</Link>
         {" · "}
-        <a href="/pricing" style={{ color: "#615A52", textDecoration: "none" }}>Precios</a>
+        <Link href="/pricing" style={{ color: "#615A52", textDecoration: "none" }}>Precios</Link>
         {" · "}
-        <a href="/docs" style={{ color: "#615A52", textDecoration: "none" }}>Docs</a>
+        <Link href="/docs" style={{ color: "#615A52", textDecoration: "none" }}>Docs</Link>
         {" · "}
-        <a href="/terms" style={{ color: "#615A52", textDecoration: "none" }}>Términos</a>
+        <Link href="/terms" style={{ color: "#615A52", textDecoration: "none" }}>Términos</Link>
         {" · "}
-        <a href="/privacy" style={{ color: "#615A52", textDecoration: "none" }}>Privacidad</a>
+        <Link href="/privacy" style={{ color: "#615A52", textDecoration: "none" }}>Privacidad</Link>
       </footer>
     </div>
   );

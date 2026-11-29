@@ -57,7 +57,6 @@ export default function LinkClienteOt({ proyecto, empresaNombre = "", onClose })
         {!url && !error && <div className="text-[13px] text-gypi-dim">Armando el link…</div>}
         {url && (
           <>
-            {/* eslint-disable-next-line @next/next/no-img-element -- QR generado en el momento (data URL) */}
             {qr && <img src={qr} alt={`QR del seguimiento de la ${nombre}`} className="w-[240px] h-[240px] mx-auto bg-white rounded-xl p-2" />}
             <div className="text-[12px] font-mono break-all text-gypi-dim">{url}</div>
             <div className="grid grid-cols-3 gap-2">

@@ -7,7 +7,7 @@ import security from "eslint-plugin-security";
 // reglas más abajo sin "no se encontró el plugin X".
 const nextPlugins = Object.assign({}, ...nextConfig.map((c) => c.plugins || {}));
 
-export default [
+const config = [
   { ignores: [".next/**", "node_modules/**", "test-results/**", "playwright-report/**"] },
   ...nextConfig,
   {
@@ -15,12 +15,15 @@ export default [
     rules: {
       ...security.configs.recommended.rules,
 
-      // Casi todo el código server-side construye paths de Supabase REST con
-      // template strings (tabla, ids validados como UUID, query params) —
-      // el regex de eslint-plugin-security no distingue eso de una inyección
-      // real y dispara cientos de falsos positivos. Queda en warn para ir
-      // revisando, no rompe CI.
-      "security/detect-object-injection": "warn",
+      // C1 (auditoría 28/11): apagadas las que solo daban falsas alarmas,
+      // para que un aviso nuevo se vea (había 1.914 y tapaban los reales).
+      // - object-injection (1.178): marca todo obj[clave]; acá las claves
+      //   salen del propio código o de ids ya validados, no del usuario.
+      // - unsafe-regex (52): mira la forma de la expresión, no si de verdad
+      //   puede trabarse. Las 52 se revisaron el 29/11: todas recorren el
+      //   texto una sola vez, y lo que llega del usuario tiene largo máximo.
+      "security/detect-object-injection": "off",
+      "security/detect-unsafe-regex": "off",
       "security/detect-non-literal-fs-filename": "warn",
       // Detecta imports muertos — el problema concreto de la Etapa 1
       // (contexts/helpers importados y nunca usados) y de la Etapa 10
@@ -37,22 +40,36 @@ export default [
         ],
       }],
 
-      // eslint-config-next incluye por defecto las reglas nuevas de
-      // eslint-plugin-react-hooks (React Compiler). Esta es la primera vez
-      // que corre ESLint en el proyecto, así que marcan ~100 hallazgos en
-      // código preexistente sin relación con esta tarea. Se bajan a warn
-      // para no romper `npm run lint`/CI por algo fuera de alcance — quedan
-      // visibles para ir limpiándolas, no se descartan.
-      "react/no-unescaped-entities": "warn",
-      "react-hooks/set-state-in-effect": "warn",
+      // Reglas del React Compiler (eslint-config-next las trae). Gypi no usa
+      // el compilador: estas solo sugieren cómo escribir para él, no marcan
+      // errores (C1, 29/11). Las que sí marcan algo real quedan en warn y
+      // npm run lint no deja pasar ningún aviso (--max-warnings 0).
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/preserve-manual-memoization": "off",
+      "react-hooks/purity": "off",
       "react-hooks/static-components": "warn",
-      "react-hooks/preserve-manual-memoization": "warn",
       "react-hooks/refs": "warn",
-      "react-hooks/purity": "warn",
       "react-hooks/immutability": "warn",
+      // Comillas y apóstrofes en el texto: React los muestra bien.
+      "react/no-unescaped-entities": "off",
+      // Las fotos son de los usuarios (Supabase, fotos recién sacadas): <img> a propósito.
+      "@next/next/no-img-element": "off",
+      // Ir a /api/auth/google o recargar la app entera es a propósito con window.location.
+      "@next/next/no-location-assign-relative-destination": "off",
       "@next/next/no-html-link-for-pages": "warn",
-      "@next/next/no-page-custom-font": "warn",
+      // Las fuentes se cargan una vez en app/layout.js, a propósito.
+      "@next/next/no-page-custom-font": "off",
       "import/no-anonymous-default-export": "warn",
     },
   },
+  // Las pruebas leen sus propios archivos y arman expresiones para buscar en el código
+  {
+    files: ["tests/**", "e2e/**"],
+    rules: {
+      "security/detect-non-literal-fs-filename": "off",
+      "security/detect-non-literal-regexp": "off",
+    },
+  },
 ];
+
+export default config;

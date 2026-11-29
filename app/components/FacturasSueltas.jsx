@@ -488,22 +488,6 @@ export default function FacturasSueltas({ abrir = null }) {
     return () => { vivo = false; };
   }, [vista, version]);
 
-  const subir = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) await leerSubido(file);
-  };
-
-  // Lo que viene de 🧾 Cargar factura: una vez por pedido
-  const abierto = useRef(null);
-  useEffect(() => {
-    if (!abrir || abierto.current === abrir) return;
-    abierto.current = abrir;
-    setVista("facturas");
-    if (abrir.modo === "archivo" && abrir.archivo) leerSubido(abrir.archivo, abrir.proveedor);
-    else setEditor({ ...facturaVacia(), proveedor: abrir.proveedor || "" });
-  }, [abrir]); // eslint-disable-line react-hooks/exhaustive-deps
-
   async function leerSubido(file, proveedor = "") {
     setLeyendo(true);
     try {
@@ -530,6 +514,22 @@ export default function FacturasSueltas({ abrir = null }) {
     }
     setLeyendo(false);
   }
+
+  const subir = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) await leerSubido(file);
+  };
+
+  // Lo que viene de 🧾 Cargar factura: una vez por pedido
+  const abierto = useRef(null);
+  useEffect(() => {
+    if (!abrir || abierto.current === abrir) return;
+    abierto.current = abrir;
+    setVista("facturas");
+    if (abrir.modo === "archivo" && abrir.archivo) leerSubido(abrir.archivo, abrir.proveedor);
+    else setEditor({ ...facturaVacia(), proveedor: abrir.proveedor || "" });
+  }, [abrir]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const post = async (cuerpo, error) => {
     const res = await apiFetch("/api/facturas-sueltas", { method: "POST", body: JSON.stringify(cuerpo) });

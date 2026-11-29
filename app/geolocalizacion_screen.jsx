@@ -405,6 +405,26 @@ function PanelUbicaciones({ ubicaciones, onEdit, onDelete, onNew, deleting, plan
   );
 }
 
+/* ── Elegir cómo se controla la ubicación al fichar (fuera de la pantalla: C1, no se rearma en cada render) ── */
+function ModoGeoSelector({ valor, onChange }) {
+  return (
+    <div role="radiogroup" aria-label="Control de ubicación al fichar" className="flex flex-col gap-1.5 mb-3">
+      {MODOS_GEO.map(m => (
+        <button
+          key={m.id}
+          role="radio"
+          aria-checked={valor === m.id}
+          onClick={() => onChange(m.id)}
+          className={`text-left py-2 px-3 rounded-lg border cursor-pointer font-body ${valor === m.id ? "border-gypi-cyan bg-gypi-cyan/10" : "border-gypi-border bg-transparent"}`}
+        >
+          <div className="text-[13px] font-semibold text-gypi-text">{m.label}</div>
+          <div className="text-xs text-gypi-dim mt-0.5">{m.detalle}</div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /* ═══ COMPONENTE PRINCIPAL ═══ */
 export default function GeolocalizacionScreen({ empresaId }) {
   const { divisiones: divisionesCtx, plantas: plantasCtx } = useAuth();
@@ -581,23 +601,6 @@ export default function GeolocalizacionScreen({ empresaId }) {
     return u ? u.nombre : "Sin asignar";
   };
 
-  /* ── Elegir cómo se controla la ubicación al fichar ── */
-  const ModoGeoSelector = ({ valor, onChange }) => (
-    <div role="radiogroup" aria-label="Control de ubicación al fichar" className="flex flex-col gap-1.5 mb-3">
-      {MODOS_GEO.map(m => (
-        <button
-          key={m.id}
-          role="radio"
-          aria-checked={valor === m.id}
-          onClick={() => onChange(m.id)}
-          className={`text-left py-2 px-3 rounded-lg border cursor-pointer font-body ${valor === m.id ? "border-gypi-cyan bg-gypi-cyan/10" : "border-gypi-border bg-transparent"}`}
-        >
-          <div className="text-[13px] font-semibold text-gypi-text">{m.label}</div>
-          <div className="text-xs text-gypi-dim mt-0.5">{m.detalle}</div>
-        </button>
-      ))}
-    </div>
-  );
 
   return (
     <section aria-label="Geolocalización" className="font-body flex-1 overflow-y-auto px-[18px] pb-[110px] relative">

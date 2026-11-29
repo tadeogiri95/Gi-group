@@ -39,7 +39,7 @@ export default function DestinosOt({ ot, empresaId, piezas, onCambio }) {
       setFalta(true);
     }
   }, [ot, empresaId]);
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   const d = useMemo(() => armarDestinos(piezas || [], destinos || []), [piezas, destinos]);
 

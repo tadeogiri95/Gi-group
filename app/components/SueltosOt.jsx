@@ -43,7 +43,7 @@ export default function SueltosOt({ proyecto, empresaId, esGestion = false, onCl
     }
   }, [ot, empresaId]);
 
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   const enviar = async (body) => {
     setGuardando(true);

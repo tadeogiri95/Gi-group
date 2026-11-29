@@ -76,6 +76,7 @@ export function anticiposPorMes(ops = [], { cuentaAnticipo, cajas = [] } = {}) {
 
 /** Los meses ya descontados al pagar un sueldo: { "2026-11": importe }. */
 export function descontadosDe(ops = [], empleadoId) {
+  // eslint-disable-next-line security/detect-non-literal-regexp -- armada con constantes del código (o un id ya limpiado), no con texto del usuario
   const re = new RegExp(`^l\\d+:${String(empleadoId).replace(/[^0-9a-f-]/gi, "")}:a(\\d{4})(\\d{2})$`, "i");
   const out = {};
   for (const o of ops) {

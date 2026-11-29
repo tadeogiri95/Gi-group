@@ -74,6 +74,8 @@ export default function EmpresaNoEncontrada({ slugActual, ubicacion, irA }) {
           </button>
         </form>
 
+        {/* Recarga completa a propósito: sale de la dirección equivocada sin arrastrar nada */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/" className="text-[13px] text-gypi-dim underline mt-2">Ir a la página de Gypi</a>
       </div>
     </div>

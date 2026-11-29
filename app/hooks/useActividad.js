@@ -116,7 +116,7 @@ export function useActividad(empleado) {
 
   // Lo guardado sin señal se muestra igual, con la hora en que se hizo
   const tareaRef = useRef(null);
-  tareaRef.current = tareaActiva;
+  useEffect(() => { tareaRef.current = tareaActiva; }, [tareaActiva]);
   const aplicarLocal = useCallback((momento, nueva) => {
     const actual = tareaRef.current;
     if (actual) {

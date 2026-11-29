@@ -1,5 +1,5 @@
 // tests/api-empleados.test.js — Tests HTTP de /api/empleados (GET/POST/PATCH/DELETE)
-import { test, before, beforeEach } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 

@@ -74,7 +74,7 @@ export default function ActaOt({ ot, empresaId, empresa = null, checklist = [], 
     }
   }, [ot, empresaId]);
 
-  useEffect(() => { cargar(); }, [cargar]); // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { cargar(); }, [cargar]);
 
   const accion = async (body) => {
     setGuardando(true);
@@ -306,7 +306,6 @@ export default function ActaOt({ ot, empresaId, empresa = null, checklist = [], 
 
       {cerrada && acta?.firma_url && (
         <Seccion titulo="Firma del cliente">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={acta.firma_url} alt={`Firma de ${acta.cliente_nombre}`} className="w-full max-w-[320px] bg-white rounded-xl border border-gypi-border" />
           <div className="text-xs text-gypi-dim mt-1">{acta.cliente_nombre}{acta.instalador ? ` · Instalador: ${acta.instalador}` : ""}</div>
         </Seccion>

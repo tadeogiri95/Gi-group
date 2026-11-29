@@ -20,7 +20,7 @@ export default function LeafletMap({ lat, lng, zoom = 14, radio = 150, onMapClic
   const circleRef = useRef(null);
   // El último onMapClick (no el del primer render): así no pisa lo que cambió después
   const clickRef = useRef(onMapClick);
-  clickRef.current = onMapClick;
+  useEffect(() => { clickRef.current = onMapClick; }, [onMapClick]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -43,6 +43,8 @@ export default function LeafletMap({ lat, lng, zoom = 14, radio = 150, onMapClic
     setTimeout(() => map.invalidateSize(), 200);
 
     return () => { map.remove(); mapRef.current = null; };
+    // El mapa se arma una sola vez; los cambios de lugar y radio los mueve el efecto de abajo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

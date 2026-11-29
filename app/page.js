@@ -8,6 +8,7 @@ import { getOauthErrorMessage } from "./lib/oauthErrorMessages";
 import { ultimaEmpresa, destinoAppInstalada } from "./lib/ultimaEmpresa";
 import { marcarSiEsAppAndroid, esAppAndroid } from "./lib/appAndroid";
 import IngresoApp from "./components/IngresoApp";
+import Link from "next/link";
 
 // R11: todo con clases y tokens; el color de Gypi sale de las variables por defecto.
 const CAMPO = "w-full min-h-12 px-3.5 py-3 rounded-xl bg-gypi-surface border border-gypi-border text-gypi-text text-[16px] font-body outline-none box-border focus:border-gypi-amber";
@@ -299,7 +300,7 @@ export default function Landing() {
         </p>
         <div className="flex gap-3 justify-center flex-wrap">
           <button onClick={() => setShowRegistro(true)} className={BOTON_PRINCIPAL}>Empezar gratis</button>
-          <a href="/demo?demo=true" className={BOTON_SECUNDARIO}>Ver cómo funciona</a>
+          <Link href="/demo?demo=true" className={BOTON_SECUNDARIO}>Ver cómo funciona</Link>
         </div>
       </section>
 
@@ -443,16 +444,16 @@ export default function Landing() {
           </div>
           <div className="flex gap-6 text-[14px] text-gypi-dim">
             <a href="#features" className="text-gypi-dim no-underline">Qué hace</a>
-            <a href="/pricing" className="text-gypi-dim no-underline">Precios</a>
+            <Link href="/pricing" className="text-gypi-dim no-underline">Precios</Link>
             <a href="#login" className="text-gypi-dim no-underline">Ingresar</a>
           </div>
         </div>
         <div className="flex justify-center gap-6 mt-6 pt-5 border-t border-gypi-border flex-wrap text-[13px]">
-          <a href="/nosotros" className="text-gypi-dim no-underline">Nosotros</a>
-          <a href="/docs" className="text-gypi-dim no-underline">Documentación</a>
-          <a href="/terms" className="text-gypi-dim no-underline">Términos</a>
-          <a href="/privacy" className="text-gypi-dim no-underline">Privacidad</a>
-          <a href="/contacto" className="text-gypi-dim no-underline">Contacto</a>
+          <Link href="/nosotros" className="text-gypi-dim no-underline">Nosotros</Link>
+          <Link href="/docs" className="text-gypi-dim no-underline">Documentación</Link>
+          <Link href="/terms" className="text-gypi-dim no-underline">Términos</Link>
+          <Link href="/privacy" className="text-gypi-dim no-underline">Privacidad</Link>
+          <Link href="/contacto" className="text-gypi-dim no-underline">Contacto</Link>
         </div>
         <div className="text-center text-[13px] text-gypi-mute mt-3">
           © {new Date().getFullYear()} Gypi · Gestión y productividad industrial · Todos los derechos reservados

@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { hoyArg } from "../lib/dates";
-import { DONDE, PRIORIDADES, TIPOS_MANTENIMIENTO, nombrePrioridad, textoCosto } from "../lib/arreglosFlota";
+import { DONDE, PRIORIDADES, TIPOS_MANTENIMIENTO, nombrePrioridad } from "../lib/arreglosFlota";
 import { Chip } from "./ui";
 import BotonFoto from "./BotonFoto";
 import ElegirTaller from "./ElegirTaller";
