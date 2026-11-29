@@ -200,12 +200,6 @@ async function guardarProveedor(sesion, d) {
   }
 }
 
-/** Lee un valor de config_sistema (o null). */
-async function leerConfig(e, clave) {
-  const [r] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${clave}&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
-  return r?.valor ?? null;
-}
-
 /**
  * Une un proveedor repetido al que queda (183): todo lo del repetido pasa al
  * que queda en una transacción de la base; después, la cuenta del proveedor y

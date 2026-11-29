@@ -24,8 +24,11 @@
 //        ese comprobante de ese proveedor (por ejemplo con una recepción de
 //        OC), avisa (409 repetido) y solo lo carga con forzar.
 //
-// Dueño y Administración (gestión). Lee y escribe con la clave del servidor
-// después de verificar el rol, filtrando siempre por su empresa.
+// Dueño y Administración (gestión). Desde S5 (auditoría 28/11, migración 216)
+// lee y escribe con el pase de cada usuario ({ sesion }): con RLS_RUTAS=on la
+// base misma separa por empresa y deja solo a gestión. Siguen con la clave del
+// servidor la compra en Finanzas (sincronizarCompra) y el chequeo de factura
+// repetida, que son de Finanzas y van en otra tanda.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
@@ -58,8 +61,8 @@ const TANDA = 1000;
 const SIN_ASOCIAR = "sku=is.null&asociado_como=is.null";
 
 /** Cuántas filas cumplen el filtro (sin traerlas). */
-async function contar(path) {
-  const r = await fetch(`${SB_URL}/rest/v1/${path}&limit=1`, { headers: await sbHeaders({}, { Prefer: "count=exact" }) });
+async function contar(path, sesion) {
+  const r = await fetch(`${SB_URL}/rest/v1/${path}&limit=1`, { headers: await sbHeaders({ sesion }, { Prefer: "count=exact" }) });
   if (!r.ok) throw new Error(`GET ${path}: ${await r.text()}`);
   const total = Number(String(r.headers.get("content-range") || "").split("/")[1]);
   return Number.isFinite(total) ? total : 0;
@@ -82,33 +85,34 @@ async function sesionGestion(request) {
 
 async function nombreDe(sesion) {
   if (!sesion.empleado_id) return null;
-  const [emp] = (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${sesion.empresa_id}&select=nombre&limit=1`, { silent: true, fallback: [] })) || [];
+  const [emp] = (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${sesion.empresa_id}&select=nombre&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   return emp?.nombre ? String(emp.nombre).slice(0, 120) : null;
 }
 
-async function articulosDe(e) {
-  const { data } = await sbGetAll(`articulos_stock?empresa_id=eq.${e}&select=sku,nombre`, { maxFilas: 20000 });
+async function articulosDe(sesion) {
+  const { data } = await sbGetAll(`articulos_stock?empresa_id=eq.${sesion.empresa_id}&select=sku,nombre`, { maxFilas: 20000, sesion });
   return data || [];
 }
 
-async function asociacionesDe(e, proveedor) {
+async function asociacionesDe(sesion, proveedor) {
+  const e = sesion.empresa_id;
   const p = claveProveedor(proveedor);
   if (!p) return [];
-  return (await sbGet(`asociaciones_articulos?empresa_id=eq.${e}&proveedor_clave=eq.${encodeURIComponent(p)}&select=tipo,clave,sku`)) || [];
+  return (await sbGet(`asociaciones_articulos?empresa_id=eq.${e}&proveedor_clave=eq.${encodeURIComponent(p)}&select=tipo,clave,sku`, { sesion })) || [];
 }
 
-async function upsert(tabla, conflicto, filas) {
+async function upsert(sesion, tabla, conflicto, filas) {
   if (!filas.length) return;
   const r = await fetch(`${SB_URL}/rest/v1/${tabla}?on_conflict=${conflicto}`, {
     method: "POST",
-    headers: await sbHeaders({}, { Prefer: "resolution=merge-duplicates,return=minimal" }),
+    headers: await sbHeaders({ sesion }, { Prefer: "resolution=merge-duplicates,return=minimal" }),
     body: JSON.stringify(filas),
   });
   if (!r.ok) throw new Error(`POST ${tabla}: ${await r.text()}`);
 }
 
-const recordar = (filas) => upsert("asociaciones_articulos", "empresa_id,proveedor_clave,tipo,clave", filas);
-const guardarPrecios = (filas) => enTandas(filas, (t) => upsert("precios_articulos", "empresa_id,origen,referencia", t));
+const recordar = (sesion, filas) => upsert(sesion, "asociaciones_articulos", "empresa_id,proveedor_clave,tipo,clave", filas);
+const guardarPrecios = (sesion, filas) => enTandas(filas, (t) => upsert(sesion, "precios_articulos", "empresa_id,origen,referencia", t));
 
 export async function GET(request) {
   try {
@@ -120,23 +124,23 @@ export async function GET(request) {
       const id = params.get("id");
       if (id) {
         if (!/^\d{1,15}$/.test(id)) return NextResponse.json({ error: "Factura inválida" }, { status: 400 });
-        const [factura] = (await sbGet(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
+        const [factura] = (await sbGet(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`, { sesion })) || [];
         if (!factura) return NextResponse.json({ error: "No encontré esa factura" }, { status: 404 });
-        const { data: renglones } = await sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&select=*&order=orden.asc,id.asc`, { maxFilas: 10000 });
+        const { data: renglones } = await sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&select=*&order=orden.asc,id.asc`, { maxFilas: 10000, sesion });
         return NextResponse.json({ ok: true, factura, renglones });
       }
       if (params.get("vista") === "sin_asociar") {
-        const { data } = await sbGetAll(`facturas_sueltas_renglones?empresa_id=eq.${e}&${SIN_ASOCIAR}&select=id,descripcion,codigo,detalle,cantidad,precio,factura_id,facturas_sueltas!inner(tipo,proveedor,numero,fecha,moneda,anulada_at)&facturas_sueltas.anulada_at=is.null&order=id.desc`, { maxFilas: 5000 });
+        const { data } = await sbGetAll(`facturas_sueltas_renglones?empresa_id=eq.${e}&${SIN_ASOCIAR}&select=id,descripcion,codigo,detalle,cantidad,precio,factura_id,facturas_sueltas!inner(tipo,proveedor,numero,fecha,moneda,anulada_at)&facturas_sueltas.anulada_at=is.null&order=id.desc`, { maxFilas: 5000, sesion });
         return NextResponse.json({ ok: true, renglones: data || [] });
       }
-      const facturas = (await sbGet(`facturas_sueltas?empresa_id=eq.${e}&select=*,facturas_sueltas_renglones(cantidad,precio,sku,asociado_como)&order=created_at.desc,id.desc&limit=100`)) || [];
+      const facturas = (await sbGet(`facturas_sueltas?empresa_id=eq.${e}&select=*,facturas_sueltas_renglones(cantidad,precio,sku,asociado_como)&order=created_at.desc,id.desc&limit=100`, { sesion })) || [];
       // Las que ya se mandaron al stock (parte 6)
       const marcas = facturas.filter((f) => f.tipo !== "lista").map((f) => `"${marcaFacturaSuelta(f.id)}"`);
       const enStock = marcas.length
-        ? new Set(((await sbGet(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=in.(${encodeURIComponent(marcas.join(","))})&select=notas`, { silent: true, fallback: [] })) || []).map((m) => m.notas))
+        ? new Set(((await sbGet(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=in.(${encodeURIComponent(marcas.join(","))})&select=notas`, { sesion, silent: true, fallback: [] })) || []).map((m) => m.notas))
         : new Set();
       for (const f of facturas) f.en_stock = enStock.has(marcaFacturaSuelta(f.id));
-      const sinAsociar = await contar(`facturas_sueltas_renglones?empresa_id=eq.${e}&${SIN_ASOCIAR}&select=id,facturas_sueltas!inner(anulada_at)&facturas_sueltas.anulada_at=is.null`);
+      const sinAsociar = await contar(`facturas_sueltas_renglones?empresa_id=eq.${e}&${SIN_ASOCIAR}&select=id,facturas_sueltas!inner(anulada_at)&facturas_sueltas.anulada_at=is.null`, sesion);
       return NextResponse.json({ ok: true, facturas, sinAsociar });
     } catch (err) {
       if (faltaMigracion(err)) return NextResponse.json({ ok: false, falta_migracion: FALTA });
@@ -169,7 +173,7 @@ async function leer(request, sesion, d) {
     ip: ipCliente(request),
   });
   const borrador = borradorDeLectura(r.lectura);
-  const [articulos, asociaciones] = await Promise.all([articulosDe(sesion.empresa_id), asociacionesDe(sesion.empresa_id, borrador.proveedor)]);
+  const [articulos, asociaciones] = await Promise.all([articulosDe(sesion), asociacionesDe(sesion, borrador.proveedor)]);
   const nombres = new Map(articulos.map((a) => [a.sku, a.nombre]));
   borrador.renglones = borrador.renglones.map((ren) => {
     const rec = reconocerRenglon(ren, { asociaciones, articulos });
@@ -179,8 +183,8 @@ async function leer(request, sesion, d) {
 }
 
 /** Id del proveedor de la lista con ese nombre (sin importar mayúsculas), o null. */
-async function proveedorPorNombre(e, nombre) {
-  const lista = (await sbGet(`proveedores?empresa_id=eq.${e}&select=id,nombre`, { silent: true, fallback: [] })) || [];
+async function proveedorPorNombre(sesion, nombre) {
+  const lista = (await sbGet(`proveedores?empresa_id=eq.${sesion.empresa_id}&select=id,nombre`, { sesion, silent: true, fallback: [] })) || [];
   const clave = String(nombre || "").trim().toLowerCase();
   return lista.find((p) => String(p.nombre || "").trim().toLowerCase() === clave)?.id || null;
 }
@@ -189,14 +193,14 @@ async function guardar(sesion, d) {
   const e = sesion.empresa_id;
   const v = validarFactura(d);
   if (v.error) return NextResponse.json({ error: v.error }, { status: 400 });
-  const [articulos, asociaciones, nombre] = await Promise.all([articulosDe(e), asociacionesDe(e, v.factura.proveedor), nombreDe(sesion)]);
+  const [articulos, asociaciones, nombre] = await Promise.all([articulosDe(sesion), asociacionesDe(sesion, v.factura.proveedor), nombreDe(sesion)]);
   const existe = new Set(articulos.map((a) => a.sku));
   const malo = v.renglones.find((r) => r.sku && !existe.has(r.sku));
   if (malo) return NextResponse.json({ error: `El artículo ${malo.sku} no está en el MRP` }, { status: 400 });
   const ahora = new Date().toISOString();
 
   // El proveedor de la lista con el mismo nombre (172), para su cuenta corriente en Finanzas
-  const proveedorId = await proveedorPorNombre(e, v.factura.proveedor);
+  const proveedorId = await proveedorPorNombre(sesion, v.factura.proveedor);
   // Una factura, una sola vez (auditoría 12/11, parte 1): las listas de precios no cuentan
   if (v.factura.tipo !== "lista" && v.factura.numero && !d.forzar) {
     const repetida = await buscarFacturaRepetida(e, { numero: v.factura.numero, proveedor_id: proveedorId, proveedor_nombre: v.factura.proveedor });
@@ -205,12 +209,12 @@ async function guardar(sesion, d) {
   const fila = { empresa_id: e, ...v.factura, cargada_por_nombre: nombre };
   let factura;
   try {
-    [factura] = (await sbPost("facturas_sueltas", { ...fila, ...(proveedorId ? { proveedor_id: proveedorId } : {}) })) || [];
+    [factura] = (await sbPost("facturas_sueltas", { ...fila, ...(proveedorId ? { proveedor_id: proveedorId } : {}) }, { sesion })) || [];
   } catch (err) {
     // Sin la migración 172 no están proveedor_id, iva ni otros_impuestos
     if (!/proveedor_id|"iva"|otros_impuestos|column/i.test(String(err?.message))) throw err;
     if (fila.iva || fila.otros_impuestos) return NextResponse.json({ error: "Para cargar el IVA de una factura suelta falta correr la migración 172 en Supabase." }, { status: 409 });
-    [factura] = (await sbPost("facturas_sueltas", fila)) || [];
+    [factura] = (await sbPost("facturas_sueltas", fila, { sesion })) || [];
   }
   const filas = v.renglones.map((r) => {
     // El artículo que vino elegido se respeta; si coincide con lo que Gypi
@@ -224,9 +228,9 @@ async function guardar(sesion, d) {
       asociado_por_nombre: rec && como === "manual" ? nombre : null, asociado_at: rec ? ahora : null,
     };
   });
-  const renglones = await enTandas(filas, (t) => sbPost("facturas_sueltas_renglones", t));
-  await recordar(renglones.filter((r) => r.asociado_como === "manual").flatMap((r) => filasAsociacion(e, factura.proveedor, r, r.sku, nombre)));
-  await guardarPrecios(renglones.filter((r) => r.sku).map((r) => filaPrecioFactura(e, factura, r)));
+  const renglones = await enTandas(filas, (t) => sbPost("facturas_sueltas_renglones", t, { sesion }));
+  await recordar(sesion, renglones.filter((r) => r.asociado_como === "manual").flatMap((r) => filasAsociacion(e, factura.proveedor, r, r.sku, nombre)));
+  await guardarPrecios(sesion, renglones.filter((r) => r.sku).map((r) => filaPrecioFactura(e, factura, r)));
   const asociados = renglones.filter((r) => r.sku).length;
   // La compra en Finanzas (172): se crea sola
   if ((await sincronizarCompra(e, { origen: "factura_suelta", id: factura.id })).accion !== "omitida") broadcastRefresh(e, "fin_operaciones");
@@ -238,18 +242,18 @@ async function asociar(sesion, d) {
   const id = Number(d?.renglon_id);
   const sku = String(d?.sku ?? "");
   if (!Number.isInteger(id) || id <= 0 || !SKU_VALIDO.test(sku)) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
-  const [renglon] = (await sbGet(`facturas_sueltas_renglones?id=eq.${id}&empresa_id=eq.${e}&select=*,facturas_sueltas!inner(*)&limit=1`)) || [];
+  const [renglon] = (await sbGet(`facturas_sueltas_renglones?id=eq.${id}&empresa_id=eq.${e}&select=*,facturas_sueltas!inner(*)&limit=1`, { sesion })) || [];
   if (!renglon) return NextResponse.json({ error: "No encontré ese renglón" }, { status: 404 });
   const factura = renglon.facturas_sueltas;
   if (factura.anulada_at) return NextResponse.json({ error: "La factura está anulada" }, { status: 409 });
-  const [art] = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=eq.${encodeURIComponent(sku)}&select=sku&limit=1`)) || [];
+  const [art] = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=eq.${encodeURIComponent(sku)}&select=sku&limit=1`, { sesion })) || [];
   if (!art) return NextResponse.json({ error: "Ese artículo no está en el MRP" }, { status: 400 });
   const nombre = await nombreDe(sesion);
   const [actual] = (await sbPatch(`facturas_sueltas_renglones?id=eq.${id}&empresa_id=eq.${e}`, {
     sku, asociado_como: "manual", asociado_por_nombre: nombre, asociado_at: new Date().toISOString(),
-  })) || [];
-  await recordar(filasAsociacion(e, factura.proveedor, renglon, sku, nombre));
-  await guardarPrecios([filaPrecioFactura(e, factura, { ...renglon, ...actual, id: renglon.id, sku })]);
+  }, { sesion })) || [];
+  await recordar(sesion, filasAsociacion(e, factura.proveedor, renglon, sku, nombre));
+  await guardarPrecios(sesion, [filaPrecioFactura(e, factura, { ...renglon, ...actual, id: renglon.id, sku })]);
   return NextResponse.json({ ok: true });
 }
 
@@ -267,7 +271,7 @@ async function descartar(sesion, d) {
     if (!ids.length || ids.length > 500 || ids.some((n) => !Number.isInteger(n) || n <= 0)) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
     filtro = `id=in.(${ids.join(",")})`;
   }
-  const hechos = (await sbPatch(`facturas_sueltas_renglones?${filtro}&empresa_id=eq.${e}&${SIN_ASOCIAR}`, cambio)) || [];
+  const hechos = (await sbPatch(`facturas_sueltas_renglones?${filtro}&empresa_id=eq.${e}&${SIN_ASOCIAR}`, cambio, { sesion })) || [];
   return NextResponse.json({ ok: true, descartados: hechos.length });
 }
 
@@ -277,7 +281,7 @@ async function restaurar(sesion, d) {
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
   const [r] = (await sbPatch(`facturas_sueltas_renglones?id=eq.${id}&empresa_id=eq.${e}&asociado_como=eq.descartado`, {
     asociado_como: null, asociado_por_nombre: null, asociado_at: null,
-  })) || [];
+  }, { sesion })) || [];
   if (!r) return NextResponse.json({ error: "No encontré ese renglón" }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
@@ -287,17 +291,17 @@ async function anular(sesion, d) {
   const id = Number(d?.id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Factura inválida" }, { status: 400 });
   const nombre = await nombreDe(sesion);
-  const [factura] = (await sbPatch(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: new Date().toISOString(), anulada_por_nombre: nombre })) || [];
+  const [factura] = (await sbPatch(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: new Date().toISOString(), anulada_por_nombre: nombre }, { sesion })) || [];
   if (!factura) return NextResponse.json({ error: "No encontré esa factura o ya estaba anulada" }, { status: 404 });
-  const { data: renglones } = await sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&sku=not.is.null&select=id&order=id.asc`, { maxFilas: 10000 });
+  const { data: renglones } = await sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&sku=not.is.null&select=id&order=id.asc`, { maxFilas: 10000, sesion });
   for (let i = 0; i < (renglones || []).length; i += 200) {
     const refs = renglones.slice(i, i + 200).map((r) => `FS-${r.id}`).join(",");
-    await sbDelete(`precios_articulos?empresa_id=eq.${e}&origen=eq.factura&referencia=in.(${refs})`);
+    await sbDelete(`precios_articulos?empresa_id=eq.${e}&origen=eq.factura&referencia=in.(${refs})`, { sesion });
   }
   if ((await sincronizarCompra(e, { origen: "factura_suelta", id })).accion === "anulada") broadcastRefresh(e, "fin_operaciones");
   // Si sus materiales se habían mandado al stock, esos ingresos se anulan también
   const sacados = (await sbPatch(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=eq.${encodeURIComponent(marcaFacturaSuelta(id))}`,
-    { anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: new Date().toISOString() }, { silent: true, fallback: [] })) || [];
+    { anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: new Date().toISOString() }, { sesion, silent: true, fallback: [] })) || [];
   if (sacados.length) broadcastRefresh(e, "movimientos_stock");
   return NextResponse.json({ ok: true, stock_anulados: sacados.length });
 }
@@ -308,29 +312,29 @@ async function mandarAlStock(sesion, d) {
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Factura inválida" }, { status: 400 });
   const sinModulo = await requireModuloSesion(sesion, "stock");
   if (sinModulo) return sinModulo;
-  const [factura] = (await sbGet(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
+  const [factura] = (await sbGet(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`, { sesion })) || [];
   if (!factura) return NextResponse.json({ error: "No encontré esa factura" }, { status: 404 });
   if (factura.anulada_at) return NextResponse.json({ error: "Esa factura está anulada" }, { status: 409 });
   if (factura.tipo === "lista") return NextResponse.json({ error: "Una lista de precios no trae materiales" }, { status: 400 });
   const marca = marcaFacturaSuelta(id);
-  const [ya] = (await sbGet(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=eq.${encodeURIComponent(marca)}&select=id&limit=1`, { silent: true, fallback: [] })) || [];
+  const [ya] = (await sbGet(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=eq.${encodeURIComponent(marca)}&select=id&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   if (ya) return NextResponse.json({ error: "Esta factura ya está en el stock", ya_en_stock: true }, { status: 409 });
-  const { data: renglones } = await sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&select=id,descripcion,cantidad,precio,sku,asociado_como&order=orden.asc,id.asc`, { maxFilas: 1000 });
+  const { data: renglones } = await sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&select=id,descripcion,cantidad,precio,sku,asociado_como&order=orden.asc,id.asc`, { maxFilas: 1000, sesion });
   const skus = [...new Set((renglones || []).map((r) => r.sku).filter(Boolean))];
   if (!skus.length) return NextResponse.json({ error: "Ningún renglón está asociado a un artículo del stock: asocialos primero (Sin asociar)." }, { status: 400 });
   if (!d.forzar) {
-    const repetido = await buscarIngresoRepetido(sbGet, e, { proveedor: factura.proveedor, comprobante: factura.numero });
+    const repetido = await buscarIngresoRepetido(sbGet, e, { proveedor: factura.proveedor, comprobante: factura.numero }, { sesion });
     if (repetido) return NextResponse.json({ error: avisoIngresoRepetido(repetido), repetido: true }, { status: 409 });
   }
-  const articulos = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=in.(${encodeURIComponent(skus.map((s) => `"${s}"`).join(","))})&select=sku,nombre,unidad,division`)) || [];
+  const articulos = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=in.(${encodeURIComponent(skus.map((s) => `"${s}"`).join(","))})&select=sku,nombre,unidad,division`, { sesion })) || [];
   const { filas, sinArticulo } = ingresosDeFactura(factura, renglones || [], articulos, {
     empleado_id: sesion.empleado_id, legajo: sesion.legajo, empleado_nombre: await nombreDe(sesion),
   });
   try {
-    await sbPost("movimientos_stock", filas).catch((err) => {
+    await sbPost("movimientos_stock", filas, { sesion }).catch((err) => {
       if (!faltaColumna192(err)) throw err;
       // Sin la migración 192 (proveedor_id), como antes
-      return sbPost("movimientos_stock", filas.map(({ proveedor_id: _sinId, ...f }) => f));
+      return sbPost("movimientos_stock", filas.map(({ proveedor_id: _sinId, ...f }) => f), { sesion });
     });
   } catch (err) {
     if (/movimientos_stock/.test(String(err?.message))) return NextResponse.json({ error: "Para mandar al stock falta correr la migración 107 en Supabase." }, { status: 409 });
