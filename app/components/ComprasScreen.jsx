@@ -12,7 +12,6 @@
 // dueños y administradores lo cargan como artículo nuevo (124).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
-import { sugerirArticulos } from "../lib/stock";
 import { leerCantidadMovimiento } from "../lib/movimientosStock";
 import { leerPedidoPegado, MAX_PEGADO } from "../lib/pedidoPegado";
 import { ESTADOS_PEDIDO, faltaTabla, filtrarPedidos, puedeAnularPedido, puedeEditarPedido, textoCambio, textoPedido } from "../lib/compras";
@@ -25,7 +24,8 @@ import FacturasSueltas from "./FacturasSueltas";
 import ArticuloNuevo from "./ArticuloNuevo";
 import FilaDeslizable from "./ui/FilaDeslizable";
 import { useOts } from "../hooks/useOts";
-import { useTecladoLista, CLASE_MARCADA, enfocarLuego } from "../hooks/useTecladoLista";
+import { enfocarLuego } from "../hooks/useTecladoLista";
+import BuscadorArticulo from "./ui/BuscadorArticulo";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import { ESTADOS_OC_RECIBIDA, faltaFacturaOc } from "../lib/ordenesCompra";
 
@@ -75,13 +75,8 @@ function PedirMaterial({ articulos, ots, onListo, onCancelar, pedido = null, onC
   const [enviando, setEnviando] = useState(false);
   const [hecho, setHecho] = useState(null);
   const cambiar = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
-  const sugeridos = useMemo(
-    () => (!form.articulo && form.texto.trim() ? sugerirArticulos(articulos, form.texto) : { lista: [], resto: 0 }),
-    [form.articulo, form.texto, articulos]
-  );
   // K1: elegido el material, el cursor va a la cantidad
   const elegirArticulo = (a) => { setForm((f) => ({ ...f, articulo: a })); enfocarLuego("#ped-cantidad"); };
-  const teclado = useTecladoLista(sugeridos.lista, elegirArticulo, () => setForm((f) => ({ ...f, texto: "" })));
 
   const guardar = async () => {
     const cantidad = leerCantidadMovimiento(form.cantidad);
@@ -142,21 +137,8 @@ function PedirMaterial({ articulos, ots, onListo, onCancelar, pedido = null, onC
         </div>
       ) : (
         <>
-          <input id="ped-articulo" className="g-input w-full mb-1" value={form.texto} onChange={cambiar("texto")} onKeyDown={teclado.onKeyDown} autoComplete="off" maxLength={200} placeholder="Buscá por nombre o código, o escribilo si no está" />
-          {sugeridos.lista.length > 0 && (
-            <ul aria-label="Artículos encontrados" className="list-none p-0 m-0 mb-2 flex flex-col gap-1">
-              {sugeridos.lista.map((a, i) => (
-                <li key={a.sku}>
-                  <button {...teclado.props(i)} onClick={() => elegirArticulo(a)} className={`w-full min-h-[44px] text-left bg-gypi-bg rounded-lg px-2 border border-gypi-border cursor-pointer font-body text-gypi-text text-[13px] ${i === teclado.activa ? CLASE_MARCADA : ""}`}>
-                    <b>{a.nombre || a.sku}</b> <span className="text-gypi-dim">· {a.sku}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {sugeridos.resto > 0 && (
-            <div role="status" className="text-[12px] text-gypi-dim mb-2">Hay {sugeridos.resto} más. Escribí otra palabra del nombre o el código para encontrarlo.</div>
-          )}
+          {/* D1 (28/11): el mismo buscador de artículos en toda la app */}
+          <BuscadorArticulo id="ped-articulo" articulos={articulos} texto={form.texto} onTexto={(t) => setForm((f) => ({ ...f, texto: t }))} onElegir={elegirArticulo} placeholder="Buscá por nombre o código, o escribilo si no está" />
           {form.texto.trim() && (
             <div className="text-[12px] text-gypi-dim mb-2">Si no está en la lista, se pide así como lo escribiste.</div>
           )}
