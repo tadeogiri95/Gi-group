@@ -21,6 +21,7 @@
 import { validarAjuste } from "./ajustesTiempo";
 import { validarRetrabajo, validarFinRetrabajo } from "./retrabajo";
 import { validarPausa, validarReanudar } from "./pausaOt";
+import { validarLustrado, validarCambioLustrado, DIAS_PREVISTOS_LUSTRADO } from "./lustradoOt";
 
 export const ROLES_GESTION = new Set(["gerencial", "administrativo"]);
 
@@ -105,6 +106,9 @@ export const POLICY = {
   // OT en pausa (151): la ponen y la sacan los mismos; no se borra. La lee
   // cualquiera (la lista de OT y el Tablero muestran "⏸ En pausa").
   pausas_ot:                    { GET: "all", POST: "gestion", PATCH: "gestion" },
+  // Lustrado tercerizado (221): lo marcan los mismos; no se borra (se anula).
+  // Lo lee cualquiera (la lista de OT y el Tablero muestran "🎨 En el lustrador").
+  lustrados_ot:                 { GET: "all", POST: "gestion", PATCH: "gestion" },
   // Informe de producción (146): los guarda el cron; historial del checkeo manual
   informes_produccion:          { GET: "gestion" },
   avance_manual_historial:      { GET: "gestion", POST: "gestion" },
@@ -204,6 +208,13 @@ export function prepararBodyPost(tabla, body, sesion, ownFilter) {
     out.detalle = typeof out.detalle === "string" && out.detalle.trim() ? out.detalle.trim() : null;
     out.desde = new Date().toISOString(); // empieza ahora (no se carga una pausa vieja)
     delete out.hasta;
+  }
+  if (tabla === "lustrados_ot") {
+    const err = validarLustrado(out);
+    if (err) return { status: 400, error: err };
+    out.creado_por = sesion?.empleado_id || null; // quién lo marcó sale de la sesión
+    out.que = typeof out.que === "string" && out.que.trim() ? out.que.trim() : null;
+    out.dias_previstos = out.dias_previstos ?? DIAS_PREVISTOS_LUSTRADO;
   }
   if (tabla === "ajustes_tiempo_ot") {
     const err = validarAjuste(out);
@@ -314,6 +325,11 @@ export function validarPatch(tabla, body, sesion, { comoDueno = sesion?.rol === 
   // Pausa (151): solo se reanuda
   if (tabla === "pausas_ot") {
     const err = validarReanudar(body);
+    if (err) return { status: 400, error: err };
+  }
+  // Lustrado (221): datos, salió, volvió o ya no lleva
+  if (tabla === "lustrados_ot") {
+    const err = validarCambioLustrado(body);
     if (err) return { status: 400, error: err };
   }
   if (tabla === "empresa" && !comoDueno) {

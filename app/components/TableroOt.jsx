@@ -5,6 +5,7 @@
 // El responsable toca una etapa para firmar su cierre, marcarla "no aplica"
 // o reabrirla, y toca "Liberada" para el checklist y los puntos críticos.
 import { textoPausa } from "../lib/pausaOt";
+import { textoLustrado, lustradoAtrasado } from "../lib/lustradoOt";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { filasTablero, ESTADO_INFO } from "../lib/avance";
@@ -65,7 +66,7 @@ function Hoja({ titulo, onClose, children }) {
   );
 }
 
-export default function TableroOt({ proyectos = [], empresaId, etapas = [], divisiones = [], checklist = [], pausas = new Map(), onProyectoActualizado, onVerDetalle }) {
+export default function TableroOt({ proyectos = [], empresaId, etapas = [], divisiones = [], checklist = [], pausas = new Map(), lustrados = new Map(), onProyectoActualizado, onVerDetalle }) {
   const [avance, setAvance] = useState([]);
   const [horas, setHoras] = useState(new Set());
   const [modulos, setModulos] = useState(new Map()); // "OT|etapa" → módulos hechos (101)
@@ -217,6 +218,10 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
                   <div className="text-xs font-bold text-gypi-dim mb-1">🧩 Producción {porEscaneo.get(String(p.ot)).porcentaje}% {normalizarAvanceManual(p.avance_manual).activo ? "(escaneo y checkeo manual)" : "por escaneo"}</div>
                 )}
                 {pausa && <div className="text-xs font-bold text-gypi-amber-ink mb-1">{textoPausa(pausa)}</div>}
+                {/* Lustrado tercerizado (221) */}
+                {textoLustrado(lustrados.get?.(String(p.ot))) && (
+                  <div className={`text-xs font-bold mb-1 ${lustradoAtrasado(lustrados.get(String(p.ot))) ? "text-gypi-red" : "text-gypi-amber-ink"}`}>{textoLustrado(lustrados.get(String(p.ot)))}</div>
+                )}
                 {p.puntos_criticos && <div className="text-xs text-gypi-amber-ink truncate mb-1">⚠ {p.puntos_criticos}</div>}
                 {instalacion.has(String(p.ot)) && (
                   <div className={`text-xs font-bold mb-1 ${instalacion.get(String(p.ot)) === "instalada" ? "text-gypi-green" : "text-gypi-amber-ink"}`}>{NOMBRE_ESTADO_ACTA[instalacion.get(String(p.ot))]}</div>

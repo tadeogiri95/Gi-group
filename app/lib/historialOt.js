@@ -10,10 +10,11 @@
 
 import { textoMotivoPausa } from "./pausaOt";
 import { textoValor } from "./ajustesTiempo";
+import { textoMomento } from "./lustradoOt";
 
 export const ACCION_CAMBIO_OT = "ot.cambio";
 // Tablas con OT que se escriben por /api/data
-export const TABLAS_OT = ["proyectos", "ajustes_tiempo_ot", "retrabajos_ot", "no_conformidades", "sueltos_ot", "pendientes_obra", "pausas_ot"];
+export const TABLAS_OT = ["proyectos", "ajustes_tiempo_ot", "retrabajos_ot", "no_conformidades", "sueltos_ot", "pendientes_obra", "pausas_ot", "lustrados_ot"];
 const MAX_FILAS = 200;
 const MAX_TEXTO = 300;
 
@@ -126,6 +127,14 @@ export function describirCambio(c, nombreEtapa = (x) => `etapa ${x}`) {
     if (campos.hasta) return "▶ Reanudó la OT";
     if (c.metodo === "POST") return ["⏸ Puso la OT en pausa", textoMotivoPausa(campos)].filter((x) => x && x !== "—").join(" · ");
     return "Cambió una pausa";
+  }
+  if (c.tabla === "lustrados_ot") {
+    if (c.metodo === "POST") return [`🎨 Marcó que lleva lustrado (${textoMomento(campos.momento).toLowerCase()})`, campos.que].filter(Boolean).join(" · ");
+    if (campos.anulado_at) return "🎨 Marcó que ya no lleva lustrado";
+    if (campos.vuelto_at) return "🎨 Volvió del lustrador";
+    if (campos.enviado_at) return "🎨 Salió al lustrador";
+    if (campos.enviado_at === null) return "🎨 Deshizo la salida al lustrador";
+    return "🎨 Cambió los datos del lustrado";
   }
   if (c.tabla === "proyectos") {
     if (c.metodo === "POST") return "Dio de alta la OT";

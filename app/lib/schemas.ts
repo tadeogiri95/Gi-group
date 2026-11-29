@@ -132,6 +132,11 @@ export const CAMPOS_PERMITIDOS: Record<string, Record<string, string[]>> = {
     POST: ["ot", "motivo", "detalle", "creado_nombre"],
     PATCH: ["hasta", "reanudada_nombre"],
   },
+  // Lustrado tercerizado (221); creado_por sale de la sesión; después datos, salió, volvió o anulado
+  lustrados_ot: {
+    POST: ["ot", "momento", "que", "dias_previstos", "creado_nombre"],
+    PATCH: ["momento", "que", "dias_previstos", "enviado_at", "enviado_nombre", "vuelto_at", "vuelto_nombre", "anulado_at", "anulado_nombre"],
+  },
   // Historial del checkeo manual (146); creado_por sale de la sesión
   avance_manual_historial: {
     POST: ["ot", "etapa", "pct"],
