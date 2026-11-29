@@ -3,7 +3,8 @@
 // detalle (auditoría 12/11, parte 3; /api/costo-real). Solo Dueño y
 // Supervisor. Renglón por renglón: lo previsto (MRP, horas presupuestadas,
 // días de instalación) y lo real (más lo retirado de más, las compras sin
-// stock, el retrabajo y los gastos de Finanzas con la OT). Sin IVA.
+// stock, el retrabajo y los gastos de Finanzas con la OT). Sin IVA. Si la OT
+// lleva lustrado tercerizado, el precio acordado con el lustrador (29/11).
 import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { fmtPesos } from "../lib/costo";
@@ -61,9 +62,72 @@ function Margen({ d }) {
   );
 }
 
+/** 🎨 Precio acordado con el lustrador (previsto) y sus facturas (real). */
+function PrecioLustrador({ ot, lustrado, onGuardado }) {
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState("");
+  const [error, setError] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const abrir = () => { setValor(lustrado.precio != null ? String(lustrado.precio) : ""); setError(null); setEditando(true); };
+  const guardar = async () => {
+    const txt = valor.trim().replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+    const precio = txt === "" ? null : Number(txt);
+    if (precio != null && (!Number.isFinite(precio) || precio < 0)) { setError("Escribí el precio en pesos, sin IVA (ej: 350000)."); return; }
+    setGuardando(true);
+    setError(null);
+    try {
+      const res = await apiFetch("/api/costo-real", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ot, precio_lustrado: precio }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || "No se pudo guardar");
+      setEditando(false);
+      onGuardado?.();
+    } catch (e) {
+      setError(String(e?.message || e));
+    }
+    setGuardando(false);
+  };
+  return (
+    <div className="rounded-lg p-2.5 mt-2 border border-gypi-border" aria-label="Precio del lustrador">
+      <div className="text-[13px] font-semibold">🎨 Lustrado tercerizado</div>
+      {editando ? (
+        <>
+          <label className="g-label mt-1" htmlFor={`precio-lustrador-${ot}`}>Precio acordado con el lustrador (pesos, sin IVA)</label>
+          <input id={`precio-lustrador-${ot}`} inputMode="decimal" className="g-input w-full mb-1" placeholder="Ej: 350000" value={valor} onChange={(e) => setValor(e.target.value)} />
+          <div className="text-xs text-gypi-dim mb-2">Dejalo vacío para borrarlo. Solo lo ven el Dueño y los supervisores.</div>
+          {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setEditando(false)} disabled={guardando} className="g-btn flex-1">Cancelar</button>
+            <button type="button" onClick={guardar} disabled={guardando} className="g-btn g-btn-primary flex-1">{guardando ? "Guardando…" : "Guardar"}</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="text-xs text-gypi-dim mt-0.5">
+            Precio acordado: <span className="font-semibold text-gypi-text">{lustrado.precio != null ? fmtPesos(lustrado.precio) : "sin cargar"}</span>
+            {" · "}Facturado: <span className="font-semibold text-gypi-text">{fmtPesos(lustrado.total || 0)}</span>
+          </div>
+          {lustrado.facturas?.length > 0 && (
+            <ul className="list-none m-0 p-0 mt-1 flex flex-col gap-0.5 text-xs">
+              {lustrado.facturas.map((r) => (
+                <li key={r.id} className="flex gap-2">
+                  <span className="flex-1 min-w-0">{fechaCorta(r.fecha)} · {r.descripcion || r.tipo}{r.entidad ? ` · ${r.entidad}` : ""}{r.paraRevisar ? " (para revisar)" : ""}</span>
+                  <span>{fmtPesos(r.importe)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="text-xs text-gypi-dim mt-1">La factura del lustrador se carga en Finanzas con esta OT y el tipo Trabajos tercerizados.</div>
+          <button type="button" onClick={abrir} className="g-btn mt-2">{lustrado.precio != null ? "Cambiar precio" : "Cargar precio acordado"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function CostoRealOt({ ot }) {
   const [datos, setDatos] = useState(null);
   const [verDetalle, setVerDetalle] = useState(false);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!ot) return;
@@ -73,7 +137,7 @@ export default function CostoRealOt({ ot }) {
       .then((d) => { if (vivo) setDatos(d); })
       .catch(() => { if (vivo) setDatos(null); });
     return () => { vivo = false; };
-  }, [ot]);
+  }, [ot, version]);
 
   if (datos?.falta_migracion) {
     return (
@@ -138,6 +202,7 @@ export default function CostoRealOt({ ot }) {
           </tbody>
         </table>
         <ManoDeObraRepartida d={datos} />
+        {datos.lustrado && <PrecioLustrador ot={ot} lustrado={datos.lustrado} onGuardado={() => setVersion((v) => v + 1)} />}
         {datos.avisos.length > 0 && <div className="text-xs font-semibold text-gypi-amber-ink mt-2">⚠ {datos.avisos.join(" · ")}</div>}
         <div className="text-xs text-gypi-dim mt-1">Instalación: 8 h por persona por cada día previsto o con reporte. Las facturas de OC no se suman como gasto: su material ya está en el stock o en las compras sin stock.</div>
         {hayDetalle && (
