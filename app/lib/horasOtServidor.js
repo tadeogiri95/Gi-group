@@ -30,18 +30,18 @@ const porOt = (filas, campo = "ot") => {
  * lo que es de toda la empresa se lee una sola vez.
  * @param {string} empresaId
  * @param {object[]} proyectos filas de proyectos (con select=*)
- * @param {{ ahora?: Date }} [opts]
+ * @param {{ ahora?: Date, sesion?: object }} [opts] sesion: con RLS_RUTAS=on lee con el pase del usuario (S5)
  * @returns {Promise<Map<string, { ot, filas, total, sinGantt: boolean }>>}
  */
-export async function horasDeOts(empresaId, proyectos, { ahora = new Date() } = {}) {
+export async function horasDeOts(empresaId, proyectos, { ahora = new Date(), sesion } = {}) {
   const e = empresaId;
   const out = new Map();
   if (!proyectos?.length) return out;
-  const operarios = (extra) => sbGetAll(`empleados?empresa_id=eq.${e}&activo=eq.true&rol=eq.operativo&select=id,rol,division,diagrama,activo${extra}`, { maxFilas: 5000 });
+  const operarios = (extra) => sbGetAll(`empleados?empresa_id=eq.${e}&activo=eq.true&rol=eq.operativo&select=id,rol,division,diagrama,activo${extra}`, { maxFilas: 5000, sesion });
   const [etapas, divisiones, cfg, emp] = await Promise.all([
-    sbGetAll(`etapas?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`).catch(vacio),
-    sbGetAll(`divisiones?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`).catch(vacio),
-    sbGetAll(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor`).catch(vacio),
+    sbGetAll(`etapas?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`, { sesion }).catch(vacio),
+    sbGetAll(`divisiones?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`, { sesion }).catch(vacio),
+    sbGetAll(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor`, { sesion }).catch(vacio),
     operarios(",puesto_planta").catch(() => operarios("")).catch(vacio),
   ]);
   const cfgValor = cfg.data[0]?.valor || null;
@@ -54,14 +54,14 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date() } = 
     const ots = grupo.map((p) => String(p.ot));
     const l = lote(ots);
     const [piezas, avance, manual, pausas, pasos, tareas, manuales] = await Promise.all([
-      sbGetAll(`v_avance_piezas?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,total,pasaron,primer_paso,ultimo_paso`).catch(vacio),
-      sbGetAll(`avance_etapas?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,estado,terminada_at,aprobada_at`).catch(vacio),
-      sbGetAll(`avance_manual_historial?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,pct,creado_por,created_at&order=created_at.asc`).catch(vacio),
+      sbGetAll(`v_avance_piezas?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,total,pasaron,primer_paso,ultimo_paso`, { sesion }).catch(vacio),
+      sbGetAll(`avance_etapas?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,estado,terminada_at,aprobada_at`, { sesion }).catch(vacio),
+      sbGetAll(`avance_manual_historial?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,pct,creado_por,created_at&order=created_at.asc`, { sesion }).catch(vacio),
       // Sin la 151 no hay pausas: cuenta todo
-      sbGetAll(`pausas_ot?empresa_id=eq.${e}&ot=in.(${l})&select=ot,desde,hasta&order=desde.asc`).catch(vacio),
-      sbGetAll(`pasos_pieza?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,empleado_id&order=id.asc`, { maxFilas: 200000 }).catch(vacio),
-      sbGetAll(`registro_actividades?empresa_id=eq.${e}&codigo_proyecto=in.(${l})&select=id,empleado_id,legajo,fecha,hora_inicio,hora_fin,etapa,tipo,causa,cantidad,duracion_min,codigo_proyecto&order=hora_inicio.asc`).catch(vacio),
-      sbGetAll(`horas_ot?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,presupuestadas,reales,cambiado_por_nombre,updated_at`),
+      sbGetAll(`pausas_ot?empresa_id=eq.${e}&ot=in.(${l})&select=ot,desde,hasta&order=desde.asc`, { sesion }).catch(vacio),
+      sbGetAll(`pasos_pieza?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,empleado_id&order=id.asc`, { maxFilas: 200000, sesion }).catch(vacio),
+      sbGetAll(`registro_actividades?empresa_id=eq.${e}&codigo_proyecto=in.(${l})&select=id,empleado_id,legajo,fecha,hora_inicio,hora_fin,etapa,tipo,causa,cantidad,duracion_min,codigo_proyecto&order=hora_inicio.asc`, { sesion }).catch(vacio),
+      sbGetAll(`horas_ot?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,presupuestadas,reales,cambiado_por_nombre,updated_at`, { sesion }),
     ]);
     const lt = leadTimeProcesos({
       ots, etapasCodigo, piezas: piezas.data, manual: manual.data, avance: avance.data,
@@ -83,11 +83,11 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date() } = 
 /**
  * @param {string} empresaId
  * @param {string} ot
- * @param {{ ahora?: Date }} [opts]
+ * @param {{ ahora?: Date, sesion?: object }} [opts]
  * @returns {Promise<{ ot, filas, total, sinGantt: boolean } | null>} null si la OT no existe
  */
-export async function horasDeOt(empresaId, ot, { ahora = new Date() } = {}) {
-  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${empresaId}&ot=eq.${encodeURIComponent(ot)}&select=*&limit=1`)) || [];
+export async function horasDeOt(empresaId, ot, { ahora = new Date(), sesion } = {}) {
+  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${empresaId}&ot=eq.${encodeURIComponent(ot)}&select=*&limit=1`, { sesion })) || [];
   if (!proyecto) return null;
-  return (await horasDeOts(empresaId, [proyecto], { ahora })).get(String(proyecto.ot)) || null;
+  return (await horasDeOts(empresaId, [proyecto], { ahora, sesion })).get(String(proyecto.ot)) || null;
 }

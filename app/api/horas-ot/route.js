@@ -6,8 +6,9 @@
 //   POST { ot, etapa, campo: "presupuestadas"|"reales", valor: número|null }
 //        → escribe ese número a mano (null vuelve al automático) y anota quién.
 //
-// Dueño y Administración (gestión). Lee y escribe con la clave del servidor
-// después de verificar el rol, filtrando siempre por su empresa.
+// Dueño y Administración (gestión). Desde S5 (auditoría 28/11, migración 217)
+// lee y escribe con el pase del usuario ({ sesion }); el código igual filtra
+// siempre por su empresa.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { safeErrorMessage } from "../../lib/validate";
@@ -37,7 +38,7 @@ export async function GET(request) {
     const ot = new URL(request.url).searchParams.get("ot") || "";
     if (!OT_VALIDA.test(ot)) return NextResponse.json({ error: "OT inválida" }, { status: 400 });
     try {
-      const datos = await horasDeOt(sesion.empresa_id, ot);
+      const datos = await horasDeOt(sesion.empresa_id, ot, { sesion });
       if (!datos) return NextResponse.json({ error: "No encontré esa OT" }, { status: 404 });
       return NextResponse.json({ ok: true, ...datos });
     } catch (err) {
@@ -66,10 +67,10 @@ export async function POST(request) {
       return NextResponse.json({ error: "Las horas tienen que ser un número entre 0 y 99.999" }, { status: 400 });
     }
     const e = sesion.empresa_id;
-    const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&select=ot&limit=1`)) || [];
+    const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&select=ot&limit=1`, { sesion })) || [];
     if (!proyecto) return NextResponse.json({ error: "No encontré esa OT" }, { status: 404 });
     const [empleado] = sesion.empleado_id
-      ? (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=nombre&limit=1`, { silent: true, fallback: [] })) || []
+      ? (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=nombre&limit=1`, { sesion, silent: true, fallback: [] })) || []
       : [];
     const fila = {
       empresa_id: e, ot, etapa,
@@ -80,7 +81,7 @@ export async function POST(request) {
     try {
       const r = await fetch(`${SB_URL}/rest/v1/horas_ot?on_conflict=empresa_id,ot,etapa`, {
         method: "POST",
-        headers: await sbHeaders({}, { Prefer: "resolution=merge-duplicates,return=minimal" }),
+        headers: await sbHeaders({ sesion }, { Prefer: "resolution=merge-duplicates,return=minimal" }),
         body: JSON.stringify(fila),
       });
       if (!r.ok) throw new Error(`POST horas_ot: ${await r.text()}`);

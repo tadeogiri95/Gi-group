@@ -161,7 +161,7 @@ test("Remitos por foto y facturas sueltas: toda consulta a la base lleva { sesio
     const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
     const todas = llamadas(src);
     assert.ok(todas.length > 15, `${f}: encontró las llamadas`);
-    const sin = todas.filter((c) => !/\bsesion\b/.test(c));
+    const sin = todas.filter((c) => !/\bsesion\b(?!\.)/.test(c));
     assert.deepEqual(sin, [], `${f}: consultas con la llave maestra`);
   }
 });

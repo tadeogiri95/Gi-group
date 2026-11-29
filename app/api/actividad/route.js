@@ -34,8 +34,8 @@ async function procesar(sesion, datos) {
   let nueva = null;
   if (accion === "iniciar") {
     const [[emp], [empresa]] = await Promise.all([
-      sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=division,legajo&limit=1`).then((r) => r || []),
-      sbGet(`empresa?id=eq.${e}&select=timezone&limit=1`, { silent: true, fallback: [] }).then((r) => r || []),
+      sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=division,legajo&limit=1`, { sesion }).then((r) => r || []),
+      sbGet(`empresa?id=eq.${e}&select=timezone&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => r || []),
     ]);
     const espera = datos.etapa === 0;
     nueva = {

@@ -3,6 +3,7 @@
 // semana, firmó etapas o liberó, y a qué hora de qué día. Solo gestión.
 // audit_log solo la lee el servidor (la 008 la cierra a los usuarios), así que
 // va con la llave del servidor y siempre filtrada por la empresa de la sesión.
+// Lo demás, desde S5 (auditoría 28/11), con el pase del usuario ({ sesion }).
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { sbGet } from "../../lib/sbHelpers";
@@ -25,14 +26,14 @@ export async function GET(request) {
     const [audit, primero, ajustes, retrabajos, manual, etapas, proyectos, empleados, pausas] = await Promise.all([
       sbGet(`audit_log?empresa_id=eq.${e}&accion=eq.${ACCION_CAMBIO_OT}&entidad_id=eq.${q}&select=created_at,actor_id,entidad,datos_antes,datos_despues&order=created_at.desc&limit=${MAX}`),
       sbGet(`audit_log?empresa_id=eq.${e}&accion=eq.${ACCION_CAMBIO_OT}&select=created_at&order=created_at.asc&limit=1`).catch(vacio),
-      sbGet(`ajustes_tiempo_ot?empresa_id=eq.${e}&ot=eq.${q}&select=*&limit=${MAX}`).catch(vacio),
-      sbGet(`retrabajos_ot?empresa_id=eq.${e}&ot=eq.${q}&select=*&limit=${MAX}`).catch(vacio),
-      sbGet(`avance_manual_historial?empresa_id=eq.${e}&ot=eq.${q}&select=etapa,pct,creado_por,created_at&limit=${MAX}`).catch(vacio),
-      sbGet(`avance_etapas?empresa_id=eq.${e}&ot=eq.${q}&select=etapa,estado,terminada_por,terminada_at,aprobada_por,aprobada_at&limit=${MAX}`).catch(vacio),
-      sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${q}&select=liberada_por,liberada_at&limit=1`).catch(vacio),
-      sbGet(`empleados?empresa_id=eq.${e}&select=id,nombre&limit=5000`).catch(vacio),
+      sbGet(`ajustes_tiempo_ot?empresa_id=eq.${e}&ot=eq.${q}&select=*&limit=${MAX}`, { sesion }).catch(vacio),
+      sbGet(`retrabajos_ot?empresa_id=eq.${e}&ot=eq.${q}&select=*&limit=${MAX}`, { sesion }).catch(vacio),
+      sbGet(`avance_manual_historial?empresa_id=eq.${e}&ot=eq.${q}&select=etapa,pct,creado_por,created_at&limit=${MAX}`, { sesion }).catch(vacio),
+      sbGet(`avance_etapas?empresa_id=eq.${e}&ot=eq.${q}&select=etapa,estado,terminada_por,terminada_at,aprobada_por,aprobada_at&limit=${MAX}`, { sesion }).catch(vacio),
+      sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${q}&select=liberada_por,liberada_at&limit=1`, { sesion }).catch(vacio),
+      sbGet(`empleados?empresa_id=eq.${e}&select=id,nombre&limit=5000`, { sesion }).catch(vacio),
       // Sin la 151 no hay pausas
-      sbGet(`pausas_ot?empresa_id=eq.${e}&ot=eq.${q}&select=*&limit=${MAX}`).catch(vacio),
+      sbGet(`pausas_ot?empresa_id=eq.${e}&ot=eq.${q}&select=*&limit=${MAX}`, { sesion }).catch(vacio),
     ]);
     const desde = primero?.[0]?.created_at || null;
     // Demoras, retrabajos y pausas ya guardan quién y cuándo: salen siempre de su tabla
