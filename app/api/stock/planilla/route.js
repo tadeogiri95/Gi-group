@@ -16,6 +16,8 @@
 //        armó la fórmula de ARTICULOS: { articulos: [{ alta, sku }] }. Si el
 //        SKU es otro que el provisorio de Gypi, se cambia en el stock, los
 //        movimientos, los pedidos y las órdenes de compra.
+//        Anota hasta qué movimiento ya tiene la planilla (el desde que pide)
+//        para el stock en vivo (O3, app/lib/stockVivo.js).
 // POST → gestión genera una clave nueva (la anterior deja de andar) y recibe
 //        el código para pegar en Apps Script. La clave se muestra una sola vez.
 import { NextResponse } from "next/server";
@@ -34,6 +36,7 @@ import { articuloParaPlanilla, TABLAS_CON_SKU } from "../../../lib/articulosNuev
 import { SKU_VALIDO } from "../../../lib/stock";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { logger } from "../../../lib/logger";
+import { sumarLectura } from "../../../lib/stockVivo";
 
 const LOTE = 500;
 const DIAS_ANULADOS = 60;
@@ -111,8 +114,11 @@ export async function GET(request) {
     const ordenes = params.get("ordenes") === "1" ? await ordenesAbiertas(e, empresa?.timezone) : null;
     const articulos = await articulosPendientes(e);
 
+    // O3 (28/11): el script pide desde lo último que ya anotó, así que hasta
+    // `desde` la planilla ya los tiene; sirve para el stock en vivo
+    const ahora = new Date().toISOString();
     sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANILLA_MRP}`, {
-      valor: { ...cfg.valor, ultima_lectura: new Date().toISOString() },
+      valor: { ...cfg.valor, ultima_lectura: ahora, lecturas: sumarLectura(cfg.valor?.lecturas, desde, ahora) },
     }, { silent: true }).catch(() => {});
 
     return NextResponse.json({
