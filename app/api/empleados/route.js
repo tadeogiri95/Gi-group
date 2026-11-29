@@ -21,11 +21,11 @@ const APP_BASE = process.env.NEXT_PUBLIC_APP_URL || "https://gypi.app";
 
 // Una planta indicada a mano tiene que ser de la empresa y estar activa (ítem 36).
 // Sin planta, la base asigna la principal (migración 084).
-async function plantaInvalida(empresaId, plantaId) {
+async function plantaInvalida(sesion, plantaId) {
   if (plantaId === undefined || plantaId === null || plantaId === "") return null;
   const error = NextResponse.json({ error: "La planta elegida no existe" }, { status: 400 });
   if (!isUUID(plantaId)) return error;
-  const filas = await sbGet(`plantas?id=eq.${plantaId}&empresa_id=eq.${empresaId}&activa=eq.true&select=id&limit=1`, { silent: true, fallback: [] });
+  const filas = await sbGet(`plantas?id=eq.${plantaId}&empresa_id=eq.${sesion.empresa_id}&activa=eq.true&select=id&limit=1`, { sesion, silent: true, fallback: [] });
   return filas?.length ? null : error;
 }
 
@@ -47,7 +47,7 @@ export async function GET(request) {
 
   const rows = await sbGet(
     `empleados?empresa_id=eq.${sesion.empresa_id}${filtroActivo}&select=${CAMPOS_PUBLICOS}&order=legajo.asc`
-  );
+  , { sesion });
   return NextResponse.json(rows || [], {
     headers: { "Cache-Control": "private, no-store" },
   });
@@ -78,13 +78,13 @@ export async function POST(request) {
     return NextResponse.json({ error: "Formato de email inválido" }, { status: 400 });
   }
 
-  const plantaMal = await plantaInvalida(sesion.empresa_id, planta_id);
+  const plantaMal = await plantaInvalida(sesion, planta_id);
   if (plantaMal) return plantaMal;
 
   // Verificar legajo único dentro de la empresa
   const existente = await sbGet(
     `empleados?empresa_id=eq.${sesion.empresa_id}&legajo=eq.${legajoNum}&select=id&limit=1`
-  );
+  , { sesion });
   if (existente?.length > 0) {
     return NextResponse.json({ error: `El legajo ${legajoNum} ya existe en esta empresa` }, { status: 409 });
   }
@@ -94,19 +94,19 @@ export async function POST(request) {
   if (emailNorm) {
     const conEmail = await sbGet(
       `empleados?empresa_id=eq.${sesion.empresa_id}&email=eq.${encodeURIComponent(emailNorm)}&select=id&limit=1`
-    );
+    , { sesion });
     if (conEmail?.length > 0) {
       return NextResponse.json({ error: "Ya hay un empleado con ese email en esta empresa" }, { status: 409 });
     }
   }
 
   // Verificar límite de plan
-  const [empresaData] = await sbGet(`empresa?id=eq.${sesion.empresa_id}&select=plan_activo,slug,nombre,nombre_corto`);
+  const [empresaData] = await sbGet(`empresa?id=eq.${sesion.empresa_id}&select=plan_activo,slug,nombre,nombre_corto`, { sesion });
   const plan = empresaData?.plan_activo || "free";
   const maxEmpleados = (PLANES[plan] ?? PLANES.free).max_empleados;
   const actuales = await sbGet(
     `empleados?empresa_id=eq.${sesion.empresa_id}&activo=eq.true&select=id`
-  );
+  , { sesion });
   if ((actuales?.length ?? 0) >= maxEmpleados) {
     return NextResponse.json({
       error: `Tu plan permite hasta ${maxEmpleados} empleados activos. Actualizá el plan para agregar más.`,
@@ -140,7 +140,7 @@ export async function POST(request) {
       pre_cargado: !!pre_cargado,
       estado_activacion: "pendiente_activacion",
       ...activacion.columnas,
-    });
+    }, { sesion });
   } catch (e) {
     // Carrera entre el chequeo y el insert: el índice único lo frena.
     if (String(e?.message).includes("23505")) {
@@ -175,7 +175,7 @@ export async function POST(request) {
 
     // Analytics: detectar la primera vez que la empresa invita a un compañero
     // (excluye al admin con legajo 1, que ya tiene email desde el registro)
-    sbGet(`empleados?empresa_id=eq.${sesion.empresa_id}&email=not.is.null&legajo=neq.1&select=id&limit=2`)
+    sbGet(`empleados?empresa_id=eq.${sesion.empresa_id}&email=not.is.null&legajo=neq.1&select=id&limit=2`, { sesion })
       .then((rows) => {
         const esPrimero = Array.isArray(rows) && rows.length <= 1;
         if (esPrimero) {
@@ -209,7 +209,7 @@ export async function PATCH(request) {
   // Verificar que el empleado pertenece a la empresa
   const check = await sbGet(
     `empleados?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}&select=id&limit=1`
-  );
+  , { sesion });
   if (!check?.length) return NextResponse.json({ error: "Empleado no encontrado" }, { status: 404 });
 
   const body = await request.json();
@@ -236,7 +236,7 @@ export async function PATCH(request) {
   }
   if (updates.planta_id !== undefined) {
     if (!updates.planta_id) delete updates.planta_id; // no se deja a nadie sin planta
-    const plantaMal = await plantaInvalida(sesion.empresa_id, updates.planta_id);
+    const plantaMal = await plantaInvalida(sesion, updates.planta_id);
     if (plantaMal) return plantaMal;
   }
 
@@ -253,7 +253,7 @@ export async function PATCH(request) {
     [actualizado] = await sbPatch(
       `empleados?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}`,
       updates
-    );
+    , { sesion });
   } catch (e) {
     if (String(e?.message).includes("23505")) {
       return NextResponse.json({ error: "Ya hay un empleado con ese email en esta empresa" }, { status: 409 });
@@ -284,10 +284,10 @@ export async function DELETE(request) {
 
   const check = await sbGet(
     `empleados?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}&select=id,legajo,nombre&limit=1`
-  );
+  , { sesion });
   if (!check?.length) return NextResponse.json({ error: "Empleado no encontrado" }, { status: 404 });
 
-  await sbPatch(`empleados?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}`, { activo: false });
+  await sbPatch(`empleados?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}`, { activo: false }, { sesion });
 
   logAudit({
     empresa_id: sesion.empresa_id,

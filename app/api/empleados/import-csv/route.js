@@ -71,11 +71,11 @@ export async function POST(req) {
   }
 
   // Legajos existentes para skip duplicados
-  const existentes = await sbGet(`empleados?empresa_id=eq.${empresaId}&select=legajo`);
+  const existentes = await sbGet(`empleados?empresa_id=eq.${empresaId}&select=legajo`, { sesion });
   const legajosExistentes = new Set((existentes || []).map((e) => Number(e.legajo)));
 
   // Verificar límite de plan — fuente de verdad: PLANES[], no empresa.max_empleados
-  const empresaData = await sbGet(`empresa?id=eq.${empresaId}&select=plan_activo,slug`);
+  const empresaData = await sbGet(`empresa?id=eq.${empresaId}&select=plan_activo,slug`, { sesion });
   const slug = empresaData?.[0]?.slug || null;
   const planActivo = empresaData?.[0]?.plan_activo || "free";
   const maxEmpleados = (PLANES[planActivo] ?? PLANES.free).max_empleados;
@@ -163,7 +163,7 @@ export async function POST(req) {
     }));
 
     try {
-      const created = await sbPost("empleados", payloads);
+      const created = await sbPost("empleados", payloads, { sesion });
       if (Array.isArray(created)) {
         results.created += created.length;
         // Códigos en texto plano: se muestran una sola vez al admin.

@@ -38,7 +38,7 @@ export async function POST(request) {
     return NextResponse.json({ error: "Ya te mandamos varios emails. Probá de nuevo en un rato." }, { status: 429 });
   }
 
-  const [empresa] = await sbGet(`empresa?id=eq.${sesion.empresa_id}&select=nombre,slug,admin_email&limit=1`) || [];
+  const [empresa] = await sbGet(`empresa?id=eq.${sesion.empresa_id}&select=nombre,slug,admin_email&limit=1`, { sesion }) || [];
   if (!empresa?.admin_email) {
     return NextResponse.json({ error: "Tu empresa no tiene un email cargado" }, { status: 400 });
   }
@@ -46,7 +46,7 @@ export async function POST(request) {
   const legajos = [...new Set(validas.map((t) => t.legajo))].join(",");
   const empleados = await sbGet(
     `empleados?empresa_id=eq.${sesion.empresa_id}&legajo=in.(${legajos})&activo=eq.true&select=legajo,nombre,activacion_codigo_hash`
-  ) || [];
+  , { sesion }) || [];
   const porLegajo = new Map(empleados.map((e) => [e.legajo, e]));
   const tarjetas = validas
     .filter((t) => {
