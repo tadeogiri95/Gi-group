@@ -236,9 +236,9 @@ async function configurarVentas(sesion, d) {
   }
   const valor = { activo, desde: FECHA.test(desde) ? desde : null };
   // config_sistema va con la clave de servicio, como Mi caja (F3b)
-  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_VENTAS_OT}&select=clave&limit=1`, { silent: true, fallback: [] });
-  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_VENTAS_OT}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_VENTAS_OT, valor });
+  const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_VENTAS_OT}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
+  if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_VENTAS_OT}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_VENTAS_OT, valor }, { sesion });
   const r = activo ? await sincronizarVentasOt(e) : { accion: "apagada" };
   if (r.creadas || r.corregidas || r.anuladas) broadcastRefresh(e, "fin_operaciones");
   return NextResponse.json({ ok: true, ventas_ot: valor, resultado: r });

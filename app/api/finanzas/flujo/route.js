@@ -27,14 +27,14 @@ import { CLAVE_SUELDOS, ORIGEN_PAGO_SUELDO, leerConfigSueldos, pagadoPorEmpleado
 const COLUMNAS = "id,fecha,tipo,centro_costo,total,total_ars,cuenta_debe,cuenta_haber,estado,anulada_at,origen,origen_id,proveedor_id,cliente_id,entidad,proyecto_id,referencia";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
-const config = async (e, clave) => (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${clave}&select=valor&limit=1`, { silent: true, fallback: [] }))?.[0]?.valor || null;
+const config = async (sesion, clave) => (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${clave}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0]?.valor || null;
 
 /** Lo que falta pagar de cada liquidación confirmada (si la 178 no está, nada). */
 async function sueldosPorPagar(sesion, ops, cuentas) {
   const e = sesion.empresa_id;
   const liqs = await leer(sesion, `fin_liquidaciones?empresa_id=eq.${e}&estado=eq.confirmada&select=id,periodo,fecha,renglones`, 500).catch(() => []);
   if (!liqs.length) return [];
-  const { conceptos } = leerConfigSueldos(await config(e, CLAVE_SUELDOS), cuentas);
+  const { conceptos } = leerConfigSueldos(await config(sesion, CLAVE_SUELDOS), cuentas);
   const pagos = ops.filter((o) => o.origen === ORIGEN_PAGO_SUELDO);
   return liqs.map((l) => {
     const pagado = pagadoPorEmpleado(l.id, pagos);
@@ -45,7 +45,7 @@ async function sueldosPorPagar(sesion, ops, cuentas) {
 
 /** Los intereses de los plazos fijos que faltan cobrar (parte 8 del 11/11). */
 async function interesesPlazos(sesion, tesoreria, hoy) {
-  const guardados = leerGuardados(await config(sesion.empresa_id, CLAVE_PLAZOS_FIJOS));
+  const guardados = leerGuardados(await config(sesion, CLAVE_PLAZOS_FIJOS));
   if (!guardados.length) return [];
   const cuentasPf = tesoreria.filter((t) => t.tipo === "plazo_fijo").map((t) => t.cuenta);
   const { ops, cuentasInteres } = await leerOpsPlazos((path) => leer(sesion, path, 20000), sesion.empresa_id, cuentasPf, hoy);
@@ -64,10 +64,10 @@ export async function GET(request) {
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&select=${COLUMNAS}&order=fecha.asc,id.asc`, 300000),
       leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa`),
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`),
-      config(e, CLAVE_FLUJO),
+      config(sesion, CLAVE_FLUJO),
       leer(sesion, `fin_cheques?empresa_id=eq.${e}&estado=in.(pendiente,en_cartera)&select=id,clase,estado,fecha_pago,importe,banco,numero,librador,beneficiario`, 20000).catch(() => []),
       leer(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,numero,proveedor_id,proveedor_nombre,fecha,estado,total`).catch(() => []),
-      config(e, CLAVE_PLANIFICACION),
+      config(sesion, CLAVE_PLANIFICACION),
     ]);
     const lin = validarLineasFlujo(lineas || {});
     const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses: mesesHasta(hasta) });
@@ -126,9 +126,9 @@ export async function POST(request) {
   if (!Object.keys(valor.tipos).length) return NextResponse.json({ error: "No vino ningún tipo con su línea" }, { status: 400 });
   const e = sesion.empresa_id;
   try {
-    const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_FLUJO}&select=clave&limit=1`, { silent: true, fallback: [] });
-    if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_FLUJO}`, { valor });
-    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_FLUJO, valor });
+    const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_FLUJO}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
+    if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_FLUJO}`, { valor }, { sesion });
+    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_FLUJO, valor }, { sesion });
     return NextResponse.json({ ok: true, tipos: Object.keys(valor.tipos).length, centros: Object.keys(valor.centros).length });
   } catch (err) {
     return errorFinanzas(err, "flujo lineas");

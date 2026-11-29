@@ -38,7 +38,7 @@ async function leerTodo(sesion) {
     leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa&order=nombre.asc`),
     leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa&order=codigo.asc`),
     leer(sesion, `fin_tipos_operacion?empresa_id=eq.${e}&select=codigo,activo`),
-    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_TITULOS}&select=valor&limit=1`, { silent: true, fallback: [] }),
+    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_TITULOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   const { ctx, errores } = contextoInversiones({ tipos, cuentas });
   const guardado = leerTitulos(cfg?.[0]?.valor);
@@ -54,8 +54,8 @@ async function leerTodo(sesion) {
 async function guardarTitulos(sesion, base, valor) {
   const e = sesion.empresa_id;
   // config_sistema va con la clave de servicio, como las otras listas de Finanzas
-  if (base.hay) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_TITULOS}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_TITULOS, valor });
+  if (base.hay) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_TITULOS}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_TITULOS, valor }, { sesion });
 }
 
 async function nombreEmpleado(sesion) {

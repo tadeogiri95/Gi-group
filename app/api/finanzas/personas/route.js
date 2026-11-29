@@ -56,7 +56,7 @@ async function cargar(sesion) {
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,cuit,contacto,whatsapp,email,notas,activo&order=nombre.asc`),
     leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,cuit,telefono,email,notas,alias,activo,unido_a&order=nombre.asc`).catch(() => []),
     leer(sesion, `empleados?empresa_id=eq.${e}&activo=eq.true&select=id,nombre,email,activo&order=nombre.asc`).catch(() => []),
-    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_UNIFICADOS}&select=valor&limit=1`, { silent: true, fallback: [] }).then((r) => leerPares(r?.[0]?.valor)),
+    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_UNIFICADOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => leerPares(r?.[0]?.valor)),
   ]);
   return { personas, con191, agenda: armarAgenda({ personas, proveedores, clientes, empleados: con191 ? empleados : [], pares }) };
 }

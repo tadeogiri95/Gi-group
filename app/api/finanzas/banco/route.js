@@ -78,15 +78,15 @@ async function nombreEmpleado(sesion) {
   return emp?.nombre ? String(emp.nombre).slice(0, 120) : null;
 }
 
-async function leerReglas(e) {
-  const [fila] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_REGLAS_BANCO}&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
+async function leerReglas(sesion) {
+  const [fila] = (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_REGLAS_BANCO}&select=valor&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   return fila?.valor && typeof fila.valor === "object" ? fila.valor : null;
 }
 
-async function guardarReglas(e, cuenta, nuevas, actual) {
+async function guardarReglas(sesion, cuenta, nuevas, actual) {
   const valor = { ...(actual || {}), [cuenta]: juntarReglas(actual?.[cuenta] || {}, nuevas) };
-  if (actual) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_REGLAS_BANCO}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_REGLAS_BANCO, valor });
+  if (actual) await sbPatch(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_REGLAS_BANCO}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: sesion.empresa_id, clave: CLAVE_REGLAS_BANCO, valor }, { sesion });
   return Object.keys(valor[cuenta]).length;
 }
 
@@ -106,7 +106,7 @@ async function loQueSeEspera(sesion) {
       const hoy = hoyAr();
       const [tesoreria, cfg] = await Promise.all([
         leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&tipo=eq.plazo_fijo&select=cuenta`),
-        sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLAZOS_FIJOS}&select=valor&limit=1`, { silent: true, fallback: [] }),
+        sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLAZOS_FIJOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
       ]);
       const guardados = leerGuardados(cfg?.[0]?.valor);
       if (!guardados.length) return [];
@@ -185,7 +185,7 @@ async function leerExtracto(sesion, request) {
   // Toda la cuenta hasta el fin del extracto: para el saldo de Gypi y los repetidos
   const [todas, reglasTodas, proveedores, clientes, espera] = await Promise.all([
     leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=lte.${hasta}&or=(cuenta_debe.in.(${c}),cuenta_haber.in.(${c}))&select=${COLUMNAS}&order=fecha.asc,id.asc`, 50000),
-    leerReglas(e),
+    leerReglas(sesion),
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre&order=nombre.asc`, 5000).catch(() => []),
     leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,alias,activo&order=nombre.asc`, 5000).catch(() => []),
     // Cheques, órdenes por transferencia y plazos fijos pasan por el banco, no por una caja
@@ -324,7 +324,7 @@ async function confirmar(sesion, d) {
   }
   // Lo confirmado enseña para el próximo extracto
   try {
-    await guardarReglas(e, cuenta, reglasDeConfirmados(filas.map((f) => ({ ...f, importe: Number(f.importe) }))), await leerReglas(e));
+    await guardarReglas(sesion, cuenta, reglasDeConfirmados(filas.map((f) => ({ ...f, importe: Number(f.importe) }))), await leerReglas(sesion));
   } catch {
     // Las reglas son una ayuda: si no se guardan, las operaciones ya están
   }
@@ -420,7 +420,7 @@ async function aprender(sesion, d) {
     if (!/^[+-].{1,120}$/.test(k) || typeof r?.tipo !== "string" || typeof r?.contra !== "string") continue;
     reglas[k] = { tipo: r.tipo.slice(0, 80), contra: r.contra.slice(0, 40), ...(r.entidad ? { entidad: String(r.entidad).slice(0, 120) } : {}), n: Number(r.n) || 1 };
   }
-  const total = await guardarReglas(e, cuenta, reglas, await leerReglas(e));
+  const total = await guardarReglas(sesion, cuenta, reglas, await leerReglas(sesion));
   return NextResponse.json({ ok: true, reglas: total });
 }
 

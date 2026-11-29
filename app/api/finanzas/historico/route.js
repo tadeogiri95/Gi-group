@@ -31,8 +31,8 @@ const ORIGENES = `origen=in.(${ORIGEN_LIBRO},${ORIGEN_SALDO_INICIAL})`;
 const AVISO_ESPEJO = "El libro ya es una copia completa de Gypi: el histórico no se vuelve a pasar. Corregí las operaciones en Gypi y el libro se actualiza solo.";
 
 /** ¿El libro ya es copia completa de Gypi? */
-async function esEspejoCompleto(e) {
-  const [cfg] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_LIBRO_FIN}&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
+async function esEspejoCompleto(sesion) {
+  const [cfg] = (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_LIBRO_FIN}&select=valor&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   return !!cfg?.valor?.espejo_completo_at;
 }
 
@@ -56,7 +56,7 @@ export async function POST(request) {
   const e = sesion.empresa_id;
   const ahora = new Date().toISOString();
   try {
-    if ((d?.accion === "anular" || d?.accion === "cargar") && await esEspejoCompleto(e)) {
+    if ((d?.accion === "anular" || d?.accion === "cargar") && await esEspejoCompleto(sesion)) {
       return NextResponse.json({ error: AVISO_ESPEJO, espejo_completo: true }, { status: 409 });
     }
     if (d?.accion === "anular") {

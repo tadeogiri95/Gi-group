@@ -48,8 +48,8 @@ async function guardar(sesion, plazos, hay) {
   const e = sesion.empresa_id;
   const valor = { plazos };
   // config_sistema va con la clave de servicio, como las otras listas de Finanzas
-  if (hay) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLAZOS_FIJOS}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_PLAZOS_FIJOS, valor });
+  if (hay) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLAZOS_FIJOS}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_PLAZOS_FIJOS, valor }, { sesion });
 }
 
 async function nombreEmpleado(sesion) {

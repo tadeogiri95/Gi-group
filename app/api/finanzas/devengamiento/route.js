@@ -29,14 +29,14 @@ const MAX_TEXTO = 3_000_000;
 const COLUMNAS = "id,fecha,cuenta_debe,cuenta_haber,neto,total,total_ars,estado,origen,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 
-async function leerConfig(e) {
-  const cfg = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_DEVENGAMIENTO}&select=valor&limit=1`, { silent: true, fallback: [] });
+async function leerConfig(sesion) {
+  const cfg = await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_DEVENGAMIENTO}&select=valor&limit=1`, { sesion, silent: true, fallback: [] });
   return { existe: Boolean(cfg?.length), valor: configDevengamiento(cfg?.[0]?.valor) };
 }
 
-async function guardarConfig(e, existe, valor) {
-  if (existe) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_DEVENGAMIENTO}`, { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_DEVENGAMIENTO, valor });
+async function guardarConfig(sesion, existe, valor) {
+  if (existe) await sbPatch(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_DEVENGAMIENTO}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: sesion.empresa_id, clave: CLAVE_DEVENGAMIENTO, valor }, { sesion });
 }
 
 /** Si el mes está cerrado (null si falta la migración 190). */
@@ -71,7 +71,7 @@ export async function GET(request) {
     const [cuentas, ops, config, listas, cierre] = await Promise.all([
       cuentasConLinea(sesion),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=gte.${desde}&fecha=lte.${finDeMes(mes)}&select=${COLUMNAS}&order=fecha.asc,id.asc`, 200000),
-      leerConfig(e),
+      leerConfig(sesion),
       listasFinanzas(sesion),
       cierreDelMes(sesion, mes),
     ]);
@@ -91,11 +91,11 @@ export async function POST(request) {
   try {
     if (d?.accion === "ocultar") {
       if (!itemDevengamiento(String(d.id || ""))) return NextResponse.json({ error: "No existe ese renglón" }, { status: 400 });
-      const { existe, valor } = await leerConfig(e);
+      const { existe, valor } = await leerConfig(sesion);
       const ocultos = new Set(valor.ocultos);
       if (d.oculto === false) ocultos.delete(d.id);
       else ocultos.add(d.id);
-      await guardarConfig(e, existe, { ...valor, ocultos: [...ocultos] });
+      await guardarConfig(sesion, existe, { ...valor, ocultos: [...ocultos] });
       return NextResponse.json({ ok: true, ocultos: [...ocultos] });
     }
     if (d?.accion === "ventas") {
@@ -104,13 +104,13 @@ export async function POST(request) {
       if (texto.length > MAX_TEXTO) return NextResponse.json({ error: "El archivo es demasiado grande" }, { status: 400 });
       const { meses, errores } = ventasSosPorMes(texto);
       if (!Object.keys(meses).length) return NextResponse.json({ error: errores[0] || "No encontré comprobantes en el archivo" }, { status: 400 });
-      const { existe, valor } = await leerConfig(e);
+      const { existe, valor } = await leerConfig(sesion);
       const subido = new Date().toISOString();
       const archivo = String(d.archivo || "").slice(0, 200);
       // El archivo nuevo reemplaza los meses que trae; los demás quedan
       const ventas_sos = { ...valor.ventas_sos };
       for (const [mes, x] of Object.entries(meses)) ventas_sos[mes] = { ...x, archivo, subido };
-      await guardarConfig(e, existe, { ...valor, ventas_sos });
+      await guardarConfig(sesion, existe, { ...valor, ventas_sos });
       return NextResponse.json({ ok: true, meses, errores: errores.slice(0, 20) });
     }
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });

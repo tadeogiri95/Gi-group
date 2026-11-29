@@ -24,8 +24,8 @@ const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const enc = (s) => encodeURIComponent(String(s));
 
-async function config(e) {
-  const [c] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_TIPOS}&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
+async function config(sesion) {
+  const [c] = (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_TIPOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   return c?.valor || null;
 }
 
@@ -50,7 +50,7 @@ export async function GET(request) {
     return NextResponse.json({
       ...plan, adivinadas: plan.adivinadas.length,
       lista: TIPOS_NUEVOS.map((t) => ({ codigo: t.codigo, nombre: t.nombre, grupo: t.grupo, linea: t.linea, viejos: t.viejos })),
-      pasado: (await config(sesion.empresa_id))?.pasado_at || null,
+      pasado: (await config(sesion))?.pasado_at || null,
     });
   } catch (err) {
     return errorFinanzas(err, "tipos GET");
@@ -100,9 +100,9 @@ export async function POST(request) {
     }
     // 5. Queda anotado: el libro recibe la lista y su script reescribe T-OPERACIONES
     const valor = { version: VERSION_TIPOS, pasado_at: ahora };
-    const ya = await config(e);
-    if (ya) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_TIPOS}`, { valor });
-    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_TIPOS, valor });
+    const ya = await config(sesion);
+    if (ya) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_TIPOS}`, { valor }, { sesion });
+    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_TIPOS, valor }, { sesion });
 
     broadcastRefresh(e, "fin_operaciones");
     return NextResponse.json({

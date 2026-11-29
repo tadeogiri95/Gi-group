@@ -49,11 +49,11 @@ export function desdeDeExistentes(existentes = []) {
   return desdeManuales({ apertura, primeraDelLibro: primera });
 }
 
-/** Lo mismo sin leer todo: dos consultas cortas (para el GET del script). */
-export async function leerDesdeManuales(e) {
+/** Lo mismo sin leer todo: dos consultas cortas (para el GET del script, sin pase; el Dueño pasa su sesion). */
+export async function leerDesdeManuales(e, sesion = null) {
   const [ap, pr] = await Promise.all([
-    sbGet(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_SALDO_INICIAL}&anulada_at=is.null&descripcion=like.*del%20libro&select=fecha&order=fecha.desc&limit=1`, { silent: true, fallback: [] }),
-    sbGet(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_LIBRO}&anulada_at=is.null&select=fecha&order=fecha.asc&limit=1`, { silent: true, fallback: [] }),
+    sbGet(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_SALDO_INICIAL}&anulada_at=is.null&descripcion=like.*del%20libro&select=fecha&order=fecha.desc&limit=1`, { sesion, silent: true, fallback: [] }),
+    sbGet(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_LIBRO}&anulada_at=is.null&select=fecha&order=fecha.asc&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   return desdeManuales({ apertura: ap?.[0]?.fecha || null, primeraDelLibro: pr?.[0]?.fecha || null });
 }

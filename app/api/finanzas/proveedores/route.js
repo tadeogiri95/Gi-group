@@ -34,7 +34,7 @@ const COLUMNAS = "id,fecha,tipo,proveedor_id,entidad,proyecto_id,neto,iva,otros_
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data);
 const filtroConfig = (e) => `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CUENTAS_PROV}`;
-const leerGuardadas = async (e) => leerCuentasProveedores((await sbGet(`${filtroConfig(e)}&select=valor&limit=1`, { silent: true, fallback: [] }))?.[0]?.valor);
+const leerGuardadas = async (sesion) => leerCuentasProveedores((await sbGet(`${filtroConfig(sesion.empresa_id)}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0]?.valor);
 
 async function nombreEmpleado(sesion) {
   if (!sesion.empleado_id) return null;
@@ -49,7 +49,7 @@ async function guardarCuentas(sesion, d) {
   const [cuentas, proveedores, antes] = await Promise.all([
     leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre`),
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id`, 10000),
-    leerGuardadas(e),
+    leerGuardadas(sesion),
   ]);
   const codigos = new Set(cuentas.map((c) => c.codigo));
   const prov = cuentasProveedores(cuentas);
@@ -62,9 +62,9 @@ async function guardarCuentas(sesion, d) {
     nuevas[k] = String(v);
   }
   const valor = { cuentas: nuevas, actualizado_at: new Date().toISOString() };
-  const [ya] = (await sbGet(`${filtroConfig(e)}&select=clave&limit=1`, { silent: true, fallback: [] })) || [];
-  if (ya) await sbPatch(filtroConfig(e), { valor });
-  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CUENTAS_PROV, valor });
+  const [ya] = (await sbGet(`${filtroConfig(e)}&select=clave&limit=1`, { sesion, silent: true, fallback: [] })) || [];
+  if (ya) await sbPatch(filtroConfig(e), { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CUENTAS_PROV, valor }, { sesion });
   return NextResponse.json({ ok: true, cuentas: Object.keys(nuevas).length });
 }
 
@@ -108,7 +108,7 @@ export async function GET(request) {
     const operaciones = prov.length
       ? await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${prov.join(",")}),cuenta_haber.in.(${prov.join(",")}))&select=${COLUMNAS}&order=fecha.asc,id.asc`, 50000)
       : [];
-    return NextResponse.json({ cuentas, proveedores, tesoreria, operaciones, cuentas_proveedores: prov, cuentas_guardadas: await leerGuardadas(e) });
+    return NextResponse.json({ cuentas, proveedores, tesoreria, operaciones, cuentas_proveedores: prov, cuentas_guardadas: await leerGuardadas(sesion) });
   } catch (err) {
     return errorFinanzas(err, "proveedores GET");
   }
