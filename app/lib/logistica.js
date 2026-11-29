@@ -13,6 +13,7 @@ export const TIPOS_LUGAR = [
   { id: "deposito",  label: "Depósito",  emoji: "🏬" },
   { id: "proveedor", label: "Proveedor", emoji: "🛒" },
   { id: "cliente",   label: "Cliente",   emoji: "🏠" },
+  { id: "lustrador", label: "Lustrador", emoji: "🎨" }, // lustrado tercerizado (222)
   { id: "otro",      label: "Otro",      emoji: "📍" },
 ];
 export const tipoLugar = (id) => TIPOS_LUGAR.find((t) => t.id === id) || TIPOS_LUGAR[TIPOS_LUGAR.length - 1];

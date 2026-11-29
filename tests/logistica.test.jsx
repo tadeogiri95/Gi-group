@@ -74,7 +74,8 @@ test("ubicación — link de Google Maps con el pin o con la dirección; lee lin
   assert.equal(textoUbicacion({}), "Sin dirección");
   assert.equal(tipoLugar("deposito").label, "Depósito");
   assert.equal(tipoLugar("nada").id, "otro");
-  assert.equal(TIPOS_LUGAR.length, 5);
+  assert.equal(TIPOS_LUGAR.length, 6);
+  assert.equal(tipoLugar("lustrador").label, "Lustrador");
   assert.equal(puedeGestionarLogistica("gerencial"), true);
   assert.equal(puedeGestionarLogistica("administrativo"), true);
   assert.equal(puedeGestionarLogistica("operativo"), false);
@@ -347,7 +348,7 @@ test("validación — viaje con fecha, hora y paradas (un lugar o las OT de una 
   const ok = { accion: "viaje_guardar", tipo: "distribucion", fecha: "2026-11-25", hora: "08:30", paradas: [{ lugar_id: 1 }, { ot_ids: [10, 11], accion: "entregar" }] };
   assert.ok(logisticaBody.safeParse(ok).success);
   assert.equal(logisticaBody.safeParse({ ...ok, paradas: [] }).success, false);
-  assert.equal(logisticaBody.safeParse({ ...ok, paradas: [{ lugar_id: 1, ot_ids: [2] }] }).success, false, "o lugar u OT");
+  assert.equal(logisticaBody.safeParse({ ...ok, paradas: [{ lugar_id: 1, ot_ids: [2] }] }).success, true, "un lugar con OT: solo el lustrador (lo revisa el servidor)");
   assert.equal(logisticaBody.safeParse({ ...ok, paradas: [{}] }).success, false);
   assert.equal(logisticaBody.safeParse({ ...ok, hora: "25:00" }).success, false);
   assert.equal(logisticaBody.safeParse({ ...ok, fecha: "25/11/2026" }).success, false);
@@ -378,7 +379,7 @@ function mockViajes({ viaje = null, ultimo = 6, sin204 = false } = {}) {
     { match: (u) => u.includes("/rest/v1/empleados?id=eq."), respond: (u) => ({ status: 200, body: u.includes(EMP) ? [{ id: EMP }] : [] }) },
     {
       match: (u) => u.includes("/rest/v1/logistica_lugares"),
-      respond: () => ({ status: 200, body: [{ id: 1, nombre: "Planta Pilar", direccion: "Ruta 8 km 50", lat: -34.45, lng: -58.91 }, { id: 2, nombre: "Maderera", direccion: "Calle 2", lat: null, lng: null }] }),
+      respond: () => ({ status: 200, body: [{ id: 1, nombre: "Planta Pilar", direccion: "Ruta 8 km 50", lat: -34.45, lng: -58.91 }, { id: 2, nombre: "Maderera", direccion: "Calle 2", lat: null, lng: null }, { id: 3, nombre: "Lustrador Gómez", tipo: "lustrador", direccion: "Calle 3", lat: null, lng: null }] }),
     },
     {
       match: (u) => u.includes("/rest/v1/proyectos"),
@@ -615,7 +616,7 @@ test("mis viajes — qué viajes ve el chofer, el texto del botón, el avance y 
   assert.ok(MIGRACIONES.some((m) => m.n === 205 && m.tablas.logistica_paradas.includes("firma_url")));
 });
 
-function mockMisViajes({ viaje = { id: 40, numero: 7, estado: "en_camino", chofer_id: EMP }, paradas = [], parada = { id: 1, viaje_id: 40, accion: "entregar" }, sin205 = false } = {}) {
+function mockMisViajes({ viaje = { id: 40, numero: 7, estado: "en_camino", chofer_id: EMP }, paradas = [], parada = { id: 1, viaje_id: 40, accion: "entregar" }, sin205 = false, lugarTipo = "otro", lustrados = [] } = {}) {
   const escrito = [];
   const anotar = (tabla, u, o) => {
     const body = o.body ? JSON.parse(o.body) : null;
@@ -626,6 +627,11 @@ function mockMisViajes({ viaje = { id: 40, numero: 7, estado: "en_camino", chofe
     ...authPassHandlers(),
     { match: (u) => u.includes("/rest/v1/empresa?id=eq."), respond: () => ({ status: 200, body: [{ plan_activo: "pro", plan_vence: "2099-01-01" }] }) },
     { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
+    { match: (u) => u.includes("/rest/v1/logistica_lugares"), respond: () => ({ status: 200, body: [{ tipo: lugarTipo }] }) },
+    {
+      match: (u) => u.includes("/rest/v1/lustrados_ot"),
+      respond: (u, o) => { const body = anotar("lustrados_ot", u, o); return { status: 200, body: !o.method || o.method === "GET" ? lustrados : [body] }; },
+    },
     {
       match: (u) => u.includes("/rest/v1/logistica_viajes"),
       respond: (u, o) => {
@@ -1340,4 +1346,46 @@ test("pantalla Tablero — en camino con su ubicación, por chofer, sin firma (m
   fireEvent.click(screen.getByRole("button", { name: "Mandar el remito de Torre Norte" }));
   await waitFor(() => assert.deepEqual(enviados[0], { accion: "remito_preparar", id: 1 }));
   assert.ok(await screen.findByRole("link", { name: /Mandar por WhatsApp/ }));
+});
+
+// 🎨 Lustrado tercerizado (222): el lustrador como lugar; la parada lleva OT y al cumplirla marca la OT
+test("/api/logistica — parada en el lustrador con OT; en otro lugar no", async () => {
+  let escrito = mockViajes();
+  let res = await api.POST(req(await token(), { accion: "viaje_guardar", tipo: "interno", fecha: "2026-11-30", paradas: [{ lugar_id: 3, ot_ids: [10], accion: "entregar_retirar" }] }));
+  assert.equal(res.status, 200);
+  const ps = escrito.find((x) => x.tabla === "logistica_paradas" && x.metodo === "POST").body;
+  assert.deepEqual([ps[0].lugar_id, ps[0].ots, ps[0].accion], [3, ["7450"], "entregar_retirar"]);
+  mockViajes();
+  res = await api.POST(req(await token(), { accion: "viaje_guardar", tipo: "interno", fecha: "2026-11-30", paradas: [{ lugar_id: 2, ot_ids: [10] }] }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /solo el lustrador lleva OT/);
+  const sql = readFileSync(new URL("../supabase/migrations/222_lugar_lustrador.sql", import.meta.url), "utf8");
+  assert.match(sql, /do \$mig\$/);
+  assert.match(sql, /'lustrador'/);
+});
+
+test("/api/logistica parada_cumplir en el lustrador — la OT llevada sale y la traída vuelve", async () => {
+  const foto = `${SB}/${E}/foto1.jpg`;
+  const lustrados = [
+    { id: 8, ot: "7450", enviado_at: null, vuelto_at: null, anulado_at: null },
+    { id: 9, ot: "7451", enviado_at: "2026-11-20T12:00:00Z", vuelto_at: null, anulado_at: null },
+  ];
+  let escrito = mockMisViajes({ parada: { id: 1, viaje_id: 40, accion: "entregar_retirar", lugar_id: 3, ots: ["7450", "7451"] }, lugarTipo: "lustrador", lustrados });
+  let res = await api.POST(req(await token("operativo"), { accion: "parada_cumplir", id: 1, estado: "entregado", fotos: [foto], sin_firma: true }));
+  assert.equal(res.status, 200);
+  const r = await res.json();
+  assert.deepEqual(r.lustrado, [{ ot: "7450", salio: true }, { ot: "7451", volvio: true }]);
+  const cambios = escrito.filter((x) => x.tabla === "lustrados_ot" && x.metodo === "PATCH");
+  assert.equal(cambios.length, 2);
+  assert.match(cambios[0].url, /id=eq\.8/);
+  assert.ok(cambios[0].body.enviado_at);
+  assert.equal(cambios[0].body.enviado_nombre, "Viaje N° 7 (Logística)");
+  assert.ok(cambios[1].body.vuelto_at);
+  // En un lugar que no es el lustrador, o si no se fue, no toca el lustrado
+  escrito = mockMisViajes({ parada: { id: 1, viaje_id: 40, accion: "entregar", lugar_id: 2, ots: ["7450"] }, lugarTipo: "proveedor", lustrados });
+  await api.POST(req(await token("operativo"), { accion: "parada_cumplir", id: 1, estado: "entregado", fotos: [foto], sin_firma: true }));
+  assert.equal(escrito.filter((x) => x.tabla === "lustrados_ot" && x.metodo === "PATCH").length, 0);
+  escrito = mockMisViajes({ parada: { id: 1, viaje_id: 40, accion: "entregar", lugar_id: 3, ots: ["7450"] }, lugarTipo: "lustrador", lustrados });
+  await api.POST(req(await token("operativo"), { accion: "parada_cumplir", id: 1, estado: "no_visitado", motivo: "Cerrado", fotos: [foto] }));
+  assert.equal(escrito.filter((x) => x.tabla === "lustrados_ot" && x.metodo === "PATCH").length, 0);
 });
