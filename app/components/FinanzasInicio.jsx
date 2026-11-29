@@ -20,7 +20,7 @@ const TONO = {
   normal: "border-gypi-border bg-gypi-surface text-gypi-text",
 };
 
-export default function FinanzasInicio({ opciones = [], onIr }) {
+export default function FinanzasInicio({ opciones = [], onIr, conCompras = false }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   const [version, setVersion] = useState(0);
@@ -47,7 +47,7 @@ export default function FinanzasInicio({ opciones = [], onIr }) {
     <div className="flex-1 overflow-y-auto px-[18px] pb-6 text-gypi-text">
       {/* Etapa 3 (14/11): un solo botón para cargar factura o gasto, pago, cobro o pase entre cajas */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <BotonCargar onHecho={() => setVersion((v) => v + 1)} />
+        <BotonCargar onHecho={() => setVersion((v) => v + 1)} onIr={onIr} conCompras={conCompras} />
         <span className="text-[13px] text-gypi-dim">Factura o gasto, pago, cobro o pase entre cajas: siempre desde acá.</span>
       </div>
       {error && <p role="alert" className="m-0 mb-3 text-[14px] text-gypi-red">⚠ {error}</p>}

@@ -28,6 +28,15 @@ import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import { ESTADOS_OC_RECIBIDA, faltaFacturaOc } from "../lib/ordenesCompra";
+import dynamic from "next/dynamic";
+import BotonCargarFactura from "./CargarFactura";
+import { caminosFactura, limpiarPedidoFactura, pedidoFactura } from "../lib/cargarFactura";
+import { moduloApagado, tieneModulo } from "../lib/modulos";
+import { useMiCaja } from "./MiCaja";
+
+// Lo de Finanzas se baja solo si se usa (D2: 🧾 Cargar factura → gasto o Mi caja)
+const VentanaCargar = dynamic(() => import("./FinanzasCargar").then((m) => m.VentanaCargar), { ssr: false });
+const MiCaja = dynamic(() => import("./MiCaja"), { ssr: false });
 
 const CUANTOS = 300;
 const VACIO = { texto: "", articulo: null, descripcion: "", unidad: "", cantidad: "", ot: "", para_fecha: "", notas: "" };
@@ -353,6 +362,35 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
   const comprador = Boolean(permisos?.comprador);
   const gestion = usuario?.rol === "gerencial" || usuario?.rol === "administrativo";
 
+  // D2 (28/11): un solo 🧾 Cargar factura, que decide a dónde va (app/lib/cargarFactura.js)
+  const conFinanzas = tieneModulo(empresa, "finanzas") && !moduloApagado(empresa, "finanzas");
+  const miCaja = useMiCaja(conFinanzas && comprador);
+  const caminos = caminosFactura({ comprador, oficina: comprador && gestion, finanzas: conFinanzas && usuario?.rol === "gerencial", caja: miCaja.cajas.length > 0 });
+  const [abrirFactura, setAbrirFactura] = useState(null);
+  const [cargarGasto, setCargarGasto] = useState(false);
+  const [verCaja, setVerCaja] = useState(false);
+  const [ocFactura, setOcFactura] = useState(false);
+  const irAFactura = useCallback(({ camino, ocId = null, proveedor = "", archivo = null, modo = "mano" }) => {
+    setCreadas(null);
+    if (camino === "oc") {
+      setVista("ordenes");
+      setOrdenNueva(ocId);
+      setOcFactura(Boolean(ocId));
+      setFiltroOrdenes(ocId ? null : "sin_factura");
+    } else if (camino === "suelta") {
+      setVista("facturas");
+      setAbrirFactura({ modo, proveedor, archivo });
+    } else if (camino === "gasto") setCargarGasto(true);
+    else if (camino === "caja") setVerCaja(true);
+  }, []);
+  // Lo que se eligió en Finanzas → ➕ Cargar y se termina acá
+  useEffect(() => {
+    const p = pedidoFactura();
+    if (!p) return;
+    limpiarPedidoFactura();
+    irAFactura(p);
+  }, [irAFactura]);
+
   // Si falla (sin señal, servidor caído) no se asume "sin permisos": antes el
   // comprador quedaba viendo solo Pedidos sin saber por qué. Se avisa y se reintenta.
   const [sinPermisos, setSinPermisos] = useState(false);
@@ -445,7 +483,7 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
       {permisos.puede_pedir && (
         <FilaDeslizable role="tablist" aria-label="Compras" activa={vista} className="gap-1.5 mb-3">
           {(comprador ? [...PESTANAS_COMPRADOR, ...(gestion ? [PESTANA_FACTURAS] : [])] : PESTANAS_JEFE).map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={vista === id} onClick={() => { setVista(id); setOrdenNueva(null); setCreadas(null); setFiltroOrdenes(null); }}
+            <button key={id} role="tab" aria-selected={vista === id} onClick={() => { setVista(id); setOrdenNueva(null); setAbrirFactura(null); setOcFactura(false); setCreadas(null); setFiltroOrdenes(null); }}
               className={`min-h-[44px] px-3 rounded-lg border text-[13px] font-bold cursor-pointer ${vista === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
               {label}
             </button>
@@ -456,6 +494,14 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
       {faltaMigracion && (
         <div role="alert" className="p-3 mb-3 rounded-[10px] bg-gypi-red/10 text-gypi-red text-[14px]">{AVISO_MIGRACION_113}</div>
       )}
+      {comprador && (
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <BotonCargarFactura caminos={caminos} onElegir={irAFactura} />
+          <span className="text-[13px] text-gypi-dim">Toda factura de compra entra por acá: Gypi te dice a dónde va.</span>
+        </div>
+      )}
+      {cargarGasto && <VentanaCargar documentos={["gasto"]} onCerrar={() => setCargarGasto(false)} />}
+      {verCaja && miCaja.cajas.length > 0 && <MiCaja datos={miCaja} onClose={() => setVerCaja(false)} onCambio={miCaja.cargar} />}
 
       {comprador && sinFactura > 0 && !(vista === "ordenes" && filtroOrdenes === "sin_factura") && (
         <button onClick={() => { setVista("ordenes"); setFiltroOrdenes("sin_factura"); setOrdenNueva(null); setCreadas(null); }}
@@ -473,13 +519,13 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
       ) : vista === "acomprar" && comprador ? (
         <AComprar empresaId={empresaId} onCreadas={(lista) => { setCreadas(lista); setOrdenNueva(lista.length === 1 ? lista[0].id : null); setVista("ordenes"); cargar(); }} />
       ) : vista === "ordenes" && comprador ? (
-        <OrdenesCompra key={filtroOrdenes || "abiertas"} empresaId={empresaId} empresa={empresa} abrirId={ordenNueva} filtroInicial={filtroOrdenes || "abiertas"} />
+        <OrdenesCompra key={filtroOrdenes || "abiertas"} empresaId={empresaId} empresa={empresa} abrirId={ordenNueva} filtroInicial={filtroOrdenes || "abiertas"} aFactura={ocFactura} />
       ) : vista === "proveedores" && comprador ? (
         <ProveedoresCompras empresaId={empresaId} />
       ) : vista === "reportes" && comprador ? (
         <ReportesCompras empresaId={empresaId} />
       ) : vista === "facturas" && comprador && gestion ? (
-        <FacturasSueltas />
+        <FacturasSueltas abrir={abrirFactura} />
       ) : (
         <>
           {editando ? (

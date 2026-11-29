@@ -453,7 +453,11 @@ function SinAsociar({ datos, articulos, onAsociar, onDescartar, onDescartarDoc, 
   );
 }
 
-export default function FacturasSueltas() {
+/**
+ * @param {{ abrir?: { modo: "mano"|"archivo", proveedor?: string, archivo?: File|null } | null }} props
+ *   abrir: lo elegido en 🧾 Cargar factura (D2, 28/11): abre la factura a mano o lee el archivo.
+ */
+export default function FacturasSueltas({ abrir = null }) {
   const toast = useToast();
   const [vista, setVista] = useState("facturas");
   const [datos, setDatos] = useState(null);
@@ -487,7 +491,20 @@ export default function FacturasSueltas() {
   const subir = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) await leerSubido(file);
+  };
+
+  // Lo que viene de 🧾 Cargar factura: una vez por pedido
+  const abierto = useRef(null);
+  useEffect(() => {
+    if (!abrir || abierto.current === abrir) return;
+    abierto.current = abrir;
+    setVista("facturas");
+    if (abrir.modo === "archivo" && abrir.archivo) leerSubido(abrir.archivo, abrir.proveedor);
+    else setEditor({ ...facturaVacia(), proveedor: abrir.proveedor || "" });
+  }, [abrir]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function leerSubido(file, proveedor = "") {
     setLeyendo(true);
     try {
       if (/\.xls$/i.test(file.name)) throw new Error("Ese Excel es del formato viejo (.xls): abrilo y guardalo como .xlsx, o subí un PDF.");
@@ -506,13 +523,13 @@ export default function FacturasSueltas() {
         const d = await res.json().catch(() => ({}));
         if (!res.ok || d.error) throw new Error(d.error || "No se pudo leer el archivo");
         const b = d.borrador;
-        setEditor({ ...facturaVacia(b.tipo), ...b, fecha: b.fecha || hoy(), carga: "ia", renglones: b.renglones.length ? b.renglones.map((r) => ({ ...renglonVacio(), ...r })) : [renglonVacio()] });
+        setEditor({ ...facturaVacia(b.tipo), ...b, proveedor: b.proveedor || proveedor, fecha: b.fecha || hoy(), carga: "ia", renglones: b.renglones.length ? b.renglones.map((r) => ({ ...renglonVacio(), ...r })) : [renglonVacio()] });
       }
     } catch (err) {
       toast.error(err.message || "No se pudo leer el archivo");
     }
     setLeyendo(false);
-  };
+  }
 
   const post = async (cuerpo, error) => {
     const res = await apiFetch("/api/facturas-sueltas", { method: "POST", body: JSON.stringify(cuerpo) });

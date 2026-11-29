@@ -28,6 +28,8 @@ import { Cobrar } from "./FinanzasClientes";
 import { VentanaAltaPersona } from "./AltaPersona";
 import { TIPO_COBRO_DESARROLLISMO } from "../lib/finanzasDesarrollismo";
 import { Modal, SelectBuscable, Spinner } from "./ui";
+import { VentanaCargarFactura } from "./CargarFactura";
+import { caminosFactura, pedirFacturaEnCompras } from "../lib/cargarFactura";
 
 /** Lo que se puede cargar, en el orden en que se muestra. */
 export const DOCUMENTOS = [
@@ -81,8 +83,10 @@ function ElegirClienteCobro({ datos, onElegido, onCerrar }) {
  * @param {{ contexto?: { proveedorId?, cliente?: { id, nombre }, caja?, proyectoId?, cuentaGasto? }, documentos?: string[],
  *   onPago?: () => void, onCerrar: () => void, onHecho?: (doc: string) => void }} props
  *   onPago: la ficha del proveedor abre su propio pago (con las facturas pendientes para elegir).
+ *   onIr + conCompras (D2, 28/11): "🧾 Factura o gasto" pregunta primero de qué proveedor es; si es de una
+ *   orden de compra o son materiales sin orden, sigue en Compras (app/lib/cargarFactura.js).
  */
-export function VentanaCargar({ contexto = {}, documentos = null, onPago = null, onCerrar, onHecho }) {
+export function VentanaCargar({ contexto = {}, documentos = null, onPago = null, onCerrar, onHecho, onIr = null, conCompras = false }) {
   const [doc, setDoc] = useState(null);
   const [datos, setDatos] = useState(null);
   const [cliente, setCliente] = useState(contexto.cliente || null);
@@ -93,8 +97,11 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
   const directo = documentos?.length === 1 ? documentos[0] : null;
   useEffect(() => { if (directo) elegir(directo); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function elegir(id) {
+  // D2: sin proveedor ya elegido, la factura pasa antes por 🧾 Cargar factura
+  const preguntarFactura = Boolean(onIr && conCompras && !directo && !contexto.proveedorId);
+  async function elegir(id, deFactura = false) {
     if (id === "pago" && onPago) { onCerrar(); onPago(); return; }
+    if (id === "gasto" && preguntarFactura && !deFactura) { setError(null); setDoc("factura"); return; }
     setError(null);
     setCargando(true);
     try {
@@ -113,6 +120,17 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
   }
   const hecho = () => { onHecho?.(doc); onCerrar(); };
 
+  if (doc === "factura") {
+    return (
+      <VentanaCargarFactura caminos={caminosFactura({ comprador: true, oficina: true, finanzas: true })} onCerrar={onCerrar}
+        onElegir={(e) => {
+          if (e.camino === "gasto") { setDoc(null); elegir("gasto", true); return; }
+          pedirFacturaEnCompras(e);
+          onCerrar();
+          onIr("inventario:compras");
+        }} />
+    );
+  }
   if (doc === "gasto") {
     const inicial = {
       ...(contexto.proveedorId ? { proveedor_id: String(contexto.proveedorId) } : {}),
@@ -170,14 +188,14 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
 
 /**
  * El botón ➕ Cargar.
- * @param {{ contexto?: object, documentos?: string[], onPago?: () => void, onHecho?: (doc: string) => void, className?: string, children?: any }} props
+ * @param {{ contexto?: object, documentos?: string[], onPago?: () => void, onHecho?: (doc: string) => void, onIr?: (destino: string) => void, conCompras?: boolean, className?: string, children?: any }} props
  */
-export default function BotonCargar({ contexto, documentos, onPago, onHecho, className = "g-btn g-btn-primary", children }) {
+export default function BotonCargar({ contexto, documentos, onPago, onHecho, onIr, conCompras, className = "g-btn g-btn-primary", children }) {
   const [abierta, setAbierta] = useState(false);
   return (
     <>
       <button type="button" className={className} onClick={() => setAbierta(true)}>{children || "➕ Cargar"}</button>
-      {abierta && <VentanaCargar contexto={contexto} documentos={documentos} onPago={onPago} onCerrar={() => setAbierta(false)} onHecho={onHecho} />}
+      {abierta && <VentanaCargar contexto={contexto} documentos={documentos} onPago={onPago} onIr={onIr} conCompras={conCompras} onCerrar={() => setAbierta(false)} onHecho={onHecho} />}
     </>
   );
 }
