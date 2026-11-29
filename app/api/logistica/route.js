@@ -55,6 +55,7 @@ import {
 import { recibirOrdenCompra } from "../../lib/comprasRecepcion";
 import { tokenRemito } from "../../lib/logisticaRemitoServidor";
 import { logger } from "../../lib/logger";
+import { cambiosPorParada } from "../../lib/lustradoOt";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const ACCIONES_CHOFER = new Set(["viaje_salir", "parada_cumplir", "viaje_terminar", "remito_preparar", "remito_datos", "parada_oc", "viaje_ubicacion"]);
@@ -153,7 +154,7 @@ async function armarParadas(sesion, paradas) {
   const opts = { sesion };
   const idsLugar = paradas.map((p) => p.lugar_id).filter(Boolean);
   const idsOt = paradas.flatMap((p) => p.ot_ids);
-  const lugares = idsLugar.length ? (await sbGet(`logistica_lugares?id=in.(${lista(idsLugar)})&empresa_id=eq.${e}&select=id,nombre,direccion,lat,lng,contacto`, opts)) || [] : [];
+  const lugares = idsLugar.length ? (await sbGet(`logistica_lugares?id=in.(${lista(idsLugar)})&empresa_id=eq.${e}&select=id,nombre,tipo,direccion,lat,lng,contacto`, opts)) || [] : [];
   // Las OC que se retiran (207): de la empresa y todavía por recibir
   const idsOc = paradas.map((p) => p.orden_compra_id).filter(Boolean);
   const ocs = idsOc.length ? (await sbGet(`ordenes_compra?id=in.(${lista(idsOc)})&empresa_id=eq.${e}&select=id,numero,estado`, opts)) || [] : [];
@@ -164,7 +165,15 @@ async function armarParadas(sesion, paradas) {
     if (p.lugar_id) {
       const l = lugares.find((x) => x.id === p.lugar_id);
       if (!l) return { error: noEncontrado(`el lugar de la parada ${i + 1}`) };
-      const fila = { ...base, lugar_id: l.id, ots: [], nombre: l.nombre, cliente: null, direccion: l.direccion ?? null, lat: l.lat ?? null, lng: l.lng ?? null };
+      // Lustrador (222): la parada lleva las OT que se llevan o se traen
+      let otsLugar = [];
+      if (p.ot_ids.length) {
+        if (l.tipo !== "lustrador") return { error: NextResponse.json({ error: `La parada ${i + 1} es un lugar: las OT van en la parada de su obra (solo el lustrador lleva OT)` }, { status: 400 }) };
+        const delaParada = ots.filter((x) => p.ot_ids.includes(x.id));
+        if (delaParada.length !== new Set(p.ot_ids).size) return { error: noEncontrado(`las OT de la parada ${i + 1}`) };
+        otsLugar = delaParada.map((x) => String(x.ot));
+      }
+      const fila = { ...base, lugar_id: l.id, ots: otsLugar, nombre: l.nombre, cliente: null, direccion: l.direccion ?? null, lat: l.lat ?? null, lng: l.lng ?? null };
       if (p.orden_compra_id) {
         const oc = ocs.find((x) => x.id === p.orden_compra_id);
         if (!oc) return { error: noEncontrado(`la orden de compra de la parada ${i + 1}`) };
@@ -321,8 +330,33 @@ async function cumplirParada(sesion, d) {
     fila.remito_proveedor = p.recepcion_id ? p.remito_proveedor : recibir ? d.remito_proveedor : null;
   }
   const [parada] = (await sbPatch(`logistica_paradas?id=eq.${p.id}&empresa_id=eq.${e}`, fila, opts)) || [];
+  const lustrado = await marcarLustrado(sesion, p, d.estado, viaje, ahora);
   broadcastRefresh(e, "logistica_viajes");
-  return NextResponse.json({ ok: true, parada: parada || { ...p, ...fila } });
+  return NextResponse.json({ ok: true, parada: parada || { ...p, ...fila }, lustrado });
+}
+
+/**
+ * Lustrado tercerizado (221/222): una parada cumplida en el lustrador deja
+ * las OT llevadas como "Salió al lustrador" y las traídas como "Volvió".
+ * Si algo falla, la parada igual queda guardada.
+ */
+async function marcarLustrado(sesion, p, estado, viaje, ahora) {
+  if (!p.lugar_id || !p.ots?.length || (estado !== "entregado" && estado !== "parcial")) return [];
+  const e = sesion.empresa_id;
+  const opts = { sesion };
+  try {
+    const [l] = (await sbGet(`logistica_lugares?id=eq.${p.lugar_id}&empresa_id=eq.${e}&select=tipo`, opts)) || [];
+    if (l?.tipo !== "lustrador") return [];
+    const lista = p.ots.map((ot) => `"${String(ot).replace(/"/g, "")}"`).join(",");
+    const abiertas = (await sbGet(`lustrados_ot?empresa_id=eq.${e}&ot=in.(${encodeURIComponent(lista)})&vuelto_at=is.null&anulado_at=is.null&select=id,ot,enviado_at,vuelto_at,anulado_at`, opts)) || [];
+    const cambios = cambiosPorParada(p.accion, abiertas, p.ots, `Viaje N° ${viaje.numero} (Logística)`, ahora);
+    for (const c of cambios) await sbPatch(`lustrados_ot?id=eq.${c.id}&empresa_id=eq.${e}&vuelto_at=is.null`, c.cambio, opts);
+    if (cambios.length) broadcastRefresh(e, "lustrados_ot");
+    return cambios.map((c) => ({ ot: c.ot, ...(c.cambio.vuelto_at ? { volvio: true } : { salio: true }) }));
+  } catch (err) {
+    logger.warn("logistica: no se pudo marcar el lustrado", { error: String(err?.message || err) });
+    return [];
+  }
 }
 
 async function terminarViaje(sesion, { id, lat, lng }) {

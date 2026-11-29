@@ -200,3 +200,21 @@ test("Gantt — renglón y aviso del lustrador", () => {
   const inst = readFileSync(new URL("../app/components/GanttInstalacion.jsx", import.meta.url), "utf8");
   assert.match(inst, /esperarLustrado\(finProduccion, producidas/);
 });
+
+// ─── Parte 3: Logística ───
+import { pendientesLustrador, cambiosPorParada } from "../app/lib/lustradoOt.js";
+
+test("Logística — para llevar y para traer; qué cambia al cumplir la parada", () => {
+  const lista = [
+    { id: 1, ot: "7100", momento: "antes_armado", created_at: "2026-11-20T12:00:00Z" },
+    { id: 2, ot: "7200", momento: "despues_armado", enviado_at: "2026-11-21T12:00:00Z", created_at: "2026-11-20T12:00:00Z" },
+    { id: 3, ot: "7300", momento: "despues_armado", created_at: "2026-11-20T12:00:00Z" },
+  ];
+  assert.deepEqual(pendientesLustrador(lista), { llevar: ["7100", "7300"], traer: ["7200"] });
+  assert.deepEqual(pendientesLustrador(lista, new Set(["7100", "7200"])), { llevar: ["7100"], traer: ["7200"] }, "solo las abiertas");
+  const ahora = "2026-11-29T15:00:00Z";
+  assert.deepEqual(cambiosPorParada("entregar", lista, ["7100", "7200"], "Viaje N° 3", ahora), [{ id: 1, ot: "7100", cambio: { enviado_at: ahora, enviado_nombre: "Viaje N° 3" } }]);
+  assert.deepEqual(cambiosPorParada("retirar", lista, ["7100", "7200"], "Viaje N° 3", ahora), [{ id: 2, ot: "7200", cambio: { vuelto_at: ahora, vuelto_nombre: "Viaje N° 3" } }]);
+  assert.equal(cambiosPorParada("entregar_retirar", lista, ["7100", "7200"], null, ahora).length, 2);
+  assert.deepEqual(cambiosPorParada("entregar", lista, ["9999"], null, ahora), [], "solo las OT de la parada");
+});

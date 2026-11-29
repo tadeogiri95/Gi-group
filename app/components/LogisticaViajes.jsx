@@ -28,8 +28,10 @@ import BotonesRecorrido from "./LogisticaRecorrido";
 import MisViajes from "./MisViajes";
 import FotoViewer from "./FotoViewer";
 import RemitoParada from "./RemitoParada";
+import { pendientesLustrador } from "../lib/lustradoOt";
 
 const horaDe = (ts) => (ts ? new Date(ts).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" }) : "");
+const SIN_PENDIENTES = { llevar: [], traer: [] };
 const cantTexto = (n) => String(Math.round(Number(n || 0) * 100) / 100).replace(".", ",");
 
 /** Cómo terminó una parada (parte 3): lo entregado, el motivo, las fotos y la firma. */
@@ -153,7 +155,7 @@ function ElegirParada({ obras, lugares, yaElegidas, onElegir, onCerrar }) {
   );
 }
 
-function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, proyectos, vehiculos, empleados, viajes, ocs = [], onCancelar, onGuardado }) {
+function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, proyectos, vehiculos, empleados, viajes, ocs = [], pendientes = SIN_PENDIENTES, onCancelar, onGuardado }) {
   const plantas = lugares.filter((l) => l.activo && l.tipo === "planta");
   const [form, setForm] = useState(() => ({
     tipo: viaje?.tipo || "distribucion",
@@ -204,6 +206,7 @@ function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, pro
       : `Listo: ordenadas por cercanía${origen ? ` saliendo de ${origen.nombre}` : ""}. Podés moverlas con ↑ ↓.`);
   };
 
+  const esLustrador = (p) => lugares.find((l) => l.id === p.lugar_id)?.tipo === "lustrador";
   const guardar = async () => {
     if (!form.fecha) { setError("Elegí el día"); return; }
     if (!paradas.length) { setError("Agregá al menos una parada"); return; }
@@ -219,7 +222,7 @@ function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, pro
         origen_id: form.origen_id ? Number(form.origen_id) : null,
         vuelve: !!form.vuelve, notas: form.notas.trim() || null,
         paradas: paradas.map((p) => ({
-          lugar_id: p.lugar_id || null, ot_ids: p.lugar_id ? [] : p.ot_ids, accion: p.accion, notas: String(p.notas || "").trim() || null,
+          lugar_id: p.lugar_id || null, ot_ids: p.lugar_id && !esLustrador(p) ? [] : p.ot_ids, accion: p.accion, notas: String(p.notas || "").trim() || null,
           ...(paradaConOc(p) && p.orden_compra_id ? { orden_compra_id: Number(p.orden_compra_id) } : {}),
         })),
       });
@@ -319,6 +322,8 @@ function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, pro
                 <input aria-label={`Nota de ${p.nombre}`} className="g-input flex-[2] min-w-0" value={p.notas || ""} maxLength={500} placeholder="Nota (qué llevar, a quién…)"
                   onChange={(e) => setParadas((ps) => ps.map((x) => (x.clave === p.clave ? { ...x, notas: e.target.value } : x)))} />
               </div>
+              <OtsLustrador p={p} lugar={lugares.find((l) => l.id === p.lugar_id)} proyectos={proyectos} pendientes={pendientes}
+                onCambio={(ids, ots) => setParadas((ps) => ps.map((x) => (x.clave === p.clave ? { ...x, ot_ids: ids, ots } : x)))} />
               <ElegirOc p={p} ocs={ocs} lugar={lugares.find((l) => l.id === p.lugar_id)}
                 onCambio={(id) => setParadas((ps) => ps.map((x) => (x.clave === p.clave ? { ...x, orden_compra_id: id } : x)))} />
             </li>
@@ -337,6 +342,42 @@ function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, pro
         <button type="button" className="g-btn g-btn-secondary flex-1" onClick={onCancelar} disabled={enviando}>Cancelar</button>
         <button type="button" className="g-btn g-btn-primary flex-1" onClick={guardar} disabled={enviando}>{enviando ? "Guardando…" : "Guardar viaje"}</button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 🎨 Parada en el lustrador (222): qué OT se llevan y cuáles se traen. Al
+ * cumplirla el chofer, la OT queda "Salió al lustrador" o "Volvió" sola.
+ */
+function OtsLustrador({ p, lugar, proyectos, pendientes, onCambio }) {
+  if (lugar?.tipo !== "lustrador") return null;
+  const idDe = (ot) => proyectos.find((x) => String(x.ot) === String(ot))?.id;
+  const elegidas = new Set(p.ot_ids || []);
+  const alternar = (ot) => {
+    const id = idDe(ot);
+    if (!id) return;
+    const ids = elegidas.has(id) ? [...elegidas].filter((x) => x !== id) : [...elegidas, id];
+    onCambio(ids, ids.map((x) => String(proyectos.find((y) => y.id === x)?.ot)).filter(Boolean));
+  };
+  const grupo = (titulo, ots) => (ots.length ? (
+    <div className="mt-1.5">
+      <div className="text-[12px] font-bold text-gypi-dim mb-1">{titulo}</div>
+      <div className="flex flex-wrap gap-1.5">
+        {ots.map((ot) => <Chip key={ot} active={elegidas.has(idDe(ot))} aria-pressed={elegidas.has(idDe(ot))} onClick={() => alternar(ot)}>OT {ot}</Chip>)}
+      </div>
+    </div>
+  ) : null);
+  // Las que ya estaban en la parada aunque ya no figuren pendientes
+  const otras = (p.ots || []).filter((ot) => !pendientes.llevar.includes(String(ot)) && !pendientes.traer.includes(String(ot)));
+  return (
+    <div className="mt-1.5" role="group" aria-label={`OT para el lustrador en ${p.nombre}`}>
+      {grupo("🎨 Para llevar al lustrador", pendientes.llevar)}
+      {grupo("🎨 Para traer del lustrador", pendientes.traer)}
+      {grupo("Otras OT de esta parada", otras.map(String))}
+      {!pendientes.llevar.length && !pendientes.traer.length && !otras.length && (
+        <div className="text-[12px] text-gypi-dim">No hay OT para llevar ni traer. Se marcan en el detalle de cada OT (🎨 Lustrado tercerizado).</div>
+      )}
     </div>
   );
 }
@@ -454,6 +495,7 @@ export default function LogisticaViajes({ empresaId, usuario = null }) {
   const [vehiculos, setVehiculos] = useState([]);
   const [empleados, setEmpleados] = useState([]);
   const [ocs, setOcs] = useState([]);
+  const [lustrados, setLustrados] = useState([]);
   const [error, setError] = useState(null);
   const [abierto, setAbierto] = useState(null); // id del viaje
   const [editando, setEditando] = useState(null); // "nuevo" o el id
@@ -475,19 +517,22 @@ export default function LogisticaViajes({ empresaId, usuario = null }) {
       setViajes([]);
       setError(["logistica_viajes", "logistica_paradas"].some((x) => faltaTabla(err, x)) ? AVISO_MIGRACION_VIAJES : "No se pudieron leer los viajes");
     }
-    const [l, pr, ve, em, oc] = await Promise.all([
+    const [l, pr, ve, em, oc, lu] = await Promise.all([
       sbGetAll("logistica_lugares?order=nombre.asc,id.asc", { maxFilas: 5000 }).catch(() => ({ data: [] })),
       sbGetAll("proyectos?select=id,ot,cliente,obra,estado,direccion,lat,lng&order=id.desc", { maxFilas: 20000 }).catch(() => ({ data: [] })),
       sbGetAll("vehiculos?activo=eq.true&select=id,patente,marca,modelo,tipo,responsable_id&order=patente.asc,id.asc", { maxFilas: 2000 }).catch(() => ({ data: [] })),
       sbGetAll("empleados?activo=eq.true&select=id,nombre&order=nombre.asc,id.asc", { maxFilas: 5000 }).catch(() => ({ data: [] })),
       // Las OC para elegir qué se retira en un proveedor (parte 5); sin Compras, ninguna
       sbGetAll("ordenes_compra?estado=neq.anulada&select=id,numero,proveedor_id,proveedor_nombre,estado&order=numero.desc,id.desc", { maxFilas: 5000 }).catch(() => ({ data: [] })),
+      // 🎨 Lustrado (221): las OT para llevar o traer del lustrador; sin la migración, ninguna
+      sbGetAll("lustrados_ot?vuelto_at=is.null&anulado_at=is.null&select=id,ot,momento,enviado_at,vuelto_at,anulado_at,created_at", { maxFilas: 5000 }).catch(() => ({ data: [] })),
     ]);
     setLugares(l.data || []);
     setProyectos(pr.data || []);
     setVehiculos(ve.data || []);
     setEmpleados(em.data || []);
     setOcs(oc.data || []);
+    setLustrados(lu.data || []);
   }, [empresaId]);
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -496,13 +541,21 @@ export default function LogisticaViajes({ empresaId, usuario = null }) {
   const paradasDe = (id) => paradas.filter((p) => p.viaje_id === id).sort((a, b) => a.orden - b.orden);
   const vehiculo = (id) => vehiculos.find((v) => v.id === id);
   const chofer = (id) => empleados.find((e) => e.id === id);
+  const pendientes = useMemo(() => pendientesLustrador(lustrados, new Set(proyectos.filter((p) => p.estado !== "cerrado").map((p) => String(p.ot)))), [lustrados, proyectos]);
+  const lustrador = lugares.find((l) => l.activo && l.tipo === "lustrador") || null;
+  // Viaje nuevo al lustrador con las OT para llevar y traer ya elegidas
+  const paradaLustrador = () => lustrador ? [{
+    lugar_id: lustrador.id, nombre: lustrador.nombre, cliente: null, direccion: lustrador.direccion, lat: lustrador.lat, lng: lustrador.lng,
+    ots: [...pendientes.llevar, ...pendientes.traer],
+    accion: pendientes.llevar.length && pendientes.traer.length ? "entregar_retirar" : pendientes.traer.length ? "retirar" : "entregar", notas: "",
+  }] : [];
 
   if (editando) {
-    const viaje = editando === "nuevo" ? null : (viajes || []).find((v) => v.id === editando);
+    const viaje = editando === "nuevo" || editando === "lustrador" ? null : (viajes || []).find((v) => v.id === editando);
     return (
       <div className="flex-1 overflow-y-auto px-[18px] pb-6">
-        <FormViaje viaje={viaje} paradasViaje={viaje ? paradasDe(viaje.id) : []} fechaInicial={fecha} lugares={lugares} proyectos={proyectos}
-          vehiculos={vehiculos} empleados={empleados} viajes={viajes || []} ocs={ocs} onCancelar={() => setEditando(null)}
+        <FormViaje viaje={viaje} paradasViaje={viaje ? paradasDe(viaje.id) : editando === "lustrador" ? paradaLustrador() : []} fechaInicial={fecha} lugares={lugares} proyectos={proyectos}
+          vehiculos={vehiculos} empleados={empleados} viajes={viajes || []} ocs={ocs} pendientes={pendientes} onCancelar={() => setEditando(null)}
           onGuardado={async (v) => { setEditando(null); if (v?.fecha) setFecha(v.fecha); await cargar(); if (v?.id) setAbierto(v.id); }} />
       </div>
     );
@@ -522,6 +575,19 @@ export default function LogisticaViajes({ empresaId, usuario = null }) {
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
       {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
       {editable && <button type="button" onClick={() => setEditando("nuevo")} className="g-btn g-btn-primary w-full mb-3">＋ Armar viaje</button>}
+      {/* 🎨 Lustrado tercerizado (221/222): lo que hay que llevar o traer del lustrador */}
+      {editable && (pendientes.llevar.length > 0 || pendientes.traer.length > 0) && (
+        <section aria-label="Lustrador" className="p-3 mb-3 rounded-[10px] border border-gypi-border bg-gypi-surface">
+          <div className="text-[14px] font-bold mb-0.5">🎨 Lustrador</div>
+          <div className="text-[13px] mb-2">
+            {pendientes.llevar.length > 0 && <div>Para llevar: OT {pendientes.llevar.join(", ")}</div>}
+            {pendientes.traer.length > 0 && <div>Para traer: OT {pendientes.traer.join(", ")}</div>}
+          </div>
+          {lustrador
+            ? <button type="button" className="g-btn g-btn-secondary w-full" onClick={() => setEditando("lustrador")}>🚚 Armar viaje al lustrador</button>
+            : <div className="text-[12px] text-gypi-dim">Cargá el lustrador en Lugares y obras (tipo 🎨 Lustrador) para armar el viaje.</div>}
+        </section>
+      )}
       <div className="flex gap-2 items-center mb-1">
         <button type="button" aria-label="Día anterior" className="g-btn g-btn-secondary !px-3" onClick={() => setFecha((f) => sumarDias(f, -1))}>◀</button>
         <input type="date" aria-label="Día" className="g-input flex-1 min-w-0" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} />

@@ -189,3 +189,39 @@ export function esperarLustrado(finProduccion, producidas, porOt, filas, hoy, ah
   }
   return esperan;
 }
+
+// ─── Logística (parte 3) ────────────────────────────────────────────────────
+
+/** Para armar viajes: las OT abiertas que tienen que ir al lustrador y las que hay que traer. */
+export function pendientesLustrador(lustrados = [], abiertas = null) {
+  const llevar = [], traer = [];
+  for (const [ot, l] of lustradoPorOt(lustrados)) {
+    if (abiertas && !abiertas.has(ot)) continue;
+    const e = estadoLustrado(l);
+    if (e === "por_enviar") llevar.push(ot);
+    else if (e === "en_lustrador") traer.push(ot);
+  }
+  return { llevar, traer };
+}
+
+/**
+ * Al cumplir el chofer una parada en el lustrador (entregado o parcial): las
+ * OT que se llevaron quedan "Salió al lustrador" y las que se trajeron,
+ * "Volvió". Solo cambia la tanda abierta de cada OT de la parada.
+ * @param {"entregar"|"retirar"|"entregar_retirar"} accion
+ * @param {object[]} abiertas  tandas sin volver ni anular de esas OT
+ * @returns {{ id: number, ot: string, cambio: object }[]}
+ */
+export function cambiosPorParada(accion, abiertas = [], ots = [], quien = null, ahora = new Date().toISOString()) {
+  const lleva = accion === "entregar" || accion === "entregar_retirar";
+  const trae = accion === "retirar" || accion === "entregar_retirar";
+  const deLaParada = new Set((ots || []).map(String));
+  const out = [];
+  for (const l of abiertas || []) {
+    if (!deLaParada.has(String(l.ot)) || l.vuelto_at || l.anulado_at) continue;
+    const e = estadoLustrado(l);
+    if (e === "por_enviar" && lleva) out.push({ id: l.id, ot: String(l.ot), cambio: { enviado_at: ahora, enviado_nombre: quien } });
+    else if (e === "en_lustrador" && trae) out.push({ id: l.id, ot: String(l.ot), cambio: { vuelto_at: ahora, vuelto_nombre: quien } });
+  }
+  return out;
+}

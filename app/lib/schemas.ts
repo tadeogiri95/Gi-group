@@ -1329,7 +1329,7 @@ export const logisticaBody = z.discriminatedUnion("accion", [
     accion: z.literal("lugar_guardar"),
     id: idFlota.optional(),
     nombre: z.string().trim().min(1, "Poné el nombre").max(120),
-    tipo: z.enum(["planta", "deposito", "proveedor", "cliente", "otro"]),
+    tipo: z.enum(["planta", "deposito", "proveedor", "cliente", "lustrador", "otro"]),
     direccion: textoSuelto(300),
     lat: latitud,
     lng: longitud,
@@ -1368,7 +1368,8 @@ export const logisticaBody = z.discriminatedUnion("accion", [
       notas: textoSuelto(500),
       // Parte 5 (207): la orden de compra que se retira (solo en un lugar, retirando)
       orden_compra_id: idFlota.nullable().optional().transform((v) => v ?? null),
-    }).strict().refine((p) => (p.lugar_id === null) !== (p.ot_ids.length === 0), { message: "Cada parada es un lugar o las OT de una obra" })
+    // Un lugar lleva OT solo si es el lustrador (lo revisa el servidor, 222)
+    }).strict().refine((p) => p.lugar_id !== null || p.ot_ids.length > 0, { message: "Cada parada es un lugar o las OT de una obra" })
       .refine((p) => p.orden_compra_id === null || (p.lugar_id !== null && p.accion !== "entregar"), { message: "La orden de compra va en una parada donde se retira, en un lugar" }))
       .min(1, "Agregá al menos una parada").max(15, "Hasta 15 paradas por viaje"),
   }).strict(),
