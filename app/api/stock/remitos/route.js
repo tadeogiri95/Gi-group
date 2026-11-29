@@ -22,7 +22,8 @@
 // por la empresa.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
-import { safeErrorMessage } from "../../../lib/validate";
+import { validateBody, safeErrorMessage } from "../../../lib/validate";
+import { remitosStockBody } from "../../../lib/schemas";
 import { sbGet, sbGetAll, sbHeaders, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
@@ -310,8 +311,12 @@ export async function POST(request) {
     if (response) return response;
     const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
     if (sinPlan) return sinPlan;
-    const d = await request.json().catch(() => null);
-    if (!d || typeof d !== "object") return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
+    const raw = await request.json().catch(() => null);
+    if (!raw || typeof raw !== "object") return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
+    // C4: la forma del pedido; lo que falta o está mal lo avisa validarRemito
+    const parsed = validateBody(remitosStockBody, raw);
+    if (parsed.error) return parsed.response;
+    const d = parsed.data;
     try {
       switch (d.accion) {
         case "leer": return await leer(request, sesion, d);

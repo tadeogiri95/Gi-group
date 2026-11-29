@@ -1403,3 +1403,82 @@ export const logisticaBody = z.discriminatedUnion("accion", [
   // Parte 5 (207): lo que falta llegar de la OC de una parada (para el chofer)
   z.object({ accion: z.literal("parada_oc"), id: idFlota }).strict(),
 ]);
+
+// ── C4 (auditoría 28/11): la forma de lo que llega a /api/stock/remitos,
+// /api/facturas-sueltas y PATCH /api/stock/planilla. Solo frena lo mal armado
+// (una acción que no existe, un objeto donde va un texto, listas o textos
+// enormes, ids que no son números); los avisos de siempre ("Falta el
+// proveedor", "poné la cantidad"…) los siguen dando validarRemito y
+// validarFactura, que recortan y normalizan cada dato. Los topes de acá son
+// holgados a propósito: nada que hoy mande la app queda afuera.
+const idEntrada = z.union([z.number().int().positive(), z.string().regex(/^\d{1,15}$/, "Id inválido")]);
+// Un dato suelto de un formulario, de la IA o de una celda de Excel: texto,
+// número, sí/no o vacío; nunca un objeto ni una lista
+const valorEntrada = (max: number) => z.union([z.string().max(max), z.number(), z.boolean(), z.null()]).optional();
+const siNo = z.boolean().optional();
+const urlEntrada = z.string().max(2048).nullable().optional();
+
+const renglonRemitoEntrada = z.object({
+  descripcion: valorEntrada(1000),
+  codigo: valorEntrada(200),
+  cantidad: valorEntrada(40),
+  sku: valorEntrada(200),
+  como: valorEntrada(40),
+});
+const datosRemitoEntrada = {
+  proveedor: valorEntrada(500),
+  proveedor_id: idEntrada.nullable().optional(),
+  numero: valorEntrada(200),
+  fecha: valorEntrada(40),
+  notas: valorEntrada(2000),
+  renglones: z.array(renglonRemitoEntrada).max(1000).nullable().optional(),
+  forzar: siNo,
+};
+export const remitosStockBody = z.discriminatedUnion("accion", [
+  z.object({ accion: z.literal("leer"), foto_url: urlEntrada }),
+  z.object({ accion: z.literal("ticket"), foto_url: urlEntrada, proveedor: valorEntrada(500), numero: valorEntrada(200), fecha: valorEntrada(40) }),
+  z.object({ accion: z.literal("guardar"), ...datosRemitoEntrada, foto_url: urlEntrada, origen: valorEntrada(20), confirmar: siNo }),
+  z.object({ accion: z.literal("confirmar"), id: idEntrada, ...datosRemitoEntrada }),
+  z.object({ accion: z.literal("descartar"), id: idEntrada }),
+]);
+
+const renglonFacturaEntrada = z.object({
+  descripcion: valorEntrada(1000),
+  codigo: valorEntrada(200),
+  detalle: valorEntrada(3000),
+  cantidad: valorEntrada(40),
+  precio: valorEntrada(40),
+  sku: valorEntrada(200),
+  manual: valorEntrada(10),
+});
+export const facturasSueltasBody = z.discriminatedUnion("accion", [
+  // El archivo en base64: el tope de 3 MB con su aviso lo pone la ruta
+  z.object({ accion: z.literal("leer"), archivo: z.string().max(10_000_000).optional(), tipo: valorEntrada(20) }),
+  z.object({
+    accion: z.literal("guardar"),
+    tipo: valorEntrada(20),
+    proveedor: valorEntrada(500),
+    numero: valorEntrada(200),
+    fecha: valorEntrada(40),
+    moneda: valorEntrada(10),
+    tipo_cambio: valorEntrada(40),
+    iva: valorEntrada(40),
+    otros_impuestos: valorEntrada(40),
+    observacion: valorEntrada(2000),
+    carga: valorEntrada(20),
+    // Una lista de precios trae hasta 5000 renglones (169)
+    renglones: z.array(renglonFacturaEntrada).max(10000).nullable().optional(),
+    forzar: siNo,
+  }),
+  z.object({ accion: z.literal("asociar"), renglon_id: idEntrada, sku: z.string().max(200) }),
+  z.object({ accion: z.literal("descartar"), renglon_ids: z.array(idEntrada).max(500).optional(), factura_id: idEntrada.nullable().optional() }),
+  z.object({ accion: z.literal("restaurar"), renglon_id: idEntrada }),
+  z.object({ accion: z.literal("anular"), id: idEntrada }),
+  z.object({ accion: z.literal("stock"), id: idEntrada, forzar: siNo }),
+]);
+
+// El script de la planilla MRP confirma los artículos nuevos que dio de alta
+// (la ruta procesa hasta 200 por vez y saltea los que no traen un alta válida)
+export const planillaConfirmarBody = z.object({
+  articulos: z.array(z.object({ alta: valorEntrada(20), sku: valorEntrada(200) })).max(5000).optional(),
+});

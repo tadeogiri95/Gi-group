@@ -20,7 +20,8 @@
 //        el código para pegar en Apps Script. La clave se muestra una sola vez.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
-import { safeErrorMessage } from "../../../lib/validate";
+import { validateBody, safeErrorMessage } from "../../../lib/validate";
+import { planillaConfirmarBody } from "../../../lib/schemas";
 import { ROLES_GESTION } from "../../../lib/dataPolicy";
 import { sbGet, sbPost, sbPatch } from "../../../lib/sbHelpers";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
@@ -155,7 +156,11 @@ export async function PATCH(request) {
   try {
     const { e, respuesta } = await autenticar(request);
     if (respuesta) return respuesta;
-    const body = await request.json().catch(() => null);
+    const raw = await request.json().catch(() => null);
+    // C4: la forma de lo que manda el script (sin artículos, el aviso de siempre)
+    const parsed = raw && typeof raw === "object" ? validateBody(planillaConfirmarBody, raw) : { data: null };
+    if (parsed.error) return parsed.response;
+    const body = parsed.data;
     const lista = Array.isArray(body?.articulos) ? body.articulos.slice(0, 200) : null;
     if (!lista) return NextResponse.json({ error: "Faltan los artículos" }, { status: 400 });
     const confirmados = [];
