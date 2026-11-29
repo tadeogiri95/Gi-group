@@ -32,6 +32,8 @@ import { faltanManual, textoValor } from "../lib/ajustesTiempo";
 import { Chip } from "./ui";
 import { HORIZONTES_GANTT, ventanaGantt } from "../lib/gantt";
 import { partesOt, textoOt } from "../lib/nombreOt";
+import { esperarLustrado, lustradoPorOt } from "../lib/lustradoOt";
+const SIN_LUSTRADOS = [];
 
 const DIA_MS = 86400000;
 const sumarDias = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
@@ -70,7 +72,7 @@ function avanceDeReportes(reportes = []) {
   return m;
 }
 
-export default function GanttInstalacion({ vivo, proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones = SIN_LISTA, avanceHoras = null, pausas = SIN_PAUSAS, empresaId = null, onVerDetalle, puedeConfirmar = false, usuarioNombre = null }) {
+export default function GanttInstalacion({ vivo, proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones = SIN_LISTA, avanceHoras = null, pausas = SIN_PAUSAS, lustrados = SIN_LUSTRADOS, empresaId = null, onVerDetalle, puedeConfirmar = false, usuarioNombre = null }) {
   const hoy = hoyArg();
   const [datos, setDatos] = useState(null);
   // Plan confirmado (154): cuánto se corrió cada obra; se vuelve a leer al confirmar
@@ -147,6 +149,8 @@ export default function GanttInstalacion({ vivo, proyectos = SIN_LISTA, etapas =
       if (finProduccion.has(ot) || producidas.has(ot)) continue;
       if (armado != null && pendienteEtapa({ ot, codigo: armado, avance: avanceHoras?.avance || [], piezas: avanceHoras?.piezas || [] }) <= 0) producidas.add(ot);
     }
+    // Lustrado tercerizado (221): no se instala hasta que vuelve
+    esperarLustrado(finProduccion, producidas, lustradoPorOt(lustrados), new Map((vivo.renglones || []).map((r) => [String(r.ot), r])), hoy);
     const feriados = feriadosDe(params);
     const instaladores = instaladoresDeLaDivision(datos.instaladores, divisiones, division);
     const { trabajos, sinProduccion, sinDato } = trabajosInstalacion({
@@ -156,7 +160,7 @@ export default function GanttInstalacion({ vivo, proyectos = SIN_LISTA, etapas =
     });
     const obras = conCorrimiento(planInstalacion(trabajos, instaladores, { hoy, feriados }), finConfirmadoPorOt(confirmados.planes));
     return { obras, sinProduccion, sinDato, feriados, divisionId: division?.id || null, instaladores, divisionNombre: division?.label || null };
-  }, [vivo, datos, proyectos, divisiones, etapas, avanceHoras, pausas, hoy, confirmados, prioLocal, fijaLocal]);
+  }, [vivo, datos, proyectos, divisiones, etapas, avanceHoras, pausas, lustrados, hoy, confirmados, prioLocal, fijaLocal]);
 
   if (!calculo) return <div className="gypi-dots py-6" role="status" aria-label="Cargando"><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /></div>;
   const { obras, sinProduccion, sinDato, feriados, divisionId, instaladores, divisionNombre } = calculo;

@@ -619,7 +619,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
       ) : vista === "etapas" && !loading ? (
         // Tablero tipo Trello por etapa (Tadeo, 22/11): con las cerradas, para Terminadas
         <TableroEtapas proyectos={proyectos} empresaId={empresaId} etapas={etapasCtx || []} divisiones={divisionesCtx || []}
-          pausas={pausas} onVerDetalle={setDetalle} />
+          pausas={pausas} lustrados={lustrados} onVerDetalle={setDetalle} />
       ) : vista === "calidad" && !loading ? (
         <NoConformidades empresaId={empresaId} proyectos={proyectos} etapas={etapasCtx || []} defectos={defectos || []} />
       ) : vista === "gantt" && !loading ? (
@@ -637,6 +637,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           puedeAjustar={usuario?.rol === "gerencial" || usuario?.rol === "administrativo"}
           usuarioNombre={usuario?.nombre || null}
           pausas={pausas}
+          lustrados={lustrados}
           onVerDetalle={setDetalle}
           onRefrescar={refrescarOts}
         />

@@ -63,13 +63,13 @@ test("horasTrabajo — los feriados no cuentan", () => {
 });
 
 test("columnas — los 4 procesos, Instalación y Terminadas", () => {
-  assert.deepEqual(COLUMNAS_TABLERO.map((c) => c.nombre), ["Corte", "Canteado", "Mecanizado", "Armado", "Instalación", "Terminadas"]);
+  assert.deepEqual(COLUMNAS_TABLERO.map((c) => c.nombre), ["Corte", "Canteado", "Mecanizado", "Armado", "🎨 Lustrador", "Instalación", "Terminadas"]);
 });
 
 test("tableroEtapas — cada OT en su etapa con las horas de jornada que lleva", () => {
   const t = armar();
   const ots = Object.fromEntries(t.columnas.map((c) => [c.id, c.tarjetas.map((x) => x.ot)]));
-  assert.deepEqual(ots, { corte: ["7200"], canteado: ["7400"], mecanizado: ["7100"], armado: [], instalacion: ["7600", "7300"], terminadas: ["7500"] });
+  assert.deepEqual(ots, { corte: ["7200"], canteado: ["7400"], mecanizado: ["7100"], armado: [], lustrador: [], instalacion: ["7600", "7300"], terminadas: ["7500"] });
   assert.ok(!t.porOt.has("7700"), "sin ningún avance no entra al tablero");
 
   const [c7200] = columna(t, "corte");
@@ -181,4 +181,38 @@ test("pantalla — el texto no sobresale de la tarjeta y la fila de columnas mue
   assert.doesNotMatch(src, /className="fila-desliza/, "fila-desliza esconde la barra y pone white-space: nowrap a las columnas");
   assert.match(src, /w-full min-w-0 overflow-hidden whitespace-normal break-words text-left/);
   assert.match(src, /md:flex-1 md:w-auto md:min-w-\[170px\]/);
+});
+
+// 🎨 Lustrado tercerizado (29/11, migración 221)
+test("Trello — columna 🎨 Lustrador: afuera con los días y falta mandar", () => {
+  const lustrados = [
+    // 7100 mandó los frentes antes del armado; sigue con lo demás en la planta
+    { id: 1, ot: "7100", momento: "antes_armado", que: "Frentes", dias_previstos: 2, enviado_at: arg("10-26", "08:00"), created_at: arg("10-26", "08:00") },
+    // 7300 terminó la producción y el lustrado (después del armado) no salió
+    { id: 2, ot: "7300", momento: "despues_armado", dias_previstos: 5, created_at: arg("10-26", "08:00") },
+    // 7700 sin avance en la planta pero con algo en el lustrador
+    { id: 3, ot: "7700", momento: "antes_armado", dias_previstos: 7, enviado_at: arg("10-28", "09:00"), created_at: arg("10-28", "09:00") },
+  ];
+  const t = armar({ lustrados });
+  const col = columna(t, "lustrador");
+  assert.deepEqual(col.map((x) => [x.ot, x.estado]), [["7100", "en_lustrador"], ["7700", "en_lustrador"], ["7300", "esperando"]]);
+  const a = col[0];
+  assert.equal(a.lustrado.atrasado, true, "2 días previstos y lleva más");
+  assert.ok(a.atrasados.some((q) => q.etapa === "canteado"), "lo que falta en la planta");
+  assert.equal(columna(t, "canteado").some((x) => x.ot === "7100") || columna(t, "mecanizado").some((x) => x.ot === "7100"), false);
+  assert.equal(columna(t, "instalacion").some((x) => x.ot === "7300"), false);
+  // Ya volvió: sigue su camino de siempre
+  const vuelta = armar({ lustrados: [{ ...lustrados[1], enviado_at: arg("10-27", "08:00"), vuelto_at: arg("10-28", "08:00") }] });
+  assert.equal(columna(vuelta, "instalacion").find((x) => x.ot === "7300")?.estado, "esperando");
+  assert.equal(columna(vuelta, "lustrador").length, 0);
+});
+
+test("Trello — la tarjeta del lustrador y su registro", () => {
+  const lustrados = [{ id: 1, ot: "7100", momento: "antes_armado", que: "Frentes", dias_previstos: 2, enviado_at: arg("10-26", "08:00"), created_at: arg("10-26", "08:00") }];
+  const t = armar({ lustrados });
+  const tarjeta = columna(t, "lustrador")[0];
+  assert.match(tarjeta.lustrado.momento, /antes_armado/);
+  const src = readFileSync(new URL("../app/components/TableroEtapas.jsx", import.meta.url), "utf8");
+  assert.match(src, /lustrados,\n/, "le pasa los lustrados a la cuenta");
+  assert.match(src, /🎨 Falta mandar al lustrador/);
 });

@@ -127,3 +127,65 @@ export function textoLustrado(l, ahora = new Date()) {
     ? `🎨 En el lustrador · atrasado (día ${dia}, eran ${previstos})`
     : `🎨 En el lustrador · día ${dia} de ${previstos}`;
 }
+
+// ─── Gantt (parte 2) ────────────────────────────────────────────────────────
+
+const sumarDias = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DIA).toISOString().slice(0, 10);
+
+/**
+ * El tramo del lustrado en el Gantt, en días (AAAA-MM-DD, Argentina). No usa
+ * horas de la planta: es el tiempo afuera.
+ *   - volvió: de cuándo salió a cuándo volvió;
+ *   - en el lustrador: de cuándo salió a cuándo debería volver (si ya se
+ *     pasó, hasta hoy y atrasado);
+ *   - por mandar: estimado. Antes del armado sale cuando termina Mecanizado;
+ *     después del armado, cuando termina Armado (del plan vivo).
+ * @param {object} l  la tanda (lustradoPorOt)
+ * @param {{ procesos?: { etapa: string, hasta: string }[] }|null} fila  la OT en el plan vivo
+ * @returns {{ desde: string, hasta: string, estado: string, estimado: boolean, atrasado: boolean }|null}
+ */
+export function tramoLustrado(l, fila, hoy, ahora = new Date()) {
+  const estado = estadoLustrado(l);
+  if (!estado || estado === "anulado") return null;
+  const previstos = Number(l.dias_previstos) || DIAS_PREVISTOS_LUSTRADO;
+  if (estado === "volvio") return { desde: diaArg(l.enviado_at), hasta: diaArg(l.vuelto_at), estado, estimado: false, atrasado: false };
+  if (estado === "en_lustrador") {
+    const atrasado = lustradoAtrasado(l, ahora);
+    const vuelve = vuelveElDia(l);
+    return { desde: diaArg(l.enviado_at), hasta: atrasado && hoy > vuelve ? hoy : vuelve, estado, estimado: false, atrasado };
+  }
+  const procesos = fila?.procesos || [];
+  const de = (id) => procesos.find((q) => q.etapa === id)?.hasta || null;
+  const ultimo = procesos.reduce((m, q) => (q.hasta && (!m || q.hasta > m) ? q.hasta : m), null);
+  let desde = (l.momento === "antes_armado" ? de("mecanizado") : de("armado")) || ultimo || hoy;
+  if (desde < hoy) desde = hoy;
+  return { desde, hasta: sumarDias(desde, previstos), estado, estimado: true, atrasado: false };
+}
+
+/**
+ * La OT no se entrega ni se instala hasta que vuelve el lustrado (antes del
+ * armado, el armado de lo lustrado termina cuando vuelve). Corre el fin de
+ * producción que usa el Gantt de instalación.
+ * @param {Map<string, {fin: string}>} finProduccion  OT → fin de producción (se cambia acá)
+ * @param {Set<string>} producidas  OT ya producidas (se cambia acá)
+ * @param {Map<string, object>} porOt  lustradoPorOt
+ * @param {Map<string, object>} filas  OT → fila del plan vivo
+ * @returns {Set<string>} las OT que esperan el lustrado
+ */
+export function esperarLustrado(finProduccion, producidas, porOt, filas, hoy, ahora = new Date()) {
+  const esperan = new Set();
+  for (const [ot, l] of porOt || new Map()) {
+    const e = estadoLustrado(l);
+    if (e !== "por_enviar" && e !== "en_lustrador") continue;
+    const tramo = tramoLustrado(l, filas?.get(ot) || null, hoy, ahora);
+    if (!tramo) continue;
+    const fin = finProduccion.get(ot)?.fin || null;
+    if (!fin && !producidas.has(ot)) continue; // sin producción en el plan: no se toca
+    if (!fin || tramo.hasta > fin) {
+      finProduccion.set(ot, { ...(finProduccion.get(ot) || {}), fin: tramo.hasta });
+      producidas.delete(ot);
+      esperan.add(ot);
+    }
+  }
+  return esperan;
+}

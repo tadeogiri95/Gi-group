@@ -17,13 +17,16 @@ import { piezasConManual } from "../lib/avanceManual";
 import { tableroEtapas, instalacionPorOt, pctPorProceso, otsDelPlan, DIAS_TERMINADAS } from "../lib/tableroEtapas";
 import { Modal } from "./ui";
 import NombreOt from "./NombreOt";
+import { textoMomento } from "../lib/lustradoOt";
+import { textoDias } from "../lib/pausaOt";
 
 const vacio = () => ({ data: [] });
+const SIN_LUSTRADOS = [];
 
 // Colores fijos de cada columna (los mismos de cada proceso en el Gantt)
 const COLOR_COLUMNA = {
   corte: "bg-proc-corte", canteado: "bg-proc-canteado", mecanizado: "bg-proc-mecanizado", armado: "bg-proc-armado",
-  instalacion: "bg-gypi-cyan", terminadas: "bg-gypi-green",
+  lustrador: "bg-pink-500", instalacion: "bg-gypi-cyan", terminadas: "bg-gypi-green",
 };
 
 /** "18/11 10:30", en hora de Argentina. */
@@ -60,7 +63,9 @@ async function leerDatos(empresaId) {
 
 function Tarjeta({ t, onAbrir }) {
   const paralelo = t.atrasados.length > 0 && t.estado === "en_curso";
-  const borde = paralelo ? "border-2 border-orange-500" : t.fueraDelGantt ? "border-2 border-purple-600" : "border border-gypi-border";
+  const lus = t.lustrado;
+  const afuera = t.estado === "en_lustrador";
+  const borde = afuera && lus?.atrasado ? "border-2 border-gypi-red" : paralelo ? "border-2 border-orange-500" : t.fueraDelGantt ? "border-2 border-purple-600" : "border border-gypi-border";
   return (
     <button type="button" onClick={() => onAbrir(t)} data-tarjeta-ot={t.ot} data-estado={t.estado}
       data-paralelo={paralelo ? "si" : undefined} data-fuera-gantt={t.fueraDelGantt ? "si" : undefined}
@@ -69,7 +74,7 @@ function Tarjeta({ t, onAbrir }) {
       <div className="flex items-start justify-between gap-2">
         <span className="font-mono text-[13px] font-bold text-gypi-amber-ink">OT {t.ot}</span>
         <span className="text-[13px] font-bold text-gypi-text shrink-0" data-lleva>
-          {t.estado === "terminada" ? fmtHoras(t.horas ?? t.produccion) : fmtHoras(t.lleva)}
+          {t.estado === "terminada" ? fmtHoras(t.horas ?? t.produccion) : afuera ? `día ${Math.floor(lus.dias) + 1} de ${lus.previstos}` : fmtHoras(t.lleva)}
         </span>
       </div>
       <NombreOt proyecto={t.proyecto} forma="bloque" sinCodigo truncar className="text-[12px] mt-0.5" />
@@ -80,7 +85,14 @@ function Tarjeta({ t, onAbrir }) {
           <div className="text-xs text-gypi-dim mt-0.5">{t.pct} % · desde {fechaHora(t.desde)}</div>
         </div>
       )}
-      {t.estado === "esperando" && <div className="text-xs text-gypi-dim mt-1">⏳ Esperando desde {fechaHora(t.desde)}</div>}
+      {afuera && (
+        <div className={`text-xs mt-1 ${lus.atrasado ? "text-gypi-red font-bold" : "text-gypi-dim"}`}>
+          🎨 Salió {fechaHora(t.desde)}{lus.atrasado ? " · atrasado" : ""} · {textoMomento(lus.momento).toLowerCase()}{lus.que ? ` · ${lus.que}` : ""}
+          {t.atrasados.length > 0 && <div className="text-gypi-dim font-normal">Falta en la planta: {t.atrasados.map((a) => `${a.nombre}${a.pct != null ? ` ${a.pct} %` : ""}`).join(" · ")}</div>}
+        </div>
+      )}
+      {t.estado === "esperando" && t.columna === "lustrador" && <div className="text-xs text-gypi-amber-ink font-bold mt-1">🎨 Falta mandar al lustrador · terminó {fechaHora(t.desde)}</div>}
+      {t.estado === "esperando" && t.columna !== "lustrador" && <div className="text-xs text-gypi-dim mt-1">⏳ Esperando desde {fechaHora(t.desde)}</div>}
       {t.estado === "terminada" && <div className="text-xs text-gypi-dim mt-1">✅ {fechaHora(t.fin)}</div>}
       <div className="flex flex-wrap gap-1 mt-1.5">
         {paralelo && (
@@ -89,6 +101,7 @@ function Tarjeta({ t, onAbrir }) {
           </span>
         )}
         {t.fueraDelGantt && <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-purple-600 text-white">🟣 Fuera del Gantt</span>}
+        {lus && !afuera && t.columna !== "lustrador" && lus.estado === "por_enviar" && <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-pink-500 text-white">🎨 Lleva lustrado ({textoMomento(lus.momento).toLowerCase()})</span>}
         {t.enPausa && <span className="text-xs font-bold px-1.5 py-0.5 rounded-md bg-gypi-surf-hi text-gypi-text">⏸ En pausa</span>}
       </div>
     </button>
@@ -98,6 +111,7 @@ function Tarjeta({ t, onAbrir }) {
 function Registro({ t, onVerDetalle }) {
   const filas = [
     ...t.procesos.map((q) => ({ id: q.etapa, nombre: q.nombre, inicio: q.inicio, fin: q.fin, horas: q.horas, lleva: q.lleva, pct: q.pct })),
+    ...(t.lustrado?.desde ? [{ id: "lustrado", nombre: "🎨 Lustrador (afuera)", inicio: t.lustrado.desde, fin: t.lustrado.hasta, dias: t.lustrado.dias }] : []),
     { id: "instalacion", nombre: "Instalación", ...(t.instalacion || {}) },
   ];
   return (
@@ -118,7 +132,7 @@ function Registro({ t, onVerDetalle }) {
               <td className="py-1.5 pr-2 font-semibold">{f.nombre}{f.pct != null && !f.fin && f.inicio ? <span className="text-gypi-dim font-normal"> · {f.pct} %</span> : null}</td>
               <td className="py-1.5 pr-2">{f.inicio ? fechaHora(f.inicio) : "—"}</td>
               <td className="py-1.5 pr-2">{f.fin ? fechaHora(f.fin) : f.inicio ? "en curso" : "—"}</td>
-              <td className="py-1.5 text-right font-bold">{f.fin ? fmtHoras(f.horas) : f.inicio ? `lleva ${fmtHoras(f.lleva)}` : "—"}</td>
+              <td className="py-1.5 text-right font-bold">{f.id === "lustrado" ? `${f.fin ? "" : "lleva "}${textoDias(f.dias)}` : f.fin ? fmtHoras(f.horas) : f.inicio ? `lleva ${fmtHoras(f.lleva)}` : "—"}</td>
             </tr>
           ))}
           <tr className="border-t-2 border-gypi-border" data-registro="produccion">
@@ -144,7 +158,7 @@ function Registro({ t, onVerDetalle }) {
   );
 }
 
-export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], divisiones = [], pausas = [], onVerDetalle = null }) {
+export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], divisiones = [], pausas = [], lustrados = SIN_LUSTRADOS, onVerDetalle = null }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [abierta, setAbierta] = useState(null);
@@ -182,9 +196,9 @@ export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], 
       instalacion: instalacionPorOt(datos), etapasCodigo, divisiones, ventanas,
       ventanasInstalacion: vInst.some(Boolean) ? vInst : ventanas, feriados, pausas,
       planProduccion: otsDelPlan(itemsVigentes(datos.planes)),
-      planInstalacion: planInst.size ? planInst : null,
+      planInstalacion: planInst.size ? planInst : null, lustrados,
     });
-  }, [datos, proyectos, etapas, divisiones, pausas]);
+  }, [datos, proyectos, etapas, divisiones, pausas, lustrados]);
 
   if (error) return <div role="alert" className="text-[13px] text-gypi-red">{error}</div>;
   if (!tablero) return <div className="gypi-dots" role="status" aria-label="Cargando"><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /></div>;
@@ -196,12 +210,13 @@ export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], 
         <span><span className="inline-block w-3 h-3 rounded-sm border-2 border-orange-500 align-middle mr-1" aria-hidden="true" />Avanza sin terminar la etapa anterior</span>
         <span><span className="inline-block w-3 h-3 rounded-sm border-2 border-purple-600 align-middle mr-1" aria-hidden="true" />Fuera del Gantt</span>
         <span>⏳ Esperando: terminó la etapa anterior y esta no empezó</span>
+        <span>🎨 Lustrador: días afuera contra los previstos (rojo si se pasó)</span>
         <button type="button" onClick={leer} disabled={cargando} className="ml-auto bg-transparent border border-gypi-border rounded-lg px-2.5 min-h-[44px] text-xs font-semibold text-gypi-text cursor-pointer">
           {cargando ? "Actualizando…" : "🔄 Actualizar"}
         </button>
       </div>
       {/* Sin .fila-desliza (23/11): esconde la barra y no deja cortar el texto en renglones.
-          En la computadora las 6 columnas se reparten el ancho; si no entran, barra para deslizar */}
+          En la computadora las 7 columnas se reparten el ancho; si no entran, barra para deslizar */}
       <div className="flex gap-2 overflow-x-auto pb-2 snap-x" role="list" aria-label="Trello de OT por etapa" data-tablero-etapas>
         {tablero.columnas.map((c) => (
           <section key={c.id} role="listitem" aria-label={c.nombre} data-columna={c.id}

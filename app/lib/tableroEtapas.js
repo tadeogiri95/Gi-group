@@ -15,6 +15,10 @@
 //     el más adelantado, marcada en naranja con lo que le falta atrás.
 //   - Una OT en curso que no está en el plan confirmado (el Gantt) va marcada
 //     "Fuera del Gantt".
+//   - 🎨 Lustrador (29/11, migración 221): la OT que tiene partes en el
+//     lustrador de afuera va en su columna, con los días que lleva contra los
+//     previstos (aunque se siga armando lo que no fue). También va ahí, como
+//     "Falta mandar", la que terminó la producción y el lustrado no salió.
 // No guarda nada nuevo: sale de lo que ya queda registrado (escaneos,
 // historial del % manual, firmas, cargas, reportes de instalación y actas),
 // así que también muestra el historial de las OT de antes.
@@ -22,9 +26,11 @@ import { ETAPAS_PLAN } from "./planificacion";
 import { buscarDivision, rutaDe } from "./rutas";
 import { horasSinPausa } from "./leadTimeHoras";
 import { intervalosPausa } from "./pausaOt";
+import { lustradoPorOt, estadoLustrado, lustradoAtrasado, diasEnLustrador, DIAS_PREVISTOS_LUSTRADO } from "./lustradoOt";
 
 export const COLUMNAS_TABLERO = [
   ...ETAPAS_PLAN.map(({ id, nombre }) => ({ id, nombre })),
+  { id: "lustrador", nombre: "🎨 Lustrador" },
   { id: "instalacion", nombre: "Instalación" },
   { id: "terminadas", nombre: "Terminadas" },
 ];
@@ -85,6 +91,7 @@ export function pctPorProceso(piezas = []) {
  *   instalacion?: Map<string, object>, etapasCodigo: Record<string, number|null>, divisiones?: object[],
  *   ventanas?: object[], ventanasInstalacion?: object[], feriados?: Set<string>|null, pausas?: object[],
  *   planProduccion?: Set<string>|null, planInstalacion?: Set<string>|null, ahora?: Date, diasTerminadas?: number,
+ *   lustrados?: object[],
  * }} d
  *   lead: leadTimeProcesos de app/lib/leadTimeHoras.js (inicio y fin de cada proceso)
  *   planProduccion / planInstalacion: OT de los planes confirmados; null = no se marca "Fuera del Gantt"
@@ -93,8 +100,9 @@ export function pctPorProceso(piezas = []) {
 export function tableroEtapas({
   proyectos = [], lead = new Map(), pct = new Map(), instalacion = new Map(), etapasCodigo = {}, divisiones = [],
   ventanas, ventanasInstalacion, feriados = null, pausas = [], planProduccion = null, planInstalacion = null,
-  ahora = new Date(), diasTerminadas = DIAS_TERMINADAS,
+  ahora = new Date(), diasTerminadas = DIAS_TERMINADAS, lustrados = [],
 }) {
+  const lustradoDe = lustradoPorOt(lustrados);
   const ahoraIso = ahora.toISOString();
   const desdeTerminadas = ahora.getTime() - diasTerminadas * DIA;
   const columnas = COLUMNAS_TABLERO.map((c) => ({ ...c, tarjetas: [] }));
@@ -106,7 +114,10 @@ export function tableroEtapas({
     const ot = String(p.ot);
     const lt = lead.get(ot);
     const inst = instalacion.get(ot) || null;
-    if (!lt && !inst?.inicio) continue; // sin ningún avance: todavía no entró al tablero
+    // Lustrado (221): la tanda sin volver (o la última que volvió)
+    const lus = lustradoDe.get(ot) || null;
+    const estadoLus = estadoLustrado(lus);
+    if (!lt && !inst?.inicio && estadoLus !== "en_lustrador") continue; // sin ningún avance: todavía no entró al tablero
     const tramos = intervalosPausa(pausas, ot, ahora);
     const hs = (a, b, vs = ventanas) => horasSinPausa(a, b, vs, tramos, feriados);
 
@@ -148,6 +159,10 @@ export function tableroEtapas({
       llevaOt: !finOt && inicioOt ? hs(inicioOt, ahoraIso) : null,
       enPausa: tramos.some((t) => t.b >= ahora.getTime() && t.a <= ahora.getTime()),
       columna: null, estado: null, lleva: null, desde: null, pct: null, atrasados: [], fueraDelGantt: false,
+      lustrado: lus && estadoLus !== "anulado" ? {
+        estado: estadoLus, momento: lus.momento, que: lus.que || null, desde: lus.enviado_at || null, hasta: lus.vuelto_at || null,
+        dias: diasEnLustrador(lus, ahora), previstos: Number(lus.dias_previstos) || DIAS_PREVISTOS_LUSTRADO, atrasado: lustradoAtrasado(lus, ahora),
+      } : null,
     };
     porOt.set(ot, tarjeta);
 
@@ -160,6 +175,12 @@ export function tableroEtapas({
       Object.assign(tarjeta, { columna: "instalacion", estado: "en_curso", desde: inst.inicio, lleva: instalacionInfo.lleva, pct: inst.pct });
       tarjeta.atrasados = procesos.filter((q) => !q.fin).map(({ etapa, nombre, pct: v }) => ({ etapa, nombre, pct: v }));
       tarjeta.fueraDelGantt = !!planInstalacion && !planInstalacion.has(ot);
+    } else if (estadoLus === "en_lustrador") {
+      // Afuera: espera que vuelva (lo demás se puede seguir armando)
+      Object.assign(tarjeta, { columna: "lustrador", estado: "en_lustrador", desde: lus.enviado_at });
+      tarjeta.atrasados = procesos.filter((q) => !q.fin).map(({ etapa, nombre, pct: v }) => ({ etapa, nombre, pct: v }));
+    } else if (produccionLista && estadoLus === "por_enviar") {
+      Object.assign(tarjeta, { columna: "lustrador", estado: "esperando", desde: finProduccion, lleva: hs(finProduccion, ahoraIso) });
     } else if (enCurso.length) {
       const ultimo = enCurso[enCurso.length - 1];
       const idx = procesos.indexOf(ultimo);
@@ -184,6 +205,7 @@ export function tableroEtapas({
   for (const c of columnas) {
     if (c.id === "terminadas") c.tarjetas.sort((a, b) => ms(b.fin) - ms(a.fin));
     // En curso primero, y las que más llevan arriba
+    else if (c.id === "lustrador") c.tarjetas.sort((a, b) => (a.estado === "esperando") - (b.estado === "esperando") || (b.lustrado?.atrasado - a.lustrado?.atrasado) || (b.lustrado?.dias ?? 0) - (a.lustrado?.dias ?? 0));
     else c.tarjetas.sort((a, b) => (a.estado === "esperando") - (b.estado === "esperando") || (b.lleva ?? 0) - (a.lleva ?? 0));
   }
   col.terminadas.promedios = promediosTerminadas(col.terminadas.tarjetas);
