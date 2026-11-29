@@ -21,6 +21,17 @@ export const MOMENTOS_LUSTRADO = [
 const MOMENTOS = new Set(MOMENTOS_LUSTRADO.map((m) => m.id));
 export const DIAS_PREVISTOS_LUSTRADO = 7;
 export const AVISO_MIGRACION_221 = "Para guardar el lustrado falta correr la migración 221 en Supabase.";
+export const AVISO_MIGRACION_223 = "Para guardar el precio del lustrador falta correr la migración 223 en Supabase.";
+
+/** Precio acordado con el lustrador (parte 4): vacío o null lo borra; si no, pesos ≥ 0. */
+export function validarPrecioLustrado(v) {
+  if (v === null || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  if (typeof v === "boolean" || !Number.isFinite(n)) return "El precio tiene que ser un número.";
+  if (n < 0) return "El precio no puede ser negativo.";
+  if (n > 1e12) return "El precio es demasiado grande.";
+  return null;
+}
 
 const DIA = 86400000;
 const ARG = 3 * 3600000; // Argentina: UTC-3

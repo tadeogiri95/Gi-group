@@ -9,7 +9,7 @@ import { elegirPrecio, fechaCargaOt, filaPrecioFijo } from "./costoMateriales";
 import { costoMaterialesDeOts, guardarFijos, preciosDe } from "./costoMaterialesServidor";
 import { horasDeOts } from "./horasOtServidor";
 import { CLAVE_MARGEN, margenMinimoDe } from "./margenOt";
-import { comprasDirectas, costoPrevistoReal, gastosOt, horasInstalacion, horasRetrabajo, materialesFuera } from "./costoReal";
+import { comprasDirectas, costoPrevistoReal, gastosOt, horasInstalacion, horasRetrabajo, lustradoCostoOt, materialesFuera } from "./costoReal";
 
 const MAX_LOTE = 60;
 const vacio = () => ({ data: [] });
@@ -32,16 +32,18 @@ const leer = (path, opts) => sbGetAll(path, { maxFilas: 100000, ...opts }).catch
  * @param {string} e empresa
  * @param {object[]} proyectos filas de proyectos (con select=*)
  * @param {Map<string, object>} materiales costoMaterialesDeOts de esas OT
- * @returns {Promise<Map<string, { fuera, compras, gastos, retrabajo, instalacion }>>}
+ * @returns {Promise<Map<string, { fuera, compras, gastos, retrabajo, instalacion, lustrado }>>}
  */
 export async function extrasDeOts(e, proyectos, materiales) {
   const out = new Map();
   const cuentas = (await sbGetAll(`fin_cuentas?empresa_id=eq.${e}&select=codigo,linea_eerr,rubro,naturaleza`).catch(() => sbGetAll(`fin_cuentas?empresa_id=eq.${e}&select=codigo,rubro,naturaleza`)).catch(vacio)).data || [];
+  // El lustrador (uno solo): su nombre en Logística, para reconocer sus facturas (222)
+  const [lugarLustrador] = (await leer(`logistica_lugares?empresa_id=eq.${e}&tipo=eq.lustrador&select=nombre&order=id.asc`)).data || [];
   for (const grupo of trozos(proyectos || [], MAX_LOTE)) {
     const ots = grupo.map((p) => String(p.ot));
     const l = lista(ots);
     const ids = grupo.map((p) => Number(p.id)).filter(Number.isFinite);
-    const [movs, fijos, items, ops, retrabajos, reportes, colocados] = await Promise.all([
+    const [movs, fijos, items, ops, retrabajos, reportes, colocados, lustrados, preciosLustrado] = await Promise.all([
       leer(`movimientos_stock?empresa_id=eq.${e}&ot=in.(${l})&anulado=eq.false&tipo=in.(consumo,devolucion)&select=ot,sku,nombre,cantidad,tipo,anulado`),
       leer(`precios_fijos_ot?empresa_id=eq.${e}&ot=in.(${l})&select=*`),
       leer(`ordenes_compra_items?empresa_id=eq.${e}&ot=in.(${l})&sku=is.null&select=orden_id,ot,sku,descripcion,unidad,cantidad,cantidad_recibida,cantidad_facturada,precio_unitario`),
@@ -49,9 +51,14 @@ export async function extrasDeOts(e, proyectos, materiales) {
       leer(`retrabajos_ot?empresa_id=eq.${e}&ot=in.(${l})&select=*`),
       leer(`reportes_instalacion?empresa_id=eq.${e}&ot=in.(${l})&select=ot,fecha,empleado_id`),
       leer(`modulos_instalados?empresa_id=eq.${e}&ot=in.(${l})&select=ot,instalado_por,created_at`),
+      // Lustrado tercerizado (221) y su precio acordado (223, solo con la clave del servidor)
+      leer(`lustrados_ot?empresa_id=eq.${e}&ot=in.(${l})&select=ot,enviado_at,vuelto_at,anulado_at&order=id.asc`),
+      leer(`precios_lustrado_ot?empresa_id=eq.${e}&ot=in.(${l})&select=ot,precio`),
     ]);
     const movDe = agrupar(movs.data), fijosDe = agrupar(fijos.data), itemsDe = agrupar(items.data), opsDe = agrupar(ops.data, "proyecto_id");
     const retDe = agrupar(retrabajos.data), repDe = agrupar(reportes.data), colDe = agrupar(colocados.data);
+    const lustDe = agrupar(lustrados.data);
+    const precioLustradoDe = new Map((preciosLustrado.data || []).map((r) => [String(r.ot), r.precio]));
 
     // Lo retirado que no tiene precio fijo en la OT lo busca y lo fija, igual que el MRP
     const necesariosDe = new Map(grupo.map((p) => [String(p.ot), (materiales.get(String(p.ot))?.filas || []).map((f) => ({ sku: f.sku, cantidad: f.cantidad }))]));
@@ -82,10 +89,15 @@ export async function extrasDeOts(e, proyectos, materiales) {
 
     for (const p of grupo) {
       const ot = String(p.ot);
+      const { lustrado, resto } = lustradoCostoOt({
+        ops: opsDe.get(String(p.id)) || [], cuentas, precio: precioLustradoDe.get(ot) ?? null,
+        lustrados: lustDe.get(ot) || [], nombreLustrador: lugarLustrador?.nombre || null,
+      });
       out.set(ot, {
         fuera: materialesFuera({ necesarios: necesariosDe.get(ot), movimientos: movDe.get(ot) || [], fijos: [...(fijosDe.get(ot) || []), ...(fijosNuevos.get(ot) || [])] }),
         compras: comprasDirectas(itemsDe.get(ot) || [], ordenes),
-        gastos: gastosOt(opsDe.get(String(p.id)) || [], cuentas),
+        gastos: gastosOt(resto, cuentas),
+        lustrado,
         retrabajo: horasRetrabajo(retDe.get(ot) || []),
         instalacion: horasInstalacion(p, { reportes: repDe.get(ot) || [], colocados: colDe.get(ot) || [] }),
       });

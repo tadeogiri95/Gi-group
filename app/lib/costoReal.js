@@ -12,6 +12,7 @@
 //   Mano de obra en planta           horas presupuestadas × hora  horas reales × hora
 //   Retrabajo                        —                            horas de retrabajo × hora
 //   Instalación                      días × personas × 8 h × hora días con reporte × personas × 8 h × hora
+//   Lustrado tercerizado             precio acordado              facturas del lustrador con la OT (29/11)
 //   Gastos de Finanzas con la OT     —                            fletes, viáticos, terceros… (neto, sin IVA)
 //
 // Para no sumar dos veces: las facturas de OC y las sueltas no entran como
@@ -117,13 +118,13 @@ export function esCuentaDeGasto(c) {
  * @param {object[]} ops fin_operaciones con proyecto_id de la OT
  * @param {object[]} cuentas fin_cuentas (codigo, linea_eerr, rubro, naturaleza)
  */
-export function gastosOt(ops = [], cuentas = []) {
+export function gastosOt(ops = [], cuentas = [], { origenesPermitidos = null } = {}) {
   const cuenta = new Map(cuentas.map((c) => [String(c.codigo), c]));
   let total = 0;
   let paraRevisar = 0;
   const filas = [];
   for (const op of ops) {
-    if (op.anulada_at || ORIGENES_NO_GASTO.has(op.origen)) continue;
+    if (op.anulada_at || (ORIGENES_NO_GASTO.has(op.origen) && !origenesPermitidos?.has(op.origen))) continue;
     const debe = esCuentaDeGasto(cuenta.get(String(op.cuenta_debe)));
     const haber = esCuentaDeGasto(cuenta.get(String(op.cuenta_haber)));
     if (debe === haber) continue;
@@ -137,6 +138,44 @@ export function gastosOt(ops = [], cuentas = []) {
   }
   filas.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
   return { filas, total: r2(total), paraRevisar };
+}
+
+const normal = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * ¿Esta operación de Finanzas es la factura del lustrador? (29/11): tipo
+ * TRABAJOS TERCERIZADOS y, además, a nombre del lustrador (el lugar
+ * "Lustrador" de Logística) o con "lustr" en la descripción o el proveedor.
+ * Así los otros trabajos tercerizados (vidrios, corte) siguen en Gastos.
+ */
+export function esFacturaLustrador(op, nombreLustrador = null) {
+  if (!/terceriz/i.test(String(op?.tipo || ""))) return false;
+  const entidad = normal(op.entidad);
+  if (/lustr/.test(entidad) || /lustr/.test(normal(op.descripcion))) return true;
+  const n = normal(nombreLustrador);
+  return n.length >= 3 && entidad.length >= 3 && (entidad.includes(n) || n.includes(entidad));
+}
+
+/**
+ * Lustrado tercerizado de la OT (29/11): el precio acordado es lo previsto y
+ * las facturas del lustrador con la OT, lo real. Esas facturas salen de
+ * Gastos para no sumar dos veces. Una factura suelta del lustrador cuenta
+ * (su trabajo no entra al stock).
+ * @param {{ ops?: object[], cuentas?: object[], precio?: number|null, lustrados?: object[], nombreLustrador?: string|null }} d
+ * @returns {{ lustrado: object|null, resto: object[] }} lustrado null si la OT no lleva lustrado ni tiene precio ni factura
+ */
+export function lustradoCostoOt({ ops = [], cuentas = [], precio = null, lustrados = [], nombreLustrador = null } = {}) {
+  const suyas = ops.filter((op) => esFacturaLustrador(op, nombreLustrador));
+  const ids = new Set(suyas.map((op) => op.id));
+  const resto = ops.filter((op) => !ids.has(op.id));
+  const facturas = gastosOt(suyas, cuentas, { origenesPermitidos: new Set(["factura_suelta"]) });
+  const vivos = (lustrados || []).filter((l) => !l.anulado_at);
+  const p = num(precio);
+  if (!vivos.length && p == null && !facturas.filas.length) return { lustrado: null, resto };
+  return {
+    lustrado: { precio: p, ...facturas, tandas: vivos.length, volvio: vivos.length > 0 && vivos.every((l) => l.vuelto_at) },
+    resto,
+  };
 }
 
 /** Horas de retrabajo de la OT (los anulados no cuentan). */
@@ -173,11 +212,12 @@ const por = (horas, ch) => (horas != null && ch != null ? r2(horas * ch) : null)
 
 /**
  * Previsto contra real, renglón por renglón.
- * @param {{ materiales: object, fuera?: object, compras?: object, gastos?: object, horas?: object|null, retrabajo?: number, instalacion?: object|null, costoHora?: number|null }} d
- *   materiales: costoMaterialesOt; horas: tablaHoras (total.presupuestadas / total.reales)
+ * @param {{ materiales: object, fuera?: object, compras?: object, gastos?: object, horas?: object|null, retrabajo?: number, instalacion?: object|null, lustrado?: object|null, costoHora?: number|null }} d
+ *   materiales: costoMaterialesOt; horas: tablaHoras (total.presupuestadas / total.reales);
+ *   lustrado: de lustradoCostoOt (sin lustrado, no hay renglón)
  * @returns {{ renglones: object[], previsto: number, real: number, diferencia: number, pct: number|null, avisos: string[] }}
  */
-export function costoPrevistoReal({ materiales, fuera = null, compras = null, gastos = null, horas = null, retrabajo = 0, instalacion = null, costoHora = null }) {
+export function costoPrevistoReal({ materiales, fuera = null, compras = null, gastos = null, horas = null, retrabajo = 0, instalacion = null, lustrado = null, costoHora = null }) {
   const ch = num(costoHora);
   const hp = num(horas?.total?.presupuestadas?.valor);
   const hr = num(horas?.total?.reales?.valor);
@@ -189,6 +229,7 @@ export function costoPrevistoReal({ materiales, fuera = null, compras = null, ga
     { id: "planta", nombre: "Mano de obra en planta", previsto: por(hp, ch), real: por(hr, ch), horasPrevistas: hp, horasReales: hr },
     { id: "retrabajo", nombre: "Retrabajo", previsto: 0, real: por(retrabajo || 0, ch) ?? (retrabajo ? null : 0), horasReales: retrabajo || 0 },
     { id: "instalacion", nombre: "Instalación", previsto: por(instalacion?.previstas ?? null, ch), real: por(instalacion?.reales ?? null, ch), horasPrevistas: instalacion?.previstas ?? null, horasReales: instalacion?.reales ?? null },
+    ...(lustrado ? [{ id: "lustrado", nombre: "🎨 Lustrado tercerizado", previsto: lustrado.precio ?? 0, real: lustrado.total || 0 }] : []),
     { id: "gastos", nombre: "Gastos de Finanzas con esta OT", previsto: 0, real: gastos?.total || 0 },
   ].map((f) => ({ ...f, diferencia: f.previsto != null && f.real != null ? r2(f.real - f.previsto) : null }));
   const suma = (k) => r2(renglones.reduce((s, f) => s + (f[k] || 0), 0));
@@ -200,6 +241,9 @@ export function costoPrevistoReal({ materiales, fuera = null, compras = null, ga
   if (ch == null) avisos.push("Sin costo de la hora: la mano de obra, el retrabajo y la instalación no suman");
   if (hr == null) avisos.push("Sin horas reales de planta");
   if (instalacion && instalacion.diasPrevistos == null) avisos.push("La OT no tiene días de instalación previstos");
+  if (lustrado && lustrado.precio == null) avisos.push("Falta el precio acordado con el lustrador");
+  if (lustrado?.volvio && !lustrado.filas?.length) avisos.push("El lustrado volvió y no hay factura del lustrador con esta OT en Finanzas");
+  if (lustrado?.paraRevisar) avisos.push("Factura del lustrador para revisar");
   if (gastos?.paraRevisar) avisos.push(gastos.paraRevisar === 1 ? "1 gasto de Finanzas para revisar" : `${gastos.paraRevisar} gastos de Finanzas para revisar`);
   return { renglones, previsto, real, diferencia: r2(real - previsto), pct: previsto > 0 ? Math.round((real / previsto) * 100) : null, avisos };
 }
@@ -207,5 +251,5 @@ export function costoPrevistoReal({ materiales, fuera = null, compras = null, ga
 /** Los tres números de la constancia a partir del previsto y real. */
 export function resumenReal(c) {
   const de = (ids) => r2(c.renglones.filter((f) => ids.includes(f.id)).reduce((s, f) => s + (f.real || 0), 0));
-  return { materiales: de(["materiales", "fuera", "compras"]), mano_obra: de(["planta", "retrabajo", "instalacion"]), gastos: de(["gastos"]), total: c.real };
+  return { materiales: de(["materiales", "fuera", "compras"]), mano_obra: de(["planta", "retrabajo", "instalacion"]), gastos: de(["lustrado", "gastos"]), total: c.real };
 }

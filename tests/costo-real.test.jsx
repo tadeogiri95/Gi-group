@@ -7,7 +7,8 @@ import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { comprasDirectas, costoPrevistoReal, esCuentaDeGasto, gastosOt, horasInstalacion, horasRetrabajo, materialesFuera, resumenReal } from "../app/lib/costoReal.js";
+import { comprasDirectas, costoPrevistoReal, esCuentaDeGasto, esFacturaLustrador, gastosOt, horasInstalacion, horasRetrabajo, lustradoCostoOt, materialesFuera, resumenReal } from "../app/lib/costoReal.js";
+import { validarPrecioLustrado } from "../app/lib/lustradoOt.js";
 import { armarConstancia, htmlConstancia } from "../app/lib/costoFinal.js";
 import { filaReporte, planillaReporte, totalesReporte } from "../app/lib/costoReporte.js";
 
@@ -172,9 +173,10 @@ async function token(rol) {
 }
 const get = async (rol, ot = "M-7471") => api.GET(new Request(`http://localhost/api/costo-real?ot=${encodeURIComponent(ot)}`, { headers: { Authorization: `Bearer ${await token(rol)}` } }));
 
-function mockApi({ supervisor = false } = {}) {
+function mockApi({ supervisor = false, extra = {} } = {}) {
   _limpiarCacheAlcance();
   const leido = [];
+  const posts = [];
   const fijos = [{ ot: "M-7471", sku: "A", fecha: "2026-01-01", precio: 70000, precio_ars: 70000, moneda: "ARS", origen: "mrp" }];
   const datos = {
     proyectos: [{ id: 9, ot: "M-7471", estado: "en_proceso", created_at: "2026-04-15T15:00:00Z", dias_instalacion: 1, personas_instalacion: 2 }],
@@ -189,6 +191,7 @@ function mockApi({ supervisor = false } = {}) {
     reportes_instalacion: [{ ot: "M-7471", fecha: "2026-11-10", empleado_id: "x" }],
     costos_empresa: [{ costo_hora: 5000 }],
     horas_ot: [{ ot: "M-7471", etapa: "total", reales: 12, presupuestadas: 10 }],
+    ...extra,
   };
   global.fetch = createFetchMock([
     { match: (u) => u.includes("select=id,solo_su_division"), respond: () => ({ status: 200, body: [{ id: EMP, solo_su_division: supervisor }] }) },
@@ -202,14 +205,15 @@ function mockApi({ supervisor = false } = {}) {
     },
     {
       match: (u) => /\/rest\/v1\/[a-z_]+\?/.test(u),
-      respond: (u) => {
+      respond: (u, o) => {
         const tabla = /\/rest\/v1\/([a-z_]+)\?/.exec(u)[1];
+        if (o?.method === "POST") { posts.push({ url: decodeURIComponent(u), headers: o.headers, body: JSON.parse(o.body) }); return { status: 201, body: [] }; }
         leido.push(decodeURIComponent(u));
         return { status: 200, body: datos[tabla] || [] };
       },
     },
   ]);
-  return { leido, fijos };
+  return { leido, fijos, posts };
 }
 
 test("/api/costo-real — solo el dueño y el supervisor; OT inválida no", async () => {
@@ -238,6 +242,88 @@ test("/api/costo-real — suma todo lo de la OT, filtra por empresa y fija el pr
   assert.ok(leido.some((u) => u.includes("fin_operaciones") && u.includes("proyecto_id=in.(9)")));
 });
 
+// ─── Lustrado tercerizado (29/11, parte 4) ───
+
+test("lustrado — reconoce la factura del lustrador: trabajos tercerizados a su nombre o que dicen lustr", () => {
+  assert.equal(esFacturaLustrador({ tipo: "TRABAJOS TERCERIZADOS", entidad: "Lustres Gómez" }), true);
+  assert.equal(esFacturaLustrador({ tipo: "TRABAJOS TERCERIZADOS", entidad: "Juan Pérez", descripcion: "Lustrado frentes" }), true);
+  assert.equal(esFacturaLustrador({ tipo: "TRABAJOS TERCERIZADOS", entidad: "JUAN PEREZ" }, "Juan Pérez"), true, "por el nombre del lugar de Logística");
+  assert.equal(esFacturaLustrador({ tipo: "TRABAJOS TERCERIZADOS", entidad: "Vidriería" }, "Juan Pérez"), false, "otro tercerizado sigue en gastos");
+  assert.equal(esFacturaLustrador({ tipo: "flete", entidad: "Lustrador" }), false, "solo trabajos tercerizados");
+});
+
+test("lustrado — precio acordado previsto, facturas reales; salen de gastos; sin lustrado no hay renglón", () => {
+  const ops = [
+    { id: 1, origen: "gasto", tipo: "flete", neto: 20000, cuenta_debe: "FLETES", cuenta_haber: "PROV" },
+    { id: 2, origen: "factura_suelta", tipo: "TRABAJOS TERCERIZADOS", entidad: "Juan Pérez", neto: 300000, cuenta_debe: "TERCEROS", cuenta_haber: "PROV", estado: "para_revisar" },
+    { id: 3, origen: "factura_suelta", tipo: "COMPRAS", neto: 50000, cuenta_debe: "TERCEROS", cuenta_haber: "PROV" },
+  ];
+  const { lustrado, resto } = lustradoCostoOt({ ops, cuentas: CUENTAS, precio: 250000, lustrados: [{ enviado_at: "a", vuelto_at: "b" }], nombreLustrador: "Juan Perez" });
+  assert.deepEqual(resto.map((o) => o.id), [1, 3]);
+  assert.equal(lustrado.precio, 250000);
+  assert.equal(lustrado.total, 300000, "la factura suelta del lustrador cuenta");
+  assert.equal(lustrado.volvio, true);
+  const gastos = gastosOt(resto, CUENTAS);
+  assert.equal(gastos.total, 20000, "la factura suelta de compras sigue sin contar");
+  const c = costoPrevistoReal({ materiales: { total: 100000, sinPrecio: 0 }, gastos, lustrado, costoHora: 1000 });
+  const f = c.renglones.find((r) => r.id === "lustrado");
+  assert.deepEqual([f.previsto, f.real, f.diferencia], [250000, 300000, 50000]);
+  assert.ok(c.avisos.includes("Factura del lustrador para revisar"));
+  assert.equal(resumenReal(c).gastos, 320000, "en la constancia va con los gastos");
+  assert.equal(lustradoCostoOt({ ops, cuentas: CUENTAS }).lustrado, null, "OT sin lustrado");
+  assert.equal(lustradoCostoOt({ ops: [], lustrados: [{ anulado_at: "x" }] }).lustrado, null, "lustrado anulado");
+  const sinPrecio = costoPrevistoReal({ materiales: { total: 0 }, lustrado: lustradoCostoOt({ lustrados: [{ enviado_at: "a", vuelto_at: "b" }] }).lustrado });
+  assert.ok(sinPrecio.avisos.includes("Falta el precio acordado con el lustrador"));
+  assert.ok(sinPrecio.avisos.some((a) => /no hay factura del lustrador/.test(a)));
+  assert.equal(costoPrevistoReal({ materiales: { total: 0 } }).renglones.some((r) => r.id === "lustrado"), false);
+});
+
+test("lustrado — validar el precio", () => {
+  assert.equal(validarPrecioLustrado(null), null);
+  assert.equal(validarPrecioLustrado(""), null);
+  assert.equal(validarPrecioLustrado(350000), null);
+  assert.match(validarPrecioLustrado(-1), /negativo/);
+  assert.match(validarPrecioLustrado("abc"), /número/);
+  assert.match(validarPrecioLustrado(true), /número/);
+});
+
+test("/api/costo-real — con lustrado: renglón y precio, leídos con la clave del servidor", async () => {
+  mockApi({ extra: {
+    lustrados_ot: [{ ot: "M-7471", enviado_at: "2026-11-20T10:00:00Z", vuelto_at: null }],
+    precios_lustrado_ot: [{ ot: "M-7471", precio: 150000 }],
+    logistica_lugares: [{ nombre: "Juan Pérez" }],
+    fin_operaciones: [
+      { id: 1, proyecto_id: 9, fecha: "2026-11-02", origen: "gasto", tipo: "flete", neto: 20000, cuenta_debe: "FLETES", cuenta_haber: "PROV", descripcion: "Flete a obra" },
+      { id: 2, proyecto_id: 9, fecha: "2026-11-25", origen: "gasto", tipo: "TRABAJOS TERCERIZADOS", entidad: "Juan Perez", neto: 160000, cuenta_debe: "TERCEROS", cuenta_haber: "PROV" },
+    ],
+  } });
+  const d = await (await get("gerencial")).json();
+  const de = (id) => d.renglones.find((f) => f.id === id);
+  assert.deepEqual([de("lustrado").previsto, de("lustrado").real, de("gastos").real], [150000, 160000, 20000]);
+  assert.equal(d.lustrado.precio, 150000);
+  assert.equal(d.lustrado.facturas[0].id, 2);
+  assert.equal(d.gastos.length, 1, "la factura del lustrador no se repite en gastos");
+});
+
+const post = async (rol, body) => api.POST(new Request("http://localhost/api/costo-real", { method: "POST", headers: { Authorization: `Bearer ${await token(rol)}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+
+test("/api/costo-real POST — solo dueño y supervisor guardan el precio del lustrador, de su empresa", async () => {
+  let m = mockApi();
+  for (const rol of ["operativo", "administrativo"]) assert.equal((await post(rol, { ot: "M-7471", precio_lustrado: 1 })).status, 403, rol);
+  assert.equal((await post("gerencial", { ot: "M-7471", precio_lustrado: -5 })).status, 400);
+  assert.equal((await post("gerencial", { ot: "M-1,(x)", precio_lustrado: 5 })).status, 400);
+  m = mockApi({ extra: { empleados: [{ nombre: "Tadeo" }] } });
+  const res = await post("gerencial", { ot: "M-7471", precio_lustrado: 180000.456 });
+  assert.equal(res.status, 200);
+  const p = m.posts.find((x) => x.url.includes("precios_lustrado_ot"));
+  assert.ok(p, "guarda en precios_lustrado_ot");
+  assert.match(p.url, /on_conflict=empresa_id,ot/);
+  assert.match(p.headers.Prefer, /merge-duplicates/);
+  assert.deepEqual([p.body.empresa_id, p.body.ot, p.body.precio, p.body.actualizado_nombre], [E, "M-7471", 180000.46, "Tadeo"]);
+  m = mockApi({ extra: { proyectos: [] } });
+  assert.equal((await post("gerencial", { ot: "M-9999", precio_lustrado: 5 })).status, 404);
+});
+
 // ─── Pantalla ───
 
 test("💲 Costo previsto y real — tabla, lo que se pasó en rojo y el detalle de lo de afuera", async () => {
@@ -261,4 +347,23 @@ test("💲 Costo previsto y real — tabla, lo que se pasó en rojo y el detalle
   assert.ok(screen.getByText(/COLA: 2 KG sin estar en el MRP/));
   assert.ok(screen.getByText(/Vidrio a medida · 1 · OC N° 40 · Vidriería/));
   assert.ok(screen.getByText(/02\/11\/2026 · Flete a obra/));
+});
+
+test("💲 Costo — OT con lustrado: precio acordado, facturas y guardar el precio", async () => {
+  const lustrado = { precio: null, filas: [], total: 0, tandas: 1, volvio: false };
+  const comparativa = costoPrevistoReal({ materiales: MAT, costoHora: 5000, lustrado });
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    if (o.method === "POST") { enviados.push(JSON.parse(o.body)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); }
+    const precio = enviados.length ? enviados.at(-1).precio_lustrado : null;
+    return new Response(JSON.stringify({ ok: true, ...comparativa, fuera: [], compras: [], gastos: [], lustrado: { precio, facturas: [], total: 0, tandas: 1, volvio: false } }), { status: 200 });
+  };
+  render(<CostoRealOt ot="M-7471" />);
+  await screen.findByText("🎨 Lustrado tercerizado", { selector: "div" });
+  assert.ok(screen.getByText("sin cargar"));
+  fireEvent.click(screen.getByText("Cargar precio acordado"));
+  fireEvent.change(screen.getByLabelText(/Precio acordado con el lustrador/), { target: { value: "350.000" } });
+  fireEvent.click(screen.getByText("Guardar"));
+  await screen.findByText("Cambiar precio");
+  assert.deepEqual(enviados, [{ ot: "M-7471", precio_lustrado: 350000 }]);
 });
