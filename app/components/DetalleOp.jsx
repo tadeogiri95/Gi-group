@@ -39,6 +39,7 @@ import { useEscape } from "../hooks/useEscape";
 import MinutasDeOt from "./MinutasDeOt";
 import HistorialOt from "./HistorialOt";
 import PausaOt from "./PausaOt";
+import LustradoOt from "./LustradoOt";
 import InstalacionOt from "./InstalacionOt";
 import DisenoTecnicaOt from "./DisenoTecnicaOt";
 import { TituloOt } from "./NombreOt";
@@ -81,7 +82,7 @@ function Barra({ pct }) {
 }
 
 export default function DetalleOp({ proyecto, empresaId, etapas = [], divisiones = [], causas = [], defectos = [], costoHora = null, verCostos = false, precio, precioEstimado = false, puedeVerPrecio = false, modoObjetivo = null, puedeCambiarSemana = false, onClose, onProyectoActualizado,
-  pausas = [], usuarioNombre = null, onPausaCambiada }) {
+  pausas = [], usuarioNombre = null, onPausaCambiada, lustrados = [], onLustradoCambiado }) {
   useEscape(onClose);
   // Checkeo manual (141): lo guardado acá se ve sin volver a abrir el detalle
   const [avanceManual, setAvanceManual] = useState(undefined);
@@ -203,6 +204,10 @@ export default function DetalleOp({ proyecto, empresaId, etapas = [], divisiones
         {/* ⏸ Pausa (151): gestión la pone y la saca; los demás ven si está en pausa */}
         <PausaOt ot={proyecto?.ot} pausas={pausas} puedePausar={puedeCambiarSemana && proyecto?.estado !== "cerrado"}
           usuarioNombre={usuarioNombre} onCambio={onPausaCambiada} />
+
+        {/* 🎨 Lustrado tercerizado (221): gestión marca que lleva, cuándo salió y cuándo volvió */}
+        <LustradoOt ot={proyecto?.ot} lustrados={lustrados} puedeEditar={puedeCambiarSemana && proyecto?.estado !== "cerrado"}
+          usuarioNombre={usuarioNombre} onCambio={onLustradoCambiado} />
 
         {material.length > 0 && (
           <section className="mb-4" aria-label="Material de producción">

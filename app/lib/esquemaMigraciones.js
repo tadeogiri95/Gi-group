@@ -133,6 +133,7 @@ export const MIGRACIONES = [
   { n: 212, archivo: "212_sesion_gracia.sql", nombre: "Sesión: no cerrar al renovar en dos pestañas", tablas: { sesiones: ["refresh_jti_anterior", "rotado_en"] } },
   { n: 213, archivo: "213_cambios_necesidad.sql", nombre: "Cambiar la necesidad de material de una OT", tablas: { necesidades_cambios: [] } },
   { n: 214, archivo: "214_canto_lado_tipo.sql", nombre: "Canto: qué lado y qué canto se pegó", tablas: { lados_pieza: ["lado", "canto"] } },
+  { n: 221, archivo: "221_lustrado_ot.sql", nombre: "Lustrado tercerizado de la OT", tablas: { lustrados_ot: [] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */

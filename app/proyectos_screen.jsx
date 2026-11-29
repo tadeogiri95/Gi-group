@@ -32,6 +32,7 @@ import { useCostoHora } from "./hooks/useCostoHora";
 import { filasTablero, otEnCurso, contarPorDivision, nombreDivisionOt } from "./lib/avance";
 import { estadoOtLista, textoEntrega } from "./lib/otLista";
 import { pausasAbiertas } from "./lib/pausaOt";
+import { lustradoPorOt } from "./lib/lustradoOt";
 import { otSinMovimiento, enTandas, DIAS_SIN_MOVIMIENTO } from "./lib/otOrdenar";
 import { claseDeOt } from "./lib/complejidad";
 import { COLUMNAS_OT, OPCIONES_CLASE, RANGOS_AVANCE, RANGOS_VALOR, estadosPresentes, filasTablaOt, siguienteOrden } from "./lib/otTabla";
@@ -209,6 +210,14 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     sbGetAll(`pausas_ot?empresa_id=eq.${empresaId}&select=id,ot,motivo,detalle,desde,hasta,creado_nombre,reanudada_nombre&order=desde.asc`, { maxFilas: 20000 })
       .then((r) => setPausas(r.data || [])).catch(() => setPausas([]));
   }, [empresaId]);
+  // Lustrado tercerizado (221): sin la migración, ninguno
+  const [lustrados, setLustrados] = useState([]);
+  const lustradoDeOt = useMemo(() => lustradoPorOt(lustrados), [lustrados]);
+  const leerLustrados = useCallback(() => {
+    if (!empresaId) return;
+    sbGetAll(`lustrados_ot?empresa_id=eq.${empresaId}&select=*&order=created_at.asc`, { maxFilas: 20000 })
+      .then((r) => setLustrados(r.data || [])).catch(() => setLustrados([]));
+  }, [empresaId]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [filtro, setFiltro] = useState("activo");
@@ -249,9 +258,10 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
       const { data } = await sbGetAll(`proyectos?empresa_id=eq.${empresaId}&order=created_at.desc,id.desc`, { maxFilas: 20000 });
       setProyectos(data || []);
       leerPausas();
+      leerLustrados();
     } catch (e) { console.error(e); }
     setLoading(false);
-  }, [empresaId, leerPausas]);
+  }, [empresaId, leerPausas, leerLustrados]);
 
   // 🔄 Refrescar del Gantt: vuelve a leer las OT sin el cartel de "cargando"
   // (así no se cierra la pantalla completa); el avance se relee solo
@@ -260,7 +270,8 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     const { data } = await sbGetAll(`proyectos?empresa_id=eq.${empresaId}&order=created_at.desc,id.desc`, { maxFilas: 20000 });
     setProyectos(data || []);
     leerPausas();
-  }, [empresaId, leerPausas]);
+    leerLustrados();
+  }, [empresaId, leerPausas, leerLustrados]);
 
   const cargarSyncCfg = useCallback(async () => {
     if (!empresaId) return;
@@ -452,12 +463,12 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     const pct = p.estado !== "cerrado" ? pctEscaneo.get(String(p.ot))?.porcentaje ?? null : null;
     return {
       p, pct,
-      estado: estadoOtLista(p, { enCurso: filaEnCurso.get(String(p.ot)) || null, porcentaje: pct, pausa: pausaPorOt.get(String(p.ot)) || null }),
+      estado: estadoOtLista(p, { enCurso: filaEnCurso.get(String(p.ot)) || null, porcentaje: pct, pausa: pausaPorOt.get(String(p.ot)) || null, lustrado: lustradoDeOt.get(String(p.ot)) || null }),
       entrega: textoEntrega(p, modoObjetivo).replace(/^Entrega /, ""),
       obra: [p.obra || p.proyecto, p.division && nombreDivisionOt(divisionesCtx || [], p.division)].filter(Boolean).join(" · "),
       valor: verPrecios && precios.has(String(p.ot)) ? Number(precios.get(String(p.ot))) : null,
     };
-  }), [filtrados, pctEscaneo, filaEnCurso, pausaPorOt, modoObjetivo, divisionesCtx, verPrecios, precios]);
+  }), [filtrados, pctEscaneo, filaEnCurso, pausaPorOt, lustradoDeOt, modoObjetivo, divisionesCtx, verPrecios, precios]);
   const filasTabla = useMemo(() => filasTablaOt(filasBase, { orden: ordenTabla, filtros: filtrosTabla }), [filasBase, ordenTabla, filtrosTabla]);
   const hayFiltrosTabla = Object.values(filtrosTabla).some(Boolean);
 
@@ -637,6 +648,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           divisiones={divisionesCtx || []}
           checklist={checklistLiberacion || []}
           pausas={pausaPorOt}
+          lustrados={lustradoDeOt}
           onProyectoActualizado={(p) => setProyectos(prev => prev.map(x => x.id === p.id ? { ...x, ...p } : x))}
           onVerDetalle={setDetalle}
         />
@@ -712,7 +724,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                       <NombreOt proyecto={p} forma="bloque" sinCodigo truncar />
                       {p.division && <div className="text-xs text-gypi-dim truncate">{nombreDivisionOt(divisionesCtx || [], p.division)}</div>}
                     </td>
-                    <td className="px-3 py-2.5"><Tag color={estado.tono === "amber" ? AMBER : estado.tono === "green" ? GREEN : "var(--color-text-muted)"}>{estado.texto}</Tag></td>
+                    <td className="px-3 py-2.5"><Tag color={estado.tono === "amber" ? AMBER : estado.tono === "green" ? GREEN : estado.tono === "red" ? RED : "var(--color-text-muted)"}>{estado.texto}</Tag></td>
                     <td className="px-3 py-2.5">
                       {pct != null ? (
                         <div className="flex items-center gap-2">
@@ -748,7 +760,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
             const divColor = divInfo.color || AMBER;
             // Avance, estado con la etapa y entrega a la vista (auditoría 01/11, PR 4)
             const pct = p.estado !== "cerrado" ? pctEscaneo.get(String(p.ot))?.porcentaje ?? null : null;
-            const estado = estadoOtLista(p, { enCurso: filaEnCurso.get(String(p.ot)) || null, porcentaje: pct, pausa: pausaPorOt.get(String(p.ot)) || null });
+            const estado = estadoOtLista(p, { enCurso: filaEnCurso.get(String(p.ot)) || null, porcentaje: pct, pausa: pausaPorOt.get(String(p.ot)) || null, lustrado: lustradoDeOt.get(String(p.ot)) || null });
             const entrega = textoEntrega(p, modoObjetivo);
             const division = p.division ? nombreDivisionOt(divisionesCtx || [], p.division) : "";
             return (
@@ -756,7 +768,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                 className={`g-card !p-3.5 w-full text-left cursor-pointer flex flex-col gap-1 ${p.estado === "cerrado" ? "opacity-60" : ""}`}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[15px] font-bold" style={{ color: divColor }}>{p.ot}</span>
-                  <Tag color={estado.tono === "amber" ? AMBER : estado.tono === "green" ? GREEN : "var(--color-text-muted)"}>{estado.texto}</Tag>
+                  <Tag color={estado.tono === "amber" ? AMBER : estado.tono === "green" ? GREEN : estado.tono === "red" ? RED : "var(--color-text-muted)"}>{estado.texto}</Tag>
                 </div>
                 <NombreOt proyecto={p} forma="bloque" sinCodigo truncar className="text-[16px]" />
                 {division && <div className="text-[13px] text-gypi-dim overflow-hidden text-ellipsis whitespace-nowrap">{division}</div>}
@@ -797,6 +809,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
         <DetalleOp proyecto={detalle} empresaId={empresaId} etapas={etapasCtx || []} divisiones={divisionesCtx || []} causas={causasParada || []} defectos={defectos || []} costoHora={costoHora} verCostos={comoDueno(usuario)} precio={verPrecios ? precios.get(String(detalle.ot)) : undefined} precioEstimado={verPrecios && estimadas.has(String(detalle.ot))} puedeVerPrecio={verPrecios}
           modoObjetivo={modoObjetivo} puedeCambiarSemana={usuario?.rol === "gerencial" || usuario?.rol === "administrativo"} onClose={() => setDetalle(null)}
           pausas={pausas} usuarioNombre={usuario?.nombre || null} onPausaCambiada={leerPausas}
+          lustrados={lustrados} onLustradoCambiado={leerLustrados}
           onProyectoActualizado={(p) => setProyectos(prev => prev.map(x => x.id === p.id ? { ...x, ...p } : x))} />
       )}
       <Modal open={!!acciones} onClose={() => setAcciones(null)} title={acciones ? `OT ${acciones.ot}` : ""}>
