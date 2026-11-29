@@ -28,7 +28,8 @@
 // después de verificar el rol, filtrando siempre por su empresa.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
-import { safeErrorMessage } from "../../lib/validate";
+import { validateBody, safeErrorMessage } from "../../lib/validate";
+import { facturasSueltasBody } from "../../lib/schemas";
 import { sbDelete, sbGet, sbGetAll, sbHeaders, sbPatch, sbPost } from "../../lib/sbHelpers";
 import { ROLES_GESTION } from "../../lib/dataPolicy";
 import { SKU_VALIDO } from "../../lib/stock";
@@ -343,9 +344,13 @@ export async function POST(request) {
   try {
     const { sesion, response } = await sesionGestion(request);
     if (response) return response;
-    const d = await request.json().catch(() => null);
+    const raw = await request.json().catch(() => null);
+    // C4: la forma del pedido; lo que falta o está mal lo avisa validarFactura
+    const parsed = validateBody(facturasSueltasBody, raw);
+    if (parsed.error) return parsed.response;
+    const d = parsed.data;
     try {
-      switch (d?.accion) {
+      switch (d.accion) {
         case "leer": return await leer(request, sesion, d);
         case "guardar": return await guardar(sesion, d);
         case "asociar": return await asociar(sesion, d);
