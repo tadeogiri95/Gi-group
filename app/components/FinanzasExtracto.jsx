@@ -28,6 +28,7 @@ import { Detalle } from "./FinanzasMovimientos";
 import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { confirmar } from "./ui/Confirmador";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -106,7 +107,7 @@ export function Repetidos({ grupos, onVer, onAnuladas, titulo = "🔁 Posibles r
   const sobrantes = grupos.flatMap((g) => g.ops.filter((o) => o.id !== g.queda && puedeAnular(o)).map((o) => o.id));
   const sugerir = () => setElegidas(new Set(sobrantes));
   const anular = async () => {
-    if (!window.confirm(`Se anulan ${elegidas.size} operaciones: quedan tachadas y dejan de sumar (si estaban en el libro, el libro las borra). ¿Seguimos?`)) return;
+    if (!(await confirmar(`Se anulan ${elegidas.size} operaciones: quedan tachadas y dejan de sumar (si estaban en el libro, el libro las borra). ¿Seguimos?`, { titulo: "Anular operaciones", boton: "Anular", peligro: true }))) return;
     setAnulando(true);
     try {
       const r = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "anular_varias", ids: [...elegidas] }) });
@@ -216,7 +217,7 @@ export function CargasAnteriores({ caja, recargar = 0, onDeshecho }) {
 
   async function deshacer(c, soloElegidos) {
     const n = soloElegidos ? elegidos.size : (ops || []).filter((o) => !o.anulada_at).length || c.cargadas;
-    if (!window.confirm(`Se anulan ${n} movimientos de esta carga: quedan tachados y dejan de sumar. ¿Seguimos?`)) return;
+    if (!(await confirmar(`Se anulan ${n} movimientos de esta carga: quedan tachados y dejan de sumar. ¿Seguimos?`, { titulo: "Anular movimientos", boton: "Anular", peligro: true }))) return;
     setDeshaciendo(true);
     setError(null);
     try {

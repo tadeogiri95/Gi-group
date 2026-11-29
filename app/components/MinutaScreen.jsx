@@ -26,6 +26,7 @@ import { useToast } from "./ui/Toast";
 import { mapaOts, otCompleta, textoOt, textoRenglonOt } from "../lib/nombreOt";
 import { conteoBloques, ordenRenglones, renglonVecino, resumenRenglon, resumenSeccion, textoResumenSeccion } from "../lib/minutaVivo";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { confirmar } from "./ui/Confirmador";
 
 const MAX_SUGERENCIAS = 8;
 const OTRO = "__otro";
@@ -928,9 +929,9 @@ export default function MinutaScreen({ empresa = null }) {
   }
   const asistio = (nombre) => cambiarMinuta({ asistentes: minuta.asistentes.includes(nombre) ? minuta.asistentes.filter((n) => n !== nombre) : [...minuta.asistentes, nombre] });
 
-  const elegirFecha = (dia) => {
+  const elegirFecha = async (dia) => {
     if (!dia || dia === fecha) return;
-    if (cambios && !window.confirm("Hay cambios sin guardar en esta minuta. ¿Cambiar de día igual?")) return;
+    if (cambios && !(await confirmar("Hay cambios sin guardar en esta minuta. ¿Cambiar de día igual?", { titulo: "Cambios sin guardar", boton: "Cambiar de día", peligro: true }))) return;
     setFecha(dia);
   };
 
@@ -1247,7 +1248,7 @@ export default function MinutaScreen({ empresa = null }) {
               <>
                 <button type="button" className="g-btn g-btn-primary flex-1 whitespace-nowrap" disabled={guardando} onClick={() => guardar()}>{guardando ? "Guardando…" : cambios ? "💾 Guardar" : "💾 Guardado"}</button>
                 <button type="button" className="g-btn g-btn-secondary flex-1 whitespace-nowrap" disabled={guardando}
-                  onClick={() => { if (window.confirm("¿Cerrar la minuta? Queda anotada la hora de cierre y firmada por el moderador.")) guardar({ cerrar: true }); }}>■ Cerrar</button>
+                  onClick={async () => { if ((await confirmar("¿Cerrar la minuta? Queda anotada la hora de cierre y firmada por el moderador.", { titulo: "Cerrar la minuta", boton: "Cerrar minuta" }))) guardar({ cerrar: true }); }}>■ Cerrar</button>
               </>
             )}
             <button type="button" className="g-btn g-btn-secondary flex-1 whitespace-nowrap" onClick={imprimir} aria-label="Imprimir o PDF">🖨 PDF</button>

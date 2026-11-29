@@ -19,6 +19,7 @@ import { detectarColumnas, letraColumna, parsearCsv, proveedorDeArchivo, renglon
 import { useToast } from "./ui/Toast";
 import ArticuloNuevo from "./ArticuloNuevo";
 import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
+import { confirmar } from "./ui/Confirmador";
 
 const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 const fechaCorta = (f) => (f ? String(f).split("-").reverse().join("/") : "");
@@ -542,7 +543,7 @@ export default function FacturasSueltas() {
 
   const anular = async (f) => {
     const que = f.tipo === "lista" ? "la lista" : "la factura";
-    if (!window.confirm(`¿Anular ${que} de ${f.proveedor}${f.numero ? ` N° ${f.numero}` : ""}? Sus precios salen de la lista de precios${f.en_stock ? " y sus materiales salen del stock" : ""}.`)) return;
+    if (!(await confirmar(`¿Anular ${que} de ${f.proveedor}${f.numero ? ` N° ${f.numero}` : ""}? Sus precios salen de la lista de precios${f.en_stock ? " y sus materiales salen del stock" : ""}.`, { titulo: "Anular", boton: "Anular", peligro: true }))) return;
     try {
       await post({ accion: "anular", id: f.id }, "No se pudo anular");
       recargar();
@@ -553,12 +554,12 @@ export default function FacturasSueltas() {
 
   // 11/11 (parte 6): una compra sin orden de compra manda sus materiales al stock
   const mandarAlStock = async (f, forzar = false) => {
-    if (!forzar && !window.confirm(`¿Mandar al stock los materiales de ${f.proveedor}${f.numero ? ` N° ${f.numero}` : ""}? Entra un ingreso por cada renglón asociado a un artículo.`)) return;
+    if (!forzar && !(await confirmar(`¿Mandar al stock los materiales de ${f.proveedor}${f.numero ? ` N° ${f.numero}` : ""}? Entra un ingreso por cada renglón asociado a un artículo.`, { titulo: "Mandar al stock", boton: "Mandar al stock" }))) return;
     try {
       const res = await apiFetch("/api/facturas-sueltas", { method: "POST", body: JSON.stringify({ accion: "stock", id: f.id, ...(forzar ? { forzar: true } : {}) }) });
       const d = await res.json().catch(() => ({}));
       if (res.status === 409 && d.repetido) {
-        if (window.confirm(`${d.error}\n\n¿Son otros materiales y los querés mandar igual?`)) await mandarAlStock(f, true);
+        if ((await confirmar(`${d.error}\n\n¿Son otros materiales y los querés mandar igual?`, { titulo: "Materiales repetidos", boton: "Mandar igual" }))) await mandarAlStock(f, true);
         return;
       }
       if (!res.ok || d.error) throw new Error(d.error || "No se pudo mandar al stock");
@@ -609,7 +610,7 @@ export default function FacturasSueltas() {
   };
 
   const descartarDoc = async (x) => {
-    if (!window.confirm(`¿Marcar los ${x.n} renglones sin asociar de ${x.f.proveedor} como "No es del MRP"? Se puede deshacer de a uno desde el documento.`)) return;
+    if (!(await confirmar(`¿Marcar los ${x.n} renglones sin asociar de ${x.f.proveedor} como "No es del MRP"? Se puede deshacer de a uno desde el documento.`, { titulo: "No es del MRP", boton: "Marcar" }))) return;
     try {
       const d = await post({ accion: "descartar", factura_id: x.id }, "No se pudo marcar");
       toast.success(`✅ ${d.descartados} renglón(es) fuera de Sin asociar.`);

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { confirmar } from "./ui/Confirmador";
 
 // La misma que CLAVE_LIBRO_FIN de app/lib/finanzasLibro.js (ese archivo usa crypto: no va al navegador)
 export const CLAVE_LIBRO_FIN = "finanzas_libro";
@@ -41,7 +42,7 @@ function EstadoDelPase({ estado, pedidos, onCambio }) {
   const alternar = (k) => setElegidas((x) => { const n = new Set(x); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   const borrar = async () => {
-    if (!window.confirm(`Se van a borrar ${copias} renglones repetidos del libro (de cada grupo queda el primero). ¿Seguimos?`)) return;
+    if (!(await confirmar(`Se van a borrar ${copias} renglones repetidos del libro (de cada grupo queda el primero). ¿Seguimos?`, { titulo: "Borrar repetidos", boton: "Borrar", peligro: true }))) return;
     setEnviando(true);
     setMsg(null);
     try {
@@ -121,7 +122,7 @@ export function EspejoCompleto({ cfg, onCambio }) {
     );
   }
   const pasar = async () => {
-    if (!window.confirm("El libro va a quedar como copia completa de Gypi. En la próxima vuelta (hasta 15 minutos), el script guarda una copia de T-OPERACIONES y la vuelve a escribir entera con lo de Gypi, incluido lo que vino del libro. Desde ahí el histórico no se vuelve a pasar: todo se corrige en Gypi. ¿Seguimos?")) return;
+    if (!(await confirmar("El libro va a quedar como copia completa de Gypi. En la próxima vuelta (hasta 15 minutos), el script guarda una copia de T-OPERACIONES y la vuelve a escribir entera con lo de Gypi, incluido lo que vino del libro. Desde ahí el histórico no se vuelve a pasar: todo se corrige en Gypi. ¿Seguimos?", { titulo: "Libro como copia de Gypi", boton: "Pasar el libro" }))) return;
     setEnviando(true);
     setError(null);
     try {
@@ -176,7 +177,7 @@ export default function FinanzasLibroScript() {
   useEffect(() => { cargar(); }, [cargar]);
 
   const generar = async () => {
-    if (cfg?.hash && !window.confirm("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en Apps Script. ¿Seguimos?")) return;
+    if (cfg?.hash && !(await confirmar("El código anterior va a dejar de andar y vas a tener que pegar el nuevo en Apps Script. ¿Seguimos?", { titulo: "Código nuevo", boton: "Generar código nuevo" }))) return;
     setGenerando(true);
     setError(null);
     try {
