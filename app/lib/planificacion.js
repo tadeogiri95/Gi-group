@@ -17,6 +17,9 @@ export const ETAPAS_PLAN = [
   { id: "armado", nombre: "Armado", palabras: ["armad", "embal"] },
 ];
 
+/** Con qué se calculan las horas de cada proceso (O2: lo mismo para toda empresa). */
+export const CALCULO_PROCESO = { corte: "por placa", canteado: "por metro de canto", mecanizado: "por mecanizado", armado: "por gabinete" };
+
 /**
  * Cada parámetro: tipo número con mínimo y máximo. Los tiempos y relaciones
  * arrancan vacíos (los carga Tadeo); las máquinas vienen con lo que hay hoy en
@@ -86,6 +89,29 @@ export function divisionPlan(divisiones, divisionId) {
     || null;
 }
 
+/**
+ * O2 (auditoría 28/11): cada empresa dice qué procesos del plan hace. Los
+ * cuatro cálculos son los de GI (placas, metros de canto, mecanizados,
+ * gabinetes); uno marcado "no lo hacemos" no suma horas ni ocupa máquinas.
+ * Sin marcar nada, como antes: los cuatro.
+ */
+export const procesoActivo = (params, id) => !(Array.isArray(params?.sin_proceso) && params.sin_proceso.includes(id));
+
+/**
+ * Los procesos que hace la empresa, cada uno con el nombre de SU etapa (la
+ * elegida en Parámetros, por ejemplo "Seccionado" en vez de "Corte"); si no
+ * eligió etapa, el nombre del cálculo.
+ * @param {object[]} etapas etapas de la empresa ({ codigo, nombre })
+ * @param {Record<string, number|null>} codigos proceso → código de etapa (etapasPlanDe)
+ */
+export function procesosDeEmpresa(etapas, codigos = {}, params = null) {
+  const porCodigo = new Map((etapas || []).map((e) => [Number(e.codigo), e]));
+  return ETAPAS_PLAN.filter((ep) => procesoActivo(params, ep.id)).map((ep) => {
+    const e = porCodigo.get(Number(codigos?.[ep.id]));
+    return { id: ep.id, nombre: e?.nombre || ep.nombre, calculo: ep.nombre };
+  });
+}
+
 /** Etapa de Gypi para cada etapa del plan: la elegida o la que se le parece por nombre (dentro de la ruta). */
 export function etapasPlanDe(etapas, division, elegidas = {}) {
   const productivas = (etapas || []).filter((e) => e.codigo > 0);
@@ -122,6 +148,7 @@ export function normalizarParametros(valor) {
   out.feriados = normalizarFeriados(v.feriados);
   out.instalacion = normalizarInstalacion(v.instalacion);
   out.diseno_tecnica = normalizarDisenoTecnica(v.diseno_tecnica);
+  out.sin_proceso = ETAPAS_PLAN.map((ep) => ep.id).filter((id) => Array.isArray(v.sin_proceso) && v.sin_proceso.includes(id));
   out.etapas = Object.fromEntries(ETAPAS_PLAN.map((ep) => {
     const c = Number(v.etapas?.[ep.id]);
     return [ep.id, Number.isInteger(c) && c > 0 ? c : null];
@@ -215,8 +242,12 @@ export function normalizarFeriados(lista) {
 }
 
 /** Parámetros que todavía faltan para poder calcular la carga. */
+/** O2: de qué proceso es cada parámetro (si la empresa no lo hace, no hace falta). */
+const PROCESO_DE_PARAMETRO = { min_placa: "corte", min_metro_canto: "canteado", min_mecanizado: "mecanizado", pct_mecanizado: "mecanizado", min_armado_gabinete: "armado" };
+
 export function parametrosFaltantes(params) {
   return PARAMETROS
+    .filter((p) => !PROCESO_DE_PARAMETRO[p.id] || procesoActivo(params, PROCESO_DE_PARAMETRO[p.id]))
     .filter((p) => params?.[p.id] == null && (p.id !== "pct_mecanizado" || params?.modo_mecanizado === "porcentaje"))
     .map((p) => p.label);
 }

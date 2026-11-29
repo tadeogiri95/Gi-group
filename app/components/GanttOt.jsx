@@ -54,7 +54,7 @@ import { textoDias } from "../lib/instalacionPlan";
 import { finesVencidos, minutosArg } from "../lib/finProceso";
 import { ventanasDeGrilla } from "../lib/leadTimeHoras";
 import { itemsVigentes, itemsConFuera, otsFueraDelPlan, motivoSinDibujar, diasExtraVigentes, planVivo, etapasDelPlan, leerPlanesConfirmados, horasSemanaDeGrilla, personalGantt, planVigente, ultimaConfirmacion } from "../lib/ganttPlan";
-import { ETAPAS_PLAN, normalizarParametros, divisionPlan, buscarOts } from "../lib/planificacion";
+import { ETAPAS_PLAN, normalizarParametros, divisionPlan, buscarOts, procesosDeEmpresa } from "../lib/planificacion";
 import { MODO_POR_DEFECTO, normalizarModo } from "../lib/semanaObjetivo";
 import { planReordenado, baseGuardada, mover } from "../lib/reordenarPlan";
 import { modulosPorOt } from "../lib/cargaPlanta";
@@ -138,6 +138,8 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
 
   // Reordenar (gerencia): la división de la planificación y su plan confirmado
   const params = useMemo(() => normalizarParametros(cfgValor), [cfgValor]);
+  // O2 (28/11): los procesos que hace la empresa, con el nombre de sus etapas
+  const procesos = useMemo(() => procesosDeEmpresa(etapas, etapasDelPlan(cfgValor, etapas, divisiones), params), [etapas, cfgValor, divisiones, params]);
   const division = divisionPlan(divisiones, params.division_id);
   const divId = division?.id || null;
   const planesConfirmados = useMemo(() => (planesLeidos && confirmadoAca
@@ -218,9 +220,10 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
       terminadas: new Set(proyectos.filter((p) => p.terminado_planilla).map((p) => String(p.ot))), hoy,
       params, horasSemana: horasSemanaDeGrilla(empleados, divisiones, cfgValor),
       personal: personalGantt(empleados, divisiones, cfgValor), diasExtra: diasExtraVigentes(planes), pausadas, noAntes,
+      nombres: Object.fromEntries(procesos.map((q) => [q.id, q.nombre])),
     };
     return (m) => planVivo(items, { ...opciones, manual: m, retrabajo, retrabajoHecho });
-  }, [planes, fuera, abiertasPorOt, modulos, cfgValor, params, empleados, proyectos, etapas, divisiones, avanceHoras, hoy, retrabajo, retrabajoHecho, pausadas, noAntes]);
+  }, [planes, fuera, abiertasPorOt, modulos, cfgValor, params, empleados, proyectos, etapas, divisiones, avanceHoras, hoy, retrabajo, retrabajoHecho, pausadas, noAntes, procesos]);
 
   // Días que se trabajan: con horas en la grilla de horarios o de horas extra del plan
   const feriados = useMemo(() => feriadosDe(params), [params]);
@@ -326,7 +329,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   const controles = (ot, etapa = null) => {
     const lista = ordenDe(etapa);
     const lugar = lista.indexOf(ot);
-    const de = etapa ? ` en ${ETAPAS_PLAN.find((e) => e.id === etapa)?.nombre}` : "";
+    const de = etapa ? ` en ${(procesos.find((e) => e.id === etapa) || ETAPAS_PLAN.find((e) => e.id === etapa))?.nombre}` : "";
     const boton = "bg-transparent border-none text-gypi-dim cursor-pointer disabled:opacity-30";
     return (
       <>
@@ -510,7 +513,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
     );
   };
   // OT por proceso: en cada proceso, las OT en el orden en que pasan por la máquina
-  const porProceso = (filas) => ETAPAS_PLAN.map((e) => ({
+  const porProceso = (filas) => procesos.map((e) => ({
     etapa: e,
     filas: filas.map((r) => ({ r, q: r.procesos.find((z) => z.etapa === e.id) })).filter((f) => f.q && (!recortado || enVentana(f.q, ventana)))
       .sort((a, b) => a.q.desde.localeCompare(b.q.desde) || a.q.ini - b.q.ini),
@@ -651,7 +654,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
       )}
       {verControles && (
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[15px] text-gypi-text mb-2" aria-label="Colores del Gantt">
-        {ETAPAS_PLAN.map((e) => (
+        {procesos.map((e) => (
           <span key={e.id} className="flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block w-4 h-4 rounded-sm ${MUESTRA[e.id]}`} />{e.nombre}</span>
         ))}
         <span className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-4 h-4 rounded-sm border-[3px] border-gypi-red" /><span className={tardes.length ? "text-gypi-red font-bold" : ""}>⚠ Termina después de su fecha límite {tardes.length}</span></span>
@@ -882,7 +885,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
                       {nombreProyecto(p) && <div className="text-[13px] text-gypi-text font-bold leading-tight line-clamp-2" data-proyecto title={nombreProyecto(p)}>{nombreProyecto(p)}</div>}
                     </button>
                     <div className="sticky left-[150px] z-10 w-[110px] shrink-0 bg-gypi-bg border-r border-gypi-border">
-                      {ETAPAS_PLAN.map((e) => {
+                      {procesos.map((e) => {
                         const q = r.procesos.find((z) => z.etapa === e.id);
                         const nombre = <><span aria-hidden="true" className={`inline-block w-3 h-3 rounded-sm shrink-0 ${MUESTRA[e.id]}`} />{e.nombre}</>;
                         // ⏱ Faltan X h o 🔁 retrabajo: se toca el proceso (o su barra), también si está completo
@@ -897,7 +900,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
                       })}
                     </div>
                     <div>
-                      {ETAPAS_PLAN.map((e) => {
+                      {procesos.map((e) => {
                         const q = r.procesos.find((z) => z.etapa === e.id);
                         return (
                           <svg key={e.id} width={ancho} height={FILA} aria-hidden="true" className={`block ${puedeAjustar && q ? "cursor-pointer" : ""}`} onClick={() => abrirAjuste(r, q)}>

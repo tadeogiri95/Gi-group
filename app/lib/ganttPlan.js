@@ -180,7 +180,7 @@ function ordenDeItems(items) {
  * Sin `personal`, Armado lo hace una persona por vez (como una máquina).
  * @param {{ etapasCodigo: Record<string, number|null>, avance?: object[], piezas?: object[], terminadas?: Set<string>, hoy: string, params?: object, horasSemana?: number[], personal?: { armadores: number, maxPorOt: number, ayudantes?: Record<string, number> } }} opciones
  */
-export function procesosPlan(items = [], { etapasCodigo = {}, avance = [], piezas = [], terminadas = new Set(), hoy, params = null, horasSemana = HORAS_SEMANA_POR_DEFECTO, personal = null, diasExtra = null }) {
+export function procesosPlan(items = [], { etapasCodigo = {}, avance = [], piezas = [], terminadas = new Set(), hoy, params = null, horasSemana = HORAS_SEMANA_POR_DEFECTO, personal = null, diasExtra = null, nombres = null }) {
   const { ots, ordenEtapa } = ordenDeItems(items);
   const out = new Map();
   if (!ots.length) return out;
@@ -200,7 +200,7 @@ export function procesosPlan(items = [], { etapasCodigo = {}, avance = [], pieza
       const completo = falta <= 0;
       const diasAtraso = completo ? 0 : Math.max(0, diasEntre(b.fecha, hoy));
       return {
-        etapa, nombre: nombreEtapa[etapa], desde: a.fecha, hasta: b.fecha, ini: a.frac, fin: b.frac, t0, t1, horas: h, personas,
+        etapa, nombre: nombres?.[etapa] || nombreEtapa[etapa], desde: a.fecha, hasta: b.fecha, ini: a.frac, fin: b.frac, t0, t1, horas: h, personas,
         hecho: Math.round((1 - falta) * 100),
         // Lo que tenía que estar hecho al empezar hoy, en % del proceso
         esperado: Math.round(Math.min(1, Math.max(0, (tHoy - t0) / h)) * 100),
@@ -274,9 +274,9 @@ const minFecha = (fs) => fs.reduce((m, f) => (f < m ? f : m), fs[0]);
 export function planVivo(items = [], opciones) {
   const { proyectos = new Map(), etapasCodigo = {}, avance = [], piezas = [], modulos = new Map(), terminadas = new Set(), hoy,
     params = null, horasSemana = HORAS_SEMANA_POR_DEFECTO, personal = null, diasExtra = null, manual = null, retrabajo = null, retrabajoHecho = null,
-    pausadas = null, noAntes = null } = opciones;
+    pausadas = null, noAntes = null, nombres = null } = opciones;
   if (pausadas?.size) items = (items || []).filter((i) => !pausadas.has(String(i.ot)));
-  const confirmado = procesosPlan(items, { etapasCodigo, avance, piezas, terminadas, hoy, params, horasSemana, personal, diasExtra });
+  const confirmado = procesosPlan(items, { etapasCodigo, avance, piezas, terminadas, hoy, params, horasSemana, personal, diasExtra, nombres });
   const out = new Map();
   if (!confirmado.size) return out;
   const { ots, ordenEtapa } = ordenDeItems(items);
@@ -355,7 +355,8 @@ export function planVivo(items = [], opciones) {
     const objetivo = lim?.limite || null;
     const porEtapa = new Map((tramos.get(o.ot) || []).map((t) => [t.etapa, t]));
     const procesos = [];
-    for (const { id, nombre } of ETAPAS_PLAN) {
+    for (const { id, nombre: nombreCalculo } of ETAPAS_PLAN) {
+      const nombre = nombres?.[id] || nombreCalculo;
       const qc = c?.procesos.find((q) => q.etapa === id) || null;
       const tr = porEtapa.get(id);
       if (!qc && !tr) continue;

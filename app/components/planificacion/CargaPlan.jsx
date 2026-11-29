@@ -25,7 +25,7 @@ import { cuerpoPlan } from "../../lib/planGuardado";
 import { MARCA_MRP } from "../../lib/materialMrp";
 import {
   otsPlanificables, ordenarPorPrioridad, buscarOts, tildadasPrimero, cambiosPrioridad,
-  parametrosFaltantes, numerarOt, conOrdenManual, ordenDelPlan, semanaVencida,
+  parametrosFaltantes, numerarOt, conOrdenManual, ordenDelPlan, semanaVencida, etapasPlanDe, procesosDeEmpresa,
 } from "../../lib/planificacion";
 import { Chip } from "../ui";
 import { limiteProduccion } from "../../lib/planInstalacion";
@@ -222,10 +222,12 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
     operarios, ausencias, dias: diasDelPeriodo(desdeVisible, per.hasta), paradas, feriados,
     cantidades: { corte: params.maquinas_corte || 1, canteado: 1, mecanizado: params.maquinas_cnc || 1 },
   })), [yaPaso, operarios, ausencias, desdeVisible, per.hasta, paradas, feriados, params]);
+  // O2: cada proceso con el nombre de la etapa de la empresa
+  const nombres = useMemo(() => Object.fromEntries(procesosDeEmpresa(etapas, etapasPlanDe(etapas, division, params.etapas), params).map((q) => [q.id, q.nombre])), [etapas, division, params]);
   const carga = useMemo(() => ({
-    ...cargaPeriodo({ ots: plan ? [trabajoDelPeriodo(plan.segmentos, desdeVisible, per.hasta, params.eficiencia)] : [], params, capacidad }),
+    ...cargaPeriodo({ ots: plan ? [trabajoDelPeriodo(plan.segmentos, desdeVisible, per.hasta, params.eficiencia)] : [], params, capacidad, nombres }),
     ots: ots.filter((p) => elegidas?.has(p.id)).map((p) => horas.get(p.id)),
-  }), [plan, desdeVisible, per.hasta, params, capacidad, ots, elegidas, horas]);
+  }), [plan, desdeVisible, per.hasta, params, capacidad, ots, elegidas, horas, nombres]);
   const valor = useMemo(() => (verPrecios ? valorizarPlan({
     ots: ots.filter((p) => elegidas?.has(p.id)).map((p) => ({ id: p.id, ot: p.ot, completo: horas.get(p.id).completo })),
     segmentos: plan?.segmentos, pendientes: plan?.pendientes, precios, estimadas, eficiencia: params.eficiencia, modo,
@@ -439,12 +441,12 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
               );
             })}
             {/* Armado también es una fila: una OT a la vez con hasta N armadores (24/11) */}
-            <tr className="border-t border-gypi-border">
-              <td className="py-1.5">Armado<span className="block text-xs text-gypi-dim">hasta {carga.armado.personas === 1 ? "1 persona" : `${carga.armado.personas} personas`} a la vez</span></td>
+            {carga.armado.activo && <tr className="border-t border-gypi-border">
+              <td className="py-1.5">{carga.armado.nombre}<span className="block text-xs text-gypi-dim">hasta {carga.armado.personas === 1 ? "1 persona" : `${carga.armado.personas} personas`} a la vez</span></td>
               <td className="text-right">{fmtH(carga.armado.necesarias)}</td>
               <td className="text-right">{fmtH(carga.armado.disponibles)}</td>
               <td className={`text-right font-bold ${carga.armado.extra > 0.05 ? "text-gypi-red" : "text-gypi-green"}`}>{carga.armado.extra > 0.05 ? `Faltan ${fmtH(carga.armado.extra)}` : `Libres ${fmtH(carga.armado.disponibles - carga.armado.necesarias)}`}</td>
-            </tr>
+            </tr>}
           </tbody>
         </table>
       </div>
@@ -456,7 +458,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
         </div>
         <table className="w-full text-[13px]">
           <tbody>
-            {Object.values(carga.porEtapa).map((e) => (
+            {Object.values(carga.porEtapa).filter((e) => e.activo).map((e) => (
               <tr key={e.id} className="border-t border-gypi-border first:border-t-0">
                 <td className="py-1.5">{e.nombre}</td>
                 <td className="text-right">{fmtH(e.gente)}</td>
