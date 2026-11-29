@@ -18,8 +18,9 @@
 //         ticket de materiales de Mi caja: la IA lo lee y queda para revisar.
 //
 // Cualquiera de la empresa con el módulo Stock carga; confirman el Dueño y
-// Administración. Lee y escribe con la clave del servidor, siempre filtrando
-// por la empresa.
+// Administración. Desde S5 (auditoría 28/11, migración 216) lee y escribe con
+// el pase de cada usuario ({ sesion }): con RLS_RUTAS=on la base misma separa
+// por empresa, y el código igual filtra siempre por la empresa.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../../lib/validate";
@@ -57,14 +58,15 @@ const enLista = (vals) => encodeURIComponent(`(${[...new Set(vals)].map((v) => `
  * memoria que las facturas sin OC): el próximo remito lo reconoce solo. Si
  * falla no frena el ingreso.
  */
-async function recordar(e, remito, nombre) {
+async function recordar(sesion, remito, nombre) {
+  const e = sesion.empresa_id;
   const filas = (remito.renglones || []).filter((r) => r.sku && r.descripcion).flatMap((r) => filasAsociacion(e, remito.proveedor, r, r.sku, nombre));
   if (!filas.length) return;
   const unicas = [...new Map(filas.map((f) => [`${f.tipo}|${f.clave}`, f])).values()];
   try {
     const r = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/asociaciones_articulos?on_conflict=empresa_id,proveedor_clave,tipo,clave`, {
       method: "POST",
-      headers: await sbHeaders({}, { Prefer: "resolution=merge-duplicates,return=minimal" }),
+      headers: await sbHeaders({ sesion }, { Prefer: "resolution=merge-duplicates,return=minimal" }),
       body: JSON.stringify(unicas),
     });
     if (!r.ok) logger.warn("[stock/remitos] recordar artículos", await r.text());
@@ -75,21 +77,22 @@ async function recordar(e, remito, nombre) {
 
 async function nombreDe(sesion) {
   if (!sesion.empleado_id) return null;
-  const [emp] = (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${sesion.empresa_id}&select=nombre&limit=1`, { silent: true, fallback: [] })) || [];
+  const [emp] = (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${sesion.empresa_id}&select=nombre&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   return emp?.nombre ? String(emp.nombre).slice(0, 120) : null;
 }
 
 /** La orden abierta que parece ser y el aviso de comprobante repetido. */
-async function avisosDe(e, remito) {
+async function avisosDe(sesion, remito) {
+  const e = sesion.empresa_id;
   const avisos = [];
   const [ordenes, repetido] = await Promise.all([
-    remito.proveedor ? sbGet(`ordenes_compra?empresa_id=eq.${e}&estado=in.(${ESTADOS_OC_ABIERTA.join(",")})&select=id,numero,proveedor_nombre&order=id.desc&limit=200`, { silent: true, fallback: [] }) : Promise.resolve([]),
-    buscarIngresoRepetido(sbGet, e, { proveedor: remito.proveedor, comprobante: remito.numero }),
+    remito.proveedor ? sbGet(`ordenes_compra?empresa_id=eq.${e}&estado=in.(${ESTADOS_OC_ABIERTA.join(",")})&select=id,numero,proveedor_nombre&order=id.desc&limit=200`, { sesion, silent: true, fallback: [] }) : Promise.resolve([]),
+    buscarIngresoRepetido(sbGet, e, { proveedor: remito.proveedor, comprobante: remito.numero }, { sesion }),
   ]);
   let orden = null;
   const skus = remito.renglones.map((r) => r.sku).filter(Boolean);
   if (ordenes?.length && skus.length) {
-    const items = (await sbGet(`ordenes_compra_items?empresa_id=eq.${e}&orden_id=in.(${ordenes.map((o) => Number(o.id)).join(",")})&sku=in.${enLista(skus)}&select=orden_id,sku`, { silent: true, fallback: [] })) || [];
+    const items = (await sbGet(`ordenes_compra_items?empresa_id=eq.${e}&orden_id=in.(${ordenes.map((o) => Number(o.id)).join(",")})&sku=in.${enLista(skus)}&select=orden_id,sku`, { sesion, silent: true, fallback: [] })) || [];
     orden = ordenParaRecibir(remito, ordenes, items);
   }
   if (orden) avisos.push(avisoOrden(orden));
@@ -126,8 +129,8 @@ async function lectura(request, sesion, url, proveedor = null) {
   });
   const p = claveProveedor(proveedor || r.lectura?.proveedor);
   const [{ data: articulos }, asociaciones] = await Promise.all([
-    sbGetAll(`articulos_stock?empresa_id=eq.${e}&activo=eq.true&select=sku,nombre&order=sku.asc`, { maxFilas: 20000 }),
-    p ? sbGet(`asociaciones_articulos?empresa_id=eq.${e}&proveedor_clave=eq.${encodeURIComponent(p)}&select=tipo,clave,sku`, { silent: true, fallback: [] }) : Promise.resolve([]),
+    sbGetAll(`articulos_stock?empresa_id=eq.${e}&activo=eq.true&select=sku,nombre&order=sku.asc`, { maxFilas: 20000, sesion }),
+    p ? sbGet(`asociaciones_articulos?empresa_id=eq.${e}&proveedor_clave=eq.${encodeURIComponent(p)}&select=tipo,clave,sku`, { sesion, silent: true, fallback: [] }) : Promise.resolve([]),
   ]);
   return { borrador: borradorRemito(r.lectura, { articulos: articulos || [], asociaciones: asociaciones || [] }) };
 }
@@ -136,7 +139,7 @@ async function leer(request, sesion, d) {
   const url = String(d?.foto_url || "");
   const { borrador, response } = await lectura(request, sesion, url);
   if (response) return response;
-  const { avisos, orden } = await avisosDe(sesion.empresa_id, borrador);
+  const { avisos, orden } = await avisosDe(sesion, borrador);
   return NextResponse.json({ ok: true, borrador: { ...borrador, foto_url: url }, avisos, orden });
 }
 
@@ -157,12 +160,12 @@ async function ticket(request, sesion, d) {
     notas: "Ticket de Mi caja",
     renglones: borrador.renglones,
   };
-  const { remito, errores } = validarRemito(datos, { skus: await skusDe(e, datos.renglones), sinCantidades: true });
+  const { remito, errores } = validarRemito(datos, { skus: await skusDe(sesion, datos.renglones), sinCantidades: true });
   if (errores.length) return NextResponse.json({ error: "No pude leer los materiales del ticket: cargalos en Stock → Movimientos." }, { status: 400 });
   const [nuevo] = (await sbPost("remitos_stock", {
     ...remito, empresa_id: e, origen: "ticket", foto_url: url, estado: "para_revisar",
     cargado_por: sesion.empleado_id || null, cargado_por_nombre: await nombreDe(sesion),
-  })) || [];
+  }, { sesion })) || [];
   broadcastRefresh(e, "remitos_stock");
   return NextResponse.json({ ok: true, id: nuevo?.id || null, estado: "para_revisar", renglones: remito.renglones.length });
 }
@@ -174,17 +177,17 @@ async function alStock(sesion, fila, d) {
   if (falta) return NextResponse.json({ error: falta }, { status: 400 });
   // Etapa 2 (14/11, migración 192): el proveedor tiene que ser uno de la lista
   if (fila.proveedor || d.proveedor_id) {
-    const proveedores = (await sbGet(`proveedores?empresa_id=eq.${e}&select=id,nombre,activo,unido_a`, { silent: true, fallback: [] })) || [];
+    const proveedores = (await sbGet(`proveedores?empresa_id=eq.${e}&select=id,nombre,activo,unido_a`, { sesion, silent: true, fallback: [] })) || [];
     const prov = proveedorDeLista({ id: d.proveedor_id, nombre: fila.proveedor }, proveedores);
     if (!prov) return NextResponse.json({ error: avisoFaltaProveedor(fila.proveedor), falta_proveedor: true }, { status: 400 });
     fila = { ...fila, proveedor: String(prov.nombre).slice(0, 120), proveedor_id: Number(prov.id) };
   }
   if (!d.forzar) {
-    const repetido = await buscarIngresoRepetido(sbGet, e, { proveedor: fila.proveedor, comprobante: fila.numero });
+    const repetido = await buscarIngresoRepetido(sbGet, e, { proveedor: fila.proveedor, comprobante: fila.numero }, { sesion });
     if (repetido) return NextResponse.json({ error: avisoIngresoRepetido(repetido), repetido: true }, { status: 409 });
   }
   const skus = [...new Set(fila.renglones.map((r) => r.sku))];
-  const articulos = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=in.${enLista(skus)}&select=sku,nombre,unidad,division`)) || [];
+  const articulos = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=in.${enLista(skus)}&select=sku,nombre,unidad,division`, { sesion })) || [];
   const nombre = await nombreDe(sesion);
   const ahora = new Date().toISOString();
   const guardarRemito = (conId) => {
@@ -194,8 +197,8 @@ async function alStock(sesion, fila, d) {
       ? sbPatch(`remitos_stock?id=eq.${fila.id}&empresa_id=eq.${e}&estado=eq.para_revisar`, {
         proveedor: fila.proveedor, ...prov, numero: fila.numero, fecha: fila.fecha, notas: fila.notas, renglones: fila.renglones,
         estado: "confirmado", revisado_por_nombre: nombre, revisado_at: ahora,
-      })
-      : sbPost("remitos_stock", { ...sinId, ...prov, empresa_id: e, estado: "confirmado", revisado_por_nombre: nombre, revisado_at: ahora });
+      }, { sesion })
+      : sbPost("remitos_stock", { ...sinId, ...prov, empresa_id: e, estado: "confirmado", revisado_por_nombre: nombre, revisado_at: ahora }, { sesion });
   };
   // Sin la migración 192 se guarda como antes (sin proveedor_id)
   let con192 = true;
@@ -206,17 +209,18 @@ async function alStock(sesion, fila, d) {
   })) || [];
   if (!remito) return NextResponse.json({ error: "Ese remito ya se revisó" }, { status: 409 });
   const filas = ingresosDeRemito({ ...remito, empresa_id: e, proveedor_id: con192 ? fila.proveedor_id : null }, articulos, { empleado_id: sesion.empleado_id, legajo: sesion.legajo, empleado_nombre: nombre });
-  await sbPost("movimientos_stock", filas);
-  await recordar(e, remito, nombre);
+  await sbPost("movimientos_stock", filas, { sesion });
+  await recordar(sesion, remito, nombre);
   broadcastRefresh(e, "movimientos_stock");
   broadcastRefresh(e, "remitos_stock");
   return NextResponse.json({ ok: true, id: remito.id, estado: "confirmado", cargados: filas.length });
 }
 
-async function skusDe(e, renglones) {
+async function skusDe(sesion, renglones) {
+  const e = sesion.empresa_id;
   const skus = [...new Set((renglones || []).map((r) => String(r?.sku || "").trim()).filter(Boolean))];
   if (!skus.length) return new Set();
-  const filas = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=in.${enLista(skus)}&select=sku`)) || [];
+  const filas = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=in.${enLista(skus)}&select=sku`, { sesion })) || [];
   return new Set(filas.map((a) => a.sku));
 }
 
@@ -226,28 +230,29 @@ async function guardar(sesion, d) {
   if (url && !comprobanteValido(url, { supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, empresaId: e })) {
     return NextResponse.json({ error: "La foto del remito no es válida: sacala de nuevo" }, { status: 400 });
   }
-  const { remito, errores } = validarRemito(d, { skus: await skusDe(e, d.renglones) });
+  const { remito, errores } = validarRemito(d, { skus: await skusDe(sesion, d.renglones) });
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
   const fila = { ...remito, origen: d.origen === "ticket" ? "ticket" : "remito", foto_url: url, cargado_por: sesion.empleado_id || null, cargado_por_nombre: await nombreDe(sesion) };
   if (d.confirmar) {
     if (!esGestion(sesion)) return NextResponse.json({ error: "Lo confirma la oficina: mandalo a revisar" }, { status: 403 });
     return await alStock(sesion, fila, d);
   }
-  const [nuevo] = (await sbPost("remitos_stock", { ...fila, empresa_id: e, estado: "para_revisar" })) || [];
+  const [nuevo] = (await sbPost("remitos_stock", { ...fila, empresa_id: e, estado: "para_revisar" }, { sesion })) || [];
   broadcastRefresh(e, "remitos_stock");
   return NextResponse.json({ ok: true, id: nuevo?.id || null, estado: "para_revisar" });
 }
 
-async function leerRemito(e, id) {
+async function leerRemito(sesion, id) {
+  const e = sesion.empresa_id;
   if (!Number.isInteger(id) || id <= 0) return null;
-  const [r] = (await sbGet(`remitos_stock?id=eq.${id}&empresa_id=eq.${e}&select=${COLS}&limit=1`)) || [];
+  const [r] = (await sbGet(`remitos_stock?id=eq.${id}&empresa_id=eq.${e}&select=${COLS}&limit=1`, { sesion })) || [];
   return r || null;
 }
 
 async function confirmar(sesion, d) {
   if (!esGestion(sesion)) return NextResponse.json({ error: "Lo confirma la oficina" }, { status: 403 });
   const e = sesion.empresa_id;
-  const actual = await leerRemito(e, Number(d.id));
+  const actual = await leerRemito(sesion, Number(d.id));
   if (!actual) return NextResponse.json({ error: "No encontré ese remito" }, { status: 404 });
   if (actual.estado !== "para_revisar") return NextResponse.json({ error: "Ese remito ya se revisó" }, { status: 409 });
   // Lo que corrigió la oficina al revisarlo; si no manda cambios, el remito como está
@@ -258,18 +263,18 @@ async function confirmar(sesion, d) {
     notas: "notas" in d ? d.notas : actual.notas,
     renglones: "renglones" in d ? d.renglones : actual.renglones,
   };
-  const { remito, errores } = validarRemito(datos, { skus: await skusDe(e, datos.renglones) });
+  const { remito, errores } = validarRemito(datos, { skus: await skusDe(sesion, datos.renglones) });
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
   return await alStock(sesion, { ...remito, id: actual.id }, d);
 }
 
 async function descartar(sesion, d) {
   const e = sesion.empresa_id;
-  const actual = await leerRemito(e, Number(d.id));
+  const actual = await leerRemito(sesion, Number(d.id));
   if (!actual) return NextResponse.json({ error: "No encontré ese remito" }, { status: 404 });
   if (actual.estado !== "para_revisar") return NextResponse.json({ error: "Ese remito ya se revisó" }, { status: 409 });
   if (!esGestion(sesion) && actual.cargado_por !== sesion.empleado_id) return NextResponse.json({ error: "Solo podés descartar los remitos que cargaste vos" }, { status: 403 });
-  await sbPatch(`remitos_stock?id=eq.${actual.id}&empresa_id=eq.${e}&estado=eq.para_revisar`, { estado: "descartado", revisado_por_nombre: await nombreDe(sesion), revisado_at: new Date().toISOString() });
+  await sbPatch(`remitos_stock?id=eq.${actual.id}&empresa_id=eq.${e}&estado=eq.para_revisar`, { estado: "descartado", revisado_por_nombre: await nombreDe(sesion), revisado_at: new Date().toISOString() }, { sesion });
   broadcastRefresh(e, "remitos_stock");
   return NextResponse.json({ ok: true, estado: "descartado" });
 }
@@ -291,8 +296,8 @@ export async function GET(request) {
     const mios = esGestion(sesion) ? "" : `&cargado_por=eq.${sesion.empleado_id}`;
     try {
       const [pendientes, revisados] = await Promise.all([
-        sbGet(`remitos_stock?empresa_id=eq.${e}&estado=eq.para_revisar${mios}&select=${COLS}&order=created_at.desc,id.desc&limit=50`),
-        sbGet(`remitos_stock?empresa_id=eq.${e}&estado=neq.para_revisar${mios}&select=${COLS}&order=created_at.desc,id.desc&limit=10`),
+        sbGet(`remitos_stock?empresa_id=eq.${e}&estado=eq.para_revisar${mios}&select=${COLS}&order=created_at.desc,id.desc&limit=50`, { sesion }),
+        sbGet(`remitos_stock?empresa_id=eq.${e}&estado=neq.para_revisar${mios}&select=${COLS}&order=created_at.desc,id.desc&limit=10`, { sesion }),
       ]);
       return NextResponse.json({ ok: true, pendientes: pendientes || [], revisados: revisados || [], puede_confirmar: esGestion(sesion) });
     } catch (err) {
