@@ -2,7 +2,10 @@
 // API: /api/config-empresa/route.js — VERSIÓN SEGURA
 //
 // ENTREGA 1A: validarToken ahora viene de app/lib/auth.js
-// Se elimina validarToken local y getEmpresaIdFromRequest.
+// Desde S5 (auditoría 28/11, migración 218) lee y escribe con el pase del
+// usuario ({ sesion }): con RLS_RUTAS=on la base misma separa por empresa.
+// Quién puede configurar lo sigue decidiendo rechazarSiNoConfigura (accesos
+// por persona, que el pase no conoce).
 // ═══════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
@@ -41,17 +44,12 @@ function respuestaFalta100() {
 }
 
 // Guarda un ajuste de la empresa en config_sistema (lo crea si no existe)
-async function guardarConfig(empresaId, clave, valor) {
+async function guardarConfig(sesion, clave, valor) {
+  const empresaId = sesion.empresa_id;
   const filtro = `config_sistema?empresa_id=eq.${empresaId}&clave=eq.${clave}`;
-  const [existe] = (await sbGet(`${filtro}&select=clave&limit=1`)) || [];
-  if (existe) await sbPatch(filtro, { valor });
-  else await sbPost("config_sistema", { empresa_id: empresaId, clave, valor });
-}
-
-// ─── Helper: extraer empresa_id del request via auth compartido ───
-async function getEmpresaIdFromRequest(request) {
-  const sesion = await validarToken(request);
-  return sesion?.empresa_id || null;
+  const [existe] = (await sbGet(`${filtro}&select=clave&limit=1`, { sesion })) || [];
+  if (existe) await sbPatch(filtro, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: empresaId, clave, valor }, { sesion });
 }
 
 // sbPost/sbPatch lanzan Error(`POST ${path}: ${textoCrudoDePostgres}`) — un
@@ -63,15 +61,17 @@ function esViolacionUnica(err) {
   return typeof err?.message === "string" && err.message.includes('"code":"23505"');
 }
 
-async function perteneceAEmpresa(tabla, id, empresaId) {
-  const rows = await sbGet(`${tabla}?id=eq.${id}&select=empresa_id`);
+async function perteneceAEmpresa(tabla, id, sesion) {
+  const empresaId = sesion.empresa_id;
+  const rows = await sbGet(`${tabla}?id=eq.${id}&select=empresa_id`, { sesion });
   return rows.length > 0 && rows[0].empresa_id === empresaId;
 }
 
 // Baja de una planta: su gente y sus puntos de fichaje pasan a la principal,
 // así nadie queda sin planta ni sin poder fichar. La principal no se da de baja.
-async function darDeBajaPlanta(empresaId, id) {
-  const plantas = await sbGet(`plantas?empresa_id=eq.${empresaId}&activa=eq.true&select=id,principal`);
+async function darDeBajaPlanta(sesion, id) {
+  const empresaId = sesion.empresa_id;
+  const plantas = await sbGet(`plantas?empresa_id=eq.${empresaId}&activa=eq.true&select=id,principal`, { sesion });
   const planta = plantas.find((p) => p.id === id);
   if (!planta) return NextResponse.json({ error: "Planta no encontrada" }, { status: 404 });
   if (planta.principal) {
@@ -80,34 +80,35 @@ async function darDeBajaPlanta(empresaId, id) {
   const principal = plantas.find((p) => p.principal);
   if (!principal) return NextResponse.json({ error: "Tu empresa no tiene planta principal" }, { status: 409 });
   const [movidos] = await Promise.all([
-    sbPatch(`empleados?empresa_id=eq.${empresaId}&planta_id=eq.${id}`, { planta_id: principal.id }),
-    sbPatch(`geo_zonas?empresa_id=eq.${empresaId}&planta_id=eq.${id}`, { planta_id: principal.id }),
+    sbPatch(`empleados?empresa_id=eq.${empresaId}&planta_id=eq.${id}`, { planta_id: principal.id }, { sesion }),
+    sbPatch(`geo_zonas?empresa_id=eq.${empresaId}&planta_id=eq.${id}`, { planta_id: principal.id }, { sesion }),
   ]);
-  await sbPatch(`plantas?id=eq.${id}&empresa_id=eq.${empresaId}`, { activa: false });
+  await sbPatch(`plantas?id=eq.${id}&empresa_id=eq.${empresaId}`, { activa: false }, { sesion });
   return NextResponse.json({ ok: true, empleados_movidos: movidos?.length || 0 });
 }
 
 // ═══ GET ═══
 export async function GET(request) {
   try {
-    const empresaId = await getEmpresaIdFromRequest(request);
+    const sesion = await validarToken(request);
+    const empresaId = sesion?.empresa_id || null;
     if (!empresaId) return respuestaNoAutorizado();
 
     const [divisiones, etapas, plantas, causas, checklist, defectos, checklistCarga, checklistInstalacion] = await Promise.all([
-      sbGet(`divisiones?empresa_id=eq.${empresaId}&activa=eq.true&order=orden.asc`),
-      sbGet(`etapas?empresa_id=eq.${empresaId}&activa=eq.true&order=orden.asc`),
+      sbGet(`divisiones?empresa_id=eq.${empresaId}&activa=eq.true&order=orden.asc`, { sesion }),
+      sbGet(`etapas?empresa_id=eq.${empresaId}&activa=eq.true&order=orden.asc`, { sesion }),
       // Sin la migración 084 la tabla no existe: la app sigue como con una sola planta
-      sbGet(`plantas?empresa_id=eq.${empresaId}&activa=eq.true&select=id,nombre,direccion,principal`, { silent: true, fallback: [] }),
+      sbGet(`plantas?empresa_id=eq.${empresaId}&activa=eq.true&select=id,nombre,direccion,principal`, { sesion, silent: true, fallback: [] }),
       // Causas de parada propias (099); sin lista, la app usa las de siempre
-      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CAUSAS}&select=valor&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CAUSAS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
       // Checklist de liberación de la OT (100)
-      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CHECKLIST}&select=valor&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CHECKLIST}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
       // Defectos de las no conformidades (101)
-      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_DEFECTOS}&select=valor&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_DEFECTOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
       // Checklist de carga del camión (104)
-      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CHECKLIST_CARGA}&select=valor&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CHECKLIST_CARGA}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
       // Checklist de instalación en obra (105)
-      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CHECKLIST_INSTALACION}&select=valor&limit=1`, { silent: true, fallback: [] }),
+      sbGet(`config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_CHECKLIST_INSTALACION}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
     ]);
     return NextResponse.json({
       divisiones: divisiones || [], etapas: etapas || [], plantas: ordenarPlantas(plantas),
@@ -150,7 +151,7 @@ export async function POST(request) {
         const result = await sbPost("divisiones", {
           empresa_id: empresaId, clave, label,
           icon: icon || "📦", color: color || "#F97316", orden: orden || 99,
-        });
+        }, { sesion });
         return NextResponse.json({ division: result[0] });
       } catch (err) {
         if (esViolacionUnica(err)) {
@@ -167,7 +168,7 @@ export async function POST(request) {
       if (codigo === undefined) {
         // El siguiente número libre, contando también las etapas dadas de baja
         // (siguen ocupando su código)
-        const [ultima] = await sbGet(`etapas?empresa_id=eq.${empresaId}&select=codigo&order=codigo.desc&limit=1`) || [];
+        const [ultima] = await sbGet(`etapas?empresa_id=eq.${empresaId}&select=codigo&order=codigo.desc&limit=1`, { sesion }) || [];
         codigo = Math.max(0, Number(ultima?.codigo) || 0) + 1;
       }
       try {
@@ -178,7 +179,7 @@ export async function POST(request) {
           ...(condicion_cierre ? { condicion_cierre } : {}),
           ...(por_pieza ? { por_pieza } : {}),
           ...(columna_pieza ? { columna_pieza } : {}),
-        });
+        }, { sesion });
         return NextResponse.json({ etapa: result[0] });
       } catch (err) {
         if (esViolacionUnica(err)) {
@@ -195,7 +196,7 @@ export async function POST(request) {
       try {
         const [planta] = await sbPost("plantas", {
           empresa_id: empresaId, nombre: body.nombre, direccion: body.direccion || null,
-        });
+        }, { sesion });
         return NextResponse.json({ planta });
       } catch (err) {
         if (esViolacionUnica(err)) {
@@ -207,7 +208,7 @@ export async function POST(request) {
 
     if (action === "save_logo") {
       const { logo_url } = body;
-      await sbPatch(`empresa?id=eq.${empresaId}`, { logo_url });
+      await sbPatch(`empresa?id=eq.${empresaId}`, { logo_url }, { sesion });
       return NextResponse.json({ ok: true });
     }
 
@@ -238,7 +239,7 @@ export async function PATCH(request) {
     const { action, id } = body;
 
     if (action === "update_division") {
-      if (!(await perteneceAEmpresa("divisiones", id, empresaId)))
+      if (!(await perteneceAEmpresa("divisiones", id, sesion)))
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       const { label, icon, color, orden, activa, ruta_etapas } = body;
       const updates = {};
@@ -249,7 +250,7 @@ export async function PATCH(request) {
       if (orden !== undefined) updates.orden = orden;
       if (activa !== undefined) updates.activa = activa;
       try {
-        const result = await sbPatch(`divisiones?id=eq.${id}&empresa_id=eq.${empresaId}`, updates);
+        const result = await sbPatch(`divisiones?id=eq.${id}&empresa_id=eq.${empresaId}`, updates, { sesion });
         return NextResponse.json({ division: result[0] });
       } catch (err) {
         if (updates.ruta_etapas !== undefined && String(err?.message).includes("ruta_etapas")) {
@@ -260,7 +261,7 @@ export async function PATCH(request) {
     }
 
     if (action === "update_etapa") {
-      if (!(await perteneceAEmpresa("etapas", id, empresaId)))
+      if (!(await perteneceAEmpresa("etapas", id, sesion)))
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       const { nombre, icon, color, codigo, orden, activa, unidad, condicion_cierre, por_pieza, columna_pieza } = body;
       const updates = {};
@@ -275,7 +276,7 @@ export async function PATCH(request) {
       if (orden !== undefined) updates.orden = orden;
       if (activa !== undefined) updates.activa = activa;
       try {
-        const result = await sbPatch(`etapas?id=eq.${id}&empresa_id=eq.${empresaId}`, updates);
+        const result = await sbPatch(`etapas?id=eq.${id}&empresa_id=eq.${empresaId}`, updates, { sesion });
         return NextResponse.json({ etapa: result[0] });
       } catch (err) {
         if (esViolacionUnica(err)) {
@@ -294,28 +295,28 @@ export async function PATCH(request) {
       if (lista.length !== body.causas.length) {
         return NextResponse.json({ error: "Hay códigos repetidos en las causas de parada." }, { status: 400 });
       }
-      await guardarConfig(empresaId, CLAVE_CAUSAS, { lista });
+      await guardarConfig(sesion, CLAVE_CAUSAS, { lista });
       return NextResponse.json({ causas_parada: lista });
     }
 
     if (action === "update_checklist") {
       // Checklist de liberación de la OT (100). Vacío = sin checklist.
       const lista = normalizarChecklist(body.items);
-      await guardarConfig(empresaId, CLAVE_CHECKLIST, { lista });
+      await guardarConfig(sesion, CLAVE_CHECKLIST, { lista });
       return NextResponse.json({ checklist_liberacion: lista });
     }
 
     if (action === "update_checklist_carga") {
       // Checklist de carga del camión (104). Vacío = sin checklist.
       const lista = normalizarChecklist(body.items);
-      await guardarConfig(empresaId, CLAVE_CHECKLIST_CARGA, { lista });
+      await guardarConfig(sesion, CLAVE_CHECKLIST_CARGA, { lista });
       return NextResponse.json({ checklist_carga: lista });
     }
 
     if (action === "update_checklist_instalacion") {
       // Checklist de instalación en obra (105). Vacío = sin checklist.
       const lista = normalizarChecklist(body.items);
-      await guardarConfig(empresaId, CLAVE_CHECKLIST_INSTALACION, { lista });
+      await guardarConfig(sesion, CLAVE_CHECKLIST_INSTALACION, { lista });
       return NextResponse.json({ checklist_instalacion: lista });
     }
 
@@ -325,18 +326,18 @@ export async function PATCH(request) {
       if (lista.length !== body.defectos.length) {
         return NextResponse.json({ error: "Hay códigos repetidos en los defectos." }, { status: 400 });
       }
-      await guardarConfig(empresaId, CLAVE_DEFECTOS, { lista });
+      await guardarConfig(sesion, CLAVE_DEFECTOS, { lista });
       return NextResponse.json({ defectos: lista });
     }
 
     if (action === "update_planta") {
-      if (!(await perteneceAEmpresa("plantas", id, empresaId)))
+      if (!(await perteneceAEmpresa("plantas", id, sesion)))
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       const updates = {};
       if (body.nombre !== undefined) updates.nombre = body.nombre;
       if (body.direccion !== undefined) updates.direccion = body.direccion || null;
       try {
-        const [planta] = await sbPatch(`plantas?id=eq.${id}&empresa_id=eq.${empresaId}`, updates);
+        const [planta] = await sbPatch(`plantas?id=eq.${id}&empresa_id=eq.${empresaId}`, updates, { sesion });
         return NextResponse.json({ planta });
       } catch (err) {
         if (esViolacionUnica(err)) {
@@ -372,15 +373,15 @@ export async function DELETE(request) {
     if (!id || !type) return NextResponse.json({ error: "type e id requeridos" }, { status: 400 });
     if (!isUUID(id)) return NextResponse.json({ error: "id inválido" }, { status: 400 });
 
-    if (type === "planta") return darDeBajaPlanta(empresaId, id);
+    if (type === "planta") return darDeBajaPlanta(sesion, id);
 
     const tabla = type === "division" ? "divisiones" : type === "etapa" ? "etapas" : null;
     if (!tabla) return NextResponse.json({ error: "type inválido" }, { status: 400 });
 
-    if (!(await perteneceAEmpresa(tabla, id, empresaId)))
+    if (!(await perteneceAEmpresa(tabla, id, sesion)))
       return NextResponse.json({ error: "No autorizado" }, { status: 403 });
 
-    await sbPatch(`${tabla}?id=eq.${id}&empresa_id=eq.${empresaId}`, { activa: false });
+    await sbPatch(`${tabla}?id=eq.${id}&empresa_id=eq.${empresaId}`, { activa: false }, { sesion });
     return NextResponse.json({ ok: true });
   } catch (err) {
     logger.error("[config-empresa] DELETE Error", err);
