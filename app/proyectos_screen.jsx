@@ -20,6 +20,7 @@ import { fmtPesos } from "./lib/costo";
 import TableroOt from "./components/TableroOt";
 import GanttOt from "./components/GanttOt";
 import TableroEtapas from "./components/TableroEtapas";
+import { coincideBusquedaOt } from "./lib/buscarOt";
 import ReportesObra from "./components/ReportesObra";
 import { tieneModulo } from "./lib/modulos";
 import NoConformidades from "./components/NoConformidades";
@@ -448,12 +449,10 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     else if (filtro === "quietas") { if (!quietas?.has(String(p.ot))) return false; }
     else if (filtro !== "todos" && p.estado !== filtro) return false;
     if (filtroDiv && p.division !== filtroDiv) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      return p.ot?.toLowerCase().includes(q) || p.cliente?.toLowerCase().includes(q) || p.obra?.toLowerCase().includes(q) || p.proyecto?.toLowerCase().includes(q) || p.descripcion?.toLowerCase().includes(q);
-    }
-    return true;
+    return coincideBusquedaOt(p, search);
   });
+  // Trello: el buscador y la división sí, los estados no (Terminadas necesita las cerradas; Tadeo, 30/11)
+  const paraTrello = proyectos.filter(p => (!filtroDiv || p.division === filtroDiv) && coincideBusquedaOt(p, search));
 
   // Tabla de la computadora: ordenar y filtrar por columna (Tadeo, 02/11)
   const [ordenTabla, setOrdenTabla] = useState(null);
@@ -618,7 +617,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
         <ReportesObra empresaId={empresaId} />
       ) : vista === "etapas" && !loading ? (
         // Tablero tipo Trello por etapa (Tadeo, 22/11): con las cerradas, para Terminadas
-        <TableroEtapas proyectos={proyectos} empresaId={empresaId} etapas={etapasCtx || []} divisiones={divisionesCtx || []}
+        <TableroEtapas proyectos={paraTrello} empresaId={empresaId} etapas={etapasCtx || []} divisiones={divisionesCtx || []}
           pausas={pausas} lustrados={lustrados} onVerDetalle={setDetalle} />
       ) : vista === "calidad" && !loading ? (
         <NoConformidades empresaId={empresaId} proyectos={proyectos} etapas={etapasCtx || []} defectos={defectos || []} />
