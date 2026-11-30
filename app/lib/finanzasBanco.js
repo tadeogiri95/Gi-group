@@ -20,6 +20,8 @@
 import { claveNombre } from "./finanzasProveedores";
 
 export const ORIGEN_BANCO = "banco";
+/** 30/11: el pase entre cajas de una planilla (finanzasTesoreria.js TIPO_TRANSFERENCIA). */
+export const TIPO_PASE = "TRANSFERENCIA ENTRE CAJAS";
 export const CLAVE_REGLAS_BANCO = "finanzas_reglas_banco";
 export const DIAS_EMPAREJAR = 7;
 /** Mismo importe hasta estos días = posible repetido (13/11; finanzasRepetidos.js). */
@@ -124,6 +126,15 @@ export function claveTexto(descripcion) {
 /** Clave de la regla: el sentido (entra / sale) y el texto o el CUIT. */
 const claveRegla = (signo, k) => `${signo > 0 ? "+" : "-"}${k}`;
 
+/**
+ * 30/11: la planilla de una caja trae la categoría ("COMIDA", "Desarrollista
+ * 31-6 CCh") y los pases dicen la otra caja ("CAJA Gi"). Cada una es una regla
+ * propia: "@COMIDA" y ">CAJA GI".
+ */
+const claveNombreRegla = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 80);
+const claveCategoria = (c) => (claveNombreRegla(c) ? `@${claveNombreRegla(c)}` : "");
+const claveOtraCaja = (c) => (claveNombreRegla(c) ? `>${claveNombreRegla(c)}` : "");
+
 /** Suma un caso a las reglas: { clave: { tipo, contra, entidad, n } } guardando el más usado. */
 function sumar(cuentaReglas, clave, caso, peso = 1) {
   const r = cuentaReglas[clave] || { casos: {} };
@@ -197,6 +208,11 @@ export function reglasDeConfirmados(filas = []) {
     if (k) sumar(acum, claveRegla(signo, k), { tipo: f.tipo, contra: f.contra });
     const cuit = cuitDe(f.descripcion);
     if (cuit) sumar(acum, claveRegla(signo, `#${cuit}`), { tipo: f.tipo, contra: f.contra, entidad: f.entidad || nombreDe(f.descripcion) });
+    // 30/11: la planilla de una caja: la otra caja del pase o, si no, la categoría
+    const otra = claveOtraCaja(f.otra);
+    const cat = claveCategoria(f.categoria);
+    if (otra) sumar(acum, claveRegla(signo, otra), { tipo: f.tipo, contra: f.contra });
+    else if (cat) sumar(acum, claveRegla(signo, cat), { tipo: f.tipo, contra: f.contra, entidad: f.entidad || "" });
   }
   return resumir(acum);
 }
@@ -208,10 +224,17 @@ export function reglasDeConfirmados(filas = []) {
  */
 export function sugerir(mov, reglas = {}) {
   const signo = mov.importe > 0 ? 1 : -1;
+  // 30/11: el pase entre cajas de una planilla va a la otra caja (la que se eligió la vez anterior)
+  if (mov.otra) {
+    const r = reglas[claveRegla(signo, claveOtraCaja(mov.otra))];
+    return r ? { tipo: r.tipo, contra: r.contra, entidad: "", por: "pase" } : { tipo: TIPO_PASE, contra: null, entidad: "", por: "pase" };
+  }
   const cuit = cuitDe(mov.descripcion);
   const nombre = nombreDe(mov.descripcion);
   const porCuit = cuit ? reglas[claveRegla(signo, `#${cuit}`)] : null;
   if (porCuit) return { tipo: porCuit.tipo, contra: porCuit.contra, entidad: porCuit.entidad || nombre, por: "cuit" };
+  const porCategoria = mov.categoria ? reglas[claveRegla(signo, claveCategoria(mov.categoria))] : null;
+  if (porCategoria) return { tipo: porCategoria.tipo, contra: porCategoria.contra, entidad: porCategoria.entidad || "", por: "categoria" };
   const k = claveTexto(mov.descripcion);
   const porTexto = k ? reglas[claveRegla(signo, k)] || parecida(reglas, signo, k) : null;
   if (porTexto) return { tipo: porTexto.tipo, contra: porTexto.contra, entidad: nombre, por: "texto" };
@@ -228,7 +251,7 @@ function parecida(reglas, signo, k) {
   const pref = signo > 0 ? "+" : "-";
   let mejor = { largo: 0, reglas: [] };
   for (const [clave, r] of Object.entries(reglas)) {
-    if (clave[0] !== pref || clave[1] === "#") continue;
+    if (clave[0] !== pref || clave[1] === "#" || clave[1] === "@" || clave[1] === ">") continue;
     const otras = clave.slice(1).split(" ");
     let n = 0;
     while (n < palabras.length && n < otras.length && palabras[n] === otras[n]) n++;
