@@ -120,3 +120,42 @@ export function leerReparto(texto) {
   if (!Number.isFinite(n) || n < 0 || n >= 1e7) return null;
   return Math.round(n * 10) / 10;
 }
+
+// ─── Carga del día (pedido de Tadeo, 30/11) ───
+// El operario carga todas las placas que cortó en el día, cada una con su
+// cantidad, y marca una sola vez todas las OT que estuvo cortando. Cada placa
+// se reparte solo entre las OT marcadas que la tienen en sus necesidades,
+// con la misma regla de arriba. Si ninguna OT marcada la necesita, Gypi no la
+// reparte: queda en rojo y no deja guardar hasta que el operario ponga a qué
+// OT va (Tadeo eligió eso antes que repartir en partes iguales).
+
+/** Las OT marcadas que tienen esa placa en sus necesidades. */
+export function otsQueLaNecesitan(pendientes, marcadas = []) {
+  return marcadas.map(String).filter((ot) => pendientes?.get?.(ot)?.conNecesidad);
+}
+
+/**
+ * Reparto de todas las placas del día entre las OT marcadas.
+ * @param {{ sku: string, total: number }[]} placas
+ * @param {string[]} marcadas
+ * @param {(sku: string) => Map|undefined} pendientesDe los pendientes por OT de cada placa (pendientesPorOt)
+ * @returns {{ sku: string, total: number, sinAsignar: boolean, reparto: { ot: string, cantidad: number }[] }[]}
+ */
+export function repartoDelDia(placas = [], marcadas = [], pendientesDe = () => undefined) {
+  return placas.map(({ sku, total }) => {
+    const pend = pendientesDe(sku);
+    const quienes = otsQueLaNecesitan(pend, marcadas);
+    if (!quienes.length) return { sku, total, sinAsignar: true, reparto: marcadas.map((ot) => ({ ot: String(ot), cantidad: 0 })) };
+    const reparto = repartirPlacas(total, quienes.map((ot) => ({ ot, ...pend.get(ot) })));
+    return { sku, total, sinAsignar: false, reparto };
+  });
+}
+
+/** Nota que acompaña a cada retiro de la carga del día. */
+export function notaCorteDia(placas = [], ots = []) {
+  const total = Math.round(placas.reduce((s, p) => s + num(p.total), 0) * 10) / 10;
+  const t = String(total).replace(".", ",");
+  const tipos = placas.length;
+  const lista = ots.map((o) => String(o.ot ?? o)).join(", ");
+  return `Corte del día: ${t} placa${t === "1" ? "" : "s"} de ${tipos} tipo${tipos === 1 ? "" : "s"} entre OT ${lista}`.slice(0, 300);
+}
