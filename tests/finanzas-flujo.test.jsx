@@ -5,7 +5,8 @@ import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { flujoDeHoja, validarLineasFlujo, lineaDe, deltaCaja, cajasPorMoneda, flujoReal, flujoPrevisto, saldoCajas, seccionFlujo, lunesDe } from "../app/lib/finanzasFlujo.js";
+import { flujoDeHoja, validarLineasFlujo, lineaDe, deltaCaja, cajasPorMoneda, flujoReal, flujoPrevisto, saldoCajas, seccionFlujo, lunesDe, efectoFlujo, importeFlujo } from "../app/lib/finanzasFlujo.js";
+import { informeFlujo } from "../app/lib/finanzasInformesSueltos.js";
 import { leerLibro } from "../app/lib/finanzas.js";
 
 before(() => {
@@ -109,6 +110,28 @@ test("flujo real — cuentas con nombre y Desarrollismo con cobros, aportes y ce
   assert.equal(f.filter((x) => x.tipo === "linea" && x.linea === "INV_DESARROLLISMO").length, 1);
 });
 
+test("colores (30/11) — entra verde, sale rojo sin signo; tesorería neutra con signo", () => {
+  const linea = { tipo: "linea", seccion: "OPE" };
+  assert.equal(efectoFlujo(linea, 500), "entra");
+  assert.equal(efectoFlujo(linea, -500), "sale");
+  assert.equal(importeFlujo(linea, -500), 500, "sin signo: el color lo dice");
+  assert.equal(efectoFlujo({ tipo: "seccion", id: "OPE" }, -10), "sale");
+  const tes = { tipo: "linea", seccion: "TES" };
+  assert.equal(efectoFlujo(tes, -700), "", "entre cajas propias va en negro");
+  assert.equal(importeFlujo(tes, -700), -700, "lo neutro lleva su signo");
+  assert.equal(efectoFlujo({ tipo: "seccion", id: "TES" }, 700), "");
+  assert.equal(efectoFlujo({ tipo: "resultado" }, -3), "sale");
+  assert.equal(importeFlujo({ tipo: "resultado" }, -3), -3);
+  assert.equal(efectoFlujo({ tipo: "saldo" }, 4000), "", "saldo positivo en negro");
+  assert.equal(efectoFlujo({ tipo: "saldo" }, -1), "sale");
+  assert.equal(efectoFlujo(linea, 0.2), "");
+  const real = flujoReal({ ops: OPS, tesoreria: TES, lineas: LINEAS, meses: ["2026-09", "2026-10"] });
+  const html = informeFlujo({ meses: real.meses, monedas: real.monedas }).html();
+  assert.match(html, /class="n verde">5\.000</);
+  assert.match(html, /class="n rojo">2\.000</);
+  assert.doesNotMatch(html, />-2\.000</);
+});
+
 test("lo que viene — por semana, lo vencido en la primera, saldo proyectado", () => {
   assert.equal(lunesDe("2026-11-09"), "2026-11-09");
   assert.equal(lunesDe("2026-11-15"), "2026-11-09");
@@ -173,6 +196,12 @@ test("/api/finanzas/flujo — solo el Dueño; el flujo y lo que viene", async ()
   assert.deepEqual(d.monedas.ARS.cierre.slice(-2), [4000, 3640]);
   assert.equal(d.previsto.saldo_hoy, 3640);
   assert.equal(d.lineas_cargadas, 4);
+  // 30/11: Desde/Hasta como el Estado de Resultados
+  const r2 = await (await get("gerencial", "?desde=2026-09&hasta=2026-10")).json();
+  assert.deepEqual(r2.meses, ["2026-09", "2026-10"]);
+  assert.equal(r2.desde, "2026-09");
+  assert.deepEqual(r2.monedas.ARS.cierre, [4000, 3640], "la apertura junta lo de antes de desde");
+  assert.equal((await (await get("gerencial", "?desde=2026-11&hasta=2026-10")).json()).meses.length, 12, "al revés: 12 meses");
 });
 
 test("/api/finanzas/flujo — guardar las líneas", async () => {
@@ -200,6 +229,8 @@ test("Flujo de caja — lo que viene, el flujo por mes y dólares", async () => 
   assert.ok(screen.getByText("Inversiones Desarrollismo"));
   fireEvent.click(screen.getByRole("button", { name: /Sueldos por pagar, semana/ }));
   assert.ok(screen.getByText("Sueldos Octubre 2026"));
+  assert.ok(screen.getByLabelText("Desde el mes"));
+  assert.ok(screen.getByLabelText("Hasta el mes"));
   fireEvent.click(screen.getByRole("button", { name: "Dólares" }));
   assert.ok(screen.getByText("Pago de dividendos"));
 });

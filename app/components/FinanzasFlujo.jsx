@@ -5,20 +5,30 @@
 // Arriba, lo que viene: las próximas 8 semanas desde el saldo de hoy en pesos
 // (cheques a depositar y a debitar, órdenes de pago, sueldos por pagar), con
 // el detalle de cada semana. Abajo, el flujo real de 12 meses por línea, como
-// la hoja FLUJO_V2 del libro, en pesos o en dólares.
+// la hoja FLUJO_V2 del libro, en pesos o en dólares, del lapso que elija el
+// Dueño con Desde/Hasta (30/11; arranca con los últimos 12 meses).
+// Colores (30/11, como el Estado de Resultados): lo que entra en verde y lo
+// que sale en rojo, sin signo; lo neutro (tesorería: pases entre cajas
+// propias) en negro y con su signo (efectoFlujo en app/lib/finanzasFlujo.js).
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr } from "../lib/finanzasOperaciones";
 import { fechaCorta } from "../lib/finanzasPagos";
-import { nombreMes } from "../lib/finanzasResultados";
+import { nombreMes, mesesHasta, mesesEntre, MESES_MAX } from "../lib/finanzasResultados";
+import { efectoFlujo, esNeutroFlujo, importeFlujo } from "../lib/finanzasFlujo";
 import { Chip, Modal, Spinner } from "./ui";
 import BotonesExportar from "./FinanzasExportar";
 import { informeFlujo } from "../lib/finanzasInformesSueltos";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 
 const miles = (n) => Math.round(Number(n) || 0).toLocaleString("es-AR");
-const rojo = (n) => (n < 0 ? "text-gypi-red" : "");
+/** Verde si entra, rojo si sale, negro si es neutro (30/11). */
+const COLOR = { entra: "text-gypi-green-ink", sale: "text-gypi-red" };
+// Lo neutro en negro aunque el renglón sea de detalle (gris)
+const color = (f, v) => COLOR[efectoFlujo(f, v)] || (esNeutroFlujo(f) && v ? "text-gypi-text" : "");
+const ver = (f, v) => miles(importeFlujo(f, v));
+const SALDO = { tipo: "saldo" };
 
 function DetalleSemana({ fila, semana, onCerrar }) {
   const i = fila.semana;
@@ -29,7 +39,7 @@ function DetalleSemana({ fila, semana, onCerrar }) {
           <li key={j} className="flex gap-2">
             <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(d.fecha)}</span>
             <span className="flex-1 min-w-0">{d.texto}</span>
-            <span className={`font-mono ${rojo(d.importe)}`}>{miles(d.importe)}</span>
+            <span className={`font-mono ${color(fila, d.importe)}`}>{ver(fila, d.importe)}</span>
           </li>
         ))}
       </ul>
@@ -42,7 +52,7 @@ function Previsto({ p }) {
   return (
     <section aria-label="Lo que viene" className="mb-4">
       <h2 className="m-0 mb-1 text-[16px] font-bold text-gypi-text">Lo que viene (pesos)</h2>
-      <p className="m-0 mb-2 text-[13px] text-gypi-dim">Desde el saldo de hoy de cajas y bancos: <b className={`text-gypi-text ${rojo(p.saldo_hoy)}`}>$ {miles(p.saldo_hoy)}</b>. Lo vencido entra en la primera semana. Los cobros salen de lo que falta cobrar de cada OT, para su entrega; las facturas de proveedores vencen con los días de su condición de pago (Compras → Proveedores). Tocá un importe para ver el detalle.</p>
+      <p className="m-0 mb-2 text-[13px] text-gypi-dim">Desde el saldo de hoy de cajas y bancos: <b className={`text-gypi-text ${color(SALDO, p.saldo_hoy)}`}>$ {miles(p.saldo_hoy)}</b>. Lo vencido entra en la primera semana. Los cobros salen de lo que falta cobrar de cada OT, para su entrega; las facturas de proveedores vencen con los días de su condición de pago (Compras → Proveedores). <span className="text-gypi-green-ink font-semibold">Verde</span> = entra, <span className="text-gypi-red font-semibold">rojo</span> = sale. Tocá un importe para ver el detalle.</p>
       {p.avisos?.length > 0 && <p className="m-0 mb-2 text-[13px] font-semibold text-gypi-amber-ink">⚠ {p.avisos.join(" · ")}</p>}
       <div className="overflow-x-auto border border-gypi-border rounded-lg">
         <table className="w-full border-collapse text-[13px]" aria-label="Lo que viene">
@@ -60,16 +70,16 @@ function Previsto({ p }) {
                 {f.valores.map((v, i) => (
                   <td key={i} className="px-1 py-0.5 text-right">
                     {v ? (
-                      <button type="button" className={`bg-transparent border-none p-1 font-mono cursor-pointer ${rojo(v)}`} aria-label={`${f.nombre}, semana del ${fechaCorta(p.semanas[i])}`} onClick={() => setAbierto({ ...f, semana: i })}>{miles(v)}</button>
+                      <button type="button" className={`bg-transparent border-none p-1 font-mono cursor-pointer ${color(f, v)}`} aria-label={`${f.nombre}, semana del ${fechaCorta(p.semanas[i])}`} onClick={() => setAbierto({ ...f, semana: i })}>{ver(f, v)}</button>
                     ) : <span className="font-mono text-gypi-dim">–</span>}
                   </td>
                 ))}
-                <td className={`px-2 py-1 text-right font-mono ${rojo(f.despues)}`}>{f.despues ? miles(f.despues) : "–"}</td>
+                <td className={`px-2 py-1 text-right font-mono ${color(f, f.despues)}`}>{f.despues ? ver(f, f.despues) : "–"}</td>
               </tr>
             ))}
             <tr className="border-t-2 border-gypi-border bg-gypi-surface font-bold text-gypi-text">
               <td className="px-2 py-1.5 sticky left-0 bg-gypi-surface">Saldo al fin de la semana</td>
-              {p.saldo.map((v, i) => <td key={i} className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${rojo(v)}`}>{miles(v)}</td>)}
+              {p.saldo.map((v, i) => <td key={i} className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${color(SALDO, v)}`}>{miles(v)}</td>)}
               <td />
             </tr>
           </tbody>
@@ -82,6 +92,7 @@ function Previsto({ p }) {
 
 export default function FinanzasFlujo() {
   const [hasta, setHasta] = useState(hoyAr().slice(0, 7));
+  const [desde, setDesde] = useState(() => mesesHasta(hoyAr().slice(0, 7))[0]);
   const [moneda, setMoneda] = useState("ARS");
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -92,7 +103,7 @@ export default function FinanzasFlujo() {
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
-      const res = await apiFetch(`/api/finanzas/flujo?hasta=${hasta}`);
+      const res = await apiFetch(`/api/finanzas/flujo?desde=${desde}&hasta=${hasta}`);
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "No se pudo armar el flujo de caja");
       setDatos(d);
@@ -102,13 +113,16 @@ export default function FinanzasFlujo() {
     } finally {
       setCargando(false);
     }
-  }, [hasta]);
+  }, [desde, hasta]);
   useEffect(() => { cargar(); }, [cargar]);
 
   if (error) return <p role="alert" className="m-[18px] text-[14px] text-gypi-red">⚠ {error}</p>;
   if (!datos) return <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
   const m = datos.monedas[moneda];
   const abrirCerrar = (id) => setCerradas((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  // Si Desde/Hasta quedó al revés o es muy largo, el servidor muestra 12 meses: se avisa
+  const ajustado = desde > hasta || mesesEntre(desde, hasta).length !== datos.meses.length;
+  const neto = { tipo: "resultado" };
   const visibles = m.filas.filter((f) => f.tipo === "seccion" || (!cerradas.has(f.seccion) && (conDetalle || ["seccion", "linea"].includes(f.tipo))));
 
   return (
@@ -124,8 +138,12 @@ export default function FinanzasFlujo() {
         <h2 className="m-0 mb-1 text-[16px] font-bold text-gypi-text">Lo que entró y salió</h2>
         <div className="flex flex-wrap items-end gap-2 mb-2">
           <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">
-            Hasta el mes
-            <input type="month" className="g-input" aria-label="Hasta el mes" value={hasta} onChange={(e) => e.target.value && setHasta(e.target.value)} />
+            Desde
+            <input type="month" className="g-input" aria-label="Desde el mes" value={desde} max={hasta} onChange={(e) => e.target.value && setDesde(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">
+            Hasta
+            <input type="month" className="g-input" aria-label="Hasta el mes" value={hasta} min={desde} onChange={(e) => e.target.value && setHasta(e.target.value)} />
           </label>
           <Chip active={moneda === "ARS"} onClick={() => setMoneda("ARS")}>Pesos</Chip>
           <Chip active={moneda === "USD"} onClick={() => setMoneda("USD")}>Dólares</Chip>
@@ -133,6 +151,8 @@ export default function FinanzasFlujo() {
           <div className="ml-auto"><BotonesExportar nombre="el Flujo de caja" disabled={!m.hay} informe={() => informeFlujo(datos, moneda)} /></div>
           {cargando && <Spinner size={16} />}
         </div>
+        <p className="m-0 mb-2 text-[13px] text-gypi-dim"><span className="text-gypi-green-ink font-semibold">Verde</span> = entró plata, <span className="text-gypi-red font-semibold">rojo</span> = salió. En negro, lo neutro: los movimientos entre cuentas propias (con su signo). Tocá una sección para abrirla o cerrarla.</p>
+        {ajustado && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ {desde > hasta ? "\"Desde\" es después de \"Hasta\"" : `Se pueden ver hasta ${MESES_MAX} meses juntos`}: te muestro los 12 meses que terminan en {nombreMes(hasta)}.</p>}
         <AvisoPlazosSinInteres datos={datos.plazos_sin_interes} />
         {datos.tipos_sin_linea.length > 0 && (
           <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Tipos que mueven plata y no tienen línea en dim_flujo: {datos.tipos_sin_linea.join(", ")}.</p>
@@ -152,7 +172,7 @@ export default function FinanzasFlujo() {
               <tbody>
                 <tr className="border-t border-gypi-border text-gypi-dim">
                   <td className="px-2 py-1 sticky left-0 bg-gypi-bg">Saldo al empezar el mes</td>
-                  {datos.meses.map((x, i) => { const v = i ? m.cierre[i - 1] : m.apertura; return <td key={x} className={`px-2 py-1 text-right font-mono ${rojo(v)}`}>{miles(v)}</td>; })}
+                  {datos.meses.map((x, i) => { const v = i ? m.cierre[i - 1] : m.apertura; return <td key={x} className={`px-2 py-1 text-right font-mono ${color(SALDO, v)}`}>{miles(v)}</td>; })}
                   <td />
                 </tr>
                 {visibles.map((f) => {
@@ -166,19 +186,19 @@ export default function FinanzasFlujo() {
                         </button>
                       ) : f.nombre}
                     </td>
-                    {f.valores.map((v, i) => <td key={i} className={`px-2 py-1 text-right font-mono whitespace-nowrap ${rojo(v)}`}>{v ? miles(v) : "–"}</td>)}
-                    <td className={`px-2 py-1 text-right font-mono whitespace-nowrap font-semibold ${rojo(f.total)}`}>{miles(f.total)}</td>
+                    {f.valores.map((v, i) => <td key={i} className={`px-2 py-1 text-right font-mono whitespace-nowrap ${color(f, v)}`}>{v ? ver(f, v) : "–"}</td>)}
+                    <td className={`px-2 py-1 text-right font-mono whitespace-nowrap font-semibold ${color(f, f.total)}`}>{ver(f, f.total)}</td>
                   </tr>
                   );
                 })}
                 <tr className="border-t-2 border-gypi-border bg-gypi-surface font-bold text-gypi-text">
                   <td className="px-2 py-1.5 sticky left-0 bg-gypi-surface">Flujo neto del mes</td>
-                  {m.neto.map((v, i) => <td key={i} className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${rojo(v)}`}>{miles(v)}</td>)}
-                  <td className={`px-2 py-1.5 text-right font-mono ${rojo(m.neto.reduce((s, v) => s + v, 0))}`}>{miles(m.neto.reduce((s, v) => s + v, 0))}</td>
+                  {m.neto.map((v, i) => <td key={i} className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${color(neto, v)}`}>{miles(v)}</td>)}
+                  <td className={`px-2 py-1.5 text-right font-mono ${color(neto, m.neto.reduce((s, v) => s + v, 0))}`}>{miles(m.neto.reduce((s, v) => s + v, 0))}</td>
                 </tr>
                 <tr className="border-t border-gypi-border font-semibold text-gypi-text">
                   <td className="px-2 py-1.5 sticky left-0 bg-gypi-bg">Saldo al cerrar el mes</td>
-                  {m.cierre.map((v, i) => <td key={i} className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${rojo(v)}`}>{miles(v)}</td>)}
+                  {m.cierre.map((v, i) => <td key={i} className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${color(SALDO, v)}`}>{miles(v)}</td>)}
                   <td />
                 </tr>
               </tbody>

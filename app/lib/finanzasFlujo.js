@@ -255,6 +255,28 @@ export function flujoReal({ ops = [], tesoreria = [], cuentas = [], lineas = {},
   return { meses, monedas, tipos_sin_linea: [...sinLinea].sort() };
 }
 
+/**
+ * Colores del flujo (30/11, pedido de Tadeo: como el Estado de Resultados):
+ * la plata que entra en verde y la que sale en rojo, sin signo (el color lo
+ * dice). Lo neutro, la sección de tesorería (pases entre cajas propias,
+ * depósitos, plazos fijos, dólares), va en negro y con su signo. El flujo
+ * neto lleva su signo y su color; los saldos, su signo, en negro (rojo si
+ * son negativos).
+ */
+export const esNeutroFlujo = (f) => (f.tipo === "seccion" ? f.id : f.seccion) === "TES";
+
+/** "entra" (verde), "sale" (rojo) o "" (negro). */
+export function efectoFlujo(f, v) {
+  const n = Number(v) || 0;
+  if (Math.abs(n) < 0.5) return "";
+  if (f.tipo === "saldo") return n < 0 ? "sale" : "";
+  if (esNeutroFlujo(f)) return "";
+  return n > 0 ? "entra" : "sale";
+}
+
+/** Cómo se muestra el importe: sin signo, salvo lo neutro, el flujo neto y los saldos. */
+export const importeFlujo = (f, v) => (v == null || esNeutroFlujo(f) || f.tipo === "resultado" || f.tipo === "saldo" ? v : Math.abs(Number(v) || 0));
+
 /** El lunes de la semana de una fecha (AAAA-MM-DD). */
 export function lunesDe(fecha) {
   const d = new Date(`${fecha}T12:00:00Z`);
