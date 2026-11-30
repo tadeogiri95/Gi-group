@@ -10,36 +10,12 @@
 import { efectoDe, importeVisible, nombreMes } from "./finanzasResultados";
 import { $, B, F, N, NB, T, dma, esc, hojaInforme } from "./finanzasInformes";
 import { ESTILO } from "./xlsxSimple";
+import { efectoFlujo, importeFlujo } from "./finanzasFlujo";
 
 const miles = (n) => Math.round(Number(n) || 0).toLocaleString("es-AR");
 const pctTxt = (n) => (n == null ? "" : `${String(n).replace(".", ",")} %`);
 const rojo = (n) => (Number(n) < 0 ? " rojo" : "");
 const CLASE = { seccion: "sec", resultado: "tot", grupo: "", linea: "sub", pct: "sub", cuenta: "sub" };
-
-/**
- * Una tabla por mes (Resultados o Flujo): concepto, un valor por mes y el total.
- * @param {{ meses: string[], filas: { tipo: string, nombre: string, valores: number[], total: number|null }[] }} t
- */
-function tablaMensual({ meses, filas }) {
-  const celda = (f, v) => (f.tipo === "pct" ? esc(pctTxt(v)) : v ? miles(v) : "–");
-  return `<table><thead><tr><th>Concepto</th>${meses.map((m) => `<th class="n">${esc(nombreMes(m))}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
-${filas.map((f) => `<tr class="${CLASE[f.tipo] ?? "sub"}"><td>${esc(f.nombre)}</td>${f.valores.map((v) => `<td class="n${f.tipo === "pct" ? "" : rojo(v)}">${celda(f, v)}</td>`).join("")}<td class="n${f.tipo === "pct" ? "" : rojo(f.total)}"><b>${f.total == null ? "" : celda(f, f.total)}</b></td></tr>`).join("\n")}
-</tbody></table>`;
-}
-
-function hojaMensual(nombre, titulo, subtitulo, { meses, filas }) {
-  const fuerte = (f) => f.tipo === "seccion" || f.tipo === "resultado";
-  const val = (f, v) => (f.tipo === "pct" ? (v == null ? "" : `${String(v).replace(".", ",")} %`) : fuerte(f) ? NB(v) : N(v));
-  return [{
-    nombre,
-    anchos: [44, ...meses.map(() => 14), 16],
-    filas: [
-      [T(titulo)], [subtitulo], [],
-      [B("Concepto"), ...meses.map((m) => B(nombreMes(m))), B("Total")],
-      ...filas.map((f) => [fuerte(f) ? B(f.nombre) : `${f.tipo === "linea" || f.tipo === "cuenta" || f.tipo === "pct" ? "    " : "  "}${f.nombre}`, ...f.valores.map((v) => val(f, v)), f.total == null ? "" : val(f, f.total)]),
-    ],
-  }];
-}
 
 const deMes = (meses) => (meses.length ? `${nombreMes(meses[0])} a ${nombreMes(meses[meses.length - 1])}` : "");
 
@@ -110,26 +86,69 @@ export function informeResultados(d, { empresa = "" } = {}) {
   };
 }
 
-/** 💵 Flujo de caja de una moneda (respuesta de /api/finanzas/flujo). */
+/**
+ * 💵 Flujo de caja de una moneda (respuesta de /api/finanzas/flujo), del
+ * lapso elegido con Desde/Hasta. 30/11: con los colores de la pantalla,
+ * como el Estado de Resultados (verde entra, rojo sale, sin signo; lo de
+ * tesorería, neutro, en negro y con signo).
+ */
 export function informeFlujo(d, moneda = "ARS", { empresa = "" } = {}) {
   const m = d.monedas?.[moneda];
   const meses = d.meses || [];
   if (!m) return null;
   const neto = m.neto || [];
   const filas = [
-    { tipo: "grupo", nombre: "Saldo al empezar el mes", valores: meses.map((_, i) => (i ? m.cierre[i - 1] : m.apertura)), total: null },
-    ...(m.filas || []).map((f) => ({ tipo: f.tipo === "seccion" ? "seccion" : f.tipo === "linea" ? "grupo" : "cuenta", nombre: f.nombre, valores: f.valores || [], total: f.total })),
+    { tipo: "saldo", nombre: "Saldo al empezar el mes", valores: meses.map((_, i) => (i ? m.cierre[i - 1] : m.apertura)), total: null },
+    ...(m.filas || []).map((f) => ({ tipo: f.tipo, id: f.id, seccion: f.seccion, nombre: f.nombre, valores: f.valores || [], total: f.total })),
     { tipo: "resultado", nombre: "Flujo neto del mes", valores: neto, total: Math.round(neto.reduce((s, v) => s + v, 0) * 100) / 100 },
-    { tipo: "grupo", nombre: "Saldo al cerrar el mes", valores: m.cierre || [], total: null },
+    { tipo: "saldo", nombre: "Saldo al cerrar el mes", valores: m.cierre || [], total: null },
   ];
   const titulo = `Flujo de caja${moneda === "USD" ? " en dólares" : ""}`;
   const subtitulo = `${deMes(meses)} · lo que entró y salió de cajas y bancos`;
   const t = { meses, filas };
+  const nota = '<p class="dim">Verde: entró plata · Rojo: salió. En negro, lo neutro (movimientos entre cuentas propias), con su signo.</p>';
   return {
     titulo: `${titulo} - ${deMes(meses)}`,
     apaisado: true,
-    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<section>${tablaMensual(t)}</section>` }),
-    hojas: () => hojaMensual("Flujo de caja", titulo, subtitulo, t),
+    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<style>.flujo th:first-child,.flujo td:first-child{min-width:240px}.flujo td.rojo{color:#c62828}.flujo td.verde{color:#15803d}</style><section class="flujo">${tablaFlujo(t)}${nota}</section>` }),
+    hojas: () => [hojaFlujo("Flujo de caja", titulo, subtitulo, t)],
+  };
+}
+
+/** Clase de cada tipo de renglón del flujo en el PDF. */
+const CLASE_FLUJO = { seccion: "sec", resultado: "tot", saldo: "", linea: "", forma: "sub", cuenta: "sub", centro: "sub" };
+
+function tablaFlujo({ meses, filas }) {
+  const celda = (f, v) => {
+    if (v == null) return "";
+    const n = Number(importeFlujo(f, v)) || 0;
+    return Math.abs(n) >= 0.5 ? miles(n) : "–";
+  };
+  const clase = (f, v) => ({ entra: " verde", sale: " rojo" })[efectoFlujo(f, v)] || "";
+  return `<table><thead><tr><th>Concepto</th>${meses.map((x) => `<th class="n">${esc(nombreMes(x))}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
+${filas.map((f) => `<tr class="${CLASE_FLUJO[f.tipo] ?? "sub"}"><td>${esc(f.nombre)}</td>${f.valores.map((v) => `<td class="n${clase(f, v)}">${celda(f, v)}</td>`).join("")}<td class="n${clase(f, f.total)}"><b>${celda(f, f.total)}</b></td></tr>`).join("\n")}
+</tbody></table>`;
+}
+
+function hojaFlujo(nombre, titulo, subtitulo, { meses, filas }) {
+  const fuerte = (f) => f.tipo === "seccion" || f.tipo === "resultado";
+  const val = (f, v) => {
+    if (v == null) return "";
+    const efecto = efectoFlujo(f, v);
+    const estilo = efecto === "entra" ? (fuerte(f) ? ESTILO.numeroVerdeNegrita : ESTILO.numeroVerde)
+      : efecto === "sale" ? (fuerte(f) ? ESTILO.numeroRojoNegrita : ESTILO.numeroRojo)
+        : fuerte(f) ? ESTILO.numeroNegrita : ESTILO.numero;
+    return { v: Math.round((Number(importeFlujo(f, v)) || 0) * 100) / 100, estilo };
+  };
+  const sangria = (f) => (fuerte(f) ? "" : f.tipo === "linea" || f.tipo === "saldo" ? "  " : "    ");
+  return {
+    nombre,
+    anchos: [44, ...meses.map(() => 14), 16],
+    filas: [
+      [T(titulo)], [subtitulo], ["Verde: entró plata · Rojo: salió · Negro: neutro (entre cuentas propias), con su signo"], [],
+      [B("Concepto"), ...meses.map((x) => B(nombreMes(x))), B("Total")],
+      ...filas.map((f) => [fuerte(f) ? B(f.nombre) : `${sangria(f)}${f.nombre}`, ...f.valores.map((v) => val(f, v)), val(f, f.total)]),
+    ],
   };
 }
 

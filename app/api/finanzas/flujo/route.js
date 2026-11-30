@@ -1,8 +1,9 @@
 // /api/finanzas/flujo — Finanzas, parte F6b: el flujo de caja real por mes y
 // lo que viene por semana (reglas en app/lib/finanzasFlujo.js). Sin migración.
 //
-//   GET ?hasta=AAAA-MM → los 12 meses hasta ese mes (por defecto, el mes en
-//       curso) en pesos y en dólares, y las próximas 8 semanas en pesos (con
+//   GET ?hasta=AAAA-MM[&desde=AAAA-MM] → los meses de desde a hasta (30/11,
+//       como el Estado de Resultados; sin desde, los 12 que terminan en
+//       hasta; por defecto, el mes en curso) en pesos y en dólares, y las próximas 8 semanas en pesos (con
 //       los intereses de los plazos fijos al vencer).
 //   POST { accion: "lineas", tipos, centros } → las líneas del flujo de cada
 //       tipo de operación (y de cada centro de costo de Desarrollismo),
@@ -15,7 +16,7 @@ import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
-import { mesesHasta } from "../../../lib/finanzasResultados";
+import { mesesEntre } from "../../../lib/finanzasResultados";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
 import { CLAVE_FLUJO, flujoPrevisto, flujoReal, saldoCajas, validarLineasFlujo } from "../../../lib/finanzasFlujo";
@@ -56,9 +57,12 @@ export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
   if (response) return response;
   const e = sesion.empresa_id;
-  const pedido = new URL(request.url).searchParams.get("hasta");
+  const q = new URL(request.url).searchParams;
+  const pedido = q.get("hasta");
   const hoy = hoyAr();
   const hasta = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(pedido || "")) ? pedido : hoy.slice(0, 7);
+  // Si "desde" vino mal, al revés o muy largo, son los 12 meses hasta "hasta"
+  const meses = mesesEntre(q.get("desde"), hasta);
   try {
     const [ops, tesoreria, cuentas, lineas, cheques, ordenes, planificacion] = await Promise.all([
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&select=${COLUMNAS}&order=fecha.asc,id.asc`, 300000),
@@ -70,7 +74,7 @@ export async function GET(request) {
       config(sesion, CLAVE_PLANIFICACION),
     ]);
     const lin = validarLineasFlujo(lineas || {});
-    const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses: mesesHasta(hasta) });
+    const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses });
     const [sueldos, intereses, plazos_sin_interes] = await Promise.all([
       sueldosPorPagar(sesion, ops, cuentas),
       interesesPlazos(sesion, tesoreria, hoy).catch(() => []),
@@ -82,7 +86,7 @@ export async function GET(request) {
       ...flujoPrevisto({ hoy, saldoHoy: saldoCajas(ops, tesoreria, "ARS"), cheques, ordenes, sueldos, intereses, ...adelante, feriados: feriadosFinanzas(planificacion) }),
       avisos: adelante.avisos,
     };
-    return NextResponse.json({ hasta, hoy, ...real, previsto, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
+    return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, previsto, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
   } catch (err) {
     return errorFinanzas(err, "flujo GET");
   }
