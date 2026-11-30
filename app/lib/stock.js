@@ -32,6 +32,65 @@ export function syncAtrasada(ultimaSync, ahora = Date.now()) {
 /** SKU que se acepta: el código por niveles de la planilla ("1.3.2.69.155"). */
 export const SKU_VALIDO = /^[\w.-]{1,60}$/;
 
+// ── El número del artículo no cambia (30/11, Fase 2 / A1 del análisis MRP + Gypi)
+// El SKU de la planilla es códigos de TABLAS + el Número de artículo
+// ("1.3.2.21.155.5.3.2828" → 2828). Los códigos pueden cambiar (otra marca,
+// otro color, una fila de TABLAS); el número es único y no cambia. Con él se
+// reconoce el mismo artículo aunque su SKU sea otro: la sincronización lo
+// renombra en Gypi en vez de crear uno nuevo, y un rótulo viejo se sigue leyendo.
+
+/** "1.3.2.21.155.5.3.2828" → "2828"; sin número al final, null. */
+export function numeroDeSku(sku) {
+  const m = /\.(\d{1,9})$/.exec(String(sku ?? "").trim());
+  return m ? String(Number(m[1])) : null;
+}
+
+/**
+ * SKU que cambiaron en la planilla: los que llegan nuevos y tienen el número
+ * de uno que ya estaba en Gypi y dejó de venir. Si dos llegan con el mismo
+ * número, no se adivina.
+ * @param {string[]} existentes SKU de la planilla que Gypi ya tenía
+ * @param {string[]} entrantes SKU que trae la planilla ahora
+ * @returns {{ antes: string, sku: string }[]}
+ */
+export function renombresPorNumero(existentes = [], entrantes = []) {
+  const vienen = new Set(entrantes.map(String));
+  const yaEstan = new Set(existentes.map(String));
+  const viejoPorNumero = new Map();
+  for (const s of yaEstan) {
+    const n = numeroDeSku(s);
+    if (!n || vienen.has(s)) continue;
+    viejoPorNumero.set(n, viejoPorNumero.has(n) ? null : s);
+  }
+  const nuevosPorNumero = new Map();
+  for (const s of vienen) {
+    if (yaEstan.has(s)) continue;
+    const n = numeroDeSku(s);
+    if (!n || !viejoPorNumero.get(n)) continue;
+    nuevosPorNumero.set(n, nuevosPorNumero.has(n) ? null : s);
+  }
+  const res = [];
+  for (const [n, sku] of nuevosPorNumero) if (sku) res.push({ antes: viejoPorNumero.get(n), sku });
+  return res;
+}
+
+/**
+ * Busca un artículo por SKU (el de un rótulo); si ese SKU ya no está o quedó
+ * inactivo, el activo con el mismo número.
+ * @param {(path: string) => Promise<object[]>} get lectura (sb.get)
+ */
+export async function buscarArticuloPorSku(get, sku, select = "*") {
+  const cols = select === "*" ? "*" : select.split(",").includes("activo") ? select : `${select},activo`;
+  const rows = await get(`articulos_stock?sku=eq.${encodeURIComponent(sku)}&select=${cols}&limit=1`);
+  const a = rows?.[0] || null;
+  if (a && a.activo !== false) return a;
+  const n = numeroDeSku(sku);
+  if (!n) return a;
+  const otros = ((await get(`articulos_stock?sku=like.*.${n}&activo=eq.true&select=${cols}&limit=5`)) || [])
+    .filter((x) => numeroDeSku(x.sku) === n);
+  return otros.length === 1 ? otros[0] : a;
+}
+
 const sinAcentos = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "");
 /** "  Unidad   Medida " → "unidad medida" (para comparar títulos). */
 export const normalizarTitulo = (s) => sinAcentos(s).toLowerCase().replace(/\s+/g, " ").trim();

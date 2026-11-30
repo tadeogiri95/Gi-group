@@ -167,7 +167,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
       if (!res.ok || data.error) throw new Error(data.error || "No se pudo sincronizar");
       if (data.errores?.length) toast.show(`⚠️ ${data.articulos} artículos leídos, pero algunos no se guardaron. Probá de nuevo.`, AMBER);
       else if (data.avisoNecesidades || data.avisoTablas || data.avisoPrecios) toast.show(`⚠️ ${data.articulos} artículos sincronizados. ${data.avisoNecesidades || data.avisoTablas || data.avisoPrecios}`, AMBER);
-      else toast.show(`✅ ${data.articulos} artículos sincronizados${data.desactivados ? ` (${data.desactivados} ya no están en la planilla)` : ""}`, GREEN);
+      else toast.show(`✅ ${data.articulos} artículos sincronizados${data.desactivados ? ` (${data.desactivados} ya no están en la planilla)` : ""}${data.renombrados ? ` · ${data.renombrados} con código nuevo, mismo número` : ""}`, GREEN);
       setCfg((c) => ({ ...c, ultima_sync: new Date().toISOString() }));
       cargarCfg(); // trae hasta qué movimiento ya estaba en la planilla (stock en vivo)
       await cargar();
