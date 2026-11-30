@@ -33,8 +33,10 @@ export function importeAr(v) {
 
 /** "01/09/26", "01/09/2026", "2026-09-01", "20260901" (CSV de Credicoop) o fecha de Excel (número) → "2026-09-01"; null si no es fecha. */
 export function fechaExtracto(v) {
+  // 30/11: la fecha de Excel también puede llegar como texto, con la hora ("46024.9875")
+  if (typeof v === "string" && /^\d{5}(\.\d+)?$/.test(v.trim())) v = Number(v);
   if (typeof v === "number" && v > 20000 && v < 80000) {
-    return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+    return new Date(Math.round((Math.floor(v) - 25569) * 86400000)).toISOString().slice(0, 10);
   }
   const s = txt(v);
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/) || s.match(/^(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/);
@@ -179,11 +181,33 @@ const TITULOS = {
   fecha: /^FECHA( (DE )?(MOV(IMIENTO)?|OPERACION|CONTABLE))?$/,
   descripcion: /^(DESCRIPCION|CONCEPTO|DETALLE|MOVIMIENTO)/,
   comprobante: /^(COMPROBANTE|COMBTE|NRO\.? ?(DE )?COMPROBANTE|REFERENCIA|NUMERO)/,
-  debito: /^(DEBITO|DEBITOS|DEBE|EGRESO)/,
+  debito: /^(DEBITO|DEBITOS|DEBE|EGRESO|GASTO)/,
   credito: /^(CREDITO|CREDITOS|HABER|INGRESO)/,
   importe: /^(IMPORTE|MONTO)/,
   saldo: /^SALDO/,
+  // 30/11: la planilla de una caja bajada de la aplicación de gastos (Fecha,
+  // Hora, Cuenta, Categoría, Ingreso, Gasto, Descripción)
+  categoria: /^(CATEGORIA|RUBRO)$/,
+  de: /^CUENTA$/,
 };
+
+/**
+ * 30/11: el pase entre cajas de la planilla: "… (Transferencia Origen: CAJA Gi
+ * -> Destino: CAJA EZE)" → { origen: "CAJA Gi", destino: "CAJA EZE" }; null si no es un pase.
+ */
+export function paseDePlanilla(descripcion) {
+  const m = txt(descripcion).match(/Transferencia\s+Origen:\s*(.+?)\s*-+>\s*Destino:\s*([^)]+?)\s*\)?\s*$/i);
+  return m ? { origen: txt(m[1], 120), destino: txt(m[2], 120) } : null;
+}
+
+/** La otra caja de un pase de la planilla: si entra plata, la de origen; si sale, la de destino. */
+function otraCaja(pase, importe, de) {
+  if (!pase) return null;
+  const igual = (a, b) => sinAcentos(a).toUpperCase() === sinAcentos(b).toUpperCase();
+  if (de && igual(pase.destino, de)) return pase.origen;
+  if (de && igual(pase.origen, de)) return pase.destino;
+  return importe > 0 ? pase.origen : pase.destino;
+}
 
 /**
  * Los movimientos de una grilla (Excel o CSV): busca el renglón de títulos en
@@ -212,12 +236,20 @@ export function movimientosDeGrilla(grilla = []) {
         importe = importeAr(f[ix.importe]);
       }
       if (!importe) continue;
+      const categoria = ix.categoria != null ? txt(f[ix.categoria], 80) : "";
+      const de = ix.de != null ? txt(f[ix.de], 120) : "";
+      const desc = txt(f[ix.descripcion]);
+      const otra = otraCaja(paseDePlanilla(desc), importe, de);
       movimientos.push({
         fecha,
         comprobante: ix.comprobante != null ? txt(f[ix.comprobante], 40) || null : null,
-        descripcion: txt(f[ix.descripcion]),
+        // 30/11: la categoría de la planilla va adelante, así se ve y queda en la operación
+        descripcion: categoria && desc ? `${categoria} · ${desc}` : categoria || desc,
         importe,
         saldo: ix.saldo != null ? importeAr(f[ix.saldo]) : null,
+        ...(categoria ? { categoria } : {}),
+        ...(de ? { de } : {}),
+        ...(otra ? { otra } : {}),
       });
     }
     // Con la columna SALDO: el saldo de antes y el final salen del primer y el
@@ -236,7 +268,14 @@ export function movimientosDeGrilla(grilla = []) {
       cuenta: null, desde: crono[0]?.fecha || null, hasta: crono[crono.length - 1]?.fecha || null,
     };
   }
-  return { movimientos: [], error: "No encontré los títulos: hace falta Fecha, Descripción (o Concepto) y Débito/Crédito, Ingreso/Egreso o Importe." };
+  return { movimientos: [], error: "No encontré los títulos: hace falta Fecha, Descripción (o Concepto) y Débito/Crédito, Ingreso/Egreso (o Gasto) o Importe." };
+}
+
+/** 30/11: las cajas que trae la columna Cuenta de la planilla, con cuántos renglones cada una. */
+export function cajasDePlanilla(movimientos = []) {
+  const n = new Map();
+  for (const m of movimientos) if (m.de) n.set(m.de, (n.get(m.de) || 0) + 1);
+  return [...n].map(([nombre, cuantos]) => ({ nombre, n: cuantos }));
 }
 
 /**

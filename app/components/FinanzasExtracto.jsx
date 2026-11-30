@@ -311,6 +311,10 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
   const usd = caja.moneda === "USD";
   const mon = usd ? "USD" : "ARS";
   const [tc, setTc] = useState("");
+  // 30/11: la planilla con varias cajas (columna Cuenta) y lo anterior a una fecha
+  const [elegirDe, setElegirDe] = useState(null);
+  const [deCaja, setDeCaja] = useState(null);
+  const [desdeFecha, setDesdeFecha] = useState("");
   const tcValido = !usd || (Number(String(tc).replace(",", ".")) >= 100 && Number(String(tc).replace(",", ".")) <= 100000);
   const dice = planilla ? "la planilla" : "el banco";
 
@@ -324,7 +328,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async function subir(file) {
+  async function subir(file, de = deCaja) {
     if (!file) return;
     setArchivo(file);
     setError(null);
@@ -333,15 +337,24 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
       const form = new FormData();
       form.append("file", file);
       form.append("cuenta", caja.cuenta);
+      if (de) form.append("de", de);
       const r = await apiFetch("/api/finanzas/banco", { method: "POST", body: form });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "No se pudo leer el extracto");
+      // 30/11: la planilla trae varias cajas: primero se elige cuál es esta
+      if (d.elegir_de) {
+        setElegirDe(d.elegir_de);
+        setLeyendo(false);
+        return;
+      }
+      setElegirDe(null);
+      setDeCaja(de || null);
       setRes(d);
       if (d.tipo_cambio?.valor) setTc(String(d.tipo_cambio.valor));
       setFilas(d.filas.map((f, i) => ({
         ...f, i,
-        // 13/11: lo sospechoso (igual a algo de Gypi) no se tilda solo
-        elegida: !f.op && Boolean(f.sugerencia) && !f.sospecha && !f.pendiente,
+        // 13/11: lo sospechoso (igual a algo de Gypi) no se tilda solo. 30/11: ni lo que no tiene cuenta (un pase a una caja que todavía no se eligió)
+        elegida: !f.op && Boolean(f.sugerencia?.contra) && !f.sospecha && !f.pendiente,
         tipo: f.sugerencia?.tipo || "",
         contra: f.sugerencia?.contra ? etiquetaCuenta(f.sugerencia.contra) : "",
         entidad: f.sugerencia?.entidad || "",
@@ -383,10 +396,29 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
   }
 
   const cambiar = (i, cambios) => setFilas((fs) => fs.map((f) => (f.i === i ? { ...f, ...cambios } : f)));
+  // 30/11: en la planilla, lo que se elige para una categoría (o para los pases
+  // con otra caja) se copia a los renglones iguales que todavía no tienen nada
+  const iguales = (a, b) => a.i !== b.i && Math.sign(a.importe) === Math.sign(b.importe)
+    && ((a.otra && b.otra === a.otra) || (!a.otra && !b.otra && a.categoria && b.categoria === a.categoria));
+  const cambiarConIguales = (f, cambios) => setFilas((fs) => fs.map((x) => {
+    if (x.i === f.i) return { ...x, ...cambios };
+    if (x.op || x.completada || !iguales(f, x)) return x;
+    // Solo cuando quedó completo (tipo y una cuenta que existe), y solo en los que no tienen cuenta todavía
+    const tipo = cambios.tipo ?? f.tipo;
+    const contra = cambios.contra ?? f.contra;
+    if (!tipo || !nombreCuenta.has(codigoDe(contra)) || nombreCuenta.has(codigoDe(x.contra))) return x;
+    const fuera = desdeFecha && x.fecha < desdeFecha;
+    return { ...x, tipo, contra, elegida: !x.sospecha && !x.pendiente && !fuera };
+  }));
   const elegirTipo = (f, codigo) => {
     const t = tipos.find((x) => x.codigo === codigo);
     const contra = codigoDe(f.contra) || contraDeTipo(t, f.importe, caja.cuenta);
-    cambiar(f.i, { tipo: codigo, contra: etiquetaCuenta(contra), elegida: Boolean(codigo) && (!f.sospecha || f.elegida) });
+    cambiarConIguales(f, { tipo: codigo, contra: etiquetaCuenta(contra), elegida: Boolean(codigo) && (!f.sospecha || f.elegida) });
+  };
+  // 30/11: "Cargar desde": lo anterior a esa fecha se destilda (ya está en Gypi de otra forma)
+  const elegirDesde = (fecha) => {
+    setDesdeFecha(fecha);
+    if (fecha) setFilas((fs) => fs.map((f) => (f.fecha < fecha ? { ...f, elegida: false } : f)));
   };
 
   const repetidas = useMemo(() => new Set((res?.repetidos || []).flatMap((g) => g.ops.filter((o) => o.id !== g.queda).map((o) => o.id))), [res]);
@@ -446,6 +478,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
         accion: "confirmar", cuenta: caja.cuenta, archivo: res.archivo || archivo?.name || null, desde: res.desde, hasta: res.hasta, movimientos: res.filas.length,
         filas: elegidas.map((f) => ({
           fecha: f.fecha, descripcion: f.descripcion, comprobante: f.comprobante, importe: f.importe, marca: f.marca,
+          categoria: f.categoria || null, otra: f.otra || null,
           tipo: f.tipo, contra: codigoDe(f.contra), entidad: f.entidad || null, proveedor_id: f.proveedor_id, cliente_id: f.cliente_id,
           forzar: Boolean(f.sospecha), reemplaza: f.reemplaza?.id || null,
         })),
@@ -474,7 +507,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
         {!res && (
           <>
             {planilla ? (
-              <p className="m-0">Subí una planilla (Excel o CSV) con los movimientos de la caja: <b>Fecha, Concepto, Ingreso y Egreso</b>. Lo que ya está en Gypi se marca solo; lo demás viene con el tipo sugerido para revisar.</p>
+              <p className="m-0">Subí una planilla (Excel o CSV) con los movimientos de la caja: <b>Fecha, Concepto, Ingreso y Egreso</b>, o la que bajás de la aplicación de gastos tal cual (<b>Fecha, Cuenta, Categoría, Ingreso, Gasto, Descripción</b>). Lo que ya está en Gypi se marca solo; lo demás viene con el tipo sugerido para revisar y elegís qué se guarda.</p>
             ) : (
               <p className="m-0">Subí el resumen del banco en PDF o los movimientos bajados en Excel o CSV. Lo que ya está en Gypi se marca solo; lo demás viene con el tipo sugerido para revisar.</p>
             )}
@@ -486,6 +519,16 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
               {planilla && <button type="button" className="g-btn g-btn-secondary" onClick={bajarEjemplo}>⬇ Planilla de ejemplo</button>}
             </div>
             {leyendo && <p className="m-0 flex items-center gap-2 text-gypi-dim"><Spinner /> Leyendo {planilla ? "la planilla" : "el extracto"}…</p>}
+            {elegirDe && !leyendo && (
+              <div role="group" aria-label="Caja de la planilla" className="p-2 rounded-lg border border-gypi-border">
+                <p className="m-0 mb-1.5">La planilla trae varias cajas. ¿Cuál es <b>{caja.nombre}</b>?</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {elegirDe.map((x) => (
+                    <button key={x.nombre} type="button" className="g-btn g-btn-secondary" onClick={() => subir(archivo, x.nombre)}>{x.nombre} ({x.n})</button>
+                  ))}
+                </div>
+              </div>
+            )}
             <CargasAnteriores caja={caja} recargar={deshechas} onDeshecho={() => { setDeshechas((n) => n + 1); onCambio?.(); }} />
           </>
         )}
@@ -543,6 +586,12 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
               elegidos={pendientes.slice(0, MAX_FILAS).filter((f) => !f.sospecha && f.elegida).length}
               onTodos={() => { const ids = new Set(pendientes.slice(0, MAX_FILAS).filter((f) => !f.sospecha).map((f) => f.i)); setFilas((fs) => fs.map((f) => (ids.has(f.i) ? { ...f, elegida: true } : f))); }}
               onNinguno={() => { const ids = new Set(pendientes.slice(0, MAX_FILAS).map((f) => f.i)); setFilas((fs) => fs.map((f) => (ids.has(f.i) ? { ...f, elegida: false } : f))); }} />
+            {planilla && (
+              <label className="flex flex-wrap items-center gap-2 my-1.5 text-[13px]">
+                <span><b>Cargar desde</b> (lo anterior queda sin tildar):</span>
+                <input type="date" className="g-input w-[160px]" aria-label="Cargar desde" value={desdeFecha} min={res.desde} max={res.hasta} onChange={(e) => elegirDesde(e.target.value)} />
+              </label>
+            )}
             <table className="w-full text-[13px] border-collapse" aria-label="Movimientos para cargar">
               <thead>
                 <tr className="text-gypi-dim text-left">
@@ -577,6 +626,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
                         </span>
                       )}
                       {f.entidad && <span className="block text-[12px] text-gypi-dim">{f.entidad}{f.sugerencia?.por === "cuit" ? " · por CUIT" : ""}</span>}
+                      {f.otra && !codigoDe(f.contra) && <span className="block text-[12px] text-gypi-amber-ink">↔ Pase con {f.otra}: elegí esa caja en &quot;Cuenta de enfrente&quot; (la próxima vez sale sola).</span>}
                       {f.parecido && (
                         <span className="block mt-1 p-1.5 rounded bg-gypi-amber/10 text-[12px] text-gypi-text">
                           ¿Es esta de Gypi? {plata(movimientoEnCuenta(f.parecido, caja.cuenta, usd), mon)} el {fechaCorta(f.parecido.fecha)} · {f.parecido.tipo} ({origenCorto(f.parecido)})
@@ -596,7 +646,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
                       <input className="g-input w-full min-w-[170px]" list="fin-tipos" aria-label={`Tipo del renglón ${f.i + 1}`} value={f.tipo} onChange={(e) => elegirTipo(f, e.target.value)} />
                     </td>
                     <td className="py-1">
-                      <input className="g-input w-full min-w-[220px]" list="fin-cuentas" aria-label={`Cuenta del renglón ${f.i + 1}`} value={f.contra} onChange={(e) => cambiar(f.i, { contra: e.target.value })} />
+                      <input className="g-input w-full min-w-[220px]" list="fin-cuentas" aria-label={`Cuenta del renglón ${f.i + 1}`} value={f.contra} onChange={(e) => (planilla ? cambiarConIguales(f, { contra: e.target.value }) : cambiar(f.i, { contra: e.target.value }))} />
                     </td>
                   </tr>
                 ))}

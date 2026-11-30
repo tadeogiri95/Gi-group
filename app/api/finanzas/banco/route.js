@@ -21,6 +21,11 @@
 //   13/11 (parte 7): lo mismo sirve para una caja con una planilla (Fecha,
 //       Concepto, Ingreso, Egreso). En una caja no se buscan cheques, órdenes
 //       ni plazos fijos: esos pasan por el banco.
+//   30/11: también la planilla de la aplicación de gastos (Fecha, Hora, Cuenta,
+//       Categoría, Ingreso, Gasto, Descripción). La categoría y la otra caja
+//       de un pase sugieren tipo y cuenta (se aprenden al confirmar). Si la
+//       planilla trae varias cajas responde elegir_de: [{ nombre, n }] y se
+//       vuelve a subir con "de".
 //   20/11: manda el banco. Un renglón con el mismo día y texto que uno de un
 //       extracto anterior pero otro importe (el impuesto a los débitos y
 //       créditos o el IVA, que se van sumando en el día) trae "reemplaza": al
@@ -56,7 +61,7 @@ import { FECHA, hoyAr } from "../../../lib/finanzasOperaciones";
 import { idsAnuladosPorCarga, idsParaDeshacer, pendientesDelExtracto } from "../../../lib/finanzasExtractoPendientes";
 import { CLAVE_PLAZOS_FIJOS, leerGuardados, leerOpsPlazos, vencidosPendientes } from "../../../lib/finanzasPlazosFijos";
 import { registrarInteresesDelBanco } from "../../../lib/finanzasPlazosFijosServidor";
-import { claseDeArchivo, grillaDeArchivo, movimientosDeGrilla, movimientosDePdf } from "../../../lib/finanzasExtracto";
+import { cajasDePlanilla, claseDeArchivo, grillaDeArchivo, movimientosDeGrilla, movimientosDePdf } from "../../../lib/finanzasExtracto";
 import {
   CHEQUE_DESPUES, CLAVE_REGLAS_BANCO, DIAS_EMPAREJAR, DIAS_SOSPECHA, MAX_MOVIMIENTOS, ORIGEN_BANCO, controlSaldo, emparejarExtracto, entidadDe, juntarReglas,
   operacionDeMovimiento, parecidosEnGypi, reglasDeConfirmados, repetidosEnCuenta, saldoPorOrigen, sugerir,
@@ -179,6 +184,15 @@ async function leerExtracto(sesion, request) {
     return NextResponse.json({ error: "No pude leer el archivo. Probá con el Excel o el PDF que baja el banco." }, { status: 400 });
   }
   if (ext.error) return NextResponse.json({ error: ext.error }, { status: 400 });
+  // 30/11: la planilla con varias cajas (columna Cuenta): solo los renglones de la que se eligió
+  const cajasPlanilla = cajasDePlanilla(ext.movimientos);
+  if (cajasPlanilla.length > 1) {
+    const de = txt(form?.get("de"), 120);
+    if (!de || !cajasPlanilla.some((x) => x.nombre === de)) {
+      return NextResponse.json({ ok: true, elegir_de: cajasPlanilla, archivo: txt(file.name, 200) || null });
+    }
+    ext = { ...ext, movimientos: ext.movimientos.filter((m) => m.de === de), saldo_anterior: null, saldo_final: null };
+  }
   if (!ext.movimientos.length) return NextResponse.json({ error: "No encontré movimientos en el archivo" }, { status: 400 });
   if (ext.movimientos.length > MAX_MOVIMIENTOS) return NextResponse.json({ error: `Hasta ${MAX_MOVIMIENTOS} movimientos por vez: subí un mes por vez` }, { status: 400 });
 
@@ -220,6 +234,7 @@ async function leerExtracto(sesion, request) {
       const s = f.op ? null : r?.tipo && r?.cuenta_debe ? { tipo: r.tipo, contra: r.cuenta_debe === cuenta ? r.cuenta_haber : r.cuenta_debe, por: "reemplaza", entidad: r.entidad || null } : sugerir(f, reglas);
       return {
         fecha: f.fecha, comprobante: f.comprobante, descripcion: f.descripcion, importe: f.importe, marca: f.marca,
+        categoria: f.categoria || null, otra: f.otra || null,
         op: ops(f.op), junto: f.junto ? f.junto.map(ops) : null, ajuste_interes: f.ajuste_interes || null, ya: f.ya, reemplaza: ops(r), parecido: ops(parecidos.get(i)), pendiente: pendientes.get(i) || null,
         sospecha: f.sospecha ? { nivel: f.sospecha.nivel, motivo: f.sospecha.motivo, parecida: ops(f.sospecha.parecida) } : null,
         sugerencia: s ? { tipo: s.tipo, contra: s.contra, por: s.por, ...entidadDe(s.entidad, { proveedores, clientes }), ...(r?.proveedor_id ? { proveedor_id: r.proveedor_id } : {}), ...(r?.cliente_id ? { cliente_id: r.cliente_id } : {}) } : null,
