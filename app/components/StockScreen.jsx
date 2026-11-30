@@ -23,6 +23,7 @@ import { subirImagen } from "../lib/foto";
 import RecortarFoto from "./RecortarFoto";
 import { BotonesCargar } from "./MovimientosStock";
 import ArticuloNuevo from "./ArticuloNuevo";
+import SaludPlanillaMrp from "./SaludPlanillaMrp";
 import { textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 
@@ -238,6 +239,9 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
           {sincronizando ? "Sincronizando…" : "🔄 Sincronizar"}
         </button>
       </div>
+
+      {/* 30/11 (B5): ¿anda bien la conexión con la planilla? Solo la oficina */}
+      {puedeCrear && !cargando && <SaludPlanillaMrp articulos={base} />}
 
       {faltaMigracion && (
         <div role="alert" className="p-3 mb-3 rounded-[10px] bg-gypi-red/10 text-gypi-red text-[14px]">Para ver el stock falta correr la migración 106 en Supabase.</div>
