@@ -3,10 +3,12 @@
 // planilla MRP? (30/11, B5 del análisis "MRP y Gypi"). Fila cerrada en
 // Materiales → Stock con el resumen; abierta, cada chequeo con qué hacer.
 // Solo la oficina (gerencial y administrativo). Los cálculos están en
-// app/lib/saludPlanillaMrp.js.
+// app/lib/saludPlanillaMrp.js. Desde el 30/11 también avisa si falló la
+// lectura de la hoja de necesidades por OT.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll } from "../lib/supabase";
 import { CLAVE_PLANILLA_MRP } from "../lib/movimientosStock";
+import { CLAVE_STOCK_CSV } from "../lib/stock";
 import { chequeosVinculo, resumenVinculo, hastaPlanilla, inicioDelMes, DIAS_REVISAR } from "../lib/saludPlanillaMrp";
 
 const ICONO = { ok: "✅", aviso: "⚠️", mal: "🔴" };
@@ -18,7 +20,10 @@ export default function SaludPlanillaMrp({ articulos = [] }) {
 
   const cargar = useCallback(async () => {
     try {
-      const [cfg] = (await sb.get(`config_sistema?clave=eq.${CLAVE_PLANILLA_MRP}&select=valor&limit=1`)) || [];
+      const [[cfg], [csv]] = await Promise.all([
+        sb.get(`config_sistema?clave=eq.${CLAVE_PLANILLA_MRP}&select=valor&limit=1`).then((r) => r || []),
+        sb.get(`config_sistema?clave=eq.${CLAVE_STOCK_CSV}&select=valor&limit=1`).then((r) => r || []).catch(() => []),
+      ]);
       const planilla = cfg?.valor || null;
       const hasta = hastaPlanilla(planilla);
       const desde = encodeURIComponent(new Date(Date.now() - DIAS_REVISAR * 86400000).toISOString());
@@ -35,6 +40,7 @@ export default function SaludPlanillaMrp({ articulos = [] }) {
         consumosMes: consumos.data || [],
         ingresosSinPrecio: (sinPrecio.data || []).length,
         movimientosRecientes: recientes.data || [],
+        necesidades: csv?.valor?.necesidades ? csv.valor.nec_sync || null : null,
       });
     } catch {
       setDatos(null);

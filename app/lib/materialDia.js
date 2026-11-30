@@ -6,7 +6,8 @@
 //    fibroplus… (familia "Placas, chapas, mallas y paneles") van con Corte;
 //    los cantos (por el nombre; están en "Herrajes y Accesorios") con
 //    Canteado; el resto de herrajes y accesorios (bisagras, correderas,
-//    cerraduras…) con Armado;
+//    cerraduras…) con Armado, y con Armado también todo lo que no es placa
+//    ni canto (perfiles, iluminación, burletes, insumos; 30/11);
 //  - a lo que necesita la OT (necesidades_stock, de la planilla MRP) se le
 //    resta lo ya retirado para esa OT (movimientos_stock, sin anulados);
 //  - un proceso al 100 % ya no necesita nada;
@@ -14,16 +15,20 @@
 
 const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-/** A qué proceso va un artículo: "corte" | "canteado" | "armado" | null (no se muestra). */
+/** A qué proceso va un artículo: "corte" | "canteado" | "armado" | null (sin datos: no se muestra). */
 export function procesoMaterial(articulo) {
   const familia = sinTildes(articulo?.familia);
   const nombre = sinTildes(articulo?.nombre);
+  if (!familia && !nombre) return null;
   if (/placa|chapa|malla|panel/.test(familia)) return "corte";
   if (/\b(tapa)?cantos?\b/.test(nombre)) return "canteado";
-  if (/herraje|accesorio/.test(familia)) return "armado";
   // Sin familia cargada: por el nombre
   if (!familia && /\b(placas?|fondos?|fibroplus|fibro|mdf|melaminas?|aglomerados?)\b/.test(nombre)) return "corte";
-  return null;
+  // Todo lo demás va con Armado (30/11): herrajes y también perfilería
+  // (gola, caño oval, perfil LED), iluminación, burletes, insumos… Antes solo
+  // "Herrajes y Accesorios" y el resto no salía en el tablero (244 renglones
+  // pendientes de 89 OT en el libro MRP).
+  return "armado";
 }
 
 const r3 = (n) => Math.round(n * 1000) / 1000;

@@ -153,7 +153,7 @@ export async function syncStockEmpresa(empresaId, { sesion } = {}) {
       {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ valor: { ...urls, ultima_sync: ahora, articulos_sync: filas.length, movs_incluidos: incluidos } }),
+        body: JSON.stringify({ valor: { ...urls, ultima_sync: ahora, articulos_sync: filas.length, movs_incluidos: incluidos, ...(urls.necesidades ? { nec_sync: estadoNecesidades(nec, urls.nec_sync, ahora) } : {}) } }),
       },
       sesion
     );
@@ -162,6 +162,18 @@ export async function syncStockEmpresa(empresaId, { sesion } = {}) {
   }
 
   return { articulos: filas.length, desactivados, sinSku, errores, renombrados: renombrados.length, ...nec, ...tab, ...pre };
+}
+
+/**
+ * Cómo salió la última lectura de la hoja de necesidades (30/11): queda
+ * guardada para avisar en el tablero y en la Conexión con la planilla MRP,
+ * porque la sincronización de la noche no muestra carteles. Si falló, se
+ * guarda el aviso y se conserva cuándo fue la última que salió bien.
+ * @returns {{ at: string, ok_at: string|null, renglones: number|null, aviso: string|null }}
+ */
+export function estadoNecesidades(nec, previo, ahora) {
+  if (nec?.avisoNecesidades) return { at: ahora, ok_at: previo?.ok_at || null, renglones: previo?.renglones ?? null, aviso: nec.avisoNecesidades };
+  return { at: ahora, ok_at: ahora, renglones: Number(nec?.necesidades) || 0, aviso: null };
 }
 
 /** Tablas de Gypi con el SKU de un artículo, además de las de compras y movimientos. */
@@ -225,7 +237,7 @@ async function syncNecesidades(empresaId, url, ahora, sesion) {
     return { necesidades: 0, avisoNecesidades: `No pude leer la hoja de necesidades (${e.message}). Revisá que esté publicada como CSV.` };
   }
   const { filas, faltaColumnas } = leerNecesidades(texto);
-  if (faltaColumnas) return { necesidades: 0, avisoNecesidades: "No encontré las columnas SKU, OT y CANTIDAD en la hoja de necesidades. ¿El link es de fact_necesidades_stock?" };
+  if (faltaColumnas) return { necesidades: 0, avisoNecesidades: "No encontré las columnas SKU, OT y CANTIDAD en la hoja de necesidades. Revisá que la fila de títulos de fact_necesidades_stock diga SKU, OT y CANTIDAD PRESUPUESTADA (si alguien escribió encima de un título, Gypi no la encuentra)." };
   try {
     for (let i = 0; i < filas.length; i += BATCH) {
       const lote = filas.slice(i, i + BATCH).map((f) => ({ empresa_id: empresaId, ...f, sincronizado_at: ahora }));

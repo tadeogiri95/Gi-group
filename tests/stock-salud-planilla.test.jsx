@@ -80,3 +80,23 @@ test("pantalla — fila cerrada con el resumen; abierta, cada chequeo", async ()
   assert.ok(screen.getByText(/La planilla trajo movimientos hace 0 min/));
   assert.ok(screen.getByText(/1 ingreso de los últimos 60 días sin precio/));
 });
+
+// 30/11: la hoja de necesidades por OT (lo que muestra el Tablero de producción)
+test("necesidades — lectura buena, lectura fallida y sin datos", async () => {
+  const { chequeoNecesidades } = await import("../app/lib/saludPlanillaMrp.js");
+  const { estadoNecesidades } = await import("../app/lib/syncStock.js");
+  assert.equal(chequeoNecesidades(null, AHORA), null);
+  const bien = estadoNecesidades({ necesidades: 6659, avisoNecesidades: null }, null, hace(30));
+  assert.deepEqual(bien, { at: hace(30), ok_at: hace(30), renglones: 6659, aviso: null });
+  const ok = chequeoNecesidades(bien, AHORA);
+  assert.deepEqual([ok.estado, ok.texto], ["ok", "Necesidades por OT leídas hace 30 min (6659 renglones)."]);
+  // Falla después: guarda el aviso y la última lectura buena
+  const mal = estadoNecesidades({ necesidades: 0, avisoNecesidades: "No encontré las columnas SKU, OT y CANTIDAD." }, bien, hace(5));
+  assert.deepEqual(mal, { at: hace(5), ok_at: hace(30), renglones: 6659, aviso: "No encontré las columnas SKU, OT y CANTIDAD." });
+  const c = chequeoNecesidades(mal, AHORA);
+  assert.equal(c.estado, "mal");
+  assert.match(c.detalle, /No encontré las columnas.*última lectura buena, hace 30 min/);
+  const todo = chequeosVinculo({ planilla: CONECTADA, necesidades: mal }, AHORA);
+  assert.equal(todo.at(-1).id, "necesidades");
+  assert.equal(resumenVinculo(todo).peor, "mal");
+});
