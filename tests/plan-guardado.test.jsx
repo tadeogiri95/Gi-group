@@ -379,7 +379,14 @@ test("procesoMaterial — placas con Corte, cantos con Canteado y herrajes con A
   assert.equal(procesoMaterial({ familia: herrajes, nombre: "Canto PVC blanco 22x0,45" }), "canteado");
   assert.equal(procesoMaterial({ familia: herrajes, nombre: "Tapacanto roble" }), "canteado");
   assert.equal(procesoMaterial({ familia: herrajes, nombre: "Bisagra cazoleta 35 mm" }), "armado");
-  assert.equal(procesoMaterial({ familia: "Pinturas", nombre: "Laca" }), null);
+  // 30/11: todo lo que no es placa ni canto va con Armado (antes quedaban
+  // afuera perfiles, iluminación, burletes e insumos del libro MRP)
+  assert.equal(procesoMaterial({ familia: "Perfilería y Estructurales", nombre: "PERFIL J GOLA MINI NEGRO Grupo Euro 3MT" }), "armado");
+  assert.equal(procesoMaterial({ familia: "Iluminación", nombre: "LED CALIDO S/Marca 5 MT" }), "armado");
+  assert.equal(procesoMaterial({ familia: "Burletes y Sellos", nombre: "BURLETE PARA PUERTAS" }), "armado");
+  assert.equal(procesoMaterial({ familia: "Insumos Químicos", nombre: "Esmalte sintético negro" }), "armado");
+  assert.equal(procesoMaterial({ nombre: "Tirador perfil" }), "armado", "sin familia ni nombre de placa");
+  assert.equal(procesoMaterial({ sku: "X" }), null, "sin datos no se muestra");
 });
 
 test("📅 Plan de producción — material de cada día contra el stock", async () => {
@@ -422,6 +429,40 @@ test("📅 Plan de producción — material de cada día contra el stock", async
   // Canto: solo la 7500 (la 7473 hoy no cantea): 40, hay 50
   assert.match(caja.textContent, /Canto blanconecesita 40 m · stock 50✅OT 7500/);
   assert.doesNotMatch(caja.textContent, /Bisagra/, "Armado terminado");
+});
+
+// 30/11: si la última lectura de la hoja de necesidades falló o una parte del
+// material no cargó, el plan lo avisa (antes quedaba incompleto sin decir nada).
+test("📅 Plan de producción — avisa si las necesidades de la planilla no se pudieron leer", async () => {
+  const { CLAVE_STOCK_CSV } = await import("../app/lib/stock.js");
+  const hoy = hoyArg();
+  const plan = { id: 3, tipo: "semana", desde: hoy, hasta: hoy, division_id: "d-m", dias_extra: [], items: [
+    { ot: "7473", etapa: "armado", fecha: hoy, horas: 2, orden: 0 },
+  ] };
+  const filas = {
+    necesidades_stock: [{ ot: "7473", sku: "GOLA", cantidad: 3 }],
+    articulos_stock: [{ sku: "GOLA", nombre: "Perfil gola negro", familia: "Perfilería y Estructurales", unidad: "u", stock: 1 }],
+  };
+  global.fetch = async (url, opts) => {
+    if (String(url).startsWith("/api/planificacion")) return new Response(JSON.stringify({ ok: true, plan }), { status: 200 });
+    const path = decodeURIComponent(JSON.parse(opts?.body || "{}").path || "");
+    if (path.startsWith("config_sistema") && path.includes(CLAVE_STOCK_CSV)) {
+      return new Response(JSON.stringify({ data: [{ valor: { necesidades: "https://x", nec_sync: { aviso: "No encontré las columnas SKU, OT y CANTIDAD." } } }] }), { status: 200 });
+    }
+    if (path.startsWith("config_sistema")) return new Response(JSON.stringify({ data: [{ valor: { etapas: { corte: 1, canteado: 2, mecanizado: 3, armado: 4 } } }] }), { status: 200 });
+    if (path.startsWith("movimientos_stock")) return new Response(JSON.stringify({ error: "falló" }), { status: 500 });
+    const tabla = Object.keys(filas).find((t) => path.startsWith(t));
+    return new Response(JSON.stringify({ data: tabla ? filas[tabla] : [] }), { status: 200 });
+  };
+  render(<PlanSemana divisiones={DIVISIONES} divisionUsuario="Muebles" proyectos={[{ ot: "7473" }]} empresaId={E} avance={[]} piezas={[]}
+    etapas={[{ codigo: 1, nombre: "Corte" }, { codigo: 2, nombre: "Canteado" }, { codigo: 3, nombre: "Mecanizado" }, { codigo: 4, nombre: "Armado" }]} />);
+  const caja = await screen.findByRole("region", { name: "Plan de la semana" });
+  await waitFor(() => assert.match(caja.textContent, /No se pudieron leer las necesidades de la planilla MRP.*No encontré las columnas/));
+  assert.match(caja.textContent, /Una parte del material no se pudo cargar/);
+  // El perfil (Perfilería) ahora sale con el Armado
+  const boton = await screen.findByRole("button", { name: /Material del día/ });
+  fireEvent.click(boton);
+  assert.match(caja.textContent, /Perfil gola negronecesita 3 u · stock 1faltan 2/);
 });
 
 // Material de varios días (Tadeo, 05/11): se eligen días y sale todo sumado;

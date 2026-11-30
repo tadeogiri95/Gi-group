@@ -3,7 +3,8 @@
 // Stock para la oficina: si el script de la planilla sigue trayendo los
 // movimientos, cuántos esperan la próxima vuelta, cuántos retiros del mes van
 // sin OT, cuántos ingresos no tienen precio y cuántos movimientos quedaron con
-// un artículo que la planilla ya no tiene (la planilla no los suma).
+// un artículo que la planilla ya no tiene (la planilla no los suma) y si
+// Gypi pudo leer la hoja de necesidades por OT (30/11).
 // Todo se calcula con lo que Gypi ya guarda; no toca la planilla.
 import { PREFIJO_SIN_OT } from "./movimientosStock";
 
@@ -53,9 +54,10 @@ const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
  * @param {number} d.ingresosSinPrecio ingresos de los últimos DIAS_REVISAR días sin precio
  * @param {{ sku: string, nombre?: string|null }[]} d.movimientosRecientes movimientos de los últimos DIAS_REVISAR días
  * @param {Set<string>|null} d.skusActivos SKU activos en el stock (null = todavía no se sabe)
+ * @param {{ at?: string, ok_at?: string|null, renglones?: number|null, aviso?: string|null }|null} [d.necesidades] cómo salió la última lectura de la hoja de necesidades (estadoNecesidades de syncStock.js); null = sin link o sin leer todavía
  * @returns {{ id: string, estado: "ok"|"aviso"|"mal", texto: string, detalle?: string }[]}
  */
-export function chequeosVinculo({ planilla, pendientes = 0, consumosMes = [], ingresosSinPrecio = 0, movimientosRecientes = [], skusActivos = null }, ahora = Date.now()) {
+export function chequeosVinculo({ planilla, pendientes = 0, consumosMes = [], ingresosSinPrecio = 0, movimientosRecientes = [], skusActivos = null, necesidades = null }, ahora = Date.now()) {
   const res = [];
 
   // 1. El script de la planilla
@@ -132,7 +134,25 @@ export function chequeosVinculo({ planilla, pendientes = 0, consumosMes = [], in
     }
   }
 
+  // 6. La hoja de necesidades por OT (lo que muestra el Tablero de producción)
+  const nec = chequeoNecesidades(necesidades, ahora);
+  if (nec) res.push(nec);
+
   return res;
+}
+
+/** El chequeo de la hoja de necesidades; null si no hay link o todavía no se leyó con este control. */
+export function chequeoNecesidades(necesidades, ahora = Date.now()) {
+  if (!necesidades?.at) return null;
+  if (necesidades.aviso) {
+    return {
+      id: "necesidades", estado: "mal",
+      texto: "Gypi no pudo leer la hoja de necesidades por OT: el Tablero de producción no muestra las necesidades nuevas.",
+      detalle: `${necesidades.aviso} ${necesidades.ok_at ? `Las que se ven son de la última lectura buena, ${haceCuanto(necesidades.ok_at, ahora)}.` : "Todavía no hubo una lectura buena."} Después de arreglarlo, tocá Sincronizar.`,
+    };
+  }
+  const n = Number(necesidades.renglones) || 0;
+  return { id: "necesidades", estado: "ok", texto: `Necesidades por OT leídas ${haceCuanto(necesidades.ok_at || necesidades.at, ahora)} (${plural(n, "renglón", "renglones")}).` };
 }
 
 /** Resumen para la fila cerrada: el peor estado y cuántos para revisar. */

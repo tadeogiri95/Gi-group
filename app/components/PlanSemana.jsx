@@ -17,7 +17,7 @@ import { fmtH, pendienteEtapa } from "../lib/cargaPlanta";
 import { planPorDia, planEsDeMiDivision } from "../lib/planGuardado";
 import { CLAVE_PLANIFICACION } from "../lib/planificacion";
 import { etapasDelPlan } from "../lib/ganttPlan";
-import { cantidadTexto } from "../lib/stock";
+import { CLAVE_STOCK_CSV, cantidadTexto } from "../lib/stock";
 import { faltaPorOt, materialDelDia } from "../lib/materialDia";
 import { CLAVE_FECHA_OBJETIVO, normalizarModo } from "../lib/semanaObjetivo";
 import ResumenMateriales from "./ResumenMateriales";
@@ -34,32 +34,42 @@ const nombreDia = (iso) => {
 // Comillas codificadas (%22): los SKU y las OT pueden llevar puntos o guiones
 const lista = (xs) => xs.map((x) => `%22${encodeURIComponent(x)}%22`).join(",");
 
-/** De a tandas (la dirección no puede ser eterna) y paginado (Supabase corta en 1000 filas). */
-async function leerEnTandas(valores, tam, armar) {
+/**
+ * De a tandas (la dirección no puede ser eterna) y paginado (Supabase corta en
+ * 1000 filas). Una tanda que falla no frena a las demás, pero queda anotada en
+ * `fallas` para avisar que el material puede estar incompleto (30/11).
+ */
+async function leerEnTandas(valores, tam, armar, fallas) {
   const tandas = [];
   for (let i = 0; i < valores.length; i += tam) tandas.push(valores.slice(i, i + tam));
-  const partes = await Promise.all(tandas.map((t) => sbGetAll(armar(lista(t)), { maxFilas: 20000 }).then((r) => r.data || []).catch(() => [])));
+  const partes = await Promise.all(tandas.map((t) => sbGetAll(armar(lista(t)), { maxFilas: 20000 })
+    .then((r) => { if (r?.truncado) fallas.n++; return r?.data || []; })
+    .catch(() => { fallas.n++; return []; })));
   return partes.flat();
 }
 
 /** Lee lo que hace falta para el material de las OT del plan; null si no hay nada que mostrar. */
 async function leerMaterial(empresaId, ots) {
   if (!ots.length) return null;
-  const [nec, mov, cfg, cfgSemana] = await Promise.all([
-    leerEnTandas(ots, 80, (l) => `necesidades_stock?empresa_id=eq.${empresaId}&ot=in.(${l})&select=ot,sku,nombre,cantidad&order=ot.asc,sku.asc`),
-    leerEnTandas(ots, 80, (l) => `movimientos_stock?empresa_id=eq.${empresaId}&ot=in.(${l})&anulado=eq.false&tipo=in.(consumo,devolucion)&select=ot,sku,cantidad,tipo,anulado&order=id.asc`),
+  const fallas = { n: 0 };
+  const [nec, mov, cfg, cfgSemana, cfgCsv] = await Promise.all([
+    leerEnTandas(ots, 80, (l) => `necesidades_stock?empresa_id=eq.${empresaId}&ot=in.(${l})&select=ot,sku,nombre,cantidad&order=ot.asc,sku.asc`, fallas),
+    leerEnTandas(ots, 80, (l) => `movimientos_stock?empresa_id=eq.${empresaId}&ot=in.(${l})&anulado=eq.false&tipo=in.(consumo,devolucion)&select=ot,sku,cantidad,tipo,anulado&order=id.asc`, fallas),
     sb.get(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`).catch(() => null),
     sb.get(`config_sistema?clave=eq.${CLAVE_FECHA_OBJETIVO}&select=valor&limit=1`).catch(() => null),
+    sb.get(`config_sistema?clave=eq.${CLAVE_STOCK_CSV}&select=valor&limit=1`).catch(() => null),
   ]);
-  if (!nec?.length) return null;
+  // Si la última lectura de la hoja de necesidades falló, se avisa arriba del plan (30/11)
+  const avisoPlanilla = cfgCsv?.[0]?.valor?.necesidades ? cfgCsv[0].valor.nec_sync?.aviso || null : null;
+  if (!nec?.length && !fallas.n && !avisoPlanilla) return null;
   const skus = [...new Set(nec.map((n) => n.sku))];
-  const arts = await leerEnTandas(skus, 150, (l) => `articulos_stock?sku=in.(${l})&select=sku,nombre,familia,tipo,marca,unidad,stock&order=sku.asc`);
+  const arts = await leerEnTandas(skus, 150, (l) => `articulos_stock?sku=in.(${l})&select=sku,nombre,familia,tipo,marca,unidad,stock&order=sku.asc`, fallas);
   const articulos = new Map((arts || []).map((a) => [a.sku, a]));
   // Si el artículo no está en ARTICULOS, el nombre de la planilla de necesidades
   for (const n of nec) if (!articulos.has(n.sku) && n.nombre) articulos.set(n.sku, { sku: n.sku, nombre: n.nombre });
   // Semanas como en Planificación: de domingo si la empresa cuenta así; si no, de lunes
   const modo = normalizarModo(cfgSemana?.[0]?.valor?.modo) === "semana_domingo" ? "semana_domingo" : "semana_lunes";
-  return { falta: faltaPorOt(nec, mov || []), articulos, cfgValor: cfg?.[0]?.valor || null, modo };
+  return { falta: faltaPorOt(nec, mov || []), articulos, cfgValor: cfg?.[0]?.valor || null, modo, incompleto: fallas.n > 0, avisoPlanilla };
 }
 
 function MaterialDia({ material, porOt }) {
@@ -155,6 +165,16 @@ export default function PlanSemana({ divisiones, divisionUsuario = null, proyect
         <div className="flex-1 font-heading font-bold text-base">📅 Plan {plan.tipo === "mes" ? "del mes" : plan.tipo === "horizonte" ? "de producción" : "de la semana"}</div>
         <div className="text-xs text-gypi-dim">{fechaCorta(plan.desde)} al {fechaCorta(plan.hasta)}</div>
       </div>
+      {stock?.avisoPlanilla && (
+        <div role="alert" data-aviso-necesidades className="text-[13px] rounded-lg p-2 mb-2 border border-gypi-red/40 bg-gypi-red/10 text-gypi-red">
+          🔴 No se pudieron leer las necesidades de la planilla MRP: el material puede no estar al día. {stock.avisoPlanilla}
+        </div>
+      )}
+      {stock?.incompleto && (
+        <div role="alert" data-aviso-incompleto className="text-[13px] rounded-lg p-2 mb-2 border border-gypi-amber/50 bg-gypi-amber/10 text-gypi-amber-ink">
+          ⚠️ Una parte del material no se pudo cargar. Recargá la página para verlo completo.
+        </div>
+      )}
       {!mostrar.length && <div className="text-[14px] text-gypi-dim">No queda nada planificado para estos días.</div>}
       <ul className="list-none m-0 p-0 flex flex-col gap-2">
         {mostrar.map((d) => (
