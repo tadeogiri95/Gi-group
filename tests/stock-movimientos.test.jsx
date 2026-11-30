@@ -168,7 +168,7 @@ test("/api/stock/movimientos — artículo u OT que no existen, y la migración 
   assert.equal(res.status, 404);
   assert.match((await res.json()).error, /OT X-1/);
   mockRuta({ falla: 'relation "public.movimientos_stock" does not exist' });
-  res = await api.POST(req(await token("operativo"), { accion: "registrar", tipo: "consumo", sku: TABLILLA.sku, cantidad: 1 }));
+  res = await api.POST(req(await token("operativo"), { accion: "registrar", tipo: "devolucion", sku: TABLILLA.sku, cantidad: 1 }));
   assert.equal(res.status, 409);
   assert.match((await res.json()).error, /migración 107/);
 });
@@ -233,7 +233,9 @@ test("retirar material — busca el artículo, elige la OT, pone la cantidad y q
 test("retirar material — desde la ficha del QR, sin OT y devolviendo", async () => {
   const enviados = mockPantalla();
   render(<RetirarMaterial empresaId={E} usuario={OPERARIO} skuInicial={TABLILLA.sku} onClose={() => {}} />);
-  fireEvent.click(await screen.findByText("Sin OT (consumo general)"));
+  fireEvent.click(await screen.findByText("Sin OT (mantenimiento, uso general…)"));
+  fireEvent.click(await screen.findByText("Mantenimiento de máquinas"));
+  assert.ok(screen.getByText("Sin OT · Mantenimiento de máquinas"));
   fireEvent.click(await screen.findByText("↩️ Devuelvo lo que sobró"));
   fireEvent.change(screen.getByLabelText("Cantidad (MT)"), { target: { value: "1" } });
   fireEvent.click(screen.getByText("Registrar devolución"));
@@ -281,14 +283,14 @@ const BISAGRA = { sku: "4.1.2.7", nombre: "Bisagra cazoleta 35", unidad: "UN", d
 test("/api/stock/movimientos — varios retiros juntos, cada uno con su OT, se guardan de una", async () => {
   const escrito = mockRuta();
   const ok = await api.POST(req(await token("operativo"), {
-    accion: "registrar_varios", tipo: "consumo", notas: "armado cocina",
+    accion: "registrar_varios", tipo: "consumo", notas: "armado cocina", motivo_sin_ot: "Uso general del taller",
     renglones: [{ sku: TABLILLA.sku, cantidad: 3, ot: "M-7495" }, { sku: TABLILLA.sku, cantidad: 1.5 }],
   }));
   assert.equal(ok.status, 200);
   assert.equal((await ok.json()).cargados, 2);
   assert.equal(escrito.length, 1, "un solo POST con todos");
   assert.deepEqual(escrito[0].body.map((f) => [f.tipo, f.cantidad, f.ot, f.nombre, f.notas, f.empleado_nombre]),
-    [["consumo", 3, "M-7495", "Tablilla 0277 negra", "armado cocina", "Juan Pérez"], ["consumo", 1.5, null, "Tablilla 0277 negra", "armado cocina", "Juan Pérez"]]);
+    [["consumo", 3, "M-7495", "Tablilla 0277 negra", "armado cocina", "Juan Pérez"], ["consumo", 1.5, null, "Tablilla 0277 negra", "Sin OT: Uso general del taller · armado cocina", "Juan Pérez"]]);
 });
 
 test("/api/stock/movimientos — varios: si uno está mal no se guarda ninguno", async () => {
@@ -314,7 +316,7 @@ test("movimientos en Stock — varios retiros juntos con la OT de todos y una di
   render(<MovimientosStock usuario={{ id: OTRO, rol: "administrativo" }} articulos={[TABLILLA, BISAGRA]} />);
   fireEvent.click(screen.getByText("📤 Cargar consumo"));
   fireEvent.click(screen.getByText("📦 Retiro"));
-  fireEvent.change(screen.getByLabelText("OT para todos (opcional)"), { target: { value: "M-7495" } });
+  fireEvent.change(screen.getByLabelText("OT para todos"), { target: { value: "M-7495" } });
   fireEvent.change(screen.getByLabelText("Artículo"), { target: { value: "tablilla" } });
   fireEvent.click(screen.getByText("Tablilla 0277 negra"));
   fireEvent.change(screen.getByLabelText("Agregar otro artículo"), { target: { value: "bisagra" } });
@@ -331,4 +333,54 @@ test("movimientos en Stock — varios retiros juntos con la OT de todos y una di
     accion: "registrar_varios", tipo: "consumo", notas: null, fecha: null,
     renglones: [{ sku: TABLILLA.sku, cantidad: 2.5, ot: "M-7495" }, { sku: BISAGRA.sku, cantidad: 8, ot: "M-7500" }],
   });
+});
+
+// ─── 30/11 (A2 del análisis MRP + Gypi): el retiro va con OT o con motivo ───
+
+test("retiro sin OT — necesita el motivo; devoluciones y ajustes no", async () => {
+  const { faltaOtRetiro, notasSinOt, motivoSinOt, MOTIVOS_SIN_OT } = await import("../app/lib/movimientosStock.js");
+  assert.equal(faltaOtRetiro("consumo", null, null), true);
+  assert.equal(faltaOtRetiro("consumo", "  ", "cualquier cosa"), true, "el motivo es uno de la lista");
+  assert.equal(faltaOtRetiro("consumo", "M-7495", null), false);
+  assert.equal(faltaOtRetiro("consumo", null, "mantenimiento de máquinas"), false);
+  assert.equal(faltaOtRetiro("devolucion", null, null), false);
+  assert.equal(faltaOtRetiro("ajuste", null, null), false);
+  assert.equal(motivoSinOt("OTRO"), "Otro");
+  assert.equal(notasSinOt("cambio de fresa", MOTIVOS_SIN_OT[0]), "Sin OT: Mantenimiento de máquinas · cambio de fresa");
+  assert.equal(notasSinOt(null, "Otro"), "Sin OT: Otro");
+  assert.equal(notasSinOt("x", "nada"), "x");
+});
+
+test("/api/stock/movimientos — retiro sin OT: sin motivo 400, con motivo queda en las notas", async () => {
+  let escrito = mockRuta();
+  let res = await api.POST(req(await token("operativo"), { accion: "registrar", tipo: "consumo", sku: TABLILLA.sku, cantidad: 2 }));
+  assert.equal(res.status, 400);
+  const j = await res.json();
+  assert.equal(j.falta_ot, true);
+  assert.match(j.error, /Elegí la OT/);
+  assert.equal(escrito.length, 0);
+  res = await api.POST(req(await token("operativo"), { accion: "registrar", tipo: "consumo", sku: TABLILLA.sku, cantidad: 2, motivo_sin_ot: "Mantenimiento de máquinas", notas: "sierra" }));
+  assert.equal(res.status, 200);
+  assert.equal(escrito[0].body.ot, null);
+  assert.equal(escrito[0].body.notas, "Sin OT: Mantenimiento de máquinas · sierra");
+
+  escrito = mockRuta();
+  res = await api.POST(req(await token("operativo"), {
+    accion: "registrar_varios", tipo: "consumo",
+    renglones: [{ sku: TABLILLA.sku, cantidad: 1, ot: "M-7495" }, { sku: TABLILLA.sku, cantidad: 1 }, { sku: TABLILLA.sku, cantidad: 2 }],
+  }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /Los renglones 2, 3 no tienen OT/);
+  assert.equal(escrito.length, 0, "no se guarda ninguno");
+});
+
+test("retirar material — sin OT pide el motivo y lo manda", async () => {
+  const enviados = mockPantalla();
+  render(<RetirarMaterial empresaId={E} usuario={OPERARIO} skuInicial={TABLILLA.sku} onClose={() => {}} />);
+  fireEvent.click(await screen.findByText("Sin OT (mantenimiento, uso general…)"));
+  fireEvent.click(await screen.findByText("Uso general del taller"));
+  fireEvent.change(screen.getByLabelText("Cantidad (MT)"), { target: { value: "3" } });
+  fireEvent.click(screen.getByText("Registrar retiro"));
+  await waitFor(() => assert.equal(enviados.length, 1));
+  assert.deepEqual(enviados[0], { accion: "registrar", tipo: "consumo", sku: TABLILLA.sku, cantidad: 3, ot: null, motivo_sin_ot: "Uso general del taller" });
 });

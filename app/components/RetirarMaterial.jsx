@@ -2,7 +2,8 @@
 // app/components/RetirarMaterial.jsx — Retirar material del depósito (Stock,
 // parte 14; ítem 40). El operario escanea el QR del artículo (o lo busca),
 // elige la OT (escaneando su QR o de la lista, o "Sin OT") y pone la
-// cantidad. Reemplaza al papel que después se pasaba a mano a la planilla.
+// cantidad. 30/11 (A2): "Sin OT" pide el motivo (mantenimiento, uso general
+// del taller…); un retiro sin OT ni motivo ya no se guarda. Reemplaza al papel que después se pasaba a mano a la planilla.
 // "Retirar otro" mantiene la OT, para cargar varios artículos seguidos.
 // También sirve para devolver lo que sobró.
 // 27/11: "🪚 Placas cortadas" abre el reparto de un corte entre varias OT
@@ -16,7 +17,7 @@ import PlacasCortadas from "./PlacasCortadas";
 import ConsumoOt from "./ConsumoOt";
 import { Semaforo } from "./FichaArticulo";
 import { filtrarArticulos, leerQrArticulo, cantidadTexto } from "../lib/stock";
-import { leerCantidadMovimiento, puedeAnular, textoMovimiento } from "../lib/movimientosStock";
+import { leerCantidadMovimiento, puedeAnular, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT } from "../lib/movimientosStock";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 
@@ -27,6 +28,7 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   const porOt = useOts();
   const [articulo, setArticulo] = useState(null);
   const [ot, setOt] = useState(null); // null = falta elegir; SIN_OT = sin OT
+  const [motivo, setMotivo] = useState(null); // por qué va sin OT (30/11, A2)
   const [paso, setPaso] = useState(skuInicial ? "cargando" : "articulo");
   const [tipo, setTipo] = useState("consumo");
   const [cantidad, setCantidad] = useState("");
@@ -102,12 +104,13 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   const registrar = async () => {
     const n = leerCantidadMovimiento(cantidad);
     if (!n) { setError("Poné una cantidad mayor a cero"); return; }
+    if (tipo === "consumo" && !ot && !motivo) { setError(AVISO_FALTA_OT); setPaso("motivo"); return; }
     setEnviando(true);
     setError(null);
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
-        body: JSON.stringify({ accion: "registrar", tipo, sku: articulo.sku, cantidad: n, ot: ot || null }),
+        body: JSON.stringify({ accion: "registrar", tipo, sku: articulo.sku, cantidad: n, ot: ot || null, ...(!ot && motivo ? { motivo_sin_ot: motivo } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo registrar");
@@ -156,14 +159,34 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   if (paso === "ot") {
     return (
       <ElegirOtCarga empresaId={empresaId} titulo="¿Para qué OT es?" verbo="Retirar para"
-        onElegir={(o) => { setOt(String(o)); setPaso("cantidad"); }}
-        onSinOt={() => { setOt(SIN_OT); setPaso("cantidad"); }}
+        onElegir={(o) => { setOt(String(o)); setMotivo(null); setPaso("cantidad"); }}
+        onSinOt={() => setPaso("motivo")}
         onClose={onClose} />
     );
   }
 
+  if (paso === "motivo") {
+    return (
+      <Modal open onClose={onClose} title="¿Por qué va sin OT?">
+        <div className="p-4 overflow-y-auto text-gypi-text">
+          <div className="text-[13px] text-gypi-dim mb-3">Si el material es para una obra, elegí la OT: así suma al costo de esa OT.</div>
+          {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+          <ul aria-label="Motivos" className="list-none p-0 m-0 flex flex-col gap-1.5 mb-3">
+            {MOTIVOS_SIN_OT.map((m) => (
+              <li key={m}>
+                <button onClick={() => { setOt(SIN_OT); setMotivo(m); setError(null); setPaso("cantidad"); }}
+                  className="w-full min-h-[52px] text-left bg-gypi-surface rounded-xl px-3 py-2 border border-gypi-border cursor-pointer font-body text-gypi-text text-[14px] font-bold">{m}</button>
+              </li>
+            ))}
+          </ul>
+          <button onClick={() => { setError(null); setPaso("ot"); }} className="g-btn g-btn-secondary w-full">Volver a elegir la OT</button>
+        </div>
+      </Modal>
+    );
+  }
+
   const u = articulo?.unidad || "";
-  const textoDeLaOt = ot ? textoOt(otCompleta(ot, porOt)) : "Sin OT";
+  const textoDeLaOt = ot ? textoOt(otCompleta(ot, porOt)) : motivo ? `Sin OT · ${motivo}` : "Sin OT";
 
   return (
     <Modal open onClose={onClose} title={tipo === "devolucion" ? "Devolver material" : "Retirar material"}>

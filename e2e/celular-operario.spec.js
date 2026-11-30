@@ -37,10 +37,12 @@ test("operario: entra → ficha → retira material → avisa una falla", async 
   await retiro.getByLabel("Buscar artículo").fill("tornillo");
   await retiro.getByRole("button", { name: /TORNILLO 4X40/ }).click();
   await page.getByRole("button", { name: /Sin OT/ }).first().click();
+  // 30/11 (A2): sin OT hay que decir por qué
+  await page.getByRole("button", { name: "Uso general del taller" }).click();
   await page.getByLabel(/^Cantidad/).fill("12");
   await page.getByRole("button", { name: "Registrar retiro" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Registrado" })).toBeVisible();
-  expect(enviados.find((e) => e.ruta === "stock/movimientos").body).toMatchObject({ accion: "registrar", tipo: "consumo", sku: "3.30", cantidad: 12 });
+  expect(enviados.find((e) => e.ruta === "stock/movimientos").body).toMatchObject({ accion: "registrar", tipo: "consumo", sku: "3.30", cantidad: 12, motivo_sin_ot: "Uso general del taller" });
   await sinCorrerseALoAncho(page);
   await retiro.getByRole("button", { name: "Listo" }).click();
 

@@ -404,6 +404,8 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
     comprobante: textoSuelto(60),
     precio_unitario: z.number().finite().min(0).max(1e11).nullable().optional().transform((v) => v ?? null),
     notas: textoSuelto(300),
+    // 30/11 (A2): por qué un retiro no lleva OT (MOTIVOS_SIN_OT)
+    motivo_sin_ot: textoSuelto(60),
     // 11/11 (parte 6): cargar igual un ingreso cuyo comprobante ya entró
     forzar: z.boolean().optional(),
     // 19/11 (197): el día en que pasó; sin fecha, hoy (la revisa fechaDelMovimiento)
@@ -438,6 +440,8 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
       precio_unitario: z.number().finite().min(0).max(1e11).nullable().optional().transform((v) => v ?? null),
     }).strict()).min(1, "Agregá al menos un artículo").max(MAX_RENGLONES_MOVIMIENTO, `Son muchos: cargá hasta ${MAX_RENGLONES_MOVIMIENTO} por vez`),
     notas: textoSuelto(300),
+    // 30/11 (A2): el motivo de los renglones de retiro que van sin OT
+    motivo_sin_ot: textoSuelto(60),
     fecha: fechaMovimiento,
     // Cargar igual los ingresos cuyo comprobante ya entró
     forzar: z.boolean().optional(),

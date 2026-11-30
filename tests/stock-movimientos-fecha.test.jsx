@@ -108,7 +108,7 @@ test("/api/stock/movimientos — guarda la fecha elegida, o la de hoy", async ()
 
 test("/api/stock/movimientos — sin la migración 197 se carga igual, sin la fecha", async () => {
   let escrito = mockRuta({ sinColumna: true });
-  let res = await api.POST(req(await token("operativo"), { accion: "registrar", tipo: "consumo", sku: TABLILLA.sku, cantidad: 3, fecha: "2026-11-10" }));
+  let res = await api.POST(req(await token("operativo"), { accion: "registrar", tipo: "consumo", sku: TABLILLA.sku, cantidad: 3, ot: "M-7495", fecha: "2026-11-10" }));
   assert.equal(res.status, 200);
   assert.equal(escrito.length, 1);
   assert.equal("fecha" in escrito[0], false);
@@ -146,6 +146,7 @@ test("Materiales — elegir la fecha al cargar y verla en la lista", async () =>
   fireEvent.change(screen.getByLabelText("Artículo"), { target: { value: "tablilla" } });
   fireEvent.click(screen.getByText("Tablilla 0277 negra"));
   fireEvent.change(screen.getByLabelText("Cantidad de Tablilla 0277 negra"), { target: { value: "4" } });
+  fireEvent.change(screen.getByLabelText("Motivo de los que van sin OT"), { target: { value: "Uso general del taller" } });
   fireEvent.change(fecha, { target: { value: "2026-11-12" } });
   fireEvent.click(screen.getByText("Guardar"));
   await waitFor(() => assert.equal(enviados.length, 1));

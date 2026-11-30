@@ -54,6 +54,9 @@ test("planilla — retiro suma consumo; devolución y ajuste a favor restan; ing
   assert.equal(dev.cantidad, -1);
   assert.equal(dev.origen, "CONSUMO FÁBRICA");
   assert.equal(dev.detalle, "GYPI · Devolución");
+  // 30/11 (A2): el retiro sin OT lleva el motivo en DETALLE
+  assert.equal(movimientoParaPlanilla({ ...base, tipo: "consumo", cantidad: 1, notas: "Sin OT: Mantenimiento de máquinas · sierra" }, null).detalle, "GYPI · Retiro · Sin OT: Mantenimiento de máquinas");
+  assert.equal(movimientoParaPlanilla({ ...base, tipo: "consumo", cantidad: 1, ot: "M-1", notas: "Sin OT: Otro" }, null).detalle, "GYPI · Retiro");
   const ajuste = movimientoParaPlanilla({ ...base, tipo: "ajuste", cantidad: -3 }, null);
   assert.equal(ajuste.cantidad, 3, "un ajuste que resta stock va positivo en consumos");
   assert.equal(ajuste.origen, "AJUSTE");

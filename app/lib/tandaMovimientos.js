@@ -17,7 +17,7 @@
 // perderlo si se cierra la app.
 import { filasTsv } from "./sueltos";
 import { normalizarTitulo, filtrarArticulos } from "./stock";
-import { leerCantidadMovimiento } from "./movimientosStock";
+import { leerCantidadMovimiento, faltaOtRetiro, AVISO_FALTA_OT } from "./movimientosStock";
 
 export const MAX_TANDA = 200;
 
@@ -108,6 +108,11 @@ export function renglonesParaGuardar(form) {
     });
   }
   if (salida.length > MAX_TANDA) return { error: `Son muchos: cargá hasta ${MAX_TANDA} por vez` };
+  // 30/11 (A2): los retiros sin OT necesitan el motivo
+  if (form.tipo === "consumo" && salida.some((r) => faltaOtRetiro("consumo", r.ot, form.motivoSinOt))) {
+    const n = salida.filter((r) => !r.ot).length;
+    return { error: `${n === 1 ? "Un renglón no tiene" : `${n} renglones no tienen`} OT. ${AVISO_FALTA_OT}`, faltaOt: true };
+  }
   return { renglones: salida };
 }
 
