@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
-import ElegirOtCarga from "./ElegirOtCarga";
+import ElegirOtCarga, { filtrarOts } from "./ElegirOtCarga";
 import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku } from "../lib/stock";
 import { leerCantidadMovimiento } from "../lib/movimientosStock";
 import { claseMaterialMrp } from "../lib/materialMrp";
@@ -36,6 +36,7 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
   const [pendientes, setPendientes] = useState(null); // Map ot → { necesario, retirado, falta }
   const [total, setTotal] = useState("");
   const [marcadas, setMarcadas] = useState([]); // OT del corte, en orden
+  const [buscaOt, setBuscaOt] = useState(""); // buscador de OT (30/11)
   const [valores, setValores] = useState({}); // ot → texto editable
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
@@ -55,6 +56,7 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
     setEscaneando(false);
     setPendientes(null);
     setMarcadas([]);
+    setBuscaOt("");
     setValores({});
     setTotal("");
     setError(null);
@@ -88,6 +90,12 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
     const activa = (ot) => { const p = porOt.get(String(ot)); return !p?.estado || p.estado === "activo"; };
     return otsConFalta(pendientes).filter((f) => activa(f.ot));
   }, [pendientes, porOt]);
+  // Buscador (pedido de Tadeo, 30/11): con muchas OT, escribir el número, el
+  // cliente o la obra achica la lista. Las marcadas quedan siempre a la vista.
+  const coinciden = useMemo(() => (buscaOt.trim()
+    ? new Set(filtrarOts(sugeridas.map((f) => otCompleta(f.ot, porOt)), buscaOt).map((p) => String(p.ot)))
+    : null), [sugeridas, buscaOt, porOt]);
+  const visibles = coinciden ? sugeridas.filter((f) => coinciden.has(f.ot) || marcadas.includes(f.ot)) : sugeridas;
   const extras = marcadas.filter((ot) => !sugeridas.some((s) => s.ot === ot));
 
   const nTotal = leerCantidadMovimiento(total);
@@ -206,11 +214,18 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
               <div className="text-[13px] text-gypi-dim mb-2">Ninguna OT tiene pendiente esta placa en el MRP. Sumá las OT a mano.</div>
             ) : (
               <>
-              <SeleccionarTodos className="mb-1" etiqueta="las OT que necesitan esta placa" total={sugeridas.length} elegidos={sugeridas.filter((f) => marcadas.includes(f.ot)).length}
-                onTodos={() => setMarcadas((m) => [...m, ...sugeridas.map((f) => f.ot).filter((ot) => !m.includes(ot))])}
-                onNinguno={() => setMarcadas((m) => m.filter((ot) => !sugeridas.some((f) => f.ot === ot)))} />
+              {sugeridas.length > 3 && (
+                <input className="g-input w-full mb-2" value={buscaOt} onChange={(e) => setBuscaOt(e.target.value)} inputMode="search"
+                  aria-label="Buscar OT del corte" placeholder="Buscar OT: número, cliente u obra" />
+              )}
+              <SeleccionarTodos className="mb-1" etiqueta={buscaOt.trim() ? "las OT que encontraste" : "las OT que necesitan esta placa"} total={visibles.length} elegidos={visibles.filter((f) => marcadas.includes(f.ot)).length}
+                onTodos={() => setMarcadas((m) => [...m, ...visibles.map((f) => f.ot).filter((ot) => !m.includes(ot))])}
+                onNinguno={() => setMarcadas((m) => m.filter((ot) => !visibles.some((f) => f.ot === ot)))} />
+              {coinciden && coinciden.size === 0 && (
+                <div className="text-[13px] text-gypi-dim mb-2">Ninguna OT que necesite esta placa coincide. Probá con otro dato o sumala con “Sumar otra OT”.</div>
+              )}
               <ul aria-label="OT que necesitan esta placa" className="list-none p-0 m-0 flex flex-col gap-1.5 mb-2">
-                {sugeridas.map((f) => {
+                {visibles.map((f) => {
                   const on = marcadas.includes(f.ot);
                   return (
                     <li key={f.ot}>

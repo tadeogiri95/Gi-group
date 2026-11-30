@@ -13,6 +13,7 @@ afterEach(() => cleanup());
 
 const { default: PlacasCortadas } = await import("../app/components/PlacasCortadas.jsx");
 const { default: RetirarMaterial } = await import("../app/components/RetirarMaterial.jsx");
+const { olvidarOts } = await import("../app/hooks/useOts.js");
 
 // ─── Reparto ───
 
@@ -135,4 +136,39 @@ test("placas cortadas — se abre desde Retirar material", async () => {
   assert.ok(await screen.findByLabelText("Buscar placa"));
   fireEvent.click(screen.getByText("Volver a Retirar material"));
   assert.ok(await screen.findByLabelText("Buscar artículo"));
+});
+
+test("placas cortadas — buscador de OT: achica la lista y no pierde las marcadas (30/11)", async () => {
+  const ots = ["M-1", "M-2", "M-3", "M-4", "M-5"];
+  const clientes = { "M-1": "Pérez", "M-2": "Gómez", "M-3": "Riofrío", "M-4": "Gómez", "M-5": "Luna" };
+  global.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    const path = body?.path || "";
+    if (path.startsWith("articulos_stock")) return new Response(JSON.stringify({ data: [MELAMINA] }), { status: 200 });
+    if (path.startsWith("necesidades_stock")) return new Response(JSON.stringify({ data: ots.map((ot) => ({ ot, cantidad: 2 })) }), { status: 200 });
+    if (path.startsWith("proyectos")) return new Response(JSON.stringify({ data: ots.map((ot, i) => ({ id: i + 10, ot, cliente: clientes[ot], estado: "activo" })) }), { status: 200 });
+    return new Response(JSON.stringify({ data: [] }), { status: 200 });
+  };
+  olvidarOts(); // los clientes de estas OT, no los de la prueba anterior
+  render(<PlacasCortadas empresaId={E} onClose={() => {}} />);
+  const buscar = screen.getByLabelText("Buscar placa");
+  fireEvent.focus(buscar);
+  fireEvent.change(buscar, { target: { value: "melamina" } });
+  fireEvent.click(await screen.findByText("MELAMINA BLANCA 18 MM"));
+  await screen.findByLabelText("La OT M-5 entró en el corte");
+  fireEvent.click(screen.getByLabelText("La OT M-1 entró en el corte"));
+
+  // Por cliente, sin acentos: quedan las dos de Gómez y la ya marcada
+  fireEvent.change(screen.getByLabelText("Buscar OT del corte"), { target: { value: "gomez" } });
+  await waitFor(() => assert.equal(screen.queryByLabelText("La OT M-3 entró en el corte"), null));
+  assert.ok(screen.getByLabelText("La OT M-2 entró en el corte"));
+  assert.ok(screen.getByLabelText("La OT M-4 entró en el corte"));
+  assert.ok(screen.getByLabelText("La OT M-1 entró en el corte").checked, "la marcada sigue a la vista");
+  // Por número
+  fireEvent.change(screen.getByLabelText("Buscar OT del corte"), { target: { value: "M-5" } });
+  await waitFor(() => assert.ok(screen.getByLabelText("La OT M-5 entró en el corte")));
+  assert.equal(screen.queryByLabelText("La OT M-2 entró en el corte"), null);
+  // Nada coincide
+  fireEvent.change(screen.getByLabelText("Buscar OT del corte"), { target: { value: "zzz" } });
+  assert.ok(await screen.findByText(/Ninguna OT que necesite esta placa coincide/));
 });
