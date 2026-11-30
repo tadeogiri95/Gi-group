@@ -422,11 +422,12 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
   const releer = () => { if (archivo) subir(archivo); };
 
   // "Dejar como dice el banco": la de Gypi toma la fecha y el importe del extracto
-  async function comoElBanco(op, f) {
+  // 30/11: cambios = lo que se corrige (solo la fecha, o el interés de un plazo fijo)
+  async function comoElBanco(op, f, cambios = null) {
     setError(null);
     setCorrigiendo(op.id);
     try {
-      const r = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "corregir", id: op.id, cambios: { fecha: f.fecha, total: Math.abs(f.importe) } }) });
+      const r = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "corregir", id: op.id, cambios: cambios || { fecha: f.fecha, total: Math.abs(f.importe) } }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "No se pudo corregir");
       toast.success(`✅ Quedó como dice ${dice}`);
@@ -449,7 +450,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
           forzar: Boolean(f.sospecha), reemplaza: f.reemplaza?.id || null,
         })),
         // 20/11: lo que ya tiene su renglón no cuenta como repetido; lo que sobra según el banco se anula
-        emparejadas: ya.map((f) => f.op.id),
+        emparejadas: ya.flatMap((f) => [f.op.id, ...(f.junto || []).map((o) => o.id)]),
         tipo_cambio: usd ? Number(String(tc).replace(",", ".")) : null,
         anular: sobran.map((o) => o.id),
       });
@@ -614,10 +615,15 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
                   <li key={f.i} className="text-gypi-dim flex flex-wrap items-start gap-x-2 gap-y-1">
                     <span className="flex-1 min-w-[200px]">
                       ✓ <span className="font-mono">{fechaCorta(f.fecha)}</span> {plata(f.importe, mon)} · {f.descripcion} → <b className="text-gypi-text">{f.op.tipo}</b>{f.op.entidad ? ` (${f.op.entidad})` : ""} · {origenCorto(f.op)}{f.ya ? " · de un extracto anterior" : ""}
+                      {f.junto?.length > 0 && <span> · capital {plata(movimientoEnCuenta(f.op, caja.cuenta, usd), mon)} + interés {plata(f.junto.reduce((t, o) => t + movimientoEnCuenta(o, caja.cuenta, usd), 0), mon)} (en Gypi son dos movimientos)</span>}
                       {f.op.fecha !== f.fecha && <span className="text-gypi-amber-ink"> · en Gypi dice {fechaCorta(f.op.fecha)}</span>}
+                      {f.ajuste_interes && <span className="text-gypi-amber-ink"> · el banco pagó {plata(f.ajuste_interes.a, mon)} de interés y en Gypi dice {plata(f.ajuste_interes.de, mon)}</span>}
                     </span>
                     {f.op.fecha !== f.fecha && puedeCorregir(f.op) && (
-                      <button type="button" className="g-btn g-btn-secondary !py-0.5 !px-2 text-[12px]" disabled={corrigiendo === f.op.id} onClick={() => comoElBanco(f.op, f)}>📅 Poner la fecha {planilla ? "de la planilla" : "del banco"}</button>
+                      <button type="button" className="g-btn g-btn-secondary !py-0.5 !px-2 text-[12px]" disabled={corrigiendo === f.op.id} onClick={() => comoElBanco(f.op, f, f.junto ? { fecha: f.fecha } : null)}>📅 Poner la fecha {planilla ? "de la planilla" : "del banco"}</button>
+                    )}
+                    {f.ajuste_interes && (
+                      <button type="button" className="g-btn g-btn-primary !py-0.5 !px-2 text-[12px]" disabled={corrigiendo === f.ajuste_interes.id} onClick={() => comoElBanco({ id: f.ajuste_interes.id }, f, { total: f.ajuste_interes.a })}>Dejar el interés como dice el banco</button>
                     )}
                     <button type="button" className="g-btn g-btn-secondary !py-0.5 !px-2 text-[12px]" onClick={() => setDetalle(f.op)}>✏ Corregir o anular</button>
                   </li>

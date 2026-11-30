@@ -32,6 +32,10 @@
 //   20/11: después de "confirmar", si entró la devolución de un plazo fijo
 //       con el interés junto, Gypi registra el interés aparte (del registro
 //       de plazos fijos) y responde plazos: { intereses, corregidas, interes }.
+//   30/11: el débito de un cheque que Gypi ya tiene se reconoce hasta 35
+//       días después, y el renglón con capital e interés de un plazo fijo
+//       se reconoce contra los dos movimientos de Gypi (op + junto). Si el
+//       banco pagó otro interés viene ajuste_interes: { id, de, a }.
 //   GET ?cuenta=X → las últimas cargas de esa cuenta. GET ?carga=id → la
 //       carga con sus operaciones.
 //   POST { accion: "deshacer", id, ops?: [id] } → anula las operaciones de
@@ -54,7 +58,7 @@ import { CLAVE_PLAZOS_FIJOS, leerGuardados, leerOpsPlazos, vencidosPendientes } 
 import { registrarInteresesDelBanco } from "../../../lib/finanzasPlazosFijosServidor";
 import { claseDeArchivo, grillaDeArchivo, movimientosDeGrilla, movimientosDePdf } from "../../../lib/finanzasExtracto";
 import {
-  CLAVE_REGLAS_BANCO, DIAS_EMPAREJAR, DIAS_SOSPECHA, MAX_MOVIMIENTOS, ORIGEN_BANCO, controlSaldo, emparejarExtracto, entidadDe, juntarReglas,
+  CHEQUE_DESPUES, CLAVE_REGLAS_BANCO, DIAS_EMPAREJAR, DIAS_SOSPECHA, MAX_MOVIMIENTOS, ORIGEN_BANCO, controlSaldo, emparejarExtracto, entidadDe, juntarReglas,
   operacionDeMovimiento, parecidosEnGypi, reglasDeConfirmados, repetidosEnCuenta, saldoPorOrigen, sugerir,
 } from "../../../lib/finanzasBanco";
 
@@ -192,7 +196,9 @@ async function leerExtracto(sesion, request) {
     (banco.tipo || "banco") === "banco" && !usd ? loQueSeEspera(sesion) : {},
   ]);
   const reglas = reglasTodas?.[cuenta] || {};
-  const operaciones = todas.filter((o) => o.fecha >= desde);
+  // 30/11: el débito de un cheque llega hasta 35 días después de lo que dice Gypi
+  const desdeCheque = mover(fechas[0], -CHEQUE_DESPUES);
+  const operaciones = todas.filter((o) => o.fecha >= (o.origen === "cheque" ? desdeCheque : desde));
   const { filas, sin_banco } = emparejarExtracto(ext.movimientos, operaciones, cuenta, { usd });
   const parecidos = parecidosEnGypi(filas, sin_banco, cuenta, usd);
   const pendientes = pendientesDelExtracto(filas, { ...espera, cuenta });
@@ -214,7 +220,7 @@ async function leerExtracto(sesion, request) {
       const s = f.op ? null : r?.tipo && r?.cuenta_debe ? { tipo: r.tipo, contra: r.cuenta_debe === cuenta ? r.cuenta_haber : r.cuenta_debe, por: "reemplaza", entidad: r.entidad || null } : sugerir(f, reglas);
       return {
         fecha: f.fecha, comprobante: f.comprobante, descripcion: f.descripcion, importe: f.importe, marca: f.marca,
-        op: ops(f.op), ya: f.ya, reemplaza: ops(r), parecido: ops(parecidos.get(i)), pendiente: pendientes.get(i) || null,
+        op: ops(f.op), junto: f.junto ? f.junto.map(ops) : null, ajuste_interes: f.ajuste_interes || null, ya: f.ya, reemplaza: ops(r), parecido: ops(parecidos.get(i)), pendiente: pendientes.get(i) || null,
         sospecha: f.sospecha ? { nivel: f.sospecha.nivel, motivo: f.sospecha.motivo, parecida: ops(f.sospecha.parecida) } : null,
         sugerencia: s ? { tipo: s.tipo, contra: s.contra, por: s.por, ...entidadDe(s.entidad, { proveedores, clientes }), ...(r?.proveedor_id ? { proveedor_id: r.proveedor_id } : {}), ...(r?.cliente_id ? { cliente_id: r.cliente_id } : {}) } : null,
       };

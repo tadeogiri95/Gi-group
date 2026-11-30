@@ -88,7 +88,9 @@ export function lineaParecida(p) {
 /** El aviso para la pantalla y el error del servidor. */
 export function textoRepetido(r, nombreCaja = "") {
   const donde = nombreCaja ? ` en ${nombreCaja}` : "";
-  const cuando = r.nivel === "rojo" ? "el mismo día" : `con ${DIAS_REPETIDO} días o menos de diferencia`;
+  // 30/11: con los días de verdad (un cheque se busca hasta 35 días)
+  const d = r.parecidas?.[0]?.fecha && r.fecha ? Math.round(dias(r.parecidas[0].fecha, r.fecha)) : 0;
+  const cuando = r.nivel === "rojo" ? "el mismo día" : d > 0 ? `con ${d === 1 ? "1 día" : `${d} días`} de diferencia` : `con ${DIAS_REPETIDO} días o menos de diferencia`;
   return `${r.nivel === "rojo" ? "🔴" : "🟡"} Ya hay${donde} un movimiento por el mismo importe ${cuando}: ${lineaParecida(r.parecidas[0])}.`;
 }
 

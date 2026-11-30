@@ -8,7 +8,7 @@
 // no cargarlo (Cancelar) o "Es otro distinto, cargarlo igual". Con onUsar (un
 // cheque que se debitó), también "Es este" para unirlo a ese movimiento.
 import { plata } from "../lib/finanzasOperaciones";
-import { DIAS_REPETIDO, origenTexto } from "../lib/finanzasRepetidos";
+import { origenTexto } from "../lib/finanzasRepetidos";
 
 const fechaDma = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : "");
 
@@ -31,7 +31,7 @@ export default function AvisoRepetidos({ repetidos, ocupado = false, onCargarIgu
       <p className="m-0 font-semibold">
         {rojo
           ? "🔴 Muy sospechoso: en esa caja ya hay un movimiento por el mismo importe el mismo día."
-          : `🟡 Posible repetido: en esa caja ya hay un movimiento por el mismo importe con ${DIAS_REPETIDO} días o menos de diferencia.`}
+          : "🟡 Posible repetido: en esa caja ya hay un movimiento por el mismo importe a pocos días (mirá la fecha abajo)."}
       </p>
       <ul className="list-none m-0 p-0 flex flex-col gap-1.5">
         {parecidas.map((p) => (

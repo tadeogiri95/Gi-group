@@ -21,7 +21,7 @@ const fechaDma = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)
 /** Días de margen entre lo que espera Gypi y la fecha del banco. */
 export const DIAS_CHEQUE = 7;
 export const DIAS_DEPOSITO = 20;
-export const DIAS_PLAZO = 5;
+export const DIAS_PLAZO = 10;
 
 /** Lo que espera Gypi y no está todavía en el banco, como candidatos. */
 function candidatos({ cheques = [], ordenes = [], plazos = [], cuenta }) {

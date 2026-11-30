@@ -26,11 +26,74 @@ export const DIAS_EMPAREJAR = 7;
 export const DIAS_SOSPECHA = 3;
 export const MAX_REGLAS = 600;
 export const MAX_MOVIMIENTOS = 2000;
+/**
+ * 30/11: el débito de un cheque que Gypi ya marcó (origen "cheque") puede
+ * llegar al banco bastante después de la fecha de pago: se busca desde 4 días
+ * antes hasta 35 días después (como el listado de e-cheq). Antes, con más de
+ * 7 días, el extracto lo cargaba otra vez.
+ */
+export const CHEQUE_ANTES = 4;
+export const CHEQUE_DESPUES = 35;
+/** 30/11: la devolución de un plazo fijo, hasta 10 días después del vencimiento (fines de semana y feriados). */
+export const DIAS_PLAZO_BANCO = 10;
 
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const txt = (v, max = 300) => String(v ?? "").replace(/[−–]/g, "-").replace(/\s+/g, " ").trim().slice(0, max);
 const sinAcentos = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "");
 const dias = (a, b) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86400000;
+/** Días de b a a, con signo (a después de b = positivo). */
+const diasDesde = (a, b) => Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86400000);
+
+/** ¿Este renglón del banco puede ser esa operación de Gypi, por la fecha? */
+function fechaQueSirve(o, f) {
+  if (o.origen === "cheque") {
+    const d = diasDesde(f.fecha, o.fecha);
+    return d >= -CHEQUE_ANTES && d <= CHEQUE_DESPUES;
+  }
+  return dias(o.fecha, f.fecha) <= (o.origen === ORIGEN_BANCO ? DIAS_SOSPECHA : DIAS_EMPAREJAR);
+}
+
+/**
+ * 30/11 (Tadeo: el interés del plazo fijo quedaba dos veces): el banco
+ * devuelve el capital y el interés en un solo renglón, y Gypi los tiene en
+ * dos (vencimiento pf<cert>:r e interés pf<cert>:i). El renglón es de ese
+ * plazo si entra de 1 día antes a 10 después del vencimiento y trae más que
+ * el capital, hasta el doble del interés. Manda el banco: si el interés que
+ * pagó no es igual al de Gypi, se avisa para dejarlo como dice el banco.
+ * @returns {Map<number, { r: object, i: object, ajuste: { id: number, de: number, a: number } | null }>} índice del renglón → el plazo
+ */
+export function plazosEnUnRenglon(filas = [], deCuenta = [], cuenta, usadas = new Set(), usd = false) {
+  const porCert = new Map();
+  for (const o of deCuenta) {
+    if (usadas.has(o.id) || o.origen !== "plazo_fijo") continue;
+    const m = String(o.origen_id || "").match(/^pf(.+):([ri])$/);
+    if (m) porCert.set(m[1], { ...(porCert.get(m[1]) || {}), [m[2]]: o });
+  }
+  const parejas = [];
+  for (const [fi, f] of filas.entries()) {
+    if (f.op || !(f.importe > 0)) continue;
+    for (const [cert, g] of porCert) {
+      if (!g.r || !g.i) continue;
+      const capital = movimientoEnCuenta(g.r, cuenta, usd);
+      const interes = movimientoEnCuenta(g.i, cuenta, usd);
+      if (!(capital > 0) || !(interes > 0)) continue;
+      const d = diasDesde(f.fecha, g.r.fecha);
+      if (d < -1 || d > DIAS_PLAZO_BANCO) continue;
+      const ganado = centavos(f.importe - capital);
+      if (!(ganado > 0) || ganado > interes * 2 + 1) continue;
+      parejas.push({ fi, cert, g, ganado, interes, puntos: Math.abs(ganado - interes) / interes + Math.abs(d) / 100 });
+    }
+  }
+  parejas.sort((a, b) => a.puntos - b.puntos || a.fi - b.fi);
+  const out = new Map();
+  const certs = new Set();
+  for (const p of parejas) {
+    if (out.has(p.fi) || certs.has(p.cert)) continue;
+    certs.add(p.cert);
+    out.set(p.fi, { r: p.g.r, i: p.g.i, ajuste: Math.abs(p.ganado - p.interes) >= 0.01 ? { id: p.g.i.id, de: p.interes, a: p.ganado } : null });
+  }
+  return out;
+}
 
 /** El CUIT que trae el texto del banco ("30717953866-FAC-…"), o null. */
 export function cuitDe(descripcion) {
@@ -234,14 +297,14 @@ export function sospechaDeRenglon(f, operaciones = [], cuenta, usd = false) {
  * @param {object[]} movimientos del extracto
  * @param {object[]} operaciones de Gypi (vivas)
  * @param {string} cuenta código de la cuenta del banco
- * @returns {{ filas: object[], sin_banco: object[] }} cada fila = movimiento + { marca, op?: operación de Gypi, ya: true si vino de un extracto anterior, reemplaza?: la de un extracto anterior que este renglón corrige, sospecha?: sospechaDeRenglon }. En sin_banco, del_banco: true si vino de un extracto anterior y el banco ya no la muestra (sobra).
+ * @returns {{ filas: object[], sin_banco: object[] }} cada fila = movimiento + { marca, op?: operación de Gypi, junto?: [la otra operación de Gypi que suma con op: el interés del plazo fijo], ajuste_interes?: { id, de, a } si el banco pagó otro interés, ya: true si vino de un extracto anterior, reemplaza?: la de un extracto anterior que este renglón corrige, sospecha?: sospechaDeRenglon }. En sin_banco, del_banco: true si vino de un extracto anterior y el banco ya no la muestra (sobra).
  */
 export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { usd = false } = {}) {
   const marcas = marcasExtracto(movimientos, cuenta);
   const deCuenta = operaciones.filter((o) => !o.anulada_at && (o.cuenta_debe === cuenta || o.cuenta_haber === cuenta));
   const usadas = new Set();
   const porMarca = new Map(deCuenta.filter((o) => o.origen === ORIGEN_BANCO && o.origen_id).map((o) => [o.origen_id, o]));
-  const filas = movimientos.map((m, i) => ({ ...m, marca: marcas[i], op: null, ya: false, reemplaza: null, sospecha: null }));
+  const filas = movimientos.map((m, i) => ({ ...m, marca: marcas[i], op: null, junto: null, ajuste_interes: null, ya: false, reemplaza: null, sospecha: null }));
   // Primero lo que ya se cargó desde un extracto
   for (const f of filas) {
     const o = porMarca.get(f.marca);
@@ -257,9 +320,8 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
     for (const o of deCuenta) {
       if (usadas.has(o.id)) continue;
       if (Math.abs(movimientoEnCuenta(o, cuenta, usd) - f.importe) >= 0.01) continue;
-      const d = dias(o.fecha, f.fecha);
-      if (d > (o.origen === ORIGEN_BANCO ? DIAS_SOSPECHA : DIAS_EMPAREJAR)) continue;
-      parejas.push({ fi, o, d });
+      if (!fechaQueSirve(o, f)) continue;
+      parejas.push({ fi, o, d: dias(o.fecha, f.fecha) });
     }
   }
   parejas.sort((a, b) => a.d - b.d || a.fi - b.fi || a.o.id - b.o.id);
@@ -268,6 +330,14 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
     if (f.op || usadas.has(o.id)) continue;
     f.op = o;
     usadas.add(o.id);
+  }
+  // 30/11: el plazo fijo que el banco devolvió en un renglón (capital e interés)
+  for (const [fi, p] of plazosEnUnRenglon(filas, deCuenta, cuenta, usadas, usd)) {
+    filas[fi].op = p.r;
+    filas[fi].junto = [p.i];
+    filas[fi].ajuste_interes = p.ajuste;
+    usadas.add(p.r.id);
+    usadas.add(p.i.id);
   }
   // 20/11: manda el banco. Lo cargado de un extracto anterior el mismo día y
   // con el mismo texto pero otro importe es el mismo renglón que el banco fue

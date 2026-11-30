@@ -189,6 +189,16 @@ const esInteres = (op) => /RENDIMIENTOS FINANCIEROS/i.test(String(op.tipo || "")
 const PISTA_PF = /plazo|\bp\.?\s?f\b|inter[eé]s|rendim|certif/i;
 /** El banco puede retener (Ganancias, sellos) hasta la mitad del interés. */
 const RETENCION = 0.5;
+/**
+ * 30/11 (Tadeo: el interés se volvía a cargar y había que tocar a mano el
+ * renglón del banco): manda el banco. El renglón con capital e interés se
+ * reconoce aunque el banco pague más que la planilla (hasta el doble del
+ * interés) y hasta 10 días después del vencimiento (fines de semana y
+ * feriados). Antes, con más de $1 de diferencia o más de 5 días, se
+ * proponía cargar otra vez el vencimiento y el interés.
+ */
+const DE_MAS = 2;
+const DIAS_DESPUES = 10;
 
 /**
  * 19/11 (Tadeo: el interés se cargaba dos veces aunque ya venía en la
@@ -206,13 +216,18 @@ const RETENCION = 0.5;
 export function lineasDelBanco(p, ops = [], { pfs = new Set(), usadas = new Set(), banco = null } = {}) {
   const total = (o) => centavos(o.total);
   const cand = ops.filter((o) => o.origen === "banco" && !o.anulada_at && !usadas.has(o.id) && !pfs.has(o.cuenta_debe)
-    && (!banco || o.cuenta_debe === banco) && dias(o.fecha, p.vencimiento) >= -1 && dias(o.fecha, p.vencimiento) <= 5);
+    && (!banco || o.cuenta_debe === banco) && dias(o.fecha, p.vencimiento) >= -1 && dias(o.fecha, p.vencimiento) <= DIAS_DESPUES)
+    .sort((a, b) => Math.abs(dias(a.fecha, p.vencimiento)) - Math.abs(dias(b.fecha, p.vencimiento)) || a.id - b.id);
   const conInteres = p.interes > 2;
-  const juntos = conInteres ? cand.find((o) => total(o) >= p.depositado + p.interes * (1 - RETENCION) - 1 && total(o) <= p.reembolsar + 1) || null : null;
+  // El más cercano a lo que dice la planilla
+  const cerca = (o) => Math.abs(total(o) - p.reembolsar);
+  const juntos = conInteres
+    ? cand.filter((o) => total(o) >= p.depositado + p.interes * (1 - RETENCION) - 1 && total(o) <= p.depositado + p.interes * DE_MAS + 1).sort((a, b) => cerca(a) - cerca(b))[0] || null
+    : null;
   if (juntos) return { juntos, capital: null, interes: null };
   const capital = cand.find((o) => Math.abs(total(o) - p.depositado) <= 1) || null;
   const interes = conInteres
-    ? cand.find((o) => o !== capital && total(o) >= p.interes * (1 - RETENCION) - 1 && total(o) <= p.interes + 1
+    ? cand.find((o) => o !== capital && total(o) >= p.interes * (1 - RETENCION) - 1 && total(o) <= p.interes * DE_MAS + 1
       && (tieneCert(o, p.certificado) || PISTA_PF.test(String(o.descripcion || "")))) || null
     : null;
   return { juntos: null, capital, interes };
