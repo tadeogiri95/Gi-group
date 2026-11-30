@@ -9,8 +9,11 @@
 //               409 repetido y solo se carga con forzar (11/11, parte 6).
 //               El artículo tiene que estar en el stock copiado de la planilla
 //               y la OT, si viene, entre las OT de la empresa.
+//               30/11 (A2): un retiro (consumo) va con OT; sin OT solo con
+//               motivo_sin_ot (MOTIVOS_SIN_OT), que queda en las notas.
 //   registrar_varios → (11/11, parte 5) varios retiros o devoluciones juntos:
-//               { tipo, renglones: [{ sku, cantidad, ot? }], notas?, fecha? }.
+//               { tipo, renglones: [{ sku, cantidad, ot? }], notas?, fecha?,
+//               motivo_sin_ot? } (los retiros sin OT necesitan el motivo).
 //               22/11 (carga por tanda): también ingresos, con proveedor,
 //               comprobante y precio por renglón (409 repetido si un
 //               comprobante ya entró, salvo forzar); hasta 200 renglones. Se
@@ -35,7 +38,7 @@ import { sbGet, sbPost, sbPatch } from "../../../lib/sbHelpers";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
-import { puedeCargar, puedeAnular, fechaDelMovimiento, movimientoCorregido } from "../../../lib/movimientosStock";
+import { puedeCargar, puedeAnular, fechaDelMovimiento, movimientoCorregido, faltaOtRetiro, notasSinOt, AVISO_FALTA_OT } from "../../../lib/movimientosStock";
 import { entradaCorreccion, conEntrada, falta199 } from "../../../lib/historialCambios";
 import { logger } from "../../../lib/logger";
 import { avisoIngresoRepetido, buscarIngresoRepetido } from "../../../lib/stockIngresos";
@@ -85,6 +88,11 @@ async function registrar(sesion, datos) {
     ot = proyecto.ot;
   }
 
+  // 30/11 (A2): el retiro va con su OT, o con el motivo de por qué no
+  if (faltaOtRetiro(datos.tipo, ot, datos.motivo_sin_ot)) {
+    return NextResponse.json({ error: AVISO_FALTA_OT, falta_ot: true }, { status: 400 });
+  }
+
   const dia = fechaDelMovimiento(datos.fecha);
   if (dia.error) return NextResponse.json({ error: dia.error }, { status: 400 });
 
@@ -116,7 +124,7 @@ async function registrar(sesion, datos) {
     proveedor: esIngreso ? datos.proveedor : null,
     comprobante: esIngreso ? datos.comprobante : null,
     precio_unitario: esIngreso ? datos.precio_unitario : null,
-    notas: datos.notas,
+    notas: datos.tipo === "consumo" && !ot ? notasSinOt(datos.notas, datos.motivo_sin_ot) : datos.notas,
     empleado_id: sesion.empleado_id || null,
     legajo: Number.isInteger(sesion.legajo) ? sesion.legajo : null,
     empleado_nombre: empleado?.nombre ? String(empleado.nombre).slice(0, 120) : null,
@@ -153,6 +161,11 @@ async function registrarVarios(sesion, datos) {
     else if (a.activo === false) errores.push(`Renglón ${i + 1}: ${a.nombre || r.sku} ya no está en la planilla MRP`);
     if (r.ot && datos.tipo !== "ingreso" && !otsOk.has(String(r.ot))) errores.push(`Renglón ${i + 1}: no encontré la OT ${r.ot}`);
   });
+  // 30/11 (A2): los retiros sin OT necesitan el motivo
+  const sinOt = datos.renglones.map((r, i) => (faltaOtRetiro(datos.tipo, r.ot, datos.motivo_sin_ot) ? i + 1 : null)).filter(Boolean);
+  if (sinOt.length) {
+    errores.unshift(`${sinOt.length === 1 ? `El renglón ${sinOt[0]} no tiene` : `Los renglones ${sinOt.slice(0, 8).join(", ")}${sinOt.length > 8 ? "…" : ""} no tienen`} OT. ${AVISO_FALTA_OT}`);
+  }
   // 22/11 (carga por tanda): el proveedor de cada ingreso es uno de la lista
   const esIngreso = datos.tipo === "ingreso";
   const provDe = new Map();
@@ -165,7 +178,7 @@ async function registrarVarios(sesion, datos) {
       else errores.push(`Renglón ${i + 1}: ${avisoFaltaProveedor(r.proveedor)}`);
     });
   }
-  if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  if (errores.length) return NextResponse.json({ error: errores[0], errores, ...(sinOt.length ? { falta_ot: true } : {}) }, { status: 400 });
   // El comprobante que ya entró (una recepción de OC, una factura u otro ingreso) se confirma antes
   if (esIngreso && !datos.forzar) {
     const pares = new Map();
@@ -192,7 +205,7 @@ async function registrarVarios(sesion, datos) {
       proveedor: p ? String(p.nombre).slice(0, 120) : null,
       comprobante: esIngreso ? r.comprobante || null : null,
       precio_unitario: esIngreso ? r.precio_unitario ?? null : null,
-      notas: datos.notas, ...quien,
+      notas: datos.tipo === "consumo" && !r.ot ? notasSinOt(datos.notas, datos.motivo_sin_ot) : datos.notas, ...quien,
       fecha: dia.fecha,
     };
     // Todas las filas con las mismas columnas (la base las guarda juntas)

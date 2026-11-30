@@ -25,6 +25,35 @@ export function puedeCargar(tipo, rol) {
   return !t.gestion || rol === "gerencial" || rol === "administrativo";
 }
 
+// ── Retiro sin OT con motivo (30/11, A2 del análisis MRP + Gypi) ───────────
+// Un retiro para fábrica va con su OT: así suma al costo de la obra y la
+// planilla MRP deja de estimar el consumo por fechas. Si de verdad no es para
+// una OT (mantenimiento, uso general del taller…), se elige el motivo y queda
+// en las notas ("Sin OT: …"). Devoluciones y ajustes siguen igual.
+
+/** Por qué un retiro no lleva OT. */
+export const MOTIVOS_SIN_OT = ["Mantenimiento de máquinas", "Uso general del taller", "Muestra o prueba", "Otro"];
+export const PREFIJO_SIN_OT = "Sin OT: ";
+export const AVISO_FALTA_OT = "Elegí la OT. Si el retiro no es para una OT, elegí el motivo (mantenimiento, uso general del taller…).";
+
+/** El motivo si es uno de la lista; si no, null. */
+export function motivoSinOt(motivo) {
+  const t = String(motivo ?? "").trim().toLowerCase();
+  return MOTIVOS_SIN_OT.find((m) => m.toLowerCase() === t) || null;
+}
+
+/** ¿Es un retiro sin OT y sin motivo? (lo único que ya no se puede guardar) */
+export function faltaOtRetiro(tipo, ot, motivo) {
+  return tipo === "consumo" && !String(ot ?? "").trim() && !motivoSinOt(motivo);
+}
+
+/** Las notas del retiro sin OT: "Sin OT: Mantenimiento de máquinas · lo que escribió". */
+export function notasSinOt(notas, motivo) {
+  const m = motivoSinOt(motivo);
+  if (!m) return notas || null;
+  return [`${PREFIJO_SIN_OT}${m}`, notas].filter(Boolean).join(" · ").slice(0, 300);
+}
+
 /** Horas en que quien cargó un movimiento lo puede anular él mismo. */
 export const HORAS_ANULAR_PROPIO = 12;
 

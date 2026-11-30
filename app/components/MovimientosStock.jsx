@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import ArticuloNuevo from "./ArticuloNuevo";
-import { TIPOS_MOVIMIENTO, leerCantidadMovimiento, puedeAnular, textoMovimiento, hoyMovimiento, fechaCorta, DIAS_ATRAS_MOVIMIENTO } from "../lib/movimientosStock";
+import { TIPOS_MOVIMIENTO, leerCantidadMovimiento, puedeAnular, textoMovimiento, hoyMovimiento, fechaCorta, DIAS_ATRAS_MOVIMIENTO, MOTIVOS_SIN_OT } from "../lib/movimientosStock";
 import { useOts } from "../hooks/useOts";
 import { textoOt } from "../lib/nombreOt";
 import BotonNuevaPersona from "./AltaPersona";
@@ -21,7 +21,7 @@ import { renglonTanda, heredado, leerTandaPegada, renglonesParaGuardar, leerBorr
 import { confirmar } from "./ui/Confirmador";
 
 const CUANTOS = 100;
-const VACIO = { tipo: "ingreso", texto: "", articulo: null, cantidad: "", ot: "", proveedor: "", comprobante: "", precio: "", notas: "", fecha: "", renglones: [], otTodos: "" };
+const VACIO = { tipo: "ingreso", texto: "", articulo: null, cantidad: "", ot: "", proveedor: "", comprobante: "", precio: "", notas: "", fecha: "", renglones: [], otTodos: "", motivoSinOt: "" };
 
 /**
  * Retiros y devoluciones (11/11, parte 5): varios artículos juntos, cada uno
@@ -190,7 +190,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
-        body: JSON.stringify({ accion: "registrar_varios", tipo: form.tipo, renglones, notas: form.notas || null, fecha: form.fecha || null, ...(forzar ? { forzar: true } : {}) }),
+        body: JSON.stringify({ accion: "registrar_varios", tipo: form.tipo, renglones, notas: form.notas || null, fecha: form.fecha || null, ...(form.tipo === "consumo" && form.motivoSinOt ? { motivo_sin_ot: form.motivoSinOt } : {}), ...(forzar ? { forzar: true } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.repetido) {
@@ -318,9 +318,18 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
           )}
           {esVarios(form.tipo) && form.tipo !== "ingreso" && (
             <>
-              <label className="g-label" htmlFor="mov-ot-todos">OT para todos (opcional)</label>
+              <label className="g-label" htmlFor="mov-ot-todos">OT para todos{form.tipo === "consumo" ? "" : " (opcional)"}</label>
               <input id="mov-ot-todos" className="g-input w-full mb-1" list="mov-ots" value={form.otTodos} onChange={(e) => setForm((f) => cambiarOtTodos(f, e.target.value))} placeholder="Ej: M-7495" maxLength={40} />
               <div className="text-[12px] text-gypi-dim mb-2">Con OT, lo que se retira suma al costo de esa OT. Cada artículo puede ir a otra OT.</div>
+              {form.tipo === "consumo" && form.renglones.some((r) => !String(r.ot || "").trim()) && (
+                <>
+                  <label className="g-label" htmlFor="mov-motivo-sin-ot">Motivo de los que van sin OT</label>
+                  <select id="mov-motivo-sin-ot" className="g-input w-full mb-2" value={form.motivoSinOt || ""} onChange={cambiar("motivoSinOt")}>
+                    <option value="">Elegí el motivo…</option>
+                    {MOTIVOS_SIN_OT.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </>
+              )}
             </>
           )}
           {form.tipo === "ingreso" && (

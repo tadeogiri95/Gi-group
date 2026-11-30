@@ -15,7 +15,7 @@
 // MRP no sugiere comprar dos veces lo mismo. Las filas de Gypi llevan N° OC
 // "GY-OC-<n>" y se rehacen en cada vuelta; las cargadas a mano no se tocan.
 import crypto from "crypto";
-import { CLAVE_PLANILLA_MRP } from "./movimientosStock";
+import { CLAVE_PLANILLA_MRP, PREFIJO_SIN_OT } from "./movimientosStock";
 import { ESTADOS_OC, cantidadEnStock, pendienteItem } from "./ordenesCompra";
 
 export { CLAVE_PLANILLA_MRP };
@@ -70,6 +70,9 @@ export function movimientoParaPlanilla(m, timezone) {
   const o = ORIGEN[m?.tipo];
   if (!o) return null;
   const cantidad = Number(m.cantidad);
+  // 30/11 (A2): el retiro sin OT lleva su motivo en DETALLE ("GYPI · Retiro · Sin OT: …")
+  const notas = String(m.notas ?? "");
+  const motivo = m.tipo === "consumo" && !m.ot && notas.startsWith(PREFIJO_SIN_OT) ? notas.split(" · ")[0] : null;
   return {
     id: `GY-${m.id}`,
     hoja: o.hoja,
@@ -80,7 +83,7 @@ export function movimientoParaPlanilla(m, timezone) {
     nombre: m.nombre || m.sku,
     cantidad: Math.round(cantidad * o.signo * 1000) / 1000,
     origen: o.origen,
-    detalle: o.detalle,
+    detalle: motivo ? `${o.detalle} · ${motivo}` : o.detalle,
     ot: m.ot || "",
     colaborador: m.empleado_nombre || "",
     legajo: m.legajo ?? null,

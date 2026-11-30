@@ -68,7 +68,7 @@ export default function ElegirOtCarga({ empresaId, onElegir, onClose, titulo = "
           </div>
         )}
         {onSinOt && (
-          <button onClick={onSinOt} className="g-btn g-btn-secondary w-full mb-3">Sin OT (consumo general)</button>
+          <button onClick={onSinOt} className="g-btn g-btn-secondary w-full mb-3">Sin OT (mantenimiento, uso general…)</button>
         )}
         {error && <div role="alert" className="text-[12px] text-gypi-red mb-2">{error}</div>}
         {ots === null ? (

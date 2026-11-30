@@ -174,8 +174,13 @@ test("pantalla — más de 3 artículos, el mismo dos veces, y un solo Guardar",
   fireEvent.change(ots[0], { target: { value: "M-7495" } });
   fireEvent.change(ots[1], { target: { value: "M-7500" } });
   fireEvent.click(screen.getByText("Guardar los 4"));
+  await waitFor(() => assert.match(screen.getByRole("alert").textContent, /2 renglones no tienen OT/), "sin OT ni motivo no se guarda (30/11)");
+  assert.equal(enviados.length, 0);
+  fireEvent.change(screen.getByLabelText("Motivo de los que van sin OT"), { target: { value: "Mantenimiento de máquinas" } });
+  fireEvent.click(screen.getByText("Guardar los 4"));
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.equal(enviados[0].fecha, "2026-11-20");
+  assert.equal(enviados[0].motivo_sin_ot, "Mantenimiento de máquinas");
   assert.deepEqual(enviados[0].renglones.map((r) => [r.sku, r.cantidad, r.ot]), [["1.1.1", 2, "M-7495"], ["1.1.1", 1, "M-7500"], ["1.2.1", 15, null], ["4.4.4", 40, null]]);
   await waitFor(() => assert.match(screen.getByRole("status").textContent, /Se cargaron 4 consumos del 20\/11/));
 });

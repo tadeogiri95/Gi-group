@@ -98,7 +98,7 @@ export async function GET(request) {
     // 19/11 (197): con la fecha en que pasó; sin la migración, como antes
     const leerMovs = (conFecha) => sbGet(
       `movimientos_stock?empresa_id=eq.${e}&id=gt.${desde}&order=id.asc&limit=${LOTE + 1}` +
-      `&select=id,tipo,sku,nombre,cantidad,ot,proveedor,comprobante,precio_unitario,empleado_nombre,legajo,anulado,created_at${conFecha ? ",fecha" : ""}`
+      `&select=id,tipo,sku,nombre,cantidad,ot,proveedor,comprobante,precio_unitario,empleado_nombre,legajo,anulado,notas,created_at${conFecha ? ",fecha" : ""}`
     );
     const filas = (await leerMovs(true).catch((err) => {
       if (!/fecha/.test(String(err?.message))) throw err;
