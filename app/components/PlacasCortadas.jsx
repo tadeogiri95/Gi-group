@@ -12,7 +12,7 @@ import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import ElegirOtCarga from "./ElegirOtCarga";
-import { filtrarArticulos, leerQrArticulo, cantidadTexto } from "../lib/stock";
+import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku } from "../lib/stock";
 import { leerCantidadMovimiento } from "../lib/movimientosStock";
 import { claseMaterialMrp } from "../lib/materialMrp";
 import { pendientesPorOt, otsConFalta, repartirPlacas, sumaReparto, repartoValido, notaCorte, leerReparto } from "../lib/repartoPlacas";
@@ -72,8 +72,7 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
     const sku = leerQrArticulo(codigo);
     if (!sku) { setAviso("Ese QR no es de un artículo."); return; }
     try {
-      const rows = await sb.get(`articulos_stock?sku=eq.${encodeURIComponent(sku)}&select=${CAMPOS}&limit=1`);
-      const a = rows?.[0];
+      const a = await buscarArticuloPorSku((p) => sb.get(p), sku, CAMPOS);
       if (!a) { setAviso(`El código ${sku} no está en el stock. Puede que falte sincronizar la planilla.`); return; }
       if (a.activo === false) { setAviso("Ese artículo ya no está en la planilla MRP."); return; }
       elegirPlaca(a);

@@ -14,7 +14,7 @@ import BotonFoto from "./BotonFoto";
 import RecortarFoto from "./RecortarFoto";
 import { Button } from "./ui";
 import { subirImagen } from "../lib/foto";
-import { cantidadTexto, nivelSemaforo } from "../lib/stock";
+import { cantidadTexto, nivelSemaforo, buscarArticuloPorSku } from "../lib/stock";
 import { useEscape } from "../hooks/useEscape";
 import { ORIGENES_PRECIO, historialPrecios, textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
 
@@ -159,11 +159,12 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
   useEffect(() => {
     if (dado) return;
     let vivo = true;
-    sb.get(`articulos_stock?sku=eq.${encodeURIComponent(sku)}&select=*&limit=1`)
-      .then((rows) => {
+    // 30/11 (Fase 2): un rótulo viejo con otro SKU encuentra el artículo por su número
+    buscarArticuloPorSku((p) => sb.get(p), sku)
+      .then((a) => {
         if (!vivo) return;
-        setArticulo(rows?.[0] || null);
-        setEstado(rows?.[0] ? "listo" : "no_esta");
+        setArticulo(a || null);
+        setEstado(a ? "listo" : "no_esta");
       })
       .catch(() => { if (vivo) setEstado("error"); });
     return () => { vivo = false; };

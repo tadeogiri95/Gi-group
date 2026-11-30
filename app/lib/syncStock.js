@@ -20,7 +20,8 @@ import { logger } from "./logger";
 import { safeErrorMessage } from "./validate";
 import { sbHeaders } from "./sbHelpers";
 import { descargarCsv } from "./syncOt";
-import { CLAVE_STOCK_CSV, unirArticulos, leerNecesidades } from "./stock";
+import { CLAVE_STOCK_CSV, unirArticulos, leerNecesidades, renombresPorNumero } from "./stock";
+import { TABLAS_CON_SKU } from "./articulosNuevos";
 import { CLAVE_TABLAS_MRP, leerTablas } from "./articulosNuevos";
 import { recalcularClases } from "./syncComplejidad";
 import { recalcularMaterialMrp } from "./syncMaterialMrp";
@@ -89,6 +90,16 @@ export async function syncStockEmpresa(empresaId, { sesion } = {}) {
   if (faltaColumnaSku) throw aviso("No encontré la columna SKU en la planilla. ¿El link es de la hoja INVENTARIO (y ARTICULOS)?");
   if (!filas.length) throw aviso("La planilla no trae artículos con SKU");
 
+  // 30/11 (Fase 2): el SKU que cambió en la planilla (mismo número de artículo)
+  // se renombra en Gypi antes de guardar, así no queda un artículo nuevo y el
+  // viejo apagado con sus movimientos, su foto y sus rótulos colgados.
+  let renombrados = [];
+  try {
+    renombrados = await renombrarPorNumero(empresaId, filas.map((f) => f.sku), sesion);
+  } catch (e) {
+    logger.warn(`[stock/sync] renombrar por número: ${e?.message}`);
+  }
+
   const ahora = new Date().toISOString();
   const errores = [];
   for (let i = 0; i < filas.length; i += BATCH) {
@@ -150,7 +161,55 @@ export async function syncStockEmpresa(empresaId, { sesion } = {}) {
     logger.error("[stock/sync] No se pudo guardar la fecha de sincronización", e);
   }
 
-  return { articulos: filas.length, desactivados, sinSku, errores, ...nec, ...tab, ...pre };
+  return { articulos: filas.length, desactivados, sinSku, errores, renombrados: renombrados.length, ...nec, ...tab, ...pre };
+}
+
+/** Tablas de Gypi con el SKU de un artículo, además de las de compras y movimientos. */
+export const TABLAS_RENOMBRAR = [...TABLAS_CON_SKU, "canto_articulos", "necesidades_cambios"];
+
+/**
+ * Los SKU de la planilla que Gypi ya tenía (de a 1000: Supabase corta ahí) y
+ * los que cambiaron de SKU con el mismo número: se cambian en el artículo y en
+ * las tablas que lo guardan. Devuelve los cambios hechos.
+ */
+async function renombrarPorNumero(empresaId, entrantes, sesion) {
+  const existentes = [];
+  for (let desde = 0; ; desde += 1000) {
+    const lote = (await sbFetch(
+      `articulos_stock?empresa_id=eq.${empresaId}&origen=eq.planilla&select=sku&order=sku.asc&offset=${desde}&limit=1000`,
+      {},
+      sesion
+    )) || [];
+    existentes.push(...lote.map((a) => a.sku));
+    if (lote.length < 1000) break;
+  }
+  const cambios = renombresPorNumero(existentes, entrantes);
+  const hechos = [];
+  for (const { antes, sku } of cambios) {
+    const viejo = encodeURIComponent(antes);
+    try {
+      await sbFetch(`articulos_stock?empresa_id=eq.${empresaId}&sku=eq.${viejo}`, {
+        method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ sku }),
+      }, sesion);
+    } catch (e) {
+      // Ya hay otro artículo con ese SKU (un alta de Gypi): se deja como estaba
+      logger.warn(`[stock/sync] no pude renombrar ${antes} → ${sku}: ${e?.message}`);
+      continue;
+    }
+    hechos.push({ antes, sku });
+    for (const tabla of TABLAS_RENOMBRAR) {
+      try {
+        await sbFetch(`${tabla}?empresa_id=eq.${empresaId}&sku=eq.${viejo}`, {
+          method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ sku }),
+        }, sesion);
+      } catch (e) {
+        // La tabla puede no estar (migración sin correr): sigue con las demás
+        logger.warn(`[stock/sync] renombrar ${tabla}: ${e?.message}`);
+      }
+    }
+  }
+  if (hechos.length) logger.warn(`[stock/sync] ${hechos.length} artículo(s) con SKU nuevo en la planilla y el mismo número: renombrados`);
+  return hechos;
 }
 
 /**

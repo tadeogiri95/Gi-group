@@ -170,7 +170,7 @@ test("datos — todos leen el stock; nadie lo escribe por /api/data", () => {
 
 // ─── Sincronización ───
 
-function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", articulos: "https://docs.google.com/art.csv" }, falla = null, lecturas = null } = {}) {
+function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", articulos: "https://docs.google.com/art.csv" }, falla = null, lecturas = null, existentes = [] } = {}) {
   const escrito = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -185,6 +185,12 @@ function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", arti
         assert.match(u, new RegExp(`clave=eq\\.${CLAVE_STOCK_CSV}`));
         return { status: 200, body: urls ? [{ valor: urls }] : [] };
       },
+    },
+    // 30/11 (Fase 2): los SKU de la planilla que Gypi ya tenía
+    { match: (u, o) => u.includes("/rest/v1/articulos_stock?") && u.includes("origen=eq.planilla&select=sku") && (!o?.method || o.method === "GET"), respond: () => ({ status: 200, body: existentes.map((sku) => ({ sku })) }) },
+    {
+      match: (u, o) => ["movimientos_stock", "pedidos_compra", "ordenes_compra_items", "canto_articulos", "necesidades_cambios"].some((t) => u.includes(`/rest/v1/${t}?`)) && o?.method === "PATCH",
+      respond: (u, o) => { escrito.push({ metodo: o.method, url: u, body: JSON.parse(o.body) }); return { status: 204, body: null }; },
     },
     {
       match: (u, o) => (u.includes("/rest/v1/articulos_stock") || u.includes("/rest/v1/config_sistema")) && ["POST", "PATCH"].includes(o?.method),
@@ -202,7 +208,7 @@ function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", arti
 test("sincronizar — sube todo por SKU, apaga lo que ya no está y guarda la fecha", async () => {
   const escrito = mockSync();
   const r = await syncStockEmpresa(E);
-  assert.deepEqual(r, { articulos: 4, desactivados: 1, sinSku: 1, errores: [], necesidades: 0, avisoNecesidades: null, avisoTablas: null, precios: 0, avisoPrecios: null });
+  assert.deepEqual(r, { articulos: 4, desactivados: 1, sinSku: 1, errores: [], necesidades: 0, avisoNecesidades: null, avisoTablas: null, precios: 0, avisoPrecios: null, renombrados: 0 });
   const [subida, apagar, config] = escrito;
   assert.equal(subida.metodo, "POST");
   assert.match(subida.url, /articulos_stock\?on_conflict=empresa_id,sku/);
@@ -225,6 +231,18 @@ test("sincronizar — anota hasta qué movimiento de Gypi ya estaba en la planil
   await syncStockEmpresa(E);
   const config = escrito.find((x) => x.url.includes("clave=eq.stock_csv_url"));
   assert.equal(config.body.valor.movs_incluidos.hasta, 42, "lo que el script anotó hace 5 minutos todavía puede no estar publicado");
+});
+
+test("sincronizar — el SKU que cambió en la planilla con el mismo número se renombra en Gypi (Fase 2)", async () => {
+  // Gypi tenía la tablilla como 3.3.9.6.109.2 (mismo número 2) y la planilla ahora la trae como 3.3.1.6.109.2
+  const escrito = mockSync({ existentes: ["3.3.9.6.109.2", "2.10.2.52.15"] });
+  const r = await syncStockEmpresa(E);
+  assert.equal(r.renombrados, 1);
+  const cambios = escrito.filter((x) => x.metodo === "PATCH" && x.body.sku === "3.3.1.6.109.2");
+  assert.match(cambios[0].url, /articulos_stock\?empresa_id=eq\..*&sku=eq\.3\.3\.9\.6\.109\.2/, "primero el artículo, antes de subir la planilla");
+  assert.deepEqual(cambios.slice(1).map((x) => x.url.split("/rest/v1/")[1].split("?")[0]),
+    ["movimientos_stock", "pedidos_compra", "ordenes_compra_items", "canto_articulos", "necesidades_cambios"]);
+  assert.ok(escrito.indexOf(cambios[0]) < escrito.findIndex((x) => x.metodo === "POST"), "se renombra antes de subir");
 });
 
 test("sincronizar — sin link de INVENTARIO o con la hoja equivocada avisa claro", async () => {

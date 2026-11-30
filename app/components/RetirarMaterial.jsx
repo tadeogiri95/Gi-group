@@ -16,7 +16,7 @@ import ElegirOtCarga from "./ElegirOtCarga";
 import PlacasCortadas from "./PlacasCortadas";
 import ConsumoOt from "./ConsumoOt";
 import { Semaforo } from "./FichaArticulo";
-import { filtrarArticulos, leerQrArticulo, cantidadTexto } from "../lib/stock";
+import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku } from "../lib/stock";
 import { leerCantidadMovimiento, puedeAnular, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT } from "../lib/movimientosStock";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
@@ -69,10 +69,8 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
 
   const buscarSku = useCallback(async (sku) => {
     try {
-      const rows = await sb.get(`articulos_stock?sku=eq.${encodeURIComponent(sku)}&select=sku,nombre,unidad,division,familia,semaforo,disponible,stock,activo&limit=1`);
-      const a = rows?.[0];
-      if (!a) return null;
-      return a;
+      // 30/11 (Fase 2): un rótulo viejo con otro SKU encuentra el artículo por su número
+      return await buscarArticuloPorSku((p) => sb.get(p), sku, "sku,nombre,unidad,division,familia,semaforo,disponible,stock,activo");
     } catch {
       return null;
     }
