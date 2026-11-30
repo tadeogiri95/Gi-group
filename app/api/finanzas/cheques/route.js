@@ -39,6 +39,7 @@ import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { frenoRepetidos, repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
 import { clienteDeLista, faltaColumna192 } from "../../../lib/elegirDeLista";
 import { chequesRepetidos } from "../../../lib/finanzasCorregir";
+import { CHEQUE_DESPUES } from "../../../lib/finanzasBanco";
 
 const MAX_COPIAR = 2000;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -184,7 +185,16 @@ async function cambiar(sesion, d) {
   let usar = null;
   if (r.op) {
     // Solo el banco o la caja: la cartera de cheques tiene muchos del mismo importe
-    const rev = await repetidosEnBase(sesion, [r.op], { tesoreria: ctx.tesoreria.filter((t) => t.tipo === "banco" || t.tipo === "caja") });
+    // 30/11: el débito o el depósito llega al banco hasta 35 días después;
+    // lo que ya es de otro cheque no se ofrece
+    const conBanco = ["debitado", "depositado"].includes(d.a);
+    const deOtros = conBanco
+      ? ((await leer(sesion, `fin_cheques?empresa_id=eq.${e}&op_cierre_id=not.is.null&id=neq.${id}&select=op_cierre_id`, 20000)) || []).map((x) => Number(x.op_cierre_id))
+      : [];
+    const rev = await repetidosEnBase(sesion, [r.op], {
+      tesoreria: ctx.tesoreria.filter((t) => t.tipo === "banco" || t.tipo === "caja"),
+      excluir: deOtros, ...(conBanco ? { diasMax: CHEQUE_DESPUES } : {}),
+    });
     const ofrecidas = new Set(rev.repetidos.flatMap((x) => x.parecidas.map((p) => Number(p.id))));
     if (d.usar_operacion != null) {
       usar = Number(d.usar_operacion);
