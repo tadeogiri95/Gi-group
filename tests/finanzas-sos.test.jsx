@@ -62,7 +62,9 @@ test("CSV — lee los comprobantes; las letras con &#…; no corren las columnas
   assert.deepEqual([nc.clase, nc.total, nc.neto, nc.iva, nc.signo], ["NC", 121, 100, 21, -1]);
   assert.equal(amx.cuenta_sos, "Telefonía Móvil");
   assert.equal(amx.otros, 4477.5, "percepciones aparte");
-  assert.deepEqual([c.neto, c.iva, c.total], [0, 0, 1000000]);
+  assert.deepEqual([c.neto, c.iva, c.otros, c.total, c.a_cuenta, c.separa_iva], [1000000, 0, 0, 1000000, 1000000, false], "la C va por el total");
+  assert.deepEqual([fc.a_cuenta, fc.separa_iva], [1000, true], "la A va sin IVA");
+  assert.equal(amx.a_cuenta, 149250 + 4477.5, "la A con percepciones: neto más percepciones");
   assert.match(leerCsvSos("a;b\n1;2").errores[0], /No es el CSV/);
 });
 
@@ -107,6 +109,18 @@ test("operación — factura al haber de Proveedores, nota de crédito al revés
   const b = operacionSos(nc, { cuentaProveedores: PROV, cuenta: MP, deProveedor: false });
   assert.deepEqual([b.cuenta_debe, b.cuenta_haber, b.total, b.estado], [PROV, MP, 121, "para_revisar"]);
   assert.match(b.descripcion, /^Nota de crédito A-00006-00000012 \(S\.O\.S\) · Cuenta del S\.O\.S: Materias Primas/);
+});
+
+test("letra — la B va por el total aunque el CSV traiga IVA; la M separa como la A", () => {
+  const csv = [TITULOS,
+    renglon({ comp: " B-00005-00010289", neto: "1000,00", iva: "210,00", total: "1210,00" }),
+    renglon({ comp: " M-00001-00000001", neto: "1000,00", iva: "210,00", total: "1210,00" }),
+  ].join("\n");
+  const [b, m] = leerCsvSos(csv).filas;
+  assert.deepEqual([b.neto, b.iva, b.otros, b.a_cuenta, b.separa_iva], [1210, 0, 0, 1210, false]);
+  assert.deepEqual([m.neto, m.iva, m.a_cuenta, m.separa_iva], [1000, 210, 1000, true]);
+  const op = operacionSos({ ...b, proveedor_id: 7 }, { cuentaProveedores: PROV, cuenta: MP, deProveedor: true });
+  assert.deepEqual([op.neto, op.iva, op.total], [1210, 0, 1210]);
 });
 
 // ─── Servidor ───
@@ -175,6 +189,23 @@ test("/api/finanzas/sos — solo el Dueño; ver y cargar los elegidos, con los p
   assert.deepEqual(ops.map((o) => o.proveedor_id), [7, 100, 101, 102]);
   assert.ok(ops.every((o) => o.empresa_id === E && o.origen === "sos"));
   assert.equal((await pedir({ accion: "importar", texto: CSV, claves: [] })).status, 400);
+  assert.ok(d.opciones.some((c) => c.codigo === FLETES));
+  assert.ok(!d.opciones.some((c) => c.codigo === PROV || c.codigo === BANCO), "ni Proveedores ni bancos");
+});
+
+test("/api/finanzas/sos — la cuenta corregida a mano entra confirmada y se puede recordar", async () => {
+  const d = await (await (mockApi(), pedir({ accion: "ver", texto: CSV }))).json();
+  const amx = d.filas.find((f) => f.comprobante === "A-01340-00746569");
+  const escrito = mockApi();
+  const res = await pedir({ accion: "importar", texto: CSV, claves: [amx.clave], cuentas: { [amx.clave]: FLETES }, recordar: [amx.clave] });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, cargadas: 1, proveedores_nuevos: 1, para_revisar: 0, cuentas_recordadas: 1 });
+  const op = escrito.find((x) => x.tabla === "fin_operaciones").body[0];
+  assert.deepEqual([op.cuenta_debe, op.estado, op.neto, op.iva], [FLETES, "confirmada", 149250, 36870]);
+  mockApi();
+  assert.equal((await pedir({ accion: "importar", texto: CSV, claves: [amx.clave], cuentas: { [amx.clave]: BANCO } })).status, 400, "un banco no");
+  mockApi();
+  assert.equal((await pedir({ accion: "importar", texto: CSV, claves: [amx.clave], cuentas: { [amx.clave]: PROV } })).status, 400, "Proveedores no");
   assert.equal((await pedir({ accion: "borrar", texto: CSV })).status, 400);
 });
 
@@ -182,21 +213,22 @@ test("/api/finanzas/sos — solo el Dueño; ver y cargar los elegidos, con los p
 
 test("Importar CSV del S.O.S — muestra nuevos y ya cargados, y carga los tildados", async () => {
   const filas = [
-    { clave: "k1", estado: "nueva", nombre: "Fletes Raros SRL", proveedor_id: null, fecha: "2026-10-01", clase: "FC", comprobante: "A-00002-00000099", total: 605, signo: 1, moneda: "ARS", cuenta: FLETES, cuenta_nombre: "Fletes Y Acarreos", de_proveedor: false },
+    { clave: "k1", estado: "nueva", nombre: "Fletes Raros SRL", proveedor_id: null, fecha: "2026-10-01", clase: "FC", comprobante: "A-00002-00000099", total: 605, iva: 105, a_cuenta: 500, separa_iva: true, signo: 1, moneda: "ARS", cuenta: FLETES, cuenta_nombre: "Fletes Y Acarreos", de_proveedor: false },
     { clave: "k2", estado: "ya_esta", nombre: "Maderas Uno", proveedor_id: 7, fecha: "2026-10-01", clase: "FC", comprobante: "A-00006-00039368", total: 1210, signo: 1, moneda: "ARS", op_nombre: "MADERAS UNO SA", op_fecha: "2026-10-02" },
   ];
   const enviados = [];
   global.fetch = async (u, o) => {
     const b = JSON.parse(o.body);
     enviados.push(b);
-    return new Response(JSON.stringify(b.accion === "ver" ? { filas, errores: [] } : { ok: true, cargadas: 1, proveedores_nuevos: 1 }), { status: 200 });
+    return new Response(JSON.stringify(b.accion === "ver" ? { filas, errores: [], opciones: [{ codigo: FLETES, nombre: "Fletes Y Acarreos" }, { codigo: MP, nombre: "Materias Primas" }] } : { ok: true, cargadas: 1, proveedores_nuevos: 1 }), { status: 200 });
   };
   let listo = false;
   render(<FinanzasSos onCerrar={() => {}} onImportado={() => { listo = true; }} />);
   const file = new File([CSV], "compras.csv", { type: "text/csv" });
   fireEvent.change(screen.getByLabelText("CSV del S.O.S"), { target: { files: [file] } });
   await waitFor(() => assert.ok(screen.getByText("Fletes Raros SRL")));
-  assert.ok(screen.getAllByText(/para revisar/).length >= 1);
+  assert.ok(screen.getAllByText(/para revisar/i).length >= 1);
+  assert.ok(screen.getAllByText(/sin IVA \(/).length >= 1);
   assert.ok(screen.getByRole("checkbox", { name: "Cargar A-00002-00000099" }).checked);
   fireEvent.click(screen.getByRole("button", { name: /Ya están \(1\)/ }));
   assert.ok(screen.getByText("MADERAS UNO SA"));

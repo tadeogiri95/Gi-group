@@ -6,10 +6,14 @@
 // comprobantes ya están (en el libro, en una factura de OC o cargados a mano)
 // y cuáles son nuevos, y carga los tildados. Los "¿ya está?" (mismo importe y
 // fecha, otro nombre) vienen sin tildar.
+// 01/12 (pedido de Tadeo): cada renglón muestra lo que va a la cuenta (el
+// neto en la factura A, el total en las demás) y la cuenta se puede corregir
+// antes de cargar, con la opción de recordarla para ese proveedor.
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
 import { Chip, Modal, Spinner } from "./ui";
+import SelectBuscable from "./ui/SelectBuscable";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { useToast } from "./ui/Toast";
 
@@ -37,6 +41,8 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
   const [d, setD] = useState(null);
   const [tildadas, setTildadas] = useState(new Set());
   const [vista, setVista] = useState("nueva");
+  const [cambiadas, setCambiadas] = useState({});
+  const [recordar, setRecordar] = useState(new Set());
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
 
@@ -50,6 +56,8 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
       setTexto(t);
       setD(x);
       setTildadas(new Set(x.filas.filter((f) => f.estado === "nueva" && f.cuenta).map((f) => f.clave)));
+      setCambiadas({});
+      setRecordar(new Set());
       setVista(x.filas.some((f) => f.estado === "nueva") ? "nueva" : "ya_esta");
     } catch (e) {
       setError(e.message);
@@ -62,8 +70,9 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
     setError(null);
     setOcupado(true);
     try {
-      const x = await pedir({ accion: "importar", texto, claves: [...tildadas] });
-      toast.success(`Listo: ${x.cargadas} comprobantes cargados${x.proveedores_nuevos ? `, ${x.proveedores_nuevos} proveedores nuevos` : ""}`);
+      const cuentas = Object.fromEntries(Object.entries(cambiadas).filter(([k]) => tildadas.has(k)));
+      const x = await pedir({ accion: "importar", texto, claves: [...tildadas], cuentas, recordar: [...recordar].filter((k) => cuentas[k]) });
+      toast.success(`Listo: ${x.cargadas} comprobantes cargados${x.proveedores_nuevos ? `, ${x.proveedores_nuevos} proveedores nuevos` : ""}${x.cuentas_recordadas ? `, ${x.cuentas_recordadas} cuentas recordadas` : ""}`);
       onImportado();
     } catch (e) {
       setError(e.message);
@@ -77,15 +86,22 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
     return c;
   }, [d]);
   const lista = (d?.filas || []).filter((f) => f.estado === vista);
-  const elegible = (f) => (f.estado === "nueva" || f.estado === "dudosa") && f.cuenta;
+  const cuentaDe = (f) => cambiadas[f.clave] || f.cuenta;
+  const elegible = (f) => (f.estado === "nueva" || f.estado === "dudosa") && cuentaDe(f);
   const tildar = (clave) => setTildadas((s) => { const n = new Set(s); if (n.has(clave)) n.delete(clave); else n.add(clave); return n; });
-  const sinCuentaProv = (d?.filas || []).filter((f) => tildadas.has(f.clave) && !f.de_proveedor).length;
+  const sinCuentaProv = (d?.filas || []).filter((f) => tildadas.has(f.clave) && !f.de_proveedor && !cambiadas[f.clave]).length;
+  const cambiar = (f, codigo) => {
+    setCambiadas((c) => { const n = { ...c }; if (!codigo || codigo === f.cuenta) delete n[f.clave]; else n[f.clave] = codigo; return n; });
+    if (codigo) setTildadas((s) => (s.has(f.clave) || f.estado !== "nueva" ? s : new Set([...s, f.clave])));
+  };
+  const alternar = (clave) => setRecordar((s) => { const n = new Set(s); if (n.has(clave)) n.delete(clave); else n.add(clave); return n; });
+  const conSelector = vista === "nueva" || vista === "dudosa";
 
   return (
-    <Modal open onClose={ocupado ? () => {} : onCerrar} title="Importar CSV del S.O.S Contador" maxWidth={760}>
+    <Modal open onClose={ocupado ? () => {} : onCerrar} title="Importar CSV del S.O.S Contador" maxWidth={920}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <p className="m-0 text-[13px] text-gypi-dim">
-          Elegí el CSV de compras que baja el S.O.S. Gypi se fija cuáles ya están cargados (en el libro, en una factura de orden de compra o a mano) para no duplicarlos. La cuenta sale de cada proveedor; si no tiene, va la del S.O.S y queda para revisar.
+          Elegí el CSV de compras que baja el S.O.S. Gypi se fija cuáles ya están cargados (en el libro, en una factura de orden de compra o a mano) para no duplicarlos. En las facturas A va a la cuenta el importe sin IVA (el IVA va a IVA Crédito Fiscal); en las B, C y demás, el total. La cuenta sale de cada proveedor (si no tiene, la del S.O.S, para revisar) y la podés cambiar antes de cargar.
         </p>
         <input type="file" accept=".csv,text/csv,text/plain" aria-label="CSV del S.O.S" disabled={ocupado} onChange={(e) => abrir(e.target.files?.[0])} />
         {ocupado && !d && <Spinner size={18} />}
@@ -107,16 +123,17 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
               <table className="w-full border-collapse text-[13px]" aria-label="Comprobantes del S.O.S">
                 <thead>
                   <tr className="bg-gypi-surface text-left">
-                    {vista === "nueva" || vista === "dudosa" ? <th className="px-2 py-1 w-8"><span className="sr-only">Cargar</span></th> : null}
+                    {conSelector ? <th className="px-2 py-1 w-8"><span className="sr-only">Cargar</span></th> : null}
                     <th className="px-2 py-1">Comprobante</th>
                     <th className="px-2 py-1 text-right">Total</th>
-                    <th className="px-2 py-1">{vista === "nueva" ? "Cuenta" : "Ya cargado como"}</th>
+                    {conSelector && <th className="px-2 py-1 text-right">A la cuenta</th>}
+                    <th className="px-2 py-1">{conSelector ? "Cuenta" : "Ya cargado como"}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {lista.map((f) => (
                     <tr key={f.clave} className="border-t border-gypi-border align-top">
-                      {vista === "nueva" || vista === "dudosa" ? (
+                      {conSelector ? (
                         <td className="px-2 py-1">
                           <input type="checkbox" aria-label={`Cargar ${f.comprobante}`} disabled={!elegible(f)} checked={tildadas.has(f.clave)} onChange={() => tildar(f.clave)} />
                         </td>
@@ -127,10 +144,30 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
                         <span className="block text-[12px] text-gypi-dim">{fechaCorta(f.fecha)} · {CLASE[f.clase]} {f.comprobante}</span>
                       </td>
                       <td className={`px-2 py-1 text-right font-mono ${f.signo < 0 ? "text-gypi-green" : ""}`}>{f.signo < 0 ? "-" : ""}{plata(f.total, f.moneda)}</td>
-                      <td className="px-2 py-1 text-[12px]">
-                        {vista === "nueva"
-                          ? (f.cuenta_nombre ? <>{f.cuenta_nombre}{!f.de_proveedor && <span className="text-gypi-amber-ink"> · para revisar</span>}</> : <span className="text-gypi-red">Sin cuenta</span>)
-                          : <>{f.op_nombre || "—"} <span className="text-gypi-dim">{fechaCorta(f.op_fecha)}</span></>}
+                      {conSelector && (
+                        <td className="px-2 py-1 text-right font-mono">
+                          {plata(f.a_cuenta ?? f.total, f.moneda)}
+                          <span className="block text-[12px] font-sans text-gypi-dim">{f.separa_iva ? `sin IVA (${plata(f.iva, f.moneda)})` : "total"}</span>
+                        </td>
+                      )}
+                      <td className="px-2 py-1 text-[12px] min-w-[200px]">
+                        {conSelector ? (
+                          <>
+                            {f.estado === "dudosa" && <span className="block text-gypi-dim">Parecida a: {f.op_nombre || "—"} {fechaCorta(f.op_fecha)}</span>}
+                            <SelectBuscable className="g-input w-full text-[12px]" aria-label={`Cuenta de ${f.comprobante}`} value={cuentaDe(f) || ""} avanzar={false} onChange={(e) => cambiar(f, e.target.value)}>
+                              <option value="">Elegí la cuenta…</option>
+                              {(d.opciones || []).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre} · {c.codigo}</option>)}
+                            </SelectBuscable>
+                            {!cuentaDe(f) && <span className="text-gypi-red">Sin cuenta</span>}
+                            {cuentaDe(f) && !f.de_proveedor && !cambiadas[f.clave] && <span className="text-gypi-amber-ink">Para revisar</span>}
+                            {cambiadas[f.clave] && (
+                              <label className="flex items-center gap-1 text-gypi-dim">
+                                <input type="checkbox" checked={recordar.has(f.clave)} onChange={() => alternar(f.clave)} />
+                                Recordar para este proveedor
+                              </label>
+                            )}
+                          </>
+                        ) : <>{f.op_nombre || "—"} <span className="text-gypi-dim">{fechaCorta(f.op_fecha)}</span></>}
                       </td>
                     </tr>
                   ))}
