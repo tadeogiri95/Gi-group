@@ -16,8 +16,10 @@
 //     era una casilla para todas las OT juntas.
 //   - Todas las OT, con un "desde" opcional que también recorta los cobros.
 //   - Entregada (22/11): la OT terminada en el Plan (TERMINADO = SI, estado
-//     "cerrado"), con el día de su entrega si Gypi la anotó en Finanzas. Los
-//     cobros sin OT pagan primero las entregadas más viejas.
+//     "cerrado"). Los cobros sin OT pagan primero las entregadas más viejas.
+//   - Fecha (01/12): la entregada va con su ENTREGA del Plan (o el fin de su
+//     SEMANA; si no tiene, el día que Gypi la anotó entregada); la pendiente,
+//     con el día que entró a Gypi y su entrega prevista del Plan.
 import { claveNombre } from "./finanzasProveedores";
 import { claveCliente, clienteDeOt, efectoCliente, indiceClientes } from "./finanzasClientes";
 import { elegirPrecio, fechaCargaOt } from "./costoMateriales";
@@ -120,10 +122,16 @@ export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales =
     if (!k && !id) continue;
     const clave = id ? `c${id}` : `e${k}`;
     const v = valorOt(precios.get(String(p.ot)), materiales.get(String(p.ot)), factor);
+    const cerrada = p.estado === "cerrado";
+    const carga = fechaCargaOt(p) || "";
+    const plan = fechaPlanOt(p);
+    const entrega = cerrada ? fechaEntregaOt(plan, entregas.get(`p${p.id}`)) : "";
     const ot = {
       proyecto_id: Number(p.id), ot: String(p.ot), obra: p.obra || "", descripcion: p.descripcion || "", estado: p.estado || "",
-      fecha: fechaCargaOt(p) || "", ...v, lleva_iva: Boolean(p.lleva_iva), entregada: p.estado === "cerrado",
-      entrega: p.estado === "cerrado" ? entregas.get(`p${p.id}`) || "" : "", materiales: centavos(materiales.get(String(p.ot))?.total),
+      // 01/12: la entregada va con el día de su entrega (no el día en que entró a Gypi)
+      fecha: entrega || carga, carga, prevista: cerrada ? "" : plan,
+      ...v, lleva_iva: Boolean(p.lleva_iva), entregada: cerrada,
+      entrega, materiales: centavos(materiales.get(String(p.ot))?.total),
       sin_precio_materiales: materiales.get(String(p.ot))?.sinPrecio || 0,
     };
     de(clave, id ? nombreDe.get(id) || p.cliente : String(p.cliente).trim()).ots.push(ot);
@@ -145,6 +153,34 @@ export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales =
     });
   }
   return [...por.values()].filter((s) => s.ots.length);
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * La fecha de la OT en el Plan (01/12): la columna ENTREGA, o si no es una
+ * fecha, el último día de su SEMANA (fecha_objetivo). "" si no tiene.
+ */
+export function fechaPlanOt(p) {
+  for (const f of [p?.fecha_entrega, p?.fecha_objetivo]) {
+    const d = String(f || "").slice(0, 10);
+    if (ISO.test(d)) return d;
+  }
+  return "";
+}
+
+/**
+ * El día de entrega de una OT terminada (01/12, pedido de Tadeo: "todas las
+ * OT figuran al 12/10/26"). La fecha de carga en Gypi no sirve (casi todas
+ * entraron el día que se conectó la planilla) y la entrega que anota Gypi es
+ * el día de la sincronización que la vio terminada. Manda la del Plan; si la
+ * del Plan es posterior a la que anotó Gypi (todavía no se había corregido
+ * en la planilla), queda la de Gypi.
+ */
+export function fechaEntregaOt(plan, gypi) {
+  const g = ISO.test(String(gypi || "")) ? String(gypi) : "";
+  if (plan && (!g || plan <= g)) return plan;
+  return g || plan || "";
 }
 
 /**

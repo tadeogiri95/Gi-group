@@ -35,13 +35,23 @@ const conIvaDe = (d, cambio) => d && ({
   clientes: d.clientes.map((c) => ({ ...c, ots: c.ots.map((o) => (o.proyecto_id === cambio.id ? { ...o, lleva_iva: cambio.lleva_iva } : o)) })),
 });
 
+/**
+ * La fecha de cada OT (01/12): la entregada, el día de su entrega (ENTREGA del
+ * Plan); la pendiente, cuándo entró a Gypi y su entrega prevista.
+ */
+export function textoFechaOt(o) {
+  if (o.entregada) return o.entrega ? `Entregada el ${fechaCorta(o.entrega)}` : "Entregada";
+  const partes = [o.carga || o.fecha ? `Cargada el ${fechaCorta(o.carga || o.fecha)}` : "", o.prevista ? `entrega prevista ${fechaCorta(o.prevista)}` : ""];
+  return partes.filter(Boolean).join(" · ");
+}
+
 function FilaOt({ o, pct, onIva }) {
   return (
     <tr className={`border-t border-gypi-border align-top ${o.estimado ? "bg-gypi-amber/15" : ""}`}>
       <td className="py-1">
         <span className="font-semibold">{o.ot}</span> {o.obra}
-        <span className="block text-[12px] text-gypi-dim">{[fechaCorta(o.fecha), o.descripcion].filter(Boolean).join(" · ")}</span>
-        {o.entregada && o.entrega && <span className="block text-[12px] text-gypi-dim">Entregada el {fechaCorta(o.entrega)}</span>}
+        {o.descripcion && <span className="block text-[12px] text-gypi-dim">{o.descripcion}</span>}
+        <span className="block text-[12px] text-gypi-dim">{textoFechaOt(o)}</span>
         {o.estimado && <span className="block text-[12px] font-semibold text-gypi-amber-ink">⚠ Estimado: falta el presupuesto (materiales {plata(o.materiales, "ARS")} ÷ {textoPctEstimado(pct)}{o.sin_precio_materiales ? `; ${o.sin_precio_materiales} artículos sin precio` : ""})</span>}
         {o.sin_valor && <span className="block text-[12px] text-gypi-red">Sin presupuesto ni materiales con precio</span>}
         <IvaOt proyecto={{ id: o.proyecto_id, lleva_iva: o.lleva_iva }} compacto onGuardado={onIva} />

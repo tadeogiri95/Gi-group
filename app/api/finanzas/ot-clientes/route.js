@@ -13,7 +13,7 @@ import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { cuentasPorOt, factorDePct } from "../../../lib/finanzasOtClientes";
 import { configMateriales } from "../../../lib/finanzasPctMateriales";
-import { materialesDeOts, leerEntregasOt, leerPreciosOt } from "../../../lib/finanzasMaterialesOt";
+import { materialesDeOts, leerEntregasOt, leerPreciosOt, leerProyectosCc } from "../../../lib/finanzasMaterialesOt";
 import { medioDePago } from "../../../lib/finanzasTipos";
 
 const COLUMNAS = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,anulada_at";
@@ -27,10 +27,8 @@ export async function GET(request) {
     const [cuentas, clientes, proyectos, precios, entregas, tesoreria] = await Promise.all([
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre`),
       leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,alias,activo,unido_a&order=id.asc`, 10000),
-      // Con el cliente unido a la OT (184) y si lleva IVA (201); sin las migraciones, sin esas columnas
-      leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,cliente_id,obra,descripcion,estado,created_at,lleva_iva&order=id.desc`, 20000)
-        .catch(() => leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,cliente_id,obra,descripcion,estado,created_at&order=id.desc`, 20000))
-        .catch(() => leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,obra,descripcion,estado,created_at&order=id.desc`, 20000)),
+      // Con ENTREGA y SEMANA del Plan (01/12), el cliente unido (184) y el IVA (201)
+      leerProyectosCc(sesion, e),
       leerPreciosOt(sesion, e),
       leerEntregasOt(sesion, e),
       leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda`).catch(() => []),

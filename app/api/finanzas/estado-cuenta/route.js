@@ -18,7 +18,7 @@ import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { CLASES_COMPRA, ORIGEN_COMPRA_MANUAL, cuentasProveedores, movimientosProveedor } from "../../../lib/finanzasProveedores";
 import { cuentasPorOt } from "../../../lib/finanzasOtClientes";
-import { leerEntregasOt, leerPreciosOt } from "../../../lib/finanzasMaterialesOt";
+import { leerEntregasOt, leerPreciosOt, leerProyectosCc } from "../../../lib/finanzasMaterialesOt";
 import { medioDePago } from "../../../lib/finanzasTipos";
 
 const COLS_CLI = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,anulada_at";
@@ -34,10 +34,8 @@ async function datosCliente(sesion, clave) {
   const [cuentas, clientes, proyectos, precios, entregas, tesoreria] = await Promise.all([
     leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre`),
     leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,cuit,alias,activo,unido_a&order=id.asc`, 10000),
-    // Si lleva IVA (201); sin la migración, sin esa columna
-    leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,cliente_id,obra,descripcion,estado,created_at,lleva_iva&order=id.desc`, 20000)
-      .catch(() => leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,cliente_id,obra,descripcion,estado,created_at&order=id.desc`, 20000))
-      .catch(() => leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,obra,descripcion,estado,created_at&order=id.desc`, 20000)),
+    // Con ENTREGA y SEMANA del Plan (01/12), el cliente unido (184) y el IVA (201)
+    leerProyectosCc(sesion, e),
     leerPreciosOt(sesion, e),
     leerEntregasOt(sesion, e),
     leerTesoreria(sesion),
