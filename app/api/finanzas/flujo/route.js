@@ -19,7 +19,8 @@ import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { mesesEntre } from "../../../lib/finanzasResultados";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
-import { CLAVE_FLUJO, flujoPrevisto, flujoReal, saldoCajas, validarLineasFlujo } from "../../../lib/finanzasFlujo";
+import { CLAVE_FLUJO, conciliacionTesoreria, flujoPrevisto, flujoReal, saldoCajas, validarLineasFlujo } from "../../../lib/finanzasFlujo";
+import { CLAVE_TITULOS, leerTitulos, valorTitulos } from "../../../lib/finanzasInversiones";
 import { cobrosDeOts, pagosAProveedores, pagosDeOcAbiertas } from "../../../lib/finanzasFlujoAdelante";
 import { CLAVE_PLAZOS_FIJOS, interesesPorCobrar, leerGuardados, leerOpsPlazos, listaPlazos } from "../../../lib/finanzasPlazosFijos";
 import { plazosSinInteres } from "../../../lib/finanzasPlazosFijosServidor";
@@ -44,13 +45,23 @@ async function sueldosPorPagar(sesion, ops, cuentas) {
   }).filter((s) => s.importe > 0);
 }
 
-/** Los intereses de los plazos fijos que faltan cobrar (parte 8 del 11/11). */
-async function interesesPlazos(sesion, tesoreria, hoy) {
+/**
+ * Los plazos fijos de la lista con su situación: para los intereses que
+ * faltan cobrar (parte 8 del 11/11) y para cuadrar con el Reporte de
+ * Tesorería (1/12).
+ */
+async function plazosConSituacion(sesion, tesoreria, hoy) {
   const guardados = leerGuardados(await config(sesion, CLAVE_PLAZOS_FIJOS));
   if (!guardados.length) return [];
   const cuentasPf = tesoreria.filter((t) => t.tipo === "plazo_fijo").map((t) => t.cuenta);
   const { ops, cuentasInteres } = await leerOpsPlazos((path) => leer(sesion, path, 20000), sesion.empresa_id, cuentasPf, hoy);
-  return interesesPorCobrar(listaPlazos(guardados, ops, cuentasPf, hoy, { cuentasInteres }), hoy);
+  return listaPlazos(guardados, ops, cuentasPf, hoy, { cuentasInteres });
+}
+
+/** Lo que valen los títulos en pesos, como en el Reporte de Tesorería. */
+async function valorDeTitulos(sesion) {
+  const t = leerTitulos(await config(sesion, CLAVE_TITULOS));
+  return valorTitulos(t.especies, t.tipo_cambio).ars || 0;
 }
 
 export async function GET(request) {
@@ -75,18 +86,22 @@ export async function GET(request) {
     ]);
     const lin = validarLineasFlujo(lineas || {});
     const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses });
-    const [sueldos, intereses, plazos_sin_interes] = await Promise.all([
+    const [sueldos, plazos, plazos_sin_interes, titulosArs] = await Promise.all([
       sueldosPorPagar(sesion, ops, cuentas),
-      interesesPlazos(sesion, tesoreria, hoy).catch(() => []),
+      plazosConSituacion(sesion, tesoreria, hoy).catch(() => []),
       // 20/11: plazos fijos vencidos sin el interés registrado (aviso)
       plazosSinInteres(sesion).catch(() => null),
+      valorDeTitulos(sesion).catch(() => 0),
     ]);
+    const intereses = interesesPorCobrar(plazos, hoy);
+    // 1/12: ¿cuadra el saldo de hoy con la posición de fondos del Reporte de Tesorería?
+    const cuadre = conciliacionTesoreria({ ops, tesoreria, hoy, plazos, titulosArs });
     const adelante = await loQueSeSabe(sesion, { ops, cuentas, ordenes, hoy });
     const previsto = {
       ...flujoPrevisto({ hoy, saldoHoy: saldoCajas(ops, tesoreria, "ARS"), cheques, ordenes, sueldos, intereses, ...adelante, feriados: feriadosFinanzas(planificacion) }),
       avisos: adelante.avisos,
     };
-    return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, previsto, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
+    return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, previsto, cuadre, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
   } catch (err) {
     return errorFinanzas(err, "flujo GET");
   }

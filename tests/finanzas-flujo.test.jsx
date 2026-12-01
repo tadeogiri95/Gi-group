@@ -5,7 +5,7 @@ import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { flujoDeHoja, validarLineasFlujo, lineaDe, deltaCaja, cajasPorMoneda, flujoReal, flujoPrevisto, saldoCajas, seccionFlujo, lunesDe, efectoFlujo, importeFlujo } from "../app/lib/finanzasFlujo.js";
+import { flujoDeHoja, validarLineasFlujo, lineaDe, deltaCaja, cajasPorMoneda, flujoReal, flujoPrevisto, saldoCajas, seccionFlujo, lunesDe, efectoFlujo, importeFlujo, conciliacionTesoreria } from "../app/lib/finanzasFlujo.js";
 import { informeFlujo } from "../app/lib/finanzasInformesSueltos.js";
 import { leerLibro } from "../app/lib/finanzas.js";
 
@@ -148,6 +148,37 @@ test("PDF del flujo (1/12) — sale como la pantalla y en una sola hoja", () => 
   assert.match(html, /<section class="pagina/);
 });
 
+test("cuadre con el Reporte de Tesorería (1/12)", () => {
+  const PF = "01.01.01.004.001";
+  const FCI = "01.01.01.005.001";
+  const tes = [...TES, { cuenta: PF, moneda: "ARS", tipo: "plazo_fijo" }, { cuenta: FCI, moneda: "ARS", tipo: "fci" }];
+  const ops = [
+    op("2026-11-01", "COBRO TRANSF", BANCO, "V", 10000),
+    op("2026-11-02", "PLAZO FIJO", PF, BANCO, 3000),
+    op("2026-11-03", "FCI", FCI, BANCO, 1000),
+    op("2026-11-04", "COBRO TRANSF", BANCO, "V", 500, { estado: "para_revisar" }),
+    op("2026-11-20", "COBRO TRANSF", BANCO, "V", 999),
+    op("2026-11-05", "COBRO TRANSF", BANCO, "V", 7, { anulada_at: "x" }),
+  ];
+  const plazos = [{ situacion: "vigente", moneda: "ARS", depositado: 3000 }, { situacion: "terminado", moneda: "ARS", depositado: 50 }];
+  const c = conciliacionTesoreria({ ops, tesoreria: tes, hoy: "2026-11-10", plazos, titulosArs: 2000 }).monedas.ARS;
+  assert.deepEqual(c.flujo, { cajas: 6000, fci: 1000, plazos: 3000, total: 10000 }, "sin para revisar ni fechas futuras");
+  assert.equal(c.reporte.cajas, 6500, "el reporte suma las para revisar");
+  assert.equal(c.reporte.fci, 1000);
+  assert.equal(c.reporte.plazos, 3000, "solo vigentes y vencidos");
+  assert.equal(c.reporte.total, 12500);
+  assert.deepEqual(c.diferencias.map((d) => [d.id, d.importe]), [["cajas", 500], ["titulos", 2000]]);
+  assert.equal(c.cuadra, false);
+  const ok = conciliacionTesoreria({ ops: ops.filter((o) => o.estado !== "para_revisar"), tesoreria: tes, hoy: "2026-11-10", plazos, titulosArs: 2000 }).monedas.ARS;
+  assert.equal(ok.cuadra, true, "solo los títulos de diferencia: cuadra");
+  const pfMal = conciliacionTesoreria({ ops: ops.filter((o) => o.estado !== "para_revisar"), tesoreria: tes, hoy: "2026-11-10", plazos: [] }).monedas.ARS;
+  assert.deepEqual(pfMal.diferencias.map((d) => [d.id, d.importe]), [["plazos", -3000]]);
+  assert.match(pfMal.diferencias[0].texto, /Plazos fijos/);
+  const html = informeFlujo({ meses: ["2026-11"], monedas: { ARS: { apertura: 0, cierre: [10000], neto: [10000], filas: [], hay: true } }, cuadre: { hoy: "2026-11-10", monedas: { ARS: c } } }).html();
+  assert.match(html, /Cuadra con el Reporte de Tesorería/);
+  assert.match(html, /No cuadra todavía/);
+});
+
 test("lo que viene — por semana, lo vencido en la primera, saldo proyectado", () => {
   assert.equal(lunesDe("2026-11-09"), "2026-11-09");
   assert.equal(lunesDe("2026-11-15"), "2026-11-09");
@@ -218,6 +249,9 @@ test("/api/finanzas/flujo — solo el Dueño; el flujo y lo que viene", async ()
   assert.equal(r2.desde, "2026-09");
   assert.deepEqual(r2.monedas.ARS.cierre, [4000, 3640], "la apertura junta lo de antes de desde");
   assert.equal((await (await get("gerencial", "?desde=2026-11&hasta=2026-10")).json()).meses.length, 12, "al revés: 12 meses");
+  // 1/12: el cuadre con el Reporte de Tesorería viene con el flujo
+  assert.ok(d.cuadre.monedas.ARS.flujo);
+  assert.equal(typeof d.cuadre.monedas.ARS.cuadra, "boolean");
 });
 
 test("/api/finanzas/flujo — guardar las líneas", async () => {
@@ -246,7 +280,21 @@ test("Flujo de caja — lo que viene, el flujo por mes y dólares", async () => 
   fireEvent.click(screen.getByRole("button", { name: /Sueldos por pagar, semana/ }));
   assert.ok(screen.getByText("Sueldos Octubre 2026"));
   assert.ok(screen.getByLabelText("Desde el mes"));
+  assert.equal(screen.queryByText(/Cuadra con el Reporte de Tesorería/), null, "sin cuadre (versión vieja) no se muestra");
   assert.ok(screen.getByLabelText("Hasta el mes"));
   fireEvent.click(screen.getByRole("button", { name: "Dólares" }));
   assert.ok(screen.getByText("Pago de dividendos"));
+});
+
+test("Flujo de caja — ¿cuadra con el Reporte de Tesorería? (1/12)", async () => {
+  const real = flujoReal({ ops: OPS, tesoreria: TES, lineas: LINEAS, meses: ["2026-09", "2026-10"] });
+  const previsto = flujoPrevisto({ hoy: "2026-11-11", saldoHoy: 3640 });
+  const cuadre = conciliacionTesoreria({ ops: OPS, tesoreria: TES, hoy: "2026-11-11", titulosArs: 1500 });
+  global.fetch = async () => new Response(JSON.stringify({ hasta: "2026-10", hoy: "2026-11-11", ...real, previsto, cuadre, lineas_cargadas: 4 }), { status: 200 });
+  render(<FinanzasFlujo />);
+  assert.ok(await screen.findByText(/Cuadra con el Reporte de Tesorería\? \(pesos/));
+  // OPS tiene una operación para revisar: el reporte la cuenta y el flujo no
+  assert.ok(screen.getByText(/No cuadra todavía/));
+  assert.ok(screen.getByText(/Cajas y bancos: hay operaciones para revisar/));
+  assert.ok(screen.getByText(/Títulos: solo están en el reporte/));
 });
