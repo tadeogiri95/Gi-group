@@ -5,8 +5,9 @@
 // financiero (18/11), los dos pedidos de Tadeo. Solo servidor.
 import { sbGet, sbGetAll } from "./sbHelpers";
 import { CLAVE_ENTREGAS_ESTIMADAS } from "./finanzasVentas";
-import { materialesDeOts, leerPreciosOt } from "./finanzasMaterialesOt";
-import { valorOt } from "./finanzasOtClientes";
+import { materialesDeOts, leerModoSemana, leerPreciosOt } from "./finanzasMaterialesOt";
+import { fechaEntregaOt, valorOt } from "./finanzasOtClientes";
+import { leerTerminadas } from "./finanzasEntregasPlan";
 import { hoyAr } from "./finanzasOperaciones";
 import { logger } from "./logger";
 import { factorMateriales } from "./finanzasPctMateriales";
@@ -49,11 +50,17 @@ export async function entregasEstimadas(sesion, desde, hasta) {
     }
     // Las terminadas que Gypi no anotó (cargadas antes del "desde" o de este
     // cambio): el mes de su fecha de entrega del Plan (13/11, pedido de Tadeo)
-    const viejas = await conFecha("estado=eq.cerrado", desde, hasta);
-    for (const p of viejas) if (!anotadas.has(Number(p.id))) proyectos.set(Number(p.id), p);
+    // 01/12: se leen todas las terminadas y se filtra con su fecha de entrega
+    // (la SEMANA de una OT terminada va al último año en que ya pasó)
+    const hoy = hoyAr();
+    const [terminadas, modo] = await Promise.all([leerTerminadas(sesion, e, ",created_at"), leerModoSemana(sesion, e)]);
+    const entregaDe = (p) => fechaEntregaOt(p, { hoy, modo });
+    for (const p of terminadas) {
+      const f = entregaDe(p);
+      if (!anotadas.has(Number(p.id)) && f >= desde && f <= hasta) proyectos.set(Number(p.id), p);
+    }
     // Para la lista de las que no se pudieron estimar: terminadas sin fecha de
     // entrega, y abiertas con la fecha de entrega ya pasada dentro de la ventana
-    const hoy = hoyAr();
     const tope = hoy < hasta ? hoy : hasta;
     const [sinFecha, sinTerminar] = await Promise.all([
       leer(sesion, `proyectos?empresa_id=eq.${e}&estado=eq.cerrado&fecha_entrega=is.null&fecha_objetivo=is.null&select=${COLS}`, 20000)
@@ -70,7 +77,7 @@ export async function entregasEstimadas(sesion, desde, hasta) {
     const noEstimadas = [];
     const fila_ = (p, fecha, motivo) => ({ ot: String(p.ot), cliente: String(p.cliente || p.obra || "").trim(), fecha, motivo });
     for (const p of vivos) {
-      const fecha = anotadas.get(Number(p.id)) || String(p.fecha_entrega || p.fecha_objetivo || "").slice(0, 10);
+      const fecha = anotadas.get(Number(p.id)) || entregaDe(p);
       if (!(fecha >= desde && fecha <= hasta)) continue;
       const m = materiales.get(String(p.ot));
       const valor = valorOt(0, m, factor).valor;

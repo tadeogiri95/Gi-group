@@ -64,3 +64,16 @@ test("pantalla — la entregada dice cuándo se entregó; la pendiente, cuándo 
   assert.equal(textoFechaOt({ entregada: false, fecha: "2026-10-12", carga: "2026-10-12", prevista: "2026-12-18" }), "Cargada el 12/10/26 · entrega prevista 18/12/26");
   assert.equal(textoFechaOt({ entregada: false, fecha: "2026-10-12" }), "Cargada el 12/10/26");
 });
+
+test("Resultados — una OT terminada con SEMANA 51 (sin ENTREGA) cuenta en diciembre de 2025, no en el de este año", async () => {
+  const { planEntregasPlan } = await import("../app/lib/finanzasEntregasPlan.js");
+  const proyectos = [
+    { id: 1, ot: "A-1", cliente: "Ejemplo", estado: "cerrado", fecha_entrega: null, semana_objetivo: 51, fecha_objetivo: "2026-12-19" },
+    { id: 2, ot: "A-2", cliente: "Ejemplo", estado: "cerrado", fecha_entrega: "2026-03-15", semana_objetivo: 11, fecha_objetivo: "2026-03-14" },
+  ];
+  const precios = new Map([["A-1", 100], ["A-2", 200]]);
+  const r2025 = planEntregasPlan({ proyectos, precios, entregas: [], desde: "2025-12-01", hasta: "2025-12-31", hoy: "2026-12-01" });
+  assert.deepEqual(r2025.entregas.map((x) => [x.ot, x.fecha]), [["A-1", "2025-12-20"]]);
+  const r2026 = planEntregasPlan({ proyectos, precios, entregas: [], desde: "2026-12-01", hasta: "2026-12-31", hoy: "2026-12-01" });
+  assert.deepEqual(r2026.entregas, []);
+});
