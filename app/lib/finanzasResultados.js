@@ -45,6 +45,10 @@
 //   - Intereses ganados (20/11): la cuenta Intereses Ganados (plazos fijos y
 //     FCI) va siempre en Resultados financieros, en su propio grupo, aunque el
 //     plan de cuentas la tenga en otro renglón o sin renglón.
+//   - Mercaderías de reventa (01/12, pedido de Tadeo): la cuenta va siempre
+//     en Costo de ventas, en su propio renglón (lo comprado, debe − haber),
+//     aunque en el plan esté en Materiales (que el % reemplaza) o sea una
+//     cuenta de stock sin renglón. El saldo inicial del libro no cuenta.
 //   - Las operaciones anuladas no cuentan; las "para revisar" tampoco (se
 //     avisa cuántas hay).
 //   - Por división: cada operación es de la división de su OT o, si no tiene,
@@ -69,7 +73,7 @@ const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /** Las secciones del estado, en orden, con el nombre de cada grupo. */
 export const SECCIONES = [
   { id: "ING", nombre: "Ingresos", ingreso: true, grupos: { VTA: "Ventas", ENT: "Entregas", ALQ: "Alquileres", NC: "Descuentos y notas de crédito" } },
-  { id: "CMV", nombre: "Costo de ventas (CMV)", grupos: { MAT: "Materiales", TER: "Trabajos de terceros", MOD: "Mano de obra directa", CIF: "Costos indirectos de fabricación" } },
+  { id: "CMV", nombre: "Costo de ventas (CMV)", grupos: { MAT: "Materiales", REV: "Mercaderías de reventa", TER: "Trabajos de terceros", MOD: "Mano de obra directa", CIF: "Costos indirectos de fabricación" } },
   { id: "GO", nombre: "Gastos operativos", grupos: {
     ADM: "Administración", DIS: "Diseño y arquitectura", LOG: "Logística", REM: "Remuneraciones adicionales", SER: "Servicios", SEG: "Seguros",
     MAN: "Mantenimiento", LEA: "Leasing", HON: "Honorarios profesionales", COM: "Comercialización y representación", MUL: "Multas",
@@ -121,7 +125,7 @@ function nombreGrupo(seccion, grupo) {
 
 /** El orden de los grupos dentro de cada sección NIIF. */
 const ORDEN_GRUPOS = [
-  "ING_ENT", "ING_NC", "CMV_MAT", "CMV_TER", "CMV_MOD", "CMV_CIF",
+  "ING_ENT", "ING_NC", "CMV_MAT", "CMV_REV", "CMV_TER", "CMV_MOD", "CMV_CIF",
   "GO_COM", "GO_LOG", "GO_DIS", "IMP_IIBB", "IMP_CI",
   "GO_ADM", "GO_REM", "GO_HON", "GO_SER", "GO_SEG", "GO_MAN", "GO_LEA", "IMP_DEB", "IMP_INM", "IMP_AUT", "IMP_OTR",
   "ING_ALQ", "GO_MUL", "FIN_RENTA", "FIN_COM", "FIN_INT", "FIN_DIF", "IMP_GAN", "ING_VTA",
@@ -222,8 +226,12 @@ export function divisionDeOp(op, { divisionOt = new Map(), divisionCentro = new 
  * (como ING_RENTA_FIN, que caía en "Otros ingresos y gastos") o sin renglón.
  */
 const INTERESES_GANADOS = /^intereses ganados$/i;
+/** 01/12: la cuenta de mercaderías de reventa (va siempre en Costo de ventas). */
+export const CUENTA_REVENTA = /^mercader[ií]as? (de |para )?reventa$/i;
+export const esReventa = (c) => CUENTA_REVENTA.test(String(c?.nombre || "").normalize("NFC").replace(/\s+/g, " ").trim());
 const LINEA_RENTA = /^ING_(RENTA|FIN|INT)/i;
 export function ubicacionDeCuenta(c) {
+  if (esReventa(c)) return { seccion: SECCIONES.find((x) => x.id === "CMV"), grupo: "REV" };
   const ganados = INTERESES_GANADOS.test(String(c?.nombre || "").replace(/\s+/g, " ").trim()) || LINEA_RENTA.test(String(c?.linea_eerr || ""));
   if (ganados) return { seccion: SECCIONES.find((x) => x.id === "FIN"), grupo: "RENTA" };
   return c?.linea_eerr ? seccionDe(c.linea_eerr) : null;
@@ -273,6 +281,8 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   const sumar = (codigo, op, signo, f) => {
     const c = porCodigo.get(codigo);
     if (!c) return;
+    // Reventa: lo comprado; el saldo con que arrancó el libro no es costo del período
+    if (op.origen === "saldo_inicial" && esReventa(c)) return;
     const i = idx.get(String(op.fecha).slice(0, 7));
     const v = importeResultado(op) * signo * f;
     const ubic = ubicacionDeCuenta(c);
@@ -300,7 +310,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     let l = lineas.get(k);
     if (!l && dePlan) l = lineaPlan(div);
     if (!l) {
-      l = { cuenta: codigo, linea: c.linea_eerr || `${ubic.seccion.id}_${ubic.grupo}`, division: div, nombre: div ? `${c.nombre} · ${div}` : c.nombre, seccion: niif, origen: ubic.seccion.id, grupo: ubic.grupo, valores: cero() };
+      l = { cuenta: codigo, linea: ubic.grupo === "REV" ? "CMV_REV" : c.linea_eerr || `${ubic.seccion.id}_${ubic.grupo}`, division: div, nombre: div ? `${c.nombre} · ${div}` : c.nombre, seccion: niif, origen: ubic.seccion.id, grupo: ubic.grupo, valores: cero() };
       lineas.set(k, l);
     }
     // Ingresos: haber − debe; el resto: debe − haber
