@@ -6,6 +6,7 @@
 import { sbGetAll } from "./sbHelpers";
 import { fechaCargaOt } from "./costoMateriales";
 import { materialesOt } from "./finanzasOtClientes";
+import { CLAVE_FECHA_OBJETIVO, normalizarModo } from "./semanaObjetivo";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const lista = (xs) => xs.map((s) => `%22${encodeURIComponent(s)}%22`).join(",");
@@ -34,6 +35,7 @@ export async function leerPreciosOt(sesion, empresaId) {
 export async function leerProyectosCc(sesion, empresaId) {
   const base = "id,ot,cliente,obra,descripcion,estado,created_at";
   const intentos = [
+    `${base},cliente_id,lleva_iva,fecha_entrega,fecha_objetivo,semana_objetivo`,
     `${base},cliente_id,lleva_iva,fecha_entrega,fecha_objetivo`,
     `${base},cliente_id,lleva_iva`,
     `${base},cliente_id`,
@@ -48,6 +50,16 @@ export async function leerProyectosCc(sesion, empresaId) {
     }
   }
   throw error;
+}
+
+/** Cómo cuenta las semanas la empresa (Configuración, ot_fecha_objetivo); el de siempre si no hay. */
+export async function leerModoSemana(sesion, empresaId) {
+  try {
+    const [fila] = await leer(sesion, `config_sistema?empresa_id=eq.${empresaId}&clave=eq.${CLAVE_FECHA_OBJETIVO}&select=valor&limit=1`, 1);
+    return normalizarModo(fila?.valor?.modo);
+  } catch {
+    return normalizarModo(null);
+  }
 }
 
 /**

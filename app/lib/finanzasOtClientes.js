@@ -23,6 +23,7 @@
 import { claveNombre } from "./finanzasProveedores";
 import { claveCliente, clienteDeOt, efectoCliente, indiceClientes } from "./finanzasClientes";
 import { elegirPrecio, fechaCargaOt } from "./costoMateriales";
+import { MODO_POR_DEFECTO, rangoSemana } from "./semanaObjetivo";
 
 export const FACTOR_ESTIMADO = 0.3;
 
@@ -106,7 +107,7 @@ export function combinarValores({ precios = new Map(), materiales = new Map(), f
  * Las OT y los cobros de cada cliente (sin recortar por fecha).
  * @returns {{ clave, cliente_id, nombre, ots: object[], cobros: object[] }[]}
  */
-export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales = new Map(), ops = [], cuentasDeu, clientes = [], factor = FACTOR_ESTIMADO, entregas = new Map(), medioDe = null }) {
+export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales = new Map(), ops = [], cuentasDeu, clientes = [], factor = FACTOR_ESTIMADO, entregas = new Map(), medioDe = null, hoy = "", modo = MODO_POR_DEFECTO }) {
   const indice = indiceClientes(clientes);
   const nombreDe = new Map(clientes.map((c) => [Number(c.id), c.nombre]));
   const por = new Map();
@@ -125,7 +126,7 @@ export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales =
     const cerrada = p.estado === "cerrado";
     const carga = fechaCargaOt(p) || "";
     const plan = fechaPlanOt(p);
-    const entrega = cerrada ? fechaEntregaOt(plan, entregas.get(`p${p.id}`)) : "";
+    const entrega = cerrada ? fechaEntregaOt(p, { gypi: entregas.get(`p${p.id}`), hoy, modo }) : "";
     const ot = {
       proyecto_id: Number(p.id), ot: String(p.ot), obra: p.obra || "", descripcion: p.descripcion || "", estado: p.estado || "",
       // 01/12: la entregada va con el día de su entrega (no el día en que entró a Gypi)
@@ -170,17 +171,37 @@ export function fechaPlanOt(p) {
 }
 
 /**
- * El día de entrega de una OT terminada (01/12, pedido de Tadeo: "todas las
- * OT figuran al 12/10/26"). La fecha de carga en Gypi no sirve (casi todas
- * entraron el día que se conectó la planilla) y la entrega que anota Gypi es
- * el día de la sincronización que la vio terminada. Manda la del Plan; si la
- * del Plan es posterior a la que anotó Gypi (todavía no se había corregido
- * en la planilla), queda la de Gypi.
+ * El día de entrega de una OT terminada (01/12, pedidos de Tadeo: "todas las
+ * OT figuran al 12/10/26" y "hay OT que toman como entrega el 20/12 de este
+ * año y en realidad fue de 2025"). Manda la columna ENTREGA del Nuevo Plan
+ * de Trabajo; si no tiene fecha, el último día de su SEMANA. Como la OT ya
+ * está terminada, la fecha no puede ser posterior a hoy ni al día en que
+ * Gypi la vio terminada: la SEMANA (que no dice el año) va al último año en
+ * que esa semana ya pasó. Si no hay nada del Plan, el día que anotó Gypi.
+ * (La fecha de carga en Gypi no sirve: casi todas entraron el día que se
+ * conectó la planilla.)
+ * @param {object} p la OT con fecha_entrega, semana_objetivo, fecha_objetivo
+ * @param {{ gypi?: string, hoy?: string, modo?: string }} o
  */
-export function fechaEntregaOt(plan, gypi) {
+export function fechaEntregaOt(p, { gypi = "", hoy = "", modo = MODO_POR_DEFECTO } = {}) {
   const g = ISO.test(String(gypi || "")) ? String(gypi) : "";
-  if (plan && (!g || plan <= g)) return plan;
-  return g || plan || "";
+  const limite = [g, ISO.test(String(hoy || "")) ? String(hoy) : ""].filter(Boolean).sort()[0] || "";
+  const antes = (f) => !limite || f <= limite;
+  const entrega = String(p?.fecha_entrega || "").slice(0, 10);
+  if (ISO.test(entrega) && antes(entrega)) return entrega;
+  const semana = Number(p?.semana_objetivo);
+  if (Number.isInteger(semana) && semana > 0) {
+    const anio = Number((limite || String(p?.fecha_objetivo || "")).slice(0, 4));
+    if (anio) {
+      for (let a = anio; a >= anio - 3; a--) {
+        const fin = rangoSemana(semana, a, modo).fin;
+        if (antes(fin)) return fin;
+      }
+    }
+  }
+  const objetivo = String(p?.fecha_objetivo || "").slice(0, 10);
+  if (ISO.test(objetivo) && antes(objetivo)) return objetivo;
+  return g || (ISO.test(entrega) ? entrega : "") || (ISO.test(objetivo) ? objetivo : "");
 }
 
 export const SIN_OBRA = "Sin obra";
