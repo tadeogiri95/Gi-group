@@ -99,7 +99,7 @@ test("Flujo de cheques: por semana y cada cheque vivo", () => {
 
 test("cada pantalla tiene su 📄 PDF y 📊 Excel", () => {
   assert.match(leer("FinanzasResultados.jsx"), /<BotonesExportar nombre="el Estado de Resultados" informe=\{\(\) => informeResultados\(datos\)\} \/>/);
-  assert.match(leer("FinanzasFlujo.jsx"), /informeFlujo\(datos, moneda\)/);
+  assert.match(leer("FinanzasFlujo.jsx"), /informeFlujo\(datos, moneda, \{ cerradas, conDetalle \}\)/);
   assert.match(leer("FinanzasPatrimonio.jsx"), /informePatrimonio\(datos\?\.situacion/);
   assert.match(leer("FinanzasCheques.jsx"), /informeCheques\(\{ calendario, cheques, hoy, quien \}\)/);
   assert.match(leer("FinanzasCuentasPagarCobrar.jsx"), /informeCuentas\(r, ladoId\)/);
