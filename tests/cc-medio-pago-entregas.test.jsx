@@ -102,7 +102,7 @@ test("la hoja — secciones de entregadas y pendientes de entrega, y el medio de
   ], { hoy: "2026-11-20" });
   assert.equal(proveedor.movimientos[1].detalle, "N° OP 12 · Cheque o e-cheq");
   const html = htmlEstadoCuenta({ empresa: { nombre: "Muebles" }, nombre: "Constructora Ejemplo", cliente, hoy: "2026-11-20" });
-  assert.match(html, /OT entregadas con saldo pendiente/);
+  assert.match(html, /OT entregadas por obra/);
   assert.match(html, /OT pendientes de entrega/);
   assert.match(html, /corresponde a OT ya entregadas/);
   assert.match(html, /Transferencia · Galicia/);
