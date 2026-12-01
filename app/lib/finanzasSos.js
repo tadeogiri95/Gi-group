@@ -16,6 +16,9 @@
 //   - La cuenta sale del proveedor (parte 3); si no tiene, la del S.O.S si
 //     existe en el plan, y queda "para revisar".
 //   - Los proveedores que no están en la lista se suman con su CUIT.
+//   - 01/12 (pedido de Tadeo): solo la factura A (o M) separa el IVA: a la
+//     cuenta va el neto (con las percepciones) y el IVA a IVA Crédito Fiscal.
+//     La B, la C y el resto van por el total, aunque el CSV traiga IVA.
 import { claveNombre, efectoDeuda, emparejarProveedor } from "./finanzasProveedores";
 import { comprobanteRepetido, mismoNombre } from "./finanzasComprobantes";
 
@@ -54,6 +57,9 @@ export function comprobanteSos(s) {
   if (!m) return null;
   return { clase: m[1] === "NC" || m[1] === "ND" ? m[1] : "FC", letra: m[2], pv: Number(m[3]), numero: Number(m[4]) };
 }
+
+/** Solo la factura A (o M) discrimina IVA computable. */
+export const separaIvaSos = (letra) => letra === "A" || letra === "M";
 
 const NOMBRES_CLASE = { FC: "Factura", NC: "Nota de crédito", ND: "Nota de débito" };
 
@@ -104,11 +110,18 @@ export function leerCsvSos(texto) {
     const i2 = centavos(Math.min(Math.abs(iva), t));
     let nt = centavos(Math.abs(neto) + Math.abs(extra));
     if (nt + i2 > t) nt = centavos(t - i2);
+    // B, C y el resto: todo el total a la cuenta, sin IVA ni percepciones aparte
+    const separa = separaIvaSos(comp.letra);
+    const ivaFinal = separa ? i2 : 0;
+    const netoFinal = separa ? nt : t;
+    const otros = separa ? Math.max(0, centavos(t - nt - i2)) || 0 : 0;
     filas.push({
       clave, renglon: n, fecha, cuit, nombre,
       clase: signo < 0 ? "NC" : comp.clase, letra: comp.letra, pv: comp.pv, numero: comp.numero,
       comprobante: `${comp.letra}-${String(comp.pv).padStart(5, "0")}-${String(comp.numero).padStart(8, "0")}`,
-      neto: nt, iva: i2, otros: Math.max(0, centavos(t - nt - i2)) || 0, total: t, signo,
+      neto: netoFinal, iva: ivaFinal, otros, total: t, signo,
+      // Lo que va a la cuenta del gasto: el neto (con percepciones) en la A, el total en las demás
+      a_cuenta: centavos(t - ivaFinal), separa_iva: separa,
       moneda, tipo_cambio: tc, cuenta_sos: v("cuenta").slice(0, 120),
     });
   }

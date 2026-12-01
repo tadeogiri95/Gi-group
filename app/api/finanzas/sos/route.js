@@ -8,10 +8,13 @@
 //   POST { accion: "importar", texto, claves: [...] } → carga los elegidos
 //       (solo nuevos o "¿ya está?"); los proveedores que no están en la lista
 //       se suman con su CUIT.
+//       01/12: cuentas { clave: código } corrige la cuenta de cada renglón
+//       antes de cargar (entra confirmada); recordar [claves] además la
+//       guarda como la cuenta de ese proveedor para la próxima.
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
-import { sbGet, sbGetAll, sbPost } from "../../../lib/sbHelpers";
+import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
@@ -66,7 +69,10 @@ function plan(texto, datos) {
     const cuenta = delProveedor || porNombre.get(sinAcentos(f.cuenta_sos)) || defecto;
     return { ...f, cuenta, cuenta_nombre: cuenta ? nombreDe.get(cuenta) || cuenta : null, de_proveedor: Boolean(delProveedor) };
   });
-  return { filas: conCuenta, errores, cuentaProveedores: datos.prov[0] || null };
+  // Las que se pueden elegir a mano: activas, sin Proveedores ni cajas o bancos
+  const cajas = new Set(datos.tesoreria.map((t) => t.cuenta));
+  const opciones = activas.filter((c) => !cajas.has(c.codigo) && !String(c.codigo).startsWith("01.01.01.")).map((c) => ({ codigo: c.codigo, nombre: c.nombre }));
+  return { filas: conCuenta, errores, cuentaProveedores: datos.prov[0] || null, opciones };
 }
 
 export async function POST(request) {
@@ -90,6 +96,16 @@ export async function POST(request) {
     // ─── Importar los elegidos ───
     const claves = new Set(Array.isArray(d.claves) ? d.claves.map(String).slice(0, 5000) : []);
     const elegidas = p.filas.filter((f) => claves.has(f.clave) && (f.estado === "nueva" || f.estado === "dudosa"));
+    // La cuenta corregida a mano en la pantalla: solo una del plan que se pueda elegir
+    const validas = new Set(p.opciones.map((c) => c.codigo));
+    const pedidas = d.cuentas && typeof d.cuentas === "object" ? d.cuentas : {};
+    for (const f of elegidas) {
+      const c = pedidas[f.clave];
+      if (c === undefined || c === null || c === "" || c === f.cuenta) continue;
+      if (!validas.has(String(c))) return NextResponse.json({ error: `La cuenta ${String(c).slice(0, 40)} no sirve: elegí una del plan de cuentas que no sea Proveedores ni una caja o banco` }, { status: 400 });
+      Object.assign(f, { cuenta: String(c), de_proveedor: true });
+    }
+    const recordar = new Set(Array.isArray(d.recordar) ? d.recordar.map(String).slice(0, 5000) : []);
     if (!elegidas.length) return NextResponse.json({ error: "No elegiste comprobantes nuevos" }, { status: 400 });
     if (elegidas.some((f) => !f.cuenta)) return NextResponse.json({ error: "Hay comprobantes sin cuenta: elegí la cuenta de esos proveedores en 📚 Cuenta de cada proveedor" }, { status: 400 });
 
@@ -106,6 +122,19 @@ export async function POST(request) {
       for (const f of elegidas) if (!f.proveedor_id) f.proveedor_id = idDe.get(claveNombre(f.nombre)) || null;
     }
 
+    // Recordar la cuenta elegida como la de ese proveedor
+    const nuevasCuentas = {};
+    for (const f of elegidas) if (recordar.has(f.clave) && f.proveedor_id && validas.has(f.cuenta)) nuevasCuentas[`p${f.proveedor_id}`] = f.cuenta;
+    let recordadas = 0;
+    if (Object.keys(nuevasCuentas).length) {
+      const filtro = `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CUENTAS_PROV}`;
+      const valor = { cuentas: { ...datos.guardadas, ...nuevasCuentas }, actualizado_at: new Date().toISOString() };
+      const [ya] = (await sbGet(`${filtro}&select=clave&limit=1`, { sesion, silent: true, fallback: [] })) || [];
+      if (ya) await sbPatch(filtro, { valor }, { sesion });
+      else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CUENTAS_PROV, valor }, { sesion });
+      recordadas = Object.keys(nuevasCuentas).length;
+    }
+
     const ahora = new Date().toISOString();
     const filas = elegidas.map((f) => ({
       ...operacionSos(f, { cuentaProveedores: p.cuentaProveedores, cuenta: f.cuenta, deProveedor: f.de_proveedor }),
@@ -114,7 +143,7 @@ export async function POST(request) {
     for (let i = 0; i < filas.length; i += 200) await sbPost("fin_operaciones", filas.slice(i, i + 200), { sesion });
     broadcastRefresh(e, "fin_operaciones");
     return NextResponse.json({
-      ok: true, cargadas: filas.length, proveedores_nuevos: creados,
+      ok: true, cargadas: filas.length, proveedores_nuevos: creados, ...(recordadas ? { cuentas_recordadas: recordadas } : {}),
       para_revisar: filas.filter((f) => f.estado === "para_revisar").length,
     });
   } catch (err) {
