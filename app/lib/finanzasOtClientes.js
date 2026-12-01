@@ -183,6 +183,32 @@ export function fechaEntregaOt(plan, gypi) {
   return g || plan || "";
 }
 
+export const SIN_OBRA = "Sin obra";
+
+/**
+ * Las OT agrupadas por obra, con el subtotal de cada una (01/12, pedido de
+ * Tadeo: "para poder identificar bien el valor que suma toda la obra"). Pura.
+ * Las obras van en el orden en que aparece su primera OT (la lista ya viene
+ * ordenada); las OT sin obra, juntas al final.
+ * @param {object[]} filas OT con obra y los importes a sumar
+ * @param {string[]} campos los importes que se suman (ej. valor, cobrado, saldo)
+ * @returns {{ obra: string, n: number, ots: object[], [campo: string]: any }[]}
+ */
+export function agruparPorObra(filas = [], campos = ["valor", "cobrado", "saldo"]) {
+  const grupos = new Map();
+  for (const o of filas) {
+    const nombre = String(o?.obra ?? "").replace(/\s+/g, " ").trim();
+    const k = claveNombre(nombre) || "";
+    if (!grupos.has(k)) grupos.set(k, { obra: k ? nombre : SIN_OBRA, ots: [] });
+    grupos.get(k).ots.push(o);
+  }
+  const lista = [...grupos.entries()].sort(([a], [b]) => (a === "") - (b === "")).map(([, g]) => g);
+  return lista.map((g) => ({
+    ...g, n: g.ots.length,
+    ...Object.fromEntries(campos.map((c) => [c, centavos(g.ots.reduce((t, o) => t + (Number(o[c]) || 0), 0))])),
+  }));
+}
+
 /**
  * El resumen de un cliente desde una fecha. Cada OT con su IVA (201): valor
  * = neto × 1,21 si lleva IVA; neto e iva quedan aparte para mostrarlos.

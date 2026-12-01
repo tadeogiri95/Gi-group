@@ -9,12 +9,13 @@
 // Cada OT con su casilla "Lleva IVA (21 %)" (201, 22/11; antes era una
 // casilla para todas), todas las OT o desde una fecha, y la lista de OT
 // estimadas para salir a buscar el presupuesto.
+// 01/12: las entregadas, agrupadas por obra con el subtotal de cada obra.
 // 22/11: las OT se separan en pendientes de entrega y entregadas (terminadas
 // en el Plan), con su subtotal y cuánto del saldo es de cada grupo.
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
-import { resumirCliente, textoPctEstimado } from "../lib/finanzasOtClientes";
+import { agruparPorObra, resumirCliente, textoPctEstimado } from "../lib/finanzasOtClientes";
 import { Chip, Modal, Spinner } from "./ui";
 import IvaOt from "./IvaOt";
 
@@ -78,6 +79,18 @@ function GrupoOt({ titulo, g }) {
   );
 }
 
+/** Subtotal de cada obra dentro de las entregadas (01/12). */
+function ObraOt({ g }) {
+  return (
+    <tr className="border-t border-gypi-border">
+      <td className="py-1 pl-2 font-semibold">🏗 {g.obra} <span className="font-normal text-gypi-dim">({g.n} OT)</span></td>
+      <td className="py-1 text-right font-mono font-semibold">{plata(g.valor, "ARS")}</td>
+      <td className="py-1 text-right font-mono font-semibold">{g.cobrado ? plata(g.cobrado, "ARS") : ""}</td>
+      <td className="py-1 text-right font-mono font-semibold">{plata(g.saldo, "ARS")}</td>
+    </tr>
+  );
+}
+
 function TablaOt({ r, pct, onIva }) {
   const entregadas = r.ots.filter((o) => o.entregada);
   const pendientes = r.ots.filter((o) => !o.entregada);
@@ -95,7 +108,10 @@ function TablaOt({ r, pct, onIva }) {
         {pendientes.length > 0 && <GrupoOt titulo="Pendientes de entrega" g={r.pendientes} />}
         {pendientes.map((o) => <FilaOt key={o.proyecto_id} o={o} pct={pct} onIva={onIva} />)}
         {entregadas.length > 0 && <GrupoOt titulo="Entregadas" g={r.entregadas} />}
-        {entregadas.map((o) => <FilaOt key={o.proyecto_id} o={o} pct={pct} onIva={onIva} />)}
+        {agruparPorObra(entregadas).map((g) => [
+          <ObraOt key={`obra-${g.obra}`} g={g} />,
+          ...g.ots.map((o) => <FilaOt key={o.proyecto_id} o={o} pct={pct} onIva={onIva} />),
+        ])}
         {r.sin_ot > 0 && (
           <tr className="border-t border-gypi-border">
             <td className="py-1">Cobros sin OT</td>

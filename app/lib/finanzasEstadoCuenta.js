@@ -25,10 +25,12 @@
 // se separan las OT entregadas (terminadas en el Plan) de las que faltan
 // entregar, cada una con su importe, lo pagado y lo que falta. Los pagos sin
 // OT van primero a las entregadas más viejas.
+// 01/12: las entregadas van agrupadas por obra, con el subtotal de cada obra
+// (todas las del período, pagadas o no; y las de antes que deben algo).
 
 import { CLASES_COMPRA, ORIGEN_COMPRA_MANUAL, ORIGEN_SALDO_INICIAL, pendientesProveedor } from "./finanzasProveedores";
 import { ORIGEN_AJUSTE_SALDO } from "./finanzasAjusteSaldo";
-import { factorIva } from "./finanzasOtClientes";
+import { agruparPorObra, factorIva } from "./finanzasOtClientes";
 import { partesOt } from "./nombreOt";
 
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -118,7 +120,7 @@ export function estadoCliente(c, { desde = "", hasta = "", hoy }) {
     const f = falta.get(o.proyecto_id);
     const desdeCuando = entregadaAl(o) && o.entrega ? o.entrega : o.fecha;
     return {
-      fecha: o.fecha, entrega: entregadaAl(o) ? o.entrega || "" : "", concepto: [o.concepto, o.detalle].filter(Boolean).join(" · "),
+      fecha: o.fecha, entrega: entregadaAl(o) ? o.entrega || "" : "", obra: o.obra || "", concepto: [o.concepto, o.detalle].filter(Boolean).join(" · "),
       importe: o.importe, pagado: centavos(o.importe - f), falta: f, dias: dias(desdeCuando, corte),
     };
   };
@@ -128,8 +130,14 @@ export function estadoCliente(c, { desde = "", hasta = "", hoy }) {
   // Por entregar: todas, aunque estén pagadas (son anticipos de algo que falta entregar)
   const porEntregar = enCorte.filter((o) => !entregadaAl(o)).map(fila);
   const suma = (xs, k) => centavos(xs.reduce((t, x) => t + x[k], 0));
+  // Por obra (01/12): las entregadas del período (y las de antes que deben algo), con el subtotal de cada obra
+  const delPeriodo = enCorte
+    .filter((o) => entregadaAl(o) && (entre(o.entrega || o.fecha, desde, corte) || falta.get(o.proyecto_id) > 0.009))
+    .map(fila);
+  const porObra = agruparPorObra(delPeriodo, ["importe", "pagado", "falta"]);
   const entrega = {
-    entregadas, por_entregar: porEntregar,
+    entregadas, por_entregar: porEntregar, por_obra: porObra,
+    importe_por_obra: suma(delPeriodo, "importe"), pagado_por_obra: suma(delPeriodo, "pagado"),
     falta_entregadas: suma(entregadas, "falta"), falta_por_entregar: suma(porEntregar, "falta"),
     importe_por_entregar: suma(porEntregar, "importe"), pagado_por_entregar: suma(porEntregar, "pagado"), a_favor: sueltos,
   };
@@ -213,10 +221,11 @@ function seccionHtml(titulo, s, { desde, corte }) {
   const e = s.entrega;
   const entrega = e ? `
   ${e.falta_entregadas > 0.009 || e.falta_por_entregar > 0.009 ? `<p class="aclara reparto">Del saldo: <b>${esc(pesos(e.falta_entregadas))}</b> corresponde a OT ya entregadas y <b>${esc(pesos(e.falta_por_entregar))}</b> a OT pendientes de entrega${e.a_favor > 0.009 ? `; además hay <b>${esc(pesos(e.a_favor))}</b> pagados a cuenta` : ""}.</p>` : ""}
-  <h3>OT entregadas con saldo pendiente al ${esc(fechaLarga(corte))}</h3>
-  ${e.entregadas.length ? `<table><thead><tr><th class="f">Entrega</th><th>OT</th><th class="n">Importe</th><th class="n">Pagado</th><th class="n">Falta</th><th class="n">Antigüedad</th></tr></thead><tbody>
-  ${e.entregadas.map((p) => `<tr><td>${esc(fechaCorta(p.entrega) || "Entregada")}</td><td>${esc(p.concepto)}</td><td class="n">${esc(pesos(p.importe))}</td><td class="n">${p.pagado ? esc(pesos(p.pagado)) : ""}</td><td class="n s">${esc(pesos(p.falta))}</td><td class="n">${tag(p.dias)}</td></tr>`).join("")}
-  </tbody><tfoot><tr><td></td><td>Total</td><td></td><td></td><td class="n">${esc(pesos(e.falta_entregadas))}</td><td></td></tr></tfoot></table>` : `<p class="aclara">Todas las OT entregadas están pagadas.</p>`}
+  <h3>OT entregadas por obra${desde ? ` del ${esc(fechaLarga(desde))}` : ""} al ${esc(fechaLarga(corte))}</h3>
+  ${e.por_obra?.length ? `<table><thead><tr><th class="f">Entrega</th><th>OT</th><th class="n">Importe</th><th class="n">Pagado</th><th class="n">Falta</th><th class="n">Antigüedad</th></tr></thead><tbody>
+  ${e.por_obra.map((g) => `<tr class="obra"><td></td><td>${esc(g.obra)} (${esc(g.n)} OT)</td><td class="n">${esc(pesos(g.importe))}</td><td class="n">${g.pagado ? esc(pesos(g.pagado)) : ""}</td><td class="n s">${esc(pesos(g.falta))}</td><td></td></tr>
+  ${g.ots.map((p) => `<tr><td>${esc(fechaCorta(p.entrega) || "Entregada")}</td><td>${esc(p.concepto)}</td><td class="n">${esc(pesos(p.importe))}</td><td class="n">${p.pagado ? esc(pesos(p.pagado)) : ""}</td><td class="n s">${p.falta > 0.009 ? esc(pesos(p.falta)) : "Pagada"}</td><td class="n">${p.falta > 0.009 ? tag(p.dias) : ""}</td></tr>`).join("")}`).join("")}
+  </tbody><tfoot><tr><td></td><td>Total</td><td class="n">${esc(pesos(e.importe_por_obra))}</td><td class="n">${esc(pesos(e.pagado_por_obra))}</td><td class="n">${esc(pesos(e.falta_entregadas))}</td><td></td></tr></tfoot></table>` : `<p class="aclara">No hay OT entregadas${desde ? " en el período" : ""}.</p>`}
   <h3>OT pendientes de entrega al ${esc(fechaLarga(corte))}</h3>
   ${e.por_entregar.length ? `<table><thead><tr><th class="f">Fecha</th><th>OT</th><th class="n">Importe</th><th class="n">Pagado</th><th class="n">Falta</th></tr></thead><tbody>
   ${e.por_entregar.map((p) => `<tr><td>${esc(fechaCorta(p.fecha))}</td><td>${esc(p.concepto)}</td><td class="n">${esc(pesos(p.importe))}</td><td class="n">${p.pagado ? esc(pesos(p.pagado)) : ""}</td><td class="n s">${esc(pesos(p.falta))}</td></tr>`).join("")}
@@ -303,6 +312,7 @@ export function htmlEstadoCuenta({ empresa = {}, nombre, cuit = "", cliente = nu
   .s { font-weight: 700; }
   .sub { color: #6b7280; font-size: 9.5px; margin-top: 1px; }
   tr.ant td { font-style: italic; color: #6b7280; }
+  tr.obra td { font-weight: 700; border-top: 1.5px solid var(--marca); }
   .vacio { color: #6b7280; }
   tfoot td { font-weight: 700; border-top: 2px solid var(--marca); background: #f3f6fa; }
   .tag { padding: 2px 7px; border-radius: 10px; font-size: 9px; font-weight: 700; }
