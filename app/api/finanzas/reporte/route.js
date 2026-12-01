@@ -54,7 +54,7 @@ export async function GET(request) {
     const plan = await entregasDelPlan(sesion, periodo.desde, periodo.hasta);
     const reporte = reporteFinanciero({
       tipo, fecha, hasta, ops, cuentas, tesoreria, proyectos, centros, lineas: validarLineasFlujo(cfgFlujo || {}),
-      materialesPct: configResultados(cfgRes).materiales_pct, cheques, clientes, proveedores, hoy, entregasEstimadas: estimadas, entregasPlan: plan.entregas,
+      materialesPct: configResultados(cfgRes).materiales_pct, materialesMetodo: configResultados(cfgRes).materiales_metodo, cheques, clientes, proveedores, hoy, entregasEstimadas: estimadas, entregasPlan: plan.entregas,
     });
     return NextResponse.json({ ...reporte, empresa: empresas?.[0]?.nombre || "" });
   } catch (err) {

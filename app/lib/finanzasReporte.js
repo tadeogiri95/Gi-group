@@ -134,7 +134,7 @@ export function serieFlujo({ ops = [], cajas, desde, hasta, tramo, apertura = 0 
  */
 export function reporteFinanciero({
   tipo, fecha, hasta: hastaRango, ops = [], cuentas = [], tesoreria = [], proyectos = [], centros = [], lineas = {},
-  materialesPct, cheques = [], clientes = [], proveedores = [], hoy = "", entregasEstimadas = [], entregasPlan = [],
+  materialesPct, materialesMetodo, cheques = [], clientes = [], proveedores = [], hoy = "", entregasEstimadas = [], entregasPlan = [],
 }) {
   const periodo = periodoReporte(tipo, fecha, hastaRango);
   if (!periodo) return null;
@@ -145,13 +145,14 @@ export function reporteFinanciero({
   const hastaFin = confirmadas.filter((o) => o.fecha <= hasta);
   const paraRevisar = vivas.filter((o) => o.estado === "para_revisar" && o.fecha >= desde && o.fecha <= hasta).length;
 
-  // 1. Resultados: solo lo del período (el estado suma por mes; el total es el período)
+  // 1. Resultados: solo lo del período (el estado suma por mes; el total es el período).
+  // Con el promedio de compras (01/12) los meses son solo los del período, para promediar ahí
   // Las OT terminadas sin precio en el Plan suman con su valor estimado por
   // materiales, igual que en la pantalla del Estado de Resultados (18/11, pedido de Tadeo)
   const estimadas = entregasEstimadas.filter((x) => String(x.fecha || "") >= desde && String(x.fecha || "") <= hasta);
   // Y las terminadas con PRECIO que Gypi no anotó, por su PRECIO (24/11)
   const delPlan = entregasPlan.filter((x) => String(x.fecha || "") >= desde && String(x.fecha || "") <= hasta);
-  const er = estadoResultados({ ops: enPeriodo, cuentas, proyectos, centros, hasta: hasta.slice(0, 7), materialesPct, entregasEstimadas: estimadas, entregasPlan: delPlan });
+  const er = estadoResultados({ ops: enPeriodo, cuentas, proyectos, centros, hasta: hasta.slice(0, 7), ...(materialesMetodo === "compras" ? { desde: desde.slice(0, 7) } : {}), materialesPct, materialesMetodo, entregasEstimadas: estimadas, entregasPlan: delPlan });
   const estimadoTotal = centavos(er.filas.filter((f) => f.tipo === "linea" && f.entrega_estimada).reduce((s, f) => s + (Number(f.total) || 0), 0));
   const resultados = er.filas
     .filter((f) => ["seccion", "grupo", "resultado"].includes(f.tipo))
