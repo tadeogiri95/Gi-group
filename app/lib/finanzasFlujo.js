@@ -277,6 +277,15 @@ export function efectoFlujo(f, v) {
 /** Cómo se muestra el importe: sin signo, salvo lo neutro, el flujo neto y los saldos. */
 export const importeFlujo = (f, v) => (v == null || esNeutroFlujo(f) || f.tipo === "resultado" || f.tipo === "saldo" ? v : Math.abs(Number(v) || 0));
 
+/**
+ * Los renglones que se ven (1/12: el PDF y el Excel salen igual que la
+ * pantalla): una sección cerrada muestra solo su total; sin "Abrir cada línea
+ * en sus cuentas", solo secciones y líneas.
+ */
+export function filasVisiblesFlujo(filas = [], { cerradas = new Set(), conDetalle = true } = {}) {
+  return filas.filter((f) => f.tipo === "seccion" || (!cerradas.has(f.seccion) && (conDetalle || f.tipo === "linea")));
+}
+
 /** El lunes de la semana de una fecha (AAAA-MM-DD). */
 export function lunesDe(fecha) {
   const d = new Date(`${fecha}T12:00:00Z`);

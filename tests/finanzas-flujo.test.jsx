@@ -132,6 +132,22 @@ test("colores (30/11) — entra verde, sale rojo sin signo; tesorería neutra co
   assert.doesNotMatch(html, />-2\.000</);
 });
 
+test("PDF del flujo (1/12) — sale como la pantalla y en una sola hoja", () => {
+  const real = flujoReal({ ops: OPS, tesoreria: TES, lineas: LINEAS, meses: ["2026-09", "2026-10"] });
+  const d = { meses: real.meses, monedas: real.monedas };
+  const todo = informeFlujo(d).hojas()[0].filas.length;
+  const sinDetalle = informeFlujo(d, "ARS", { conDetalle: false });
+  const html = sinDetalle.html();
+  assert.doesNotMatch(html, /NUMA/, "sin abrir en cuentas no va el detalle");
+  assert.match(html, /Inversiones Desarrollismo/);
+  assert.ok(sinDetalle.hojas()[0].filas.length < todo);
+  const cerrada = informeFlujo(d, "ARS", { cerradas: new Set(["INV"]) }).html();
+  assert.doesNotMatch(cerrada, /Inversiones Desarrollismo/, "sección cerrada: solo su total");
+  assert.match(cerrada, />Inversiones</);
+  assert.equal(sinDetalle.paginaPorBloque, ".pagina", "el cuadro entero en una hoja, sin cortes");
+  assert.match(html, /<section class="pagina/);
+});
+
 test("lo que viene — por semana, lo vencido en la primera, saldo proyectado", () => {
   assert.equal(lunesDe("2026-11-09"), "2026-11-09");
   assert.equal(lunesDe("2026-11-15"), "2026-11-09");

@@ -10,7 +10,7 @@
 import { efectoDe, importeVisible, nombreMes } from "./finanzasResultados";
 import { $, B, F, N, NB, T, dma, esc, hojaInforme } from "./finanzasInformes";
 import { ESTILO } from "./xlsxSimple";
-import { efectoFlujo, importeFlujo } from "./finanzasFlujo";
+import { efectoFlujo, filasVisiblesFlujo, importeFlujo } from "./finanzasFlujo";
 
 const miles = (n) => Math.round(Number(n) || 0).toLocaleString("es-AR");
 const pctTxt = (n) => (n == null ? "" : `${String(n).replace(".", ",")} %`);
@@ -90,16 +90,19 @@ export function informeResultados(d, { empresa = "" } = {}) {
  * 💵 Flujo de caja de una moneda (respuesta de /api/finanzas/flujo), del
  * lapso elegido con Desde/Hasta. 30/11: con los colores de la pantalla,
  * como el Estado de Resultados (verde entra, rojo sale, sin signo; lo de
- * tesorería, neutro, en negro y con signo).
+ * tesorería, neutro, en negro y con signo). 1/12: sale tal cual se ve en la
+ * pantalla (secciones cerradas y "Abrir cada línea en sus cuentas"), y el
+ * cuadro va entero en una sola hoja, sin cortes (si no entra, la hoja se
+ * alarga, como en el Estado de Resultados).
  */
-export function informeFlujo(d, moneda = "ARS", { empresa = "" } = {}) {
+export function informeFlujo(d, moneda = "ARS", { empresa = "", cerradas, conDetalle } = {}) {
   const m = d.monedas?.[moneda];
   const meses = d.meses || [];
   if (!m) return null;
   const neto = m.neto || [];
   const filas = [
     { tipo: "saldo", nombre: "Saldo al empezar el mes", valores: meses.map((_, i) => (i ? m.cierre[i - 1] : m.apertura)), total: null },
-    ...(m.filas || []).map((f) => ({ tipo: f.tipo, id: f.id, seccion: f.seccion, nombre: f.nombre, valores: f.valores || [], total: f.total })),
+    ...filasVisiblesFlujo(m.filas || [], { cerradas, conDetalle }).map((f) => ({ tipo: f.tipo, id: f.id, seccion: f.seccion, nombre: f.nombre, valores: f.valores || [], total: f.total })),
     { tipo: "resultado", nombre: "Flujo neto del mes", valores: neto, total: Math.round(neto.reduce((s, v) => s + v, 0) * 100) / 100 },
     { tipo: "saldo", nombre: "Saldo al cerrar el mes", valores: m.cierre || [], total: null },
   ];
@@ -110,7 +113,8 @@ export function informeFlujo(d, moneda = "ARS", { empresa = "" } = {}) {
   return {
     titulo: `${titulo} - ${deMes(meses)}`,
     apaisado: true,
-    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<style>.flujo th:first-child,.flujo td:first-child{min-width:240px}.flujo td.rojo{color:#c62828}.flujo td.verde{color:#15803d}</style><section class="flujo">${tablaFlujo(t)}${nota}</section>` }),
+    paginaPorBloque: ".pagina",
+    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<style>.flujo th:first-child,.flujo td:first-child{min-width:240px}.flujo td.rojo{color:#c62828}.flujo td.verde{color:#15803d}</style><section class="pagina flujo">${tablaFlujo(t)}${nota}</section>` }),
     hojas: () => [hojaFlujo("Flujo de caja", titulo, subtitulo, t)],
   };
 }
