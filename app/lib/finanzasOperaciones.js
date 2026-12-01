@@ -274,6 +274,13 @@ export function ladoCaja(op, tesoreria = []) {
  * @param {{ revisar?: boolean, tipo?: string, caja?: string, proveedor?: string, proyecto?: string, centro?: string, buscar?: string, anuladas?: boolean }} filtros
  * @param {(op: any) => string} [textoDe] texto donde buscar (proveedor, OT, descripción)
  */
+/** Un monto escrito en un filtro ("150.000", "1500,50") o null si está vacío o mal escrito. */
+function montoDeFiltro(v) {
+  if (String(v ?? "").trim() === "") return null;
+  const n = numero(v);
+  return Number.isFinite(n) ? Math.abs(n) : null;
+}
+
 export function filtrarOperaciones(ops, filtros = {}, textoDe = () => "") {
   const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const q = normal(filtros.buscar).trim();
@@ -285,6 +292,11 @@ export function filtrarOperaciones(ops, filtros = {}, textoDe = () => "") {
     if (filtros.proveedor && String(op.proveedor_id ?? "") !== String(filtros.proveedor)) return false;
     if (filtros.proyecto && String(op.proyecto_id ?? "") !== String(filtros.proyecto)) return false;
     if (filtros.centro && op.centro_costo !== filtros.centro) return false;
+    // 01/12 (pedido de Tadeo): monto desde/hasta, sin signo y en la moneda de la operación
+    const min = montoDeFiltro(filtros.montoDesde);
+    const max = montoDeFiltro(filtros.montoHasta);
+    if (min !== null && Math.abs(Number(op.total) || 0) < min - 0.005) return false;
+    if (max !== null && Math.abs(Number(op.total) || 0) > max + 0.005) return false;
     if (q && !normal([op.tipo, op.entidad, op.descripcion, op.referencia, op.cuenta_debe, op.cuenta_haber, textoDe(op)].join(" ")).includes(q)) return false;
     return true;
   });

@@ -31,6 +31,8 @@ import FinanzasUnificados, { LineaUnificada } from "./FinanzasUnificados";
 import { useToast } from "./ui/Toast";
 import AjusteSaldo, { anularAjuste } from "./FinanzasAjusteSaldo";
 import { ORIGEN_AJUSTE_SALDO } from "../lib/finanzasAjusteSaldo";
+import FiltrosFinanzas from "./FiltrosFinanzas";
+import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -365,6 +367,15 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
   }
   const movimientos = useMemo(() => movimientosProveedor(datos.operaciones, saldo.clave, cuentasProv), [datos, saldo, cuentasProv]);
   const pendientes = useMemo(() => pendientesProveedor(movimientos, hoyAr()), [movimientos]);
+  // 01/12 (pedido de Tadeo): filtros en los movimientos; el saldo de cada renglón sigue siendo el real
+  const [filtros, setFiltros] = useState(() => ({ ...FILTROS_VACIOS }));
+  const filtrando = cuantosFiltros(filtros, []) > 0;
+  const visibles = useMemo(() => (filtrando ? filtrarFilas(movimientos, filtros, {
+    fecha: (m) => m.op.fecha,
+    monto: (m) => m.compra || m.pago,
+    lado: (m) => (m.compra ? "compra" : "pago"),
+    texto: (m) => [m.op.tipo, m.op.descripcion, m.op.referencia, medioDePago(m.op, ctxMedio)].join(" "),
+  }) : movimientos), [filtrando, movimientos, filtros, ctxMedio]);
   const s = textoSaldo(saldo.deuda);
   return (
     <Modal open onClose={onCerrar} title={saldo.nombre || "Proveedor"} maxWidth={1080}>
@@ -421,6 +432,14 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
             </table>
           ) : <p className="m-0 text-[13px] text-gypi-dim">No hay compras sin pagar.</p>
         ) : (
+          <>
+          <FiltrosFinanzas valor={filtros} onChange={setFiltros} placeholder="Buscar en el tipo, la descripción o el medio de pago" fechas="Fecha" monto
+            lado={{ etiqueta: "Compras o pagos", opciones: [{ valor: "compra", nombre: "Solo compras" }, { valor: "pago", nombre: "Solo pagos" }] }} />
+          {filtrando && (
+            <p role="status" className="m-0 text-[13px] text-gypi-dim">
+              {visibles.length} de {movimientos.length} movimientos · Compras {plata(visibles.reduce((a, m) => a + (m.compra || 0), 0), "ARS")} · Pagos {plata(visibles.reduce((a, m) => a + (m.pago || 0), 0), "ARS")}
+            </p>
+          )}
           <table className="w-full text-[13px] border-collapse" aria-label="Movimientos del proveedor">
             <thead>
               <tr className="text-gypi-dim text-left">
@@ -431,7 +450,7 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
               </tr>
             </thead>
             <tbody>
-              {[...movimientos].reverse().map((m) => (
+              {[...visibles].reverse().map((m) => (
                 <tr key={m.op.id} className="border-t border-gypi-border">
                   <td className="py-1">
                     <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(m.op.fecha)}</span> {m.op.tipo}
@@ -446,6 +465,8 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
               ))}
             </tbody>
           </table>
+          {filtrando && !visibles.length && <p className="m-0 text-[13px] text-gypi-dim">Ningún movimiento coincide con los filtros.</p>}
+          </>
         )}
       </div>
       {pagos && (
