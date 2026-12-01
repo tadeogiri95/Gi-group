@@ -26,6 +26,31 @@ export async function leerPreciosOt(sesion, empresaId) {
 }
 
 /**
+ * Las OT para la cuenta corriente de clientes, con lo que haga falta de cada
+ * una. Prueba de la más completa a la más corta, por si la base todavía no
+ * tiene alguna columna: ENTREGA y SEMANA del Plan (097, 135; 01/12, la fecha
+ * de la OT en la cuenta), el cliente unido (184) y si lleva IVA (201).
+ */
+export async function leerProyectosCc(sesion, empresaId) {
+  const base = "id,ot,cliente,obra,descripcion,estado,created_at";
+  const intentos = [
+    `${base},cliente_id,lleva_iva,fecha_entrega,fecha_objetivo`,
+    `${base},cliente_id,lleva_iva`,
+    `${base},cliente_id`,
+    base,
+  ];
+  let error;
+  for (const cols of intentos) {
+    try {
+      return await leer(sesion, `proyectos?empresa_id=eq.${empresaId}&select=${cols}&order=id.desc`, 20000);
+    } catch (e) {
+      error = e;
+    }
+  }
+  throw error;
+}
+
+/**
  * El día de entrega de cada OT que Gypi anotó en Finanzas (operaciones
  * "entrega_ot" vivas): Map p<id> → fecha (22/11, resumen de cuenta). Las OT
  * terminadas antes de que se prendieran las ventas no tienen día; si falla, vacío.
