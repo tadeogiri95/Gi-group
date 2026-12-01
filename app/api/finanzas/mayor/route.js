@@ -53,7 +53,8 @@ export async function GET(request) {
   try {
     const [ops, listas] = await Promise.all([
       sbGetAll(`fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=lte.${hasta}&select=${MINIMAS}&order=fecha.asc,id.asc`, { sesion, maxFilas: 200000 }),
-      listasFinanzas(sesion),
+      // Con los clientes, para el filtro "Proveedor o cliente" (01/12)
+      listasFinanzas(sesion, { paraImputar: true }),
     ]);
     const ctx = { cuentas: listas.cuentas || [], tipos: listas.tipos || [] };
     const saldos = sumasYSaldos(ops.data || [], { ...ctx, hasta });
