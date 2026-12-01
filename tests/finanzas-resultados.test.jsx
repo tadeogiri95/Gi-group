@@ -537,3 +537,32 @@ test("26/11 — colores: lo que suma en verde, lo que resta en rojo; intereses g
   assert.equal(efectoDe({ tipo: "pct" }, 40), "");
   assert.equal(efectoDe(ing, 0), "");
 });
+
+test("01/12: Mercaderías de reventa va siempre en Costo de ventas, en su renglón, sin el saldo inicial", () => {
+  const cuentas = [
+    ...CUENTAS,
+    { codigo: "01.01.04.001.004", nombre: "Mercaderías de Reventa", rubro: "ACTIVO CORRIENTE", linea_eerr: "CMV_MAT" },
+  ];
+  const ops = [
+    ...OPS,
+    op("2026-10-12", "01.01.04.001.004", "02.01.02.001.001", 80000, { neto: 80000 }),
+    op("2026-05-31", "01.01.04.001.004", "03.01.01.001.001", 500000, { origen: "saldo_inicial" }),
+    op("2026-10-01", "01.01.04.001.004", "03.01.01.001.001", 500000, { origen: "saldo_inicial" }),
+  ];
+  for (const materialesPct of [30, 0]) {
+    const r = estadoResultados({ ops, cuentas, proyectos: PROYECTOS, hasta: "2026-10", materialesPct });
+    const oct = r.meses.indexOf("2026-10");
+    const grupo = r.filas.find((f) => f.id === "CMV_CMV_REV");
+    assert.equal(grupo?.nombre, "Mercaderías de reventa", `con ${materialesPct} %`);
+    const linea = r.filas.find((f) => f.tipo === "linea" && f.cuenta === "01.01.04.001.004");
+    assert.equal(linea.valores[oct], 80000);
+    assert.equal(linea.total, 80000);
+    // Va después de Materiales
+    const iMat = r.filas.findIndex((f) => f.id === "CMV_CMV_MAT");
+    if (iMat >= 0) assert.ok(iMat < r.filas.indexOf(grupo));
+  }
+  // También si la cuenta no tiene renglón en el plan
+  const sinRenglon = cuentas.map((c) => (c.codigo === "01.01.04.001.004" ? { ...c, linea_eerr: null } : c));
+  const r2 = estadoResultados({ ops, cuentas: sinRenglon, proyectos: PROYECTOS, hasta: "2026-10" });
+  assert.equal(r2.filas.find((f) => f.tipo === "linea" && f.cuenta === "01.01.04.001.004")?.total, 80000);
+});
