@@ -10,7 +10,7 @@
 import { efectoDe, importeVisible, nombreMes } from "./finanzasResultados";
 import { $, B, F, N, NB, T, dma, esc, hojaInforme } from "./finanzasInformes";
 import { ESTILO } from "./xlsxSimple";
-import { efectoFlujo, filasVisiblesFlujo, importeFlujo } from "./finanzasFlujo";
+import { NOMBRES_CUADRE, efectoFlujo, filasVisiblesFlujo, importeFlujo } from "./finanzasFlujo";
 
 const miles = (n) => Math.round(Number(n) || 0).toLocaleString("es-AR");
 const pctTxt = (n) => (n == null ? "" : `${String(n).replace(".", ",")} %`);
@@ -110,12 +110,45 @@ export function informeFlujo(d, moneda = "ARS", { empresa = "", cerradas, conDet
   const subtitulo = `${deMes(meses)} · lo que entró y salió de cajas y bancos`;
   const t = { meses, filas };
   const nota = '<p class="dim">Verde: entró plata · Rojo: salió. En negro, lo neutro (movimientos entre cuentas propias), con su signo.</p>';
+  const cuadre = d.cuadre?.monedas?.[moneda];
   return {
     titulo: `${titulo} - ${deMes(meses)}`,
     apaisado: true,
     paginaPorBloque: ".pagina",
-    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<style>.flujo th:first-child,.flujo td:first-child{min-width:240px}.flujo td.rojo{color:#c62828}.flujo td.verde{color:#15803d}</style><section class="pagina flujo">${tablaFlujo(t)}${nota}</section>` }),
-    hojas: () => [hojaFlujo("Flujo de caja", titulo, subtitulo, t)],
+    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<style>.flujo th:first-child,.flujo td:first-child{min-width:240px}.flujo td.rojo{color:#c62828}.flujo td.verde{color:#15803d}</style><section class="pagina flujo">${tablaFlujo(t)}${nota}${cuadre?.hay ? htmlCuadre(cuadre, d.cuadre.hoy) : ""}</section>` }),
+    hojas: () => [hojaFlujo("Flujo de caja", titulo, subtitulo, t), ...(cuadre?.hay ? [hojaCuadre(cuadre, d.cuadre.hoy)] : [])],
+  };
+}
+
+/** Los renglones del cuadre que se muestran (títulos solo si hay). */
+const filasCuadre = (c) => c.filas.filter((f) => f.id !== "titulos" || Math.abs(f.reporte) >= 0.5);
+const sinCero = (n) => (Math.abs(Number(n) || 0) >= 0.5 ? miles(n) : "–");
+const textoCuadra = (c) => (c.cuadra ? `✓ Cuadra: el saldo de hoy del flujo es igual a la plata del Reporte de Tesorería${c.diferencias.length ? " (sin contar los títulos)" : ""}.` : "⚠ No cuadra todavía: arriba está qué explica cada diferencia y qué revisar.");
+
+/** ¿Cuadra con el Reporte de Tesorería? (1/12), en la misma hoja del PDF que el flujo. */
+function htmlCuadre(c, hoy) {
+  return `<h2>¿Cuadra con el Reporte de Tesorería? (a hoy ${esc(dma(hoy))})</h2>
+<table style="max-width:720px"><thead><tr><th>Concepto</th><th class="n">Flujo de caja</th><th class="n">Reporte de Tesorería</th><th class="n">Diferencia</th></tr></thead><tbody>
+${filasCuadre(c).map((f) => `<tr><td>${esc(NOMBRES_CUADRE[f.id])}</td><td class="n">${f.id === "titulos" ? "no entra" : sinCero(f.flujo)}</td><td class="n">${sinCero(f.reporte)}</td><td class="n">${sinCero(f.diferencia)}</td></tr>`).join("\n")}
+<tr class="tot"><td>Total</td><td class="n">${miles(c.flujo.total)}</td><td class="n">${miles(c.reporte.total)}</td><td class="n">${sinCero(c.reporte.total - c.flujo.total)}</td></tr>
+</tbody></table>
+${c.diferencias.map((x) => `<p class="dim">${x.id === "titulos" ? "ℹ" : "⚠"} ${esc(x.texto)} (${miles(x.importe)})</p>`).join("")}
+<p class="${c.cuadra ? "verde" : "rojo"}"><b>${esc(textoCuadra(c))}</b></p>`;
+}
+
+function hojaCuadre(c, hoy) {
+  return {
+    nombre: "Cuadre con Tesorería",
+    anchos: [44, 18, 22, 16],
+    filas: [
+      [T(`¿Cuadra con el Reporte de Tesorería? (a hoy ${dma(hoy)})`)], [],
+      [B("Concepto"), B("Flujo de caja"), B("Reporte de Tesorería"), B("Diferencia")],
+      ...filasCuadre(c).map((f) => [NOMBRES_CUADRE[f.id], f.id === "titulos" ? "no entra" : N(f.flujo), N(f.reporte), N(f.diferencia)]),
+      [B("Total"), NB(c.flujo.total), NB(c.reporte.total), NB(Math.round((c.reporte.total - c.flujo.total) * 100) / 100)],
+      [],
+      ...c.diferencias.map((x) => [`${x.texto} (${miles(x.importe)})`]),
+      [textoCuadra(c)],
+    ],
   };
 }
 
