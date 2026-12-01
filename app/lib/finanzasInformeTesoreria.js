@@ -13,9 +13,14 @@
 //      día (los próximos 15), con la diferencia y el acumulado.
 //   4. Cheques a cobrar: los de terceros en cartera, por semana según el día
 //      en que se acreditan.
+// 1/12 (pedido de Tadeo: el mismo criterio que el Flujo de caja, para que
+// cuadren): cajas, bancos y FCI solo con las operaciones confirmadas hasta
+// hoy (las "para revisar" todavía no cuentan), y los plazos fijos que siguen
+// invertidos (sigueInvertido: el capital todavía no volvió al banco).
 import { fechaDebito, fechaDeposito } from "./finanzasDiasHabiles";
 import { $, B, F, N, NB, T, dma, esc, hojaInforme } from "./finanzasInformes";
 import { movimientoCaja, plata } from "./finanzasOperaciones";
+import { sigueInvertido } from "./finanzasPlazosFijos";
 
 export const SEMANAS_CALCE = 8;
 export const DIAS_CALCE = 15;
@@ -90,7 +95,7 @@ export function informeTesoreria({ hoy, tesoreria = [], operaciones = [], invers
   const fer = feriados ? new Set(feriados) : null;
 
   // 1. Cajas y bancos
-  const opsHoy = operaciones.filter((op) => !op.anulada_at && String(op.fecha || "") <= hoy);
+  const opsHoy = operaciones.filter((op) => !op.anulada_at && op.estado !== "para_revisar" && String(op.fecha || "") <= hoy);
   const cajas = tesoreria
     .filter((t) => t.tipo === "caja" || t.tipo === "banco" || t.tipo === "otro" || !t.tipo)
     .map((t) => ({ cuenta: t.cuenta, nombre: t.nombre, tipo: t.tipo || "otro", moneda: mon(t.moneda), activa: t.activa !== false, saldo: saldoDe(t, opsHoy) }))
@@ -103,7 +108,11 @@ export function informeTesoreria({ hoy, tesoreria = [], operaciones = [], invers
   }
 
   // 2. Inversiones
-  const fci = (inversiones.fci || []).map((f) => ({ nombre: f.nombre, moneda: mon(f.moneda), saldo: centavos(f.saldo) })).filter((f) => Math.abs(f.saldo) >= 0.01);
+  // FCI: con las mismas operaciones que las cajas (si no están en Cajas y bancos, lo de Inversiones)
+  const fcisTes = tesoreria.filter((t) => t.tipo === "fci" && t.activa !== false);
+  const fci = (fcisTes.length
+    ? fcisTes.map((t) => ({ nombre: t.nombre, moneda: mon(t.moneda), saldo: saldoDe(t, opsHoy) }))
+    : (inversiones.fci || []).map((f) => ({ nombre: f.nombre, moneda: mon(f.moneda), saldo: centavos(f.saldo) }))).filter((f) => Math.abs(f.saldo) >= 0.01);
   const tit = inversiones.titulos || {};
   const especies = (tit.especies || []).filter((e) => Number(e.laminas) > 0).map((e) => ({
     especie: e.especie || e.id, nombre: e.nombre && e.nombre !== e.especie ? e.nombre : "", clase: e.clase || "",
@@ -112,7 +121,7 @@ export function informeTesoreria({ hoy, tesoreria = [], operaciones = [], invers
   }));
   const titulos = { especies, valor: centavos(tit.valor), tipo_cambio: tit.tipo_cambio || null, falta_tc: !!tit.falta_tc };
   const pfVivos = plazos
-    .filter((p) => p.situacion === "vigente" || (p.situacion === "vencido"))
+    .filter(sigueInvertido)
     .map((p) => ({ certificado: p.certificado, tipo: p.tipo || "", moneda: mon(p.moneda), depositado: centavos(p.depositado), reembolsar: centavos(p.reembolsar), interes: centavos(p.interes), vencimiento: p.vencimiento, vencido: p.situacion === "vencido" }))
     .sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
   const sumaPf = (m, k) => centavos(pfVivos.filter((p) => p.moneda === m).reduce((s, p) => s + p[k], 0));
