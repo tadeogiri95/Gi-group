@@ -347,7 +347,8 @@ test("/api/finanzas/resultados — estima las OT terminadas sin precio con sus n
         pedidos.push(decodeURIComponent(u));
         if (u.includes("estado=neq.cerrado")) return { status: 200, body: [{ id: 8, ot: "8001", estado: "activo", cliente: "ACME", fecha_entrega: "2026-09-01" }] };
         if (u.includes("fecha_entrega=is.null")) return { status: 200, body: [{ id: 9, ot: "9001", estado: "cerrado", cliente: "Pérez" }, { id: 4, ot: "7002", estado: "cerrado" }] };
-        if (u.includes("fecha_entrega.gte.")) return { status: 200, body: [{ id: 10, ot: "7200", estado: "cerrado", fecha_entrega: null, fecha_objetivo: "2026-05-16" }, { id: 3, ot: "7001", estado: "cerrado", fecha_entrega: "2026-06-01" }, { id: 6, ot: "6999", estado: "cerrado", created_at: "2025-01-01T12:00:00Z", fecha_entrega: "2026-08-10" }, { id: 7, ot: "7100", estado: "cerrado", cliente: "Gómez", fecha_entrega: "2026-07-01" }] };
+        // 01/12: todas las terminadas (la ventana se filtra con la fecha de entrega de cada una)
+        if (u.includes("estado=eq.cerrado&select=") || u.includes("fecha_entrega.gte.")) return { status: 200, body: [{ id: 10, ot: "7200", estado: "cerrado", fecha_entrega: null, fecha_objetivo: "2026-05-16" }, { id: 3, ot: "7001", estado: "cerrado", fecha_entrega: "2026-06-01" }, { id: 6, ot: "6999", estado: "cerrado", created_at: "2025-01-01T12:00:00Z", fecha_entrega: "2026-08-10" }, { id: 7, ot: "7100", estado: "cerrado", cliente: "Gómez", fecha_entrega: "2026-07-01" }] };
         return { status: 200, body: u.includes("id=in.") ? [{ id: 3, ot: "7001", estado: "cerrado", created_at: "2026-09-01T12:00:00Z" }, { id: 4, ot: "7002", estado: "cerrado", created_at: "2026-09-01T12:00:00Z" }, { id: 5, ot: "7003", estado: "activo", created_at: "2026-09-01T12:00:00Z" }] : [...PROYECTOS, { id: 3, division: "MUEBLES" }, { id: 4, division: "MUEBLES" }, { id: 6, division: "MUEBLES" }, { id: 10, division: "MUEBLES" }] };
       },
     },

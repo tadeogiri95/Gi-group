@@ -11,7 +11,9 @@
 // generan duplicados"): ni en el estado ni para saltear OT del Plan.
 // Solo servidor (lo de arriba de leer es puro).
 import { sbGetAll } from "./sbHelpers";
-import { leerPreciosOt } from "./finanzasMaterialesOt";
+import { leerModoSemana, leerPreciosOt } from "./finanzasMaterialesOt";
+import { fechaEntregaOt } from "./finanzasOtClientes";
+import { hoyAr } from "./finanzasOperaciones";
 import { logger } from "./logger";
 import { importeResultado } from "./finanzasResultados";
 
@@ -29,9 +31,11 @@ const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * @param {object[]} d.entregas entregas de Gypi (origen entrega_ot, todas las fechas) con origen_id, anulada_at, anulada_por_nombre
  * @param {string} d.desde AAAA-MM-DD
  * @param {string} d.hasta AAAA-MM-DD
+ * @param {string} [d.hoy] AAAA-MM-DD, tope de la fecha de una OT terminada
+ * @param {string} [d.modo] cómo cuenta las semanas la empresa
  * @returns {{ entregas: { proyecto_id: number, ot: string, cliente: string, fecha: string, valor: number }[] }}
  */
-export function planEntregasPlan({ proyectos = [], precios = new Map(), entregas = [], desde, hasta }) {
+export function planEntregasPlan({ proyectos = [], precios = new Map(), entregas = [], desde, hasta, hoy = "", modo }) {
   // Las OT con la entrega de Gypi (viva, o anulada a mano por alguien: esa no se vuelve a sumar)
   const conGypi = new Set();
   for (const o of entregas) {
@@ -43,7 +47,8 @@ export function planEntregasPlan({ proyectos = [], precios = new Map(), entregas
     if (p.estado && p.estado !== "cerrado") continue;
     const valor = centavos(precios.get(String(p.ot)));
     if (!(valor > 0) || conGypi.has(`p${p.id}`)) continue;
-    const fecha = String(p.fecha_entrega || p.fecha_objetivo || "").slice(0, 10);
+    // 01/12: la SEMANA de una OT terminada va al último año en que ya pasó (no al 20/12 de este año)
+    const fecha = fechaEntregaOt(p, { hoy, modo });
     if (!(fecha >= desde && fecha <= hasta)) continue;
     salida.push({ proyecto_id: Number(p.id), ot: String(p.ot), cliente: String(p.cliente || p.obra || "").trim(), fecha, valor });
   }
@@ -109,6 +114,23 @@ export function detalleEntregas({ ops = [], cuentasEntregas = new Set(), proyect
 const leer = (sesion, path, maxFilas = 20000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 
 /**
+ * Todas las OT terminadas con lo que hace falta para su fecha de entrega
+ * (01/12: la ventana ya no se filtra en la base, porque la SEMANA guardada
+ * puede tener el año que no es). Prueba sin las columnas que falten.
+ */
+export async function leerTerminadas(sesion, e, extra = "") {
+  const base = `id,ot,cliente,obra,estado${extra}`;
+  for (const cols of [`${base},fecha_entrega,fecha_objetivo,semana_objetivo`, `${base},fecha_entrega,fecha_objetivo`, `${base},fecha_entrega`]) {
+    try {
+      return await leer(sesion, `proyectos?empresa_id=eq.${e}&estado=eq.cerrado&select=${cols}&order=id.asc`, 50000);
+    } catch {
+      // probar con menos columnas
+    }
+  }
+  return [];
+}
+
+/**
  * Las OT terminadas con PRECIO sin la entrega de Gypi, con fecha de entrega
  * entre desde y hasta. Si algo falla, quedan afuera (el estado se arma igual).
  * @returns {Promise<ReturnType<typeof planEntregasPlan>>}
@@ -116,16 +138,13 @@ const leer = (sesion, path, maxFilas = 20000) => sbGetAll(path, { sesion, maxFil
 export async function entregasDelPlan(sesion, desde, hasta) {
   const e = sesion.empresa_id;
   try {
-    const COLS = "id,ot,cliente,obra,estado,fecha_entrega,fecha_objetivo";
-    const enVentana = `or=(and(fecha_entrega.gte.${desde},fecha_entrega.lte.${hasta}),and(fecha_entrega.is.null,fecha_objetivo.gte.${desde},fecha_objetivo.lte.${hasta}))`;
-    const [proyectos, precios, entregas] = await Promise.all([
-      leer(sesion, `proyectos?empresa_id=eq.${e}&estado=eq.cerrado&${enVentana}&select=${COLS}&order=id.asc`)
-        // Sin la 135 (fecha_objetivo): solo ENTREGA
-        .catch(() => leer(sesion, `proyectos?empresa_id=eq.${e}&estado=eq.cerrado&fecha_entrega=gte.${desde}&fecha_entrega=lte.${hasta}&select=id,ot,cliente,obra,estado,fecha_entrega&order=id.asc`)),
+    const [proyectos, precios, entregas, modo] = await Promise.all([
+      leerTerminadas(sesion, e),
       leerPreciosOt(sesion, e),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_ENTREGA}&select=id,origen,origen_id,anulada_at,anulada_por_nombre&order=id.asc`, 100000),
+      leerModoSemana(sesion, e),
     ]);
-    return planEntregasPlan({ proyectos, precios, entregas, desde, hasta });
+    return planEntregasPlan({ proyectos, precios, entregas, desde, hasta, hoy: hoyAr(), modo });
   } catch (err) {
     logger.warn(`[finanzas] entregas del Plan ${err?.message}`);
     return { entregas: [] };
