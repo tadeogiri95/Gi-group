@@ -25,6 +25,7 @@
 //     (finanzasFlujoAdelante.js).
 import { LINEAS_RENOMBRADAS, MAPA_TIPOS, NOMBRE_FORMA, claveTipo, formaDePago, lineaDeLista } from "./finanzasTipos";
 import { fechaDebito } from "./finanzasDiasHabiles";
+import { sigueInvertido } from "./finanzasPlazosFijos";
 
 export const CLAVE_FLUJO = "finanzas_flujo";
 export const DESARROLLISMO = "INVERSIONES DESARROLLISMO";
@@ -289,61 +290,70 @@ export function filasVisiblesFlujo(filas = [], { cerradas = new Set(), conDetall
 /**
  * ¿Cuadra con el Reporte de Tesorería? (1/12, pedido de Tadeo). A hoy, por
  * moneda, el saldo del flujo abierto por tipo de cuenta contra la posición
- * de fondos del reporte (finanzasInformeTesoreria.js), y qué explica cada
- * diferencia:
- *   - Cajas y bancos: el reporte suma también las operaciones para revisar.
- *   - FCI: el reporte toma los FCI activos con todo lo cargado (también para
- *     revisar o con fecha futura).
+ * de fondos del reporte (finanzasInformeTesoreria.js). Los dos usan el mismo
+ * criterio: operaciones confirmadas hasta hoy y los plazos fijos que siguen
+ * invertidos. Los títulos no entran: son inversión, no plata en caja.
+ *   - Cajas, bancos y FCI salen iguales: es la misma cuenta.
  *   - Plazos fijos: el flujo, el saldo de la cuenta en el libro; el reporte,
- *     lo depositado de los vigentes y vencidos de la lista de plazos fijos.
- *   - Títulos: solo en el reporte (no son plata en caja).
- * @param {{ ops: object[], tesoreria: object[], hoy: string, plazos?: object[], titulosArs?: number }} d
+ *     lo depositado de la lista. Lo que difiere suele ser el interés que el
+ *     banco devolvió junto con el capital y todavía no se registró (la cuenta
+ *     del plazo fijo queda en negativo por el interés).
+ * @param {{ ops: object[], tesoreria: object[], hoy: string, plazos?: object[], sinInteres?: { cantidad: number, importe: number } }} d
  */
-export const NOMBRES_CUADRE = { cajas: "Cajas y bancos", fci: "FCI", plazos: "Plazos fijos", titulos: "Títulos" };
+export const NOMBRES_CUADRE = { cajas: "Cajas y bancos", fci: "FCI", plazos: "Plazos fijos" };
 
-export function conciliacionTesoreria({ ops = [], tesoreria = [], hoy, plazos = [], titulosArs = 0 }) {
+export function conciliacionTesoreria({ ops = [], tesoreria = [], hoy, plazos = [], sinInteres = null }) {
   const grupo = (t) => (t.tipo === "fci" ? "fci" : t.tipo === "plazo_fijo" ? "plazos" : "cajas");
   const out = {};
   for (const mon of ["ARS", "USD"]) {
     const cuentas = tesoreria.filter((t) => (mon === "USD") === (t.moneda === "USD"));
     const flujo = { cajas: 0, fci: 0, plazos: 0 };
-    const reporte = { cajas: 0, fci: 0, plazos: 0, titulos: 0 };
+    const reporte = { cajas: 0, fci: 0, plazos: 0 };
+    let paraRevisar = 0;
     const porCuenta = new Map(cuentas.map((t) => [t.cuenta, t]));
     for (const op of ops) {
-      if (op.anulada_at) continue;
+      if (op.anulada_at || String(op.fecha || "") > hoy) continue;
       const importe = mon === "USD" ? Number(op.total) || 0 : Number(op.total_ars ?? op.total) || 0;
       for (const [cuenta, signo] of [[op.cuenta_debe, 1], [op.cuenta_haber, -1]]) {
         const t = porCuenta.get(cuenta);
         if (!t) continue;
         const g = grupo(t);
         const v = importe * signo;
-        const delDia = String(op.fecha || "") <= hoy;
-        // El flujo: solo confirmadas y hasta hoy
-        if (delDia && op.estado !== "para_revisar") flujo[g] += v;
-        // El reporte: cajas y bancos hasta hoy (con las para revisar); FCI activos con todo
-        if (g === "cajas" && delDia) reporte.cajas += v;
+        if (op.estado === "para_revisar") { if (g !== "plazos") paraRevisar += v; continue; }
+        flujo[g] += v;
+        if (g === "cajas") reporte.cajas += v;
         if (g === "fci" && t.activa !== false) reporte.fci += v;
       }
     }
     reporte.plazos = plazos
-      .filter((p) => (p.situacion === "vigente" || p.situacion === "vencido") && (mon === "USD") === (p.moneda === "USD"))
+      .filter((p) => sigueInvertido(p) && (mon === "USD") === (p.moneda === "USD"))
       .reduce((s, p) => s + (Number(p.depositado) || 0), 0);
-    if (mon === "ARS") reporte.titulos = Number(titulosArs) || 0;
     for (const o of [flujo, reporte]) for (const k of Object.keys(o)) o[k] = centavos(o[k]);
     flujo.total = centavos(flujo.cajas + flujo.fci + flujo.plazos);
-    reporte.total = centavos(reporte.cajas + reporte.fci + reporte.plazos + reporte.titulos);
-    const TEXTOS = {
-      cajas: "Cajas y bancos: hay operaciones para revisar. El reporte ya las cuenta y el flujo todavía no: confirmalas (o anulalas) en Movimientos.",
-      fci: "FCI: el reporte toma los FCI activos con todo lo cargado, también lo que está para revisar o tiene fecha de más adelante.",
-      plazos: "Plazos fijos: el libro y la lista de plazos fijos no coinciden. Revisá en Finanzas → Plazos fijos si hay alguno sin cargar, vencido sin cerrar o que falta en la lista.",
-      titulos: "Títulos: solo están en el reporte (láminas × cotización). No son plata en caja, así que no entran en el flujo.",
-    };
-    const filas = ["cajas", "fci", "plazos", "titulos"].map((k) => ({ id: k, flujo: flujo[k] ?? 0, reporte: reporte[k], diferencia: centavos(reporte[k] - (flujo[k] ?? 0)) }));
-    const diferencias = filas.filter((f) => Math.abs(f.diferencia) >= 0.5).map((f) => ({ id: f.id, importe: f.diferencia, texto: TEXTOS[f.id] }));
+    reporte.total = centavos(reporte.cajas + reporte.fci + reporte.plazos);
+    const filas = ["cajas", "fci", "plazos"].map((k) => ({ id: k, flujo: flujo[k], reporte: reporte[k], diferencia: centavos(reporte[k] - flujo[k]) }));
+    const diferencias = [];
+    const pf = filas[2].diferencia;
+    if (Math.abs(pf) >= 0.5) {
+      const int = mon === "ARS" ? Number(sinInteres?.importe) || 0 : 0;
+      const n = Number(sinInteres?.cantidad) || 0;
+      const explicado = int >= 0.5 && Math.abs(pf - int) < 1;
+      const deIntereses = `${n === 1 ? "1 plazo fijo vencido tiene" : `${n} plazos fijos vencidos tienen`} el interés sin registrar ($ ${Math.round(int).toLocaleString("es-AR")}): el banco devolvió capital más interés contra la cuenta del plazo fijo, que quedó en negativo por el interés. Apretá Registrar en Finanzas → Inversiones → Plazos fijos (o subí el extracto del banco).`;
+      diferencias.push({
+        id: "plazos", importe: pf, intereses: explicado,
+        texto: explicado
+          ? `Plazos fijos: la diferencia son los intereses. ${deIntereses}`
+          : `Plazos fijos: el libro y la lista de plazos fijos no coinciden. ${int >= 0.5 ? `Una parte puede ser que ${deIntereses.charAt(0).toLowerCase()}${deIntereses.slice(1)} El resto: ` : ""}revisá en Finanzas → Inversiones → Plazos fijos si hay alguno sin cargar o que falta en la lista.`,
+      });
+    }
+    for (const f of filas.slice(0, 2)) {
+      if (Math.abs(f.diferencia) >= 0.5) diferencias.push({ id: f.id, importe: f.diferencia, texto: `${NOMBRES_CUADRE[f.id]}: hay una cuenta dada de baja con saldo (el reporte no la muestra). Revisala en Configuración → Cajas y bancos.` });
+    }
     out[mon] = {
       flujo, reporte, filas, diferencias,
-      // Cuadra si lo único distinto son los títulos (que no son plata en caja)
-      cuadra: diferencias.every((d) => d.id === "titulos"),
+      cuadra: diferencias.length === 0,
+      // Lo que está para revisar no cuenta en ninguno de los dos (aviso)
+      para_revisar: centavos(paraRevisar),
       hay: cuentas.length > 0 || Math.abs(reporte.total) >= 0.5,
     };
   }

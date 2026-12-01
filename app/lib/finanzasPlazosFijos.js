@@ -419,9 +419,16 @@ export function listaPlazos(guardados = [], ops = [], cuentasPf = [], hoy, opts 
     let situacion = "vigente";
     if (!e.c) situacion = "sin_cargar";
     else if (p.vencimiento <= hoy) situacion = e.r && (e.i || !(p.interes > 0)) ? "terminado" : "vencido";
-    return { ...p, situacion };
+    // 1/12: si el capital ya volvió al banco (aunque falte el interés), ya no está invertido
+    return { ...p, situacion, capital_devuelto: !!(e.c && e.r) };
   });
 }
+
+/**
+ * ¿Sigue invertido? (1/12, mismo criterio en el Reporte de Tesorería y en el
+ * Flujo de caja): vigente, o vencido con el capital todavía sin volver.
+ */
+export const sigueInvertido = (p) => p?.situacion === "vigente" || (p?.situacion === "vencido" && !p.capital_devuelto);
 
 /** Los intereses que van a entrar, para el flujo de caja (fecha = vencimiento). */
 export function interesesPorCobrar(lista = [], hoy) {
