@@ -18,8 +18,9 @@ import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { CLASES_COMPRA, ORIGEN_COMPRA_MANUAL, cuentasProveedores, movimientosProveedor } from "../../../lib/finanzasProveedores";
 import { cuentasPorOt } from "../../../lib/finanzasOtClientes";
-import { leerEntregasOt, leerPreciosOt, leerProyectosCc } from "../../../lib/finanzasMaterialesOt";
+import { leerEntregasOt, leerModoSemana, leerPreciosOt, leerProyectosCc } from "../../../lib/finanzasMaterialesOt";
 import { medioDePago } from "../../../lib/finanzasTipos";
+import { hoyAr } from "../../../lib/finanzasOperaciones";
 
 const COLS_CLI = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,anulada_at";
 const COLS_PROV = "id,fecha,tipo,proveedor_id,entidad,total_ars,cuenta_debe,cuenta_haber,descripcion,referencia,origen,anulada_at";
@@ -48,6 +49,7 @@ async function datosCliente(sesion, clave) {
   // Sin materiales: una OT sin PRECIO queda sin valor (nunca se manda el estimado)
   const c = cuentasPorOt({
     proyectos, precios, materiales: new Map(), ops, cuentasDeu, clientes, entregas, medioDe: (op) => medioDePago(op, { tesoreria, cuentas }),
+    hoy: hoyAr(), modo: await leerModoSemana(sesion, e),
   }).find((x) => x.clave === clave);
   const fila = clave.startsWith("c") ? clientes.find((x) => `c${x.id}` === clave) : null;
   return {

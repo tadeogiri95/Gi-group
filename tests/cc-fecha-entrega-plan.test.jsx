@@ -16,12 +16,21 @@ test("fecha del Plan — ENTREGA, si no el fin de la SEMANA, si no nada", () => 
   assert.equal(fechaPlanOt({}), "");
 });
 
-test("fecha de entrega — manda la del Plan; si es posterior a la que anotó Gypi, la de Gypi", () => {
-  assert.equal(fechaEntregaOt("2026-03-15", "2026-10-12"), "2026-03-15");
-  assert.equal(fechaEntregaOt("2026-03-15", ""), "2026-03-15");
-  assert.equal(fechaEntregaOt("2026-12-20", "2026-11-02"), "2026-11-02");
-  assert.equal(fechaEntregaOt("", "2026-11-02"), "2026-11-02");
-  assert.equal(fechaEntregaOt("", undefined), "");
+test("fecha de entrega — manda ENTREGA del Plan; si no, la SEMANA en el último año en que ya pasó (no en el futuro)", () => {
+  const HOY = "2026-12-01";
+  assert.equal(fechaEntregaOt({ fecha_entrega: "2026-03-15" }, { gypi: "2026-10-12", hoy: HOY }), "2026-03-15");
+  assert.equal(fechaEntregaOt({ fecha_entrega: "2026-03-15" }, { hoy: HOY }), "2026-03-15");
+  // Semana 51 sin ENTREGA: Gypi la había puesto el 20/12/2026 (más cerca de hoy); terminada, es la de 2025
+  assert.equal(fechaEntregaOt({ semana_objetivo: 51, fecha_objetivo: "2026-12-20" }, { hoy: HOY, modo: "semana_lunes" }), "2025-12-21");
+  assert.equal(fechaEntregaOt({ semana_objetivo: 51, fecha_objetivo: "2026-12-19" }, { hoy: HOY }), "2025-12-20");
+  // Semana 30 (julio): este año, ya pasó
+  assert.equal(fechaEntregaOt({ semana_objetivo: 30, fecha_objetivo: "2026-07-25" }, { hoy: HOY }), "2026-07-25");
+  // Y nunca después del día en que Gypi la vio terminada
+  assert.equal(fechaEntregaOt({ semana_objetivo: 46, fecha_objetivo: "2026-11-14" }, { gypi: "2026-10-12", hoy: HOY }), "2025-11-15");
+  // ENTREGA en el futuro (terminada antes): la semana o lo que anotó Gypi
+  assert.equal(fechaEntregaOt({ fecha_entrega: "2026-12-20" }, { gypi: "2026-11-02", hoy: HOY }), "2026-11-02");
+  assert.equal(fechaEntregaOt({}, { gypi: "2026-11-02", hoy: HOY }), "2026-11-02");
+  assert.equal(fechaEntregaOt({}, { hoy: HOY }), "");
 });
 
 test("cuenta por OT — las entregadas en distintos meses ya no salen todas el día que entraron a Gypi", () => {
@@ -37,6 +46,7 @@ test("cuenta por OT — las entregadas en distintos meses ya no salen todas el d
     cuentasDeu: new Set([DEU]),
     clientes: [],
     entregas: new Map([["p1", "2026-10-12"], ["p3", "2026-11-02"]]),
+    hoy: "2026-12-01",
   });
   const por = Object.fromEntries(c.ots.map((o) => [o.ot, o]));
   assert.deepEqual([por["7001"].fecha, por["7001"].entrega], ["2026-03-15", "2026-03-15"]);

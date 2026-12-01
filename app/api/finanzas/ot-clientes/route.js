@@ -13,8 +13,9 @@ import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { cuentasPorOt, factorDePct } from "../../../lib/finanzasOtClientes";
 import { configMateriales } from "../../../lib/finanzasPctMateriales";
-import { materialesDeOts, leerEntregasOt, leerPreciosOt, leerProyectosCc } from "../../../lib/finanzasMaterialesOt";
+import { materialesDeOts, leerEntregasOt, leerModoSemana, leerPreciosOt, leerProyectosCc } from "../../../lib/finanzasMaterialesOt";
 import { medioDePago } from "../../../lib/finanzasTipos";
+import { hoyAr } from "../../../lib/finanzasOperaciones";
 
 const COLUMNAS = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
@@ -43,6 +44,7 @@ export async function GET(request) {
     const factor = factorDePct(config.materiales_pct);
     const clientesOt = cuentasPorOt({
       proyectos, precios, materiales, ops, cuentasDeu, clientes, factor, entregas, medioDe: (op) => medioDePago(op, { tesoreria, cuentas }),
+      hoy: hoyAr(), modo: await leerModoSemana(sesion, e),
     });
     return NextResponse.json({ clientes: clientesOt, sin_deudores: !deu.length, materiales_pct: Math.round(factor * 1000) / 10 });
   } catch (err) {
