@@ -566,3 +566,34 @@ test("01/12: Mercaderías de reventa va siempre en Costo de ventas, en su rengl�
   const r2 = estadoResultados({ ops, cuentas: sinRenglon, proyectos: PROYECTOS, hasta: "2026-10" });
   assert.equal(r2.filas.find((f) => f.tipo === "linea" && f.cuenta === "01.01.04.001.004")?.total, 80000);
 });
+
+test("01/12: materiales como promedio de compras de Materias Primas + Insumos del lapso", () => {
+  const cuentas = [
+    ...CUENTAS,
+    { codigo: "01.01.04.001.007", nombre: "Insumos", rubro: "ACTIVO CORRIENTE", linea_eerr: "CMV_CIF_INS" },
+  ];
+  const ops = [
+    ...OPS, // 999.999 de Materias Primas en octubre
+    op("2026-09-03", "01.01.04.001.007", "02.01.02.001.001", 20001, { neto: 20001 }),
+    // No son compras: saldo inicial y consumo de una OT
+    op("2026-09-01", "01.01.04.001.002", "03.01.01.001.001", 7777777, { origen: "saldo_inicial" }),
+    op("2026-10-25", "05.01.01.001.001", "01.01.04.001.002", 400000, { origen: "consumo_ot", proyecto_id: 1 }),
+  ];
+  const r = estadoResultados({ ops, cuentas, proyectos: PROYECTOS, desde: "2026-09", hasta: "2026-10", materialesMetodo: "compras" });
+  assert.deepEqual(r.meses, ["2026-09", "2026-10"]);
+  const mat = r.filas.filter((f) => f.tipo === "linea" && f.grupo === "MAT");
+  assert.equal(mat.length, 1);
+  assert.match(mat[0].nombre, /promedio de compras/);
+  assert.deepEqual(mat[0].valores, [510000, 510000]);
+  assert.equal(r.compras_materiales, 1020000);
+  assert.equal(r.materiales_metodo, "compras");
+  // Insumos no aparece además en otro renglón
+  assert.ok(!r.filas.some((f) => f.cuenta === "01.01.04.001.007"));
+  // Con el % sigue como antes
+  const p = estadoResultados({ ops: OPS, cuentas, proyectos: PROYECTOS, desde: "2026-09", hasta: "2026-10" });
+  assert.equal(p.materiales_metodo, "pct");
+  assert.ok(p.filas.some((f) => f.tipo === "linea" && /estimado 30/.test(f.nombre)));
+  // La configuración lo recuerda solo si es "compras"
+  assert.equal(configResultados({ materiales_metodo: "compras" }).materiales_metodo, "compras");
+  assert.equal(configResultados({ materiales_metodo: "otro" }).materiales_metodo, undefined);
+});

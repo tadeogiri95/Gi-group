@@ -264,7 +264,7 @@ export default function FinanzasResultados() {
           <input type="month" className="g-input" aria-label="Hasta el mes" value={hasta} min={desde} onChange={(e) => e.target.value && setHasta(e.target.value)} />
         </label>
         <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. Tocá una sección para abrirla o cerrarla.</p>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
         <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos)} />
         {cargando && <Spinner size={16} />}
@@ -324,6 +324,7 @@ export default function FinanzasResultados() {
           </tbody>
         </table>
       </div>
+      {datos.materiales_metodo === "compras" && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Materiales: lo comprado en Materias Primas + Insumos en el período ($ {miles(datos.compras_materiales)}) dividido por {datos.meses?.length || 0} {datos.meses?.length === 1 ? "mes" : "meses"}.</p>}
       {datos.materiales_estimados && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Estimado: no hay costo real de materiales cargado.</p>}
       {datos.entregas_estimadas > 0 && <EntregasEstimadas ots={datos.estimadas_ot || []} pctMateriales={datos.config?.materiales_pct} />}
       {(datos.no_estimadas_ot || []).length > 0 && <NoEstimadas ots={datos.no_estimadas_ot} />}
@@ -345,7 +346,7 @@ export default function FinanzasResultados() {
         </details>
       )}
       {reparto && <ConfigPonderador divisiones={datos.divisiones || []} valor={datos.config?.ponderador} onCerrar={() => setReparto(false)} onGuardado={() => { setReparto(false); setDivision(""); cargar(); }} />}
-      {config && <ConfigMateriales valor={datos.config?.materiales_pct} real={datos.config?.materiales_real} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}
+      {config && <ConfigMateriales valor={datos.config?.materiales_pct} real={datos.config?.materiales_real} metodo={datos.config?.materiales_metodo} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}
     </div>
   );
 }

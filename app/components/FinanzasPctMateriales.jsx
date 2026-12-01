@@ -8,9 +8,11 @@
 //     corriente de clientes, las entregas estimadas y el Reporte.
 // 30 % por defecto. Con 0 el Estado de resultados usa las cuentas de
 // materiales y las OT sin precio siguen con el 30 %.
+// 01/12: en el Estado de resultados se puede elegir, en lugar del %, el
+// promedio de las compras de Materias Primas + Insumos del lapso.
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
-import { MATERIALES_PCT } from "../lib/finanzasResultados";
+import { MATERIALES_PCT, METODO_COMPRAS, METODO_PCT } from "../lib/finanzasResultados";
 import { textoPctEstimado } from "../lib/finanzasOtClientes";
 import { Modal } from "./ui";
 import { useToast } from "./ui/Toast";
@@ -18,17 +20,19 @@ import { useToast } from "./ui/Toast";
 const pct = (n) => (n == null ? "" : `${String(n).replace(".", ",")} %`);
 
 /** El cuadro para cambiar el % (y si se usa el costo real de cada OT). */
-export default function ConfigMateriales({ valor, real: realGuardado = false, onCerrar, onGuardado }) {
+export default function ConfigMateriales({ valor, real: realGuardado = false, metodo: metodoGuardado = METODO_PCT, onCerrar, onGuardado }) {
   const toast = useToast();
   const [v, setV] = useState(String(valor ?? MATERIALES_PCT).replace(".", ","));
   const [real, setReal] = useState(!!realGuardado);
+  const [metodo, setMetodo] = useState(metodoGuardado === METODO_COMPRAS ? METODO_COMPRAS : METODO_PCT);
+  const porCompras = metodo === METODO_COMPRAS;
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
   async function guardar() {
     setGuardando(true);
     setError(null);
     try {
-      const res = await apiFetch("/api/finanzas/resultados", { method: "POST", body: JSON.stringify({ accion: "config", materiales_pct: v, materiales_real: real }) });
+      const res = await apiFetch("/api/finanzas/resultados", { method: "POST", body: JSON.stringify({ accion: "config", materiales_pct: v, materiales_real: real, materiales_metodo: metodo }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "No se pudo guardar");
       toast.success("Guardado");
@@ -44,15 +48,26 @@ export default function ConfigMateriales({ valor, real: realGuardado = false, on
         <p className="m-0 text-[13px] text-gypi-dim">
           Cuánto de lo que se cobra por una OT son materiales. Es uno solo para toda Finanzas: el costo de materiales estimado en el Estado de resultados y el Reporte, y el valor de las OT sin precio en el Plan (materiales ÷ este %) en la cuenta de clientes.
         </p>
+        <fieldset className="m-0 p-0 border-0 flex flex-col gap-2">
+          <legend className="text-[13px] font-semibold mb-1">Costo de materiales en el Estado de resultados</legend>
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="radio" name="metodo-materiales" className="mt-1" checked={!porCompras} onChange={() => setMetodo(METODO_PCT)} />
+            <span><span className="font-semibold">Un % de las entregas</span><br /><span className="text-gypi-dim">Como hasta ahora: el % de abajo sobre lo entregado cada mes.</span></span>
+          </label>
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="radio" name="metodo-materiales" className="mt-1" checked={porCompras} onChange={() => setMetodo(METODO_COMPRAS)} />
+            <span><span className="font-semibold">Promedio de compras de Materias Primas + Insumos</span><br /><span className="text-gypi-dim">Lo comprado en esas cuentas entre Desde y Hasta, dividido por la cantidad de meses: cada mes lleva el mismo importe.</span></span>
+          </label>
+        </fieldset>
         <label className="flex flex-col gap-1 text-[13px] font-semibold">
-          {real ? "% de materiales (para las OT sin costo en Gypi y las OT sin precio)" : "% de materiales"}
+          {porCompras ? "% de materiales (para las OT sin precio)" : real ? "% de materiales (para las OT sin costo en Gypi y las OT sin precio)" : "% de materiales"}
           <input className="g-input w-[120px] text-right" inputMode="decimal" aria-label="Porcentaje de materiales" value={v} onChange={(e) => setV(e.target.value)} />
         </label>
         <p className="m-0 text-[12px] text-gypi-dim">Con 0, el Estado de resultados usa las cuentas de materiales y las OT sin precio siguen con el {pct(MATERIALES_PCT)}.</p>
-        <label className="flex items-start gap-2 text-[13px]">
+        {!porCompras && <label className="flex items-start gap-2 text-[13px]">
           <input type="checkbox" className="mt-1" checked={real} onChange={(e) => setReal(e.target.checked)} />
           <span><span className="font-semibold">En el Estado de resultados, usar el costo real de cada OT entregada</span><br /><span className="text-gypi-dim">Lo del MRP, lo retirado de más y las compras sin stock de cada OT (💲 Costo por OT). Las entregas de OT sin materiales en Gypi siguen con el %.</span></span>
-        </label>
+        </label>}
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
@@ -86,9 +101,9 @@ export function PctMateriales() {
         <button type="button" className="g-btn g-btn-secondary" disabled={!config} onClick={() => setAbierto(true)}>Cambiar</button>
       </div>
       <p className="m-0 mt-1 text-[13px] text-gypi-dim">
-        Uno solo para toda Finanzas: el costo de materiales estimado del Estado de resultados y el Reporte, y las OT sin precio (materiales ÷ {textoPctEstimado(valor)}) en la cuenta de clientes.{config?.materiales_real ? " En el Estado de resultados se usa el costo real de cada OT entregada." : ""}
+        Uno solo para toda Finanzas: el costo de materiales estimado del Estado de resultados y el Reporte, y las OT sin precio (materiales ÷ {textoPctEstimado(valor)}) en la cuenta de clientes.{config?.materiales_metodo === METODO_COMPRAS ? " En el Estado de resultados, los materiales son el promedio de compras de Materias Primas + Insumos." : config?.materiales_real ? " En el Estado de resultados se usa el costo real de cada OT entregada." : ""}
       </p>
-      {abierto && <ConfigMateriales valor={valor} real={config?.materiales_real} onCerrar={() => setAbierto(false)} onGuardado={() => { setAbierto(false); cargar(); }} />}
+      {abierto && <ConfigMateriales valor={valor} real={config?.materiales_real} metodo={config?.materiales_metodo} onCerrar={() => setAbierto(false)} onGuardado={() => { setAbierto(false); cargar(); }} />}
     </section>
   );
 }

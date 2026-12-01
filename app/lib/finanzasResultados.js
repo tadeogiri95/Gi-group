@@ -45,6 +45,13 @@
 //   - Intereses ganados (20/11): la cuenta Intereses Ganados (plazos fijos y
 //     FCI) va siempre en Resultados financieros, en su propio grupo, aunque el
 //     plan de cuentas la tenga en otro renglón o sin renglón.
+//   - Promedio de compras (01/12, pedido de Tadeo): el Dueño puede elegir
+//     (materiales_metodo "compras") que el costo de materiales sea lo
+//     comprado en Materias Primas (y Varias) + Insumos en todo el lapso
+//     Desde/Hasta ÷ la cantidad de meses: el mismo importe cada mes. En ese
+//     caso no se usan el %, el costo real ni el asiento de consumo, y esas
+//     cuentas no aparecen en otro renglón. No cuentan el saldo inicial del
+//     libro ni los asientos de consumo (no son compras).
 //   - Mercaderías de reventa (01/12, pedido de Tadeo): la cuenta va siempre
 //     en Costo de ventas, en su propio renglón (lo comprado, debe − haber),
 //     aunque en el plan esté en Materiales (que el % reemplaza) o sea una
@@ -62,6 +69,9 @@ export const ORIGEN_CONSUMO_OT = "consumo_ot";
 /** Un solo % de materiales para toda Finanzas (19/11, punto 9): estado de
  * resultados, cuenta de clientes por OT, entregas estimadas y reporte. */
 export const MATERIALES_PCT = 30;
+/** Cómo se calcula el costo de materiales (01/12): % de las entregas o promedio de compras. */
+export const METODO_PCT = "pct";
+export const METODO_COMPRAS = "compras";
 export const MESES_VENTANA = 12;
 /** Lo más largo que se puede pedir con Desde/Hasta (26/11). */
 export const MESES_MAX = 36;
@@ -228,6 +238,10 @@ export function divisionDeOp(op, { divisionOt = new Map(), divisionCentro = new 
 const INTERESES_GANADOS = /^intereses ganados$/i;
 /** 01/12: la cuenta de mercaderías de reventa (va siempre en Costo de ventas). */
 export const CUENTA_REVENTA = /^mercader[ií]as? (de |para )?reventa$/i;
+/** 01/12: las cuentas cuyas compras promedian el costo de materiales. */
+export const CUENTA_COMPRA_MATERIALES = /^(materias? primas?( varias)?|insumos)$/i;
+const nombreLimpio = (c) => String(c?.nombre || "").normalize("NFC").replace(/\s+/g, " ").trim();
+export const esCompraMateriales = (c) => CUENTA_COMPRA_MATERIALES.test(nombreLimpio(c));
 export const esReventa = (c) => CUENTA_REVENTA.test(String(c?.nombre || "").normalize("NFC").replace(/\s+/g, " ").trim());
 const LINEA_RENTA = /^ING_(RENTA|FIN|INT)/i;
 export function ubicacionDeCuenta(c) {
@@ -250,7 +264,7 @@ const esDeResultado = (c) => /resultado/i.test(String(c.rubro || "")) || /^0[45]
 export const ENTREGAS_PLAN = "Entregas a precio del Plan";
 export const ENTREGAS_ESTIMADAS = "Entregas estimadas por materiales";
 
-export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centros = [], hasta, desde = "", materialesPct = MATERIALES_PCT, ponderador = {}, division = "", materialesOt = null, entregasEstimadas = [], entregasPlan = [] }) {
+export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centros = [], hasta, desde = "", materialesPct = MATERIALES_PCT, materialesMetodo = METODO_PCT, ponderador = {}, division = "", materialesOt = null, entregasEstimadas = [], entregasPlan = [] }) {
   const meses = mesesEntre(desde, hasta);
   const idx = new Map(meses.map((m, i) => [m, i]));
   const porCodigo = new Map(cuentas.map((c) => [c.codigo, c]));
@@ -274,6 +288,9 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     return l;
   };
   const sinLinea = new Map();
+  // 01/12: promedio de compras de Materias Primas + Insumos
+  const porCompras = materialesMetodo === METODO_COMPRAS;
+  let comprasMat = 0;
   // Entregas de cada OT por mes (para el costo real de materiales)
   const entregaOt = new Map();
   let paraRevisar = 0;
@@ -283,6 +300,11 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     if (!c) return;
     // Reventa: lo comprado; el saldo con que arrancó el libro no es costo del período
     if (op.origen === "saldo_inicial" && esReventa(c)) return;
+    // Con el promedio de compras, esas cuentas van solo a ese renglón
+    if (porCompras && esCompraMateriales(c)) {
+      if (op.origen !== "saldo_inicial" && idx.has(String(op.fecha).slice(0, 7))) comprasMat += importeResultado(op) * signo * f;
+      return;
+    }
     const i = idx.get(String(op.fecha).slice(0, 7));
     const v = importeResultado(op) * signo * f;
     const ubic = ubicacionDeCuenta(c);
@@ -331,6 +353,8 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     const f = factor(op);
     if (!f) continue;
     if (op.origen === ORIGEN_CONSUMO_OT) {
+      // Con el promedio de compras, el consumo de cada OT no es compra ni costo aparte
+      if (porCompras) continue;
       const pid = Number(op.proyecto_id) || 0;
       if (!consumoOt.has(pid)) consumoOt.set(pid, cero());
       consumoOt.get(pid)[idx.get(String(op.fecha).slice(0, 7))] += importeResultado(op) * f;
@@ -390,7 +414,16 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   const pct = Math.max(0, Math.min(100, Number(materialesPct) || 0));
   let estimados = false;
   const conConsumo = [...consumoOt.values()].some((vals) => vals.some((v) => Math.abs(v) >= 0.01));
-  if (pct > 0 || materialesOt || conConsumo) {
+  if (porCompras) {
+    for (const [k, l] of lineas) if (l.origen === "CMV" && l.grupo === "MAT") lineas.delete(k);
+    const porMes = meses.length ? comprasMat / meses.length : 0;
+    if (Math.abs(comprasMat) >= 0.01) {
+      lineas.set("materiales|compras", {
+        cuenta: null, linea: "CMV_MAT", division: "", nombre: "Costo de materiales (promedio de compras de Materias Primas + Insumos del período)",
+        seccion: "CMV", origen: "CMV", grupo: "MAT", estimado: true, valores: meses.map(() => porMes),
+      });
+    }
+  } else if (pct > 0 || materialesOt || conConsumo) {
     for (const [k, l] of lineas) if (l.origen === "CMV" && l.grupo === "MAT") lineas.delete(k);
     // El asiento de consumo de cada OT es su costo de materiales: sus entregas no van al %
     const consumo = cero();
@@ -486,6 +519,8 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     para_revisar: paraRevisar,
     clasificado: cuentas.some((c) => c.linea_eerr),
     materiales_estimados: estimados,
+    materiales_metodo: porCompras ? METODO_COMPRAS : METODO_PCT,
+    compras_materiales: centavos(comprasMat),
     entregas_estimadas: estimadasOt,
     entregas_plan: planOt,
     hay_entregas: [...lineas.values()].some((l) => l.origen === "ING" && l.grupo === "ENT" && l.valores.some((v) => Math.abs(v) >= 0.01)),
@@ -517,7 +552,7 @@ export function validarPonderador(p) {
 export function configResultados(valor) {
   const n = Number(valor?.materiales_pct);
   const p = validarPonderador(valor?.ponderador);
-  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}) };
+  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...(valor?.materiales_metodo === METODO_COMPRAS ? { materiales_metodo: METODO_COMPRAS } : {}) };
 }
 
 /**
