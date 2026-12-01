@@ -12,6 +12,11 @@
 // Esto es lo percibido y lo devengado juntos, en cada cuenta: la plata que se
 // movió está en 💰 Tesorería y lo devengado del mes, en Devengamiento.
 // Solo el rol Dueño.
+//
+// 01/12 (pedido de Tadeo): en el mayor de una cuenta, la barra de filtros
+// (texto, proveedor o cliente, monto, debe o haber, tipo y cuenta contra). El
+// saldo de cada renglón sigue siendo el real de la cuenta; abajo, el total de
+// lo filtrado.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { nombreTipo } from "../lib/finanzasTipos";
@@ -22,6 +27,8 @@ import { textoOt } from "../lib/nombreOt";
 import { Detalle } from "./FinanzasMovimientos";
 import AvisoRepetidos, { repetidosDe } from "./FinanzasAvisoRepetidos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
+import FiltrosFinanzas from "./FiltrosFinanzas";
+import { FILTROS_VACIOS, cuantosFiltros, entidadDeOperacion, filtrarFilas, opcionesDe } from "../lib/filtrosFinanzas";
 import { useToast } from "./ui/Toast";
 
 const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -151,10 +158,35 @@ export function NuevoAsiento({ datos, inicial, onCerrar, onGuardado }) {
 
 /* ─── Mayor de una cuenta ────────────────────────────────────────────── */
 
-function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, onAbrir }) {
+function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, onAbrir, nombres }) {
   const m = datos.mayor;
-  const cuentas = datos.cuentas || [];
+  const cuentas = useMemo(() => datos.cuentas || [], [datos.cuentas]);
   const cargando = !m || m.cuenta !== fila.codigo;
+  const [filtros, setFiltros] = useState(() => ({ ...FILTROS_VACIOS }));
+  const renglones = useMemo(() => (cargando ? [] : m.renglones || []), [cargando, m]);
+  const mapas = useMemo(() => ({
+    proveedores: new Map((datos.proveedores || []).map((p) => [String(p.id), p.nombre])),
+    clientes: new Map((datos.clientes || []).map((c) => [String(c.id), c.nombre])),
+  }), [datos.proveedores, datos.clientes]);
+  const nombreDeTipo = useCallback((codigo) => nombreTipo(datos.tipos?.find((t) => t.codigo === codigo) || { codigo }), [datos.tipos]);
+  const lee = useMemo(() => ({
+    entidad: (r) => entidadDeOperacion(r.op, mapas)?.valor || "",
+    monto: (r) => r.debe || r.haber,
+    lado: (r) => (r.debe ? "debe" : "haber"),
+    tipo: (r) => r.op.tipo,
+    contra: (r) => r.contra || [],
+    texto: (r) => [nombreDeTipo(r.op.tipo), r.op.tipo, entidadDeOperacion(r.op, mapas)?.nombre, r.op.descripcion, r.op.referencia, nombres.ot(r.op),
+      ...(r.contra || []).map((c) => nombreCuenta(c, cuentas))].join(" "),
+  }), [mapas, nombreDeTipo, nombres, cuentas]);
+  const opciones = useMemo(() => ({
+    entidad: opcionesDe(renglones, (r) => entidadDeOperacion(r.op, mapas)),
+    tipo: opcionesDe(renglones, (r) => ({ valor: r.op.tipo, nombre: nombreDeTipo(r.op.tipo) })),
+    contra: opcionesDe(renglones.flatMap((r) => r.contra || []), (c) => ({ valor: c, nombre: nombreCuenta(c, cuentas) })),
+  }), [renglones, mapas, nombreDeTipo, cuentas]);
+  const filtrando = cuantosFiltros(filtros, []) > 0;
+  const visibles = useMemo(() => (filtrando ? filtrarFilas(renglones, filtros, lee) : renglones), [filtrando, renglones, filtros, lee]);
+  const sumaDebe = visibles.reduce((s, r) => s + (Number(r.debe) || 0), 0);
+  const sumaHaber = visibles.reduce((s, r) => s + (Number(r.haber) || 0), 0);
   return (
     <section className="flex flex-col gap-3" aria-label={`Mayor de ${fila.nombre}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -182,8 +214,18 @@ function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, 
         </label>
         <Chip active={false} onClick={() => setPeriodo({ desde: "2000-01-01", hasta: hoyAr() })}>Desde el principio</Chip>
       </div>
+      <FiltrosFinanzas valor={filtros} onChange={setFiltros} placeholder="Buscar en descripción, proveedor, cliente, OT o referencia" monto
+        entidad={{ etiqueta: "Proveedor o cliente", opciones: opciones.entidad }}
+        tipo={{ etiqueta: "Tipo de operación", opciones: opciones.tipo }}
+        contra={{ etiqueta: "Cuenta contra", opciones: opciones.contra }}
+        lado={{ etiqueta: "Debe o haber", opciones: [{ valor: "debe", nombre: "Solo debe" }, { valor: "haber", nombre: "Solo haber" }] }} />
       {cargando ? <Spinner /> : (
         <>
+          {filtrando && (
+            <p role="status" className="m-0 text-[13px] text-gypi-dim">
+              {visibles.length} de {renglones.length} movimientos con estos filtros. El saldo de cada renglón es el de la cuenta, con todos sus movimientos.
+            </p>
+          )}
           {m.recortado && <p className="m-0 text-[12px] text-gypi-amber-ink">Hay muchos movimientos: se ven los últimos 1.500. Achicá las fechas para ver los anteriores.</p>}
           <div className="overflow-x-auto border border-gypi-border rounded-lg">
             <table className="w-full border-collapse text-[13px]" aria-label="Movimientos de la cuenta">
@@ -197,19 +239,19 @@ function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, 
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-t border-gypi-border">
+                {!filtrando && <tr className="border-t border-gypi-border">
                   <td className="px-2 py-1.5 font-mono">{fechaCorta(m.desde)}</td>
                   <td className="px-2 py-1.5 text-gypi-dim">Saldo de apertura (todo lo anterior)</td>
                   <td /><td />
                   <td className={`px-2 py-1.5 text-right font-mono ${colorSaldo(m.apertura)}`}>{plata(m.apertura)}</td>
-                </tr>
-                {m.renglones.map((r) => (
+                </tr>}
+                {visibles.map((r) => (
                   <tr key={r.op.id} className="border-t border-gypi-border hover:bg-gypi-surface">
                     <td className="px-2 py-1.5 font-mono align-top">{fechaCorta(r.op.fecha)}</td>
                     <td className="px-2 py-1.5 align-top">
                       <button type="button" className="text-left text-gypi-text bg-transparent border-0 p-0 cursor-pointer" onClick={() => onAbrir(r.op)}>
                         {nombreTipo(datos.tipos?.find((t) => t.codigo === r.op.tipo) || { codigo: r.op.tipo })}
-                        {(r.op.entidad || r.op.descripcion) && <span className="text-gypi-dim"> · {r.op.entidad || r.op.descripcion}</span>}
+                        {(entidadDeOperacion(r.op, mapas)?.nombre || r.op.descripcion) && <span className="text-gypi-dim"> · {entidadDeOperacion(r.op, mapas)?.nombre || r.op.descripcion}</span>}
                       </button>
                       {r.contra.length > 0 && <p className="m-0 text-[12px] text-gypi-dim break-words">contra {r.contra.map((c) => nombreCuenta(c, cuentas)).join(", ")}</p>}
                       {r.op.moneda === "USD" && <p className="m-0 text-[12px] text-gypi-dim">{plata(r.op.total, "USD")} a {String(r.op.tipo_cambio || "").replace(".", ",")}</p>}
@@ -219,14 +261,22 @@ function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, 
                     <td className={`px-2 py-1.5 text-right font-mono align-top ${colorSaldo(r.saldo)}`}>{plata(r.saldo)}</td>
                   </tr>
                 ))}
-                {!m.renglones.length && (
-                  <tr className="border-t border-gypi-border"><td colSpan={5} className="px-2 py-3 text-center text-gypi-dim">No hay movimientos en estas fechas.</td></tr>
+                {!visibles.length && (
+                  <tr className="border-t border-gypi-border"><td colSpan={5} className="px-2 py-3 text-center text-gypi-dim">{filtrando && renglones.length ? "Ningún movimiento coincide con los filtros." : "No hay movimientos en estas fechas."}</td></tr>
                 )}
               </tbody>
               {m.renglones.length > 0 && (
                 <tfoot>
+                  {filtrando && (
+                    <tr className="border-t border-gypi-border bg-gypi-surface font-semibold">
+                      <td colSpan={2} className="px-2 py-1.5">Total de lo filtrado</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{plata(sumaDebe)}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">{plata(sumaHaber)}</td>
+                      <td className="px-2 py-1.5 text-right font-mono text-gypi-dim" title="Debe menos haber de lo filtrado">{plata(sumaDebe - sumaHaber)}</td>
+                    </tr>
+                  )}
                   <tr className="border-t border-gypi-border bg-gypi-surface font-semibold">
-                    <td colSpan={2} className="px-2 py-1.5">Total del período</td>
+                    <td colSpan={2} className="px-2 py-1.5">{filtrando ? "Total del período (sin filtros)" : "Total del período"}</td>
                     <td className="px-2 py-1.5 text-right font-mono">{plata(m.debe)}</td>
                     <td className="px-2 py-1.5 text-right font-mono">{plata(m.haber)}</td>
                     <td className={`px-2 py-1.5 text-right font-mono ${colorSaldo(m.saldo)}`}>{plata(m.saldo)}</td>
@@ -305,7 +355,7 @@ export default function FinanzasMayor() {
     <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-6">
       <div className="flex flex-col gap-3">
       {fila ? (
-        <MayorDeCuenta fila={fila} datos={datos} periodo={periodo} setPeriodo={setPeriodo} onVolver={() => setElegida("")} onAsiento={abrirAsiento} onAbrir={setDetalle} />
+        <MayorDeCuenta fila={fila} datos={datos} periodo={periodo} setPeriodo={setPeriodo} onVolver={() => setElegida("")} onAsiento={abrirAsiento} onAbrir={setDetalle} nombres={nombres} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">

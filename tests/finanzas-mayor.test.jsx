@@ -167,10 +167,10 @@ test("/api/finanzas/mayor — sumas y saldos y el mayor de una cuenta con las op
 
 // ─── Pantalla ───
 
-function mockPantalla() {
+function mockPantalla({ ops = OPS, desde = "2026-11-01", extra = {} } = {}) {
   const posts = [];
   const leidos = [];
-  const saldos = sumasYSaldos(OPS, ctx);
+  const saldos = sumasYSaldos(ops, ctx);
   global.fetch = async (url, o = {}) => {
     const u = String(url);
     if (o.method === "POST") {
@@ -178,10 +178,10 @@ function mockPantalla() {
       return new Response(JSON.stringify({ ok: true, id: 99 }), { status: 200 });
     }
     leidos.push(u);
-    const base = { hasta: "2026-11-13", saldos, cuentas: CUENTAS, tipos: TIPOS, tesoreria: TESORERIA, centros: [], proveedores: [], proyectos: [] };
+    const base = { hasta: "2026-11-13", saldos, cuentas: CUENTAS, tipos: TIPOS, tesoreria: TESORERIA, centros: [], proveedores: [], proyectos: [], ...extra };
     const cuenta = /cuenta=([^&]+)/.exec(u)?.[1];
     const body = cuenta
-      ? { ...base, mayor: { ...movimientosDeCuenta(OPS, decodeURIComponent(cuenta), { ...ctx, desde: "2026-11-01", hasta: "2026-11-13" }), cuenta: decodeURIComponent(cuenta), desde: "2026-11-01", recortado: false } }
+      ? { ...base, mayor: { ...movimientosDeCuenta(ops, decodeURIComponent(cuenta), { ...ctx, desde, hasta: "2026-11-13" }), cuenta: decodeURIComponent(cuenta), desde, recortado: false } }
       : base;
     return new Response(JSON.stringify(body), { status: 200 });
   };
@@ -212,4 +212,33 @@ test("pantalla — asiento libre: sin cuentas no deja guardar", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Guardar asiento" }));
   await screen.findByText(/Falta la cuenta del debe/);
   assert.equal(posts.length, 0);
+});
+
+test("pantalla — filtros del mayor: texto, proveedor o cliente, monto y debe o haber, con el total de lo filtrado", async () => {
+  const ops = OPS.map((o) => (o.id === 3 ? { ...o, cliente_id: 8, descripcion: "Venta en Galicia" } : o.id === 4 ? { ...o, proveedor_id: 5 } : o));
+  mockPantalla({ ops, desde: "2026-10-01", extra: { proveedores: [{ id: 5, nombre: "Broker SA" }], clientes: [{ id: 8, nombre: "Inversora Sur" }] } });
+  render(<FinanzasMayor />);
+  fireEvent.click(await screen.findByRole("button", { name: /Títulos Públicos y Privados/ }));
+  const tabla = await screen.findByRole("table", { name: "Movimientos de la cuenta" });
+  const filas = () => tabla.querySelectorAll("tbody tr").length;
+  assert.equal(filas(), 3, "apertura y dos movimientos");
+
+  fireEvent.change(screen.getByLabelText("Buscar texto"), { target: { value: "galicia" } });
+  await screen.findByText(/1 de 2 movimientos con estos filtros/);
+  assert.equal(filas(), 1, "sin la apertura, solo el que dice Galicia");
+  assert.ok(screen.getByText("Total de lo filtrado"));
+
+  fireEvent.click(screen.getByRole("button", { name: "✕ Limpiar" }));
+  await waitFor(() => assert.equal(filas(), 3));
+
+  fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
+  fireEvent.change(screen.getByLabelText("Monto desde"), { target: { value: "1.000" } });
+  await screen.findByText(/1 de 2 movimientos/);
+  assert.ok(screen.getByText(/Broker SA/), "queda el de 10.000 (USD 10 a 1000)");
+  fireEvent.change(screen.getByLabelText("Monto desde"), { target: { value: "abc" } });
+  await screen.findByText(/El monto tiene que ser un número/);
+  fireEvent.change(screen.getByLabelText("Monto desde"), { target: { value: "" } });
+
+  fireEvent.click(screen.getByRole("button", { name: "Solo debe" }));
+  await screen.findByText("Ningún movimiento coincide con los filtros.");
 });
