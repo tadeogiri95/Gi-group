@@ -29,6 +29,10 @@ const operaciones = [
   { fecha: "2026-11-04", cuenta_debe: "1.3", cuenta_haber: "9", total: 300, total_ars: 450000, moneda: "USD" },
   { fecha: "2026-11-05", cuenta_debe: "1.1", cuenta_haber: "9", total: 5, total_ars: 5, anulada_at: "2026-11-06" },
   { fecha: "2026-12-01", cuenta_debe: "1.1", cuenta_haber: "9", total: 77, total_ars: 77 },
+  // 1/12: el FCI sale de sus operaciones (como el flujo); lo que está para revisar no cuenta
+  { fecha: "2026-11-06", cuenta_debe: "1.4", cuenta_haber: "9", total: 20000, total_ars: 20000, estado: "confirmada" },
+  { fecha: "2026-11-07", cuenta_debe: "1.1", cuenta_haber: "9", total: 999, total_ars: 999, estado: "para_revisar" },
+  { fecha: "2026-11-07", cuenta_debe: "1.4", cuenta_haber: "9", total: 888, total_ars: 888, estado: "para_revisar" },
 ];
 const inversiones = {
   fci: [{ cuenta: "1.4", nombre: "FCI Credicoop", moneda: "ARS", saldo: 20000 }],
@@ -38,6 +42,8 @@ const plazos = [
   { certificado: "111", moneda: "ARS", depositado: 10000, reembolsar: 10300, interes: 300, vencimiento: "2026-11-23", situacion: "vigente" },
   { certificado: "222", moneda: "ARS", depositado: 5000, reembolsar: 5100, interes: 100, vencimiento: "2026-12-10", situacion: "vigente" },
   { certificado: "333", moneda: "ARS", depositado: 9000, reembolsar: 9100, interes: 100, vencimiento: "2026-11-01", situacion: "terminado" },
+  // 1/12: venció y el capital ya volvió (falta el interés): ya no está invertido
+  { certificado: "444", moneda: "ARS", depositado: 4000, reembolsar: 4100, interes: 100, vencimiento: "2026-11-02", situacion: "vencido", capital_devuelto: true },
 ];
 const cheques = [
   // vence vie 20/11 → se debita el lunes 23/11

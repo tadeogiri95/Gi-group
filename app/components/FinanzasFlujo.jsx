@@ -101,7 +101,7 @@ function Cuadre({ c, hoy, moneda }) {
   return (
     <section aria-label="Cuadre con el Reporte de Tesorería" className="mt-4">
       <h2 className="m-0 mb-1 text-[16px] font-bold text-gypi-text">¿Cuadra con el Reporte de Tesorería? ({moneda === "USD" ? "dólares" : "pesos"}, a hoy {fechaCorta(hoy)})</h2>
-      <p className="m-0 mb-2 text-[13px] text-gypi-dim">El saldo de hoy del flujo, abierto por tipo de cuenta, contra la posición de fondos del Reporte de Tesorería (cajas y bancos más lo invertido). Siempre a hoy: el reporte no guarda cómo estaba otros días.</p>
+      <p className="m-0 mb-2 text-[13px] text-gypi-dim">El saldo de hoy del flujo, abierto por tipo de cuenta, contra la posición de fondos del Reporte de Tesorería. Los dos con el mismo criterio: operaciones confirmadas hasta hoy y plazos fijos que siguen invertidos. Los títulos no entran en ninguno de los dos: son una posición de inversión, no plata en caja. Siempre a hoy: el reporte no guarda cómo estaba otros días.</p>
       <div className="overflow-x-auto border border-gypi-border rounded-lg max-w-[720px]">
         <table className="w-full border-collapse text-[13px]" aria-label="Cuadre con el Reporte de Tesorería">
           <thead>
@@ -113,12 +113,12 @@ function Cuadre({ c, hoy, moneda }) {
             </tr>
           </thead>
           <tbody>
-            {c.filas.filter((f) => f.id !== "titulos" || Math.abs(f.reporte) >= 0.5).map((f) => (
+            {c.filas.map((f) => (
               <tr key={f.id} className="border-t border-gypi-border text-gypi-text">
                 <td className="px-2 py-1">{NOMBRES_CUADRE[f.id]}</td>
-                <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{f.id === "titulos" ? "no entra" : sig(f.flujo)}</td>
+                <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{sig(f.flujo)}</td>
                 <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{sig(f.reporte)}</td>
-                <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${Math.abs(f.diferencia) >= 0.5 && f.id !== "titulos" ? "text-gypi-amber-ink font-semibold" : ""}`}>{sig(f.diferencia)}</td>
+                <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${Math.abs(f.diferencia) >= 0.5 ? "text-gypi-amber-ink font-semibold" : ""}`}>{sig(f.diferencia)}</td>
               </tr>
             ))}
             <tr className="border-t-2 border-gypi-border bg-gypi-surface font-bold text-gypi-text">
@@ -132,12 +132,13 @@ function Cuadre({ c, hoy, moneda }) {
       </div>
       {c.diferencias.length > 0 && (
         <ul className="list-none m-0 mt-2 p-0 flex flex-col gap-1 text-[13px] text-gypi-text max-w-[720px]">
-          {c.diferencias.map((d) => <li key={d.id}>{d.id === "titulos" ? "ℹ" : "⚠"} {d.texto} <span className="font-mono">({miles(d.importe)})</span></li>)}
+          {c.diferencias.map((d) => <li key={d.id}>⚠ {d.texto} <span className="font-mono">({miles(d.importe)})</span></li>)}
         </ul>
       )}
       <p className={`m-0 mt-2 text-[14px] font-semibold ${c.cuadra ? "text-gypi-green-ink" : "text-gypi-amber-ink"}`}>
-        {c.cuadra ? `✓ Cuadra: el saldo de hoy del flujo es igual a la plata del Reporte de Tesorería${c.diferencias.length ? " (sin contar los títulos)" : ""}.` : "⚠ No cuadra todavía: arriba está qué explica cada diferencia y qué revisar."}
+        {c.cuadra ? "✓ Cuadra: el saldo de hoy del flujo es igual a la posición de fondos del Reporte de Tesorería." : "⚠ No cuadra todavía: arriba está qué explica la diferencia y qué hacer."}
       </p>
+      {Math.abs(c.para_revisar || 0) >= 0.5 && <p className="m-0 mt-1 text-[13px] text-gypi-dim">ℹ Hay {miles(c.para_revisar)} en operaciones para revisar que todavía no cuentan en ninguno de los dos. Confirmalas en Movimientos.</p>}
     </section>
   );
 }
