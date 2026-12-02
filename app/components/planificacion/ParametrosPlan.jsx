@@ -5,9 +5,9 @@ import { sb, sbGetAll } from "../../lib/supabase";
 import { operariosDePlanta, personalPlanta, PUESTOS_PLANTA } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta } from "../../lib/ganttPlan";
 import {
-  CALCULO_PROCESO, CLAVE_PLANIFICACION, ETAPAS_PLAN, PARAMETROS, GRUPOS_PARAMETROS, leerNumero, errorParametro,
+  CLAVE_PLANIFICACION, ETAPAS_PLAN, PARAMETROS, GRUPOS_PARAMETROS, leerNumero, errorParametro,
   normalizarParametros, normalizarFeriados, divisionPlan, etapasPlanDe, MODOS_MECANIZADO,
-  RELACIONES_TIPO,
+  RELACIONES_TIPO, MODOS_CALCULO, UNIDADES_PANEL, calculoProceso,
 } from "../../lib/planificacion";
 import { TIPOS_PROYECTO, TIPO_GLOBAL } from "../../lib/tipoProyecto";
 import { Chip } from "../ui";
@@ -16,6 +16,12 @@ import { CLASES_DT, errorDisenoTecnica } from "../../lib/disenoTecnicaPlan";
 import { conComa, Cargando } from "./comun";
 
 // ─── Parámetros ─────────────────────────────────────────────────────────────
+
+/** Los tiempos de "Placas, metros y gabinetes" (con "Paneles" no se usan). */
+const SOLO_MEDIDAS = new Set(["min_placa", "min_metro_canto", "min_mecanizado", "min_armado_gabinete", "pct_mecanizado"]);
+/** Minutos por panel ↔ paneles por hora (60 ÷ el otro). */
+const invertir = (n) => (n > 0 ? Math.round((60 / n) * 1000) / 1000 : null);
+const textoPanel = (minutos, unidad) => conComa(unidad === "hora" ? invertir(minutos) : minutos);
 
 const TIPOS_TABLA = [...TIPOS_PROYECTO, TIPO_GLOBAL];
 
@@ -49,7 +55,21 @@ function RelacionesPorTipo({ textos, errores, onChange }) {
 }
 
 export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onGuardado }) {
-  const [textos, setTextos] = useState(() => Object.fromEntries(PARAMETROS.map((p) => [p.id, conComa(cfg[p.id])])));
+  // Equivalencia por paneles (Tadeo, 02/12): cómo se calculan las horas y en qué unidad se cargan los tiempos por panel
+  const [modoCalc, setModoCalc] = useState(cfg.modo_calculo || "medidas");
+  const [unidadPanel, setUnidadPanel] = useState(cfg.unidad_panel || "min");
+  const [perforado, setPerforado] = useState(cfg.perforado_ensamble !== false);
+  const [textos, setTextos] = useState(() => Object.fromEntries(PARAMETROS.map((p) => [p.id,
+    p.panel ? textoPanel(cfg[p.id], cfg.unidad_panel || "min") : conComa(cfg[p.id])])));
+  const cambiarUnidad = (u) => {
+    if (u === unidadPanel) return;
+    // Lo escrito pasa a la otra unidad (3 min por panel = 20 paneles por hora)
+    setTextos((t) => ({ ...t, ...Object.fromEntries(PARAMETROS.filter((p) => p.panel).map((p) => {
+      const n = leerNumero(t[p.id]);
+      return [p.id, n == null ? t[p.id] : conComa(invertir(n))];
+    })) }));
+    setUnidadPanel(u);
+  };
   const [divisionId, setDivisionId] = useState(cfg.division_id || divisionPlan(divisiones, null)?.id || "");
   const division = divisionPlan(divisiones, divisionId);
   const [elegidas, setElegidas] = useState(() => etapasPlanDe(etapas, division, cfg.etapas));
@@ -69,9 +89,18 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
   const [estado, setEstado] = useState(null);
   const [guardando, setGuardando] = useState(false);
 
-  const valores = Object.fromEntries(PARAMETROS.map((p) => [p.id, leerNumero(textos[p.id])]));
-  const errores = Object.fromEntries(PARAMETROS.map((p) => [p.id,
-    textos[p.id].trim() && valores[p.id] == null ? "Escribí solo el número" : errorParametro(p, valores[p.id])]));
+  // Los tiempos por panel se guardan siempre en minutos por panel
+  const valores = Object.fromEntries(PARAMETROS.map((p) => {
+    const n = leerNumero(textos[p.id]);
+    return [p.id, p.panel && unidadPanel === "hora" && n != null ? invertir(n) : n];
+  }));
+  const errores = Object.fromEntries(PARAMETROS.map((p) => {
+    const txt = textos[p.id].trim();
+    if (txt && leerNumero(txt) == null) return [p.id, "Escribí solo el número"];
+    if (p.panel && unidadPanel === "hora" && txt && valores[p.id] == null) return [p.id, "Tiene que ser más que 0"];
+    if (p.panel && unidadPanel === "hora" && valores[p.id] != null && errorParametro(p, valores[p.id])) return [p.id, "Tiene que ser 0,5 o más"];
+    return [p.id, errorParametro(p, valores[p.id])];
+  }));
   const valoresTipo = Object.fromEntries(TIPOS_TABLA.map((t) => [t.id,
     Object.fromEntries(RELACIONES_TIPO.map((r) => [r.id, leerNumero(textosTipo[t.id][r.id])]))]));
   const erroresTipo = Object.fromEntries(TIPOS_TABLA.map((t) => [t.id, RELACIONES_TIPO.map((r) => {
@@ -99,7 +128,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
     if (hayError) return;
     setGuardando(true);
     setEstado(null);
-    const valor = { ...valores, modo_mecanizado: modoMec, por_tipo: valoresTipo, division_id: division?.id || null, etapas: elegidas, sin_proceso: ETAPAS_PLAN.map((ep) => ep.id).filter((id) => sinProceso.has(id)), feriados: normalizarFeriados(feriados), instalacion: valoresInst, diseno_tecnica: valoresDt };
+    const valor = { ...valores, modo_calculo: modoCalc, unidad_panel: unidadPanel, perforado_ensamble: perforado, modo_mecanizado: modoMec, por_tipo: valoresTipo, division_id: division?.id || null, etapas: elegidas, sin_proceso: ETAPAS_PLAN.map((ep) => ep.id).filter((id) => sinProceso.has(id)), feriados: normalizarFeriados(feriados), instalacion: valoresInst, diseno_tecnica: valoresDt };
     try {
       const rows = await sb.get(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}&select=clave&limit=1`);
       if (rows?.length) await sb.patch(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}`, { valor });
@@ -126,7 +155,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
           <option value="">Elegí la división</option>
           {(divisiones || []).filter((d) => d.id).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
         </select>
-        <div className="text-xs text-gypi-dim mb-2">Gypi calcula las horas con cuatro procesos: {ETAPAS_PLAN.map((ep) => CALCULO_PROCESO[ep.id]).join(", ")}. Elegí cuál de tus etapas hace cada uno (se ve con su nombre en el plan y el Gantt), o marcá los que tu planta no hace.</div>
+        <div className="text-xs text-gypi-dim mb-2">Gypi calcula las horas con cuatro procesos: {ETAPAS_PLAN.map((ep) => calculoProceso({ modo_calculo: modoCalc }, ep.id)).join(", ")}. Elegí cuál de tus etapas hace cada uno (se ve con su nombre en el plan y el Gantt), o marcá los que tu planta no hace.</div>
         {ETAPAS_PLAN.map((ep) => {
           const no = sinProceso.has(ep.id);
           const cambiar = (v) => {
@@ -139,7 +168,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
             <div key={ep.id} className="mb-2">
               <div className="flex items-baseline gap-1.5 mb-1">
                 <label htmlFor={`plan-etapa-${ep.id}`} className="text-xs text-gypi-dim">{ep.nombre} es la etapa…</label>
-                <span className="text-xs text-gypi-dim">(se calcula {CALCULO_PROCESO[ep.id]})</span>
+                <span className="text-xs text-gypi-dim">(se calcula {calculoProceso({ modo_calculo: modoCalc }, ep.id)})</span>
               </div>
               <select id={`plan-etapa-${ep.id}`} className="g-input w-full" value={no ? "no" : (elegidas[ep.id] ?? "")} onChange={(e) => cambiar(e.target.value)}>
                 <option value="">Ninguna</option>
@@ -152,10 +181,28 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
         {todosApagados && <div role="alert" className="text-[13px] text-gypi-red">Tiene que quedar al menos un proceso: si no, no hay nada que planificar.</div>}
       </div>
 
-      {GRUPOS_PARAMETROS.map((g) => (
+      {GRUPOS_PARAMETROS.filter((g) => g.id !== "paneles" || modoCalc === "paneles").map((g) => (
         <div key={g.id} className="g-card mb-3.5">
           <div className="g-label mb-2">{g.titulo}</div>
-          {g.id === "relaciones" && (
+          {g.id === "tiempos" && (
+            <div className="mb-3">
+              <div className="text-[13px] font-bold mb-1">Calcular las horas por</div>
+              <div className="flex gap-2 flex-wrap" role="group" aria-label="Cómo se calculan las horas">
+                {MODOS_CALCULO.map((m) => <Chip key={m.id} active={modoCalc === m.id} onClick={() => setModoCalc(m.id)}>{m.label}</Chip>)}
+              </div>
+              <div className="text-xs text-gypi-dim mt-1">{MODOS_CALCULO.find((m) => m.id === modoCalc)?.ayuda}</div>
+            </div>
+          )}
+          {g.id === "paneles" && (
+            <div className="mb-3">
+              <div className="text-xs text-gypi-dim mb-2">Horas de cada proceso = paneles que pasan por él × tiempo por panel. Las máquinas de abajo (seccionadoras, CNC, canteadora con 2 personas) se siguen usando.</div>
+              <div className="text-[13px] font-bold mb-1">Cargar los tiempos en</div>
+              <div className="flex gap-2 flex-wrap" role="group" aria-label="Unidad de los tiempos por panel">
+                {UNIDADES_PANEL.map((u) => <Chip key={u.id} active={unidadPanel === u.id} onClick={() => cambiarUnidad(u.id)}>{u.label}</Chip>)}
+              </div>
+            </div>
+          )}
+          {g.id === "relaciones" && modoCalc !== "paneles" && (
             <div className="mb-3">
               <div className="text-[13px] font-bold mb-1">Cómo se calculan los mecanizados</div>
               <div className="flex gap-2 flex-wrap" role="group" aria-label="Cálculo de los mecanizados">
@@ -164,15 +211,21 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
               <div className="text-xs text-gypi-dim mt-1">{MODOS_MECANIZADO.find((m) => m.id === modoMec)?.ayuda} Si la planilla trae MECANIZADOS, se usa ese número.</div>
             </div>
           )}
-          {PARAMETROS.filter((p) => p.grupo === g.id && (p.id !== "pct_mecanizado" || modoMec === "porcentaje")).map((p) => (
+          {PARAMETROS.filter((p) => p.grupo === g.id && (p.id !== "pct_mecanizado" || modoMec === "porcentaje") && (modoCalc !== "paneles" || !SOLO_MEDIDAS.has(p.id))).map((p) => (
             <div key={p.id} className="mb-3">
-              <label htmlFor={`plan-${p.id}`} className="text-[13px] font-bold block mb-1">{p.label} <span className="font-normal text-gypi-dim">({p.unidad})</span></label>
+              <label htmlFor={`plan-${p.id}`} className="text-[13px] font-bold block mb-1">{p.label} <span className="font-normal text-gypi-dim">({p.panel ? (unidadPanel === "hora" ? "paneles por hora" : "min por panel") : p.unidad})</span></label>
               <input id={`plan-${p.id}`} className="g-input w-full" inputMode="decimal" value={textos[p.id]}
                 onChange={(e) => setTextos({ ...textos, [p.id]: e.target.value })} placeholder="Sin cargar" />
               {errores[p.id] ? <div className="text-xs text-gypi-red mt-1">{errores[p.id]}</div>
                 : p.ayuda && <div className="text-xs text-gypi-dim mt-1">{p.ayuda}</div>}
             </div>
           ))}
+          {g.id === "paneles" && (
+            <label className="flex items-start gap-2 text-[13px] mb-1">
+              <input type="checkbox" className="mt-0.5 w-5 h-5" checked={perforado} onChange={(e) => setPerforado(e.target.checked)} />
+              <span><b>Contar el perforado de ensamble</b><span className="block text-xs text-gypi-dim">Cada panel que va en un módulo cuenta también como mecanizado (minifix, tarugos, bisagras). Solo cambia las OT con despiece cargado; en las estimadas manda el % de arriba.</span></span>
+            </label>
+          )}
           {g.id === "relaciones" && <RelacionesPorTipo textos={textosTipo} errores={erroresTipo} onChange={setTextosTipo} />}
           {g.id === "personal" && <PersonalPorPuesto empresaId={empresaId} divisiones={divisiones} division={division} valores={valores} />}
         </div>

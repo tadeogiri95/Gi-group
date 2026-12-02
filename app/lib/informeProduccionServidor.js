@@ -9,7 +9,7 @@ import { logger } from "./logger";
 import { CLAVE_PLANIFICACION, normalizarParametros } from "./planificacion";
 import { planDeEmpresa, noAntesDeTecnica } from "./planDisenoTecnica";
 import { itemsVigentes, diasExtraVigentes, planVivo, etapasDelPlan, horasSemanaDeGrilla, personalGantt } from "./ganttPlan";
-import { modulosPorOt } from "./cargaPlanta";
+import { modulosPorOt, leerPiezasPlan, panelesPorOt } from "./cargaPlanta";
 import { piezasConManual } from "./avanceManual";
 import { faltanManual } from "./ajustesTiempo";
 import { retrabajoPendiente } from "./retrabajo";
@@ -31,7 +31,7 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
   const opts = { sesion };
   const limite = hoyArg(new Date(Date.now() - 183 * DIA));
   const operarios = (extra) => sbGetAll(`empleados?empresa_id=eq.${e}&activo=eq.true&rol=eq.operativo&select=id,legajo,rol,division,diagrama,activo${extra}`, { ...opts, maxFilas: 5000 });
-  const [proyectos, etapas, divisiones, cfg, planes, emp, piezas, avance, mods, ajustes, retrabajos, pausas, personal] = await Promise.all([
+  const [proyectos, etapas, divisiones, cfg, planes, emp, piezas, avance, ajustes, retrabajos, pausas, personal] = await Promise.all([
     // También las cerradas: una OT que se terminó en el período cuenta
     sbGetAll(`proyectos?empresa_id=eq.${e}&select=*&order=id.asc`, { ...opts, maxFilas: 20000 }),
     sbGetAll(`etapas?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`, opts).catch(vacio),
@@ -42,7 +42,6 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
     operarios(",es_instalador,puesto_planta").catch(() => operarios(",es_instalador")).catch(() => operarios("")).catch(vacio),
     sbGetAll(`v_avance_piezas?empresa_id=eq.${e}&select=ot,etapa,total,pasaron,primer_paso,ultimo_paso`, { ...opts, maxFilas: 20000 }).catch(vacio),
     sbGetAll(`avance_etapas?empresa_id=eq.${e}&select=ot,etapa,estado,terminada_at,aprobada_at`, opts).catch(vacio),
-    sbGetAll(`piezas_ot?empresa_id=eq.${e}&modulo=not.is.null&select=ot,modulo`, { ...opts, maxFilas: 50000 }).catch(vacio),
     // Sin la 145 no hay "Faltan X h"
     sbGetAll(`ajustes_tiempo_ot?empresa_id=eq.${e}&tipo=eq.faltan&select=ot,etapa,tipo,horas,pendiente,created_at&order=created_at.asc`, { ...opts, maxFilas: 20000 }).catch(vacio),
     // Sin la 147 no hay retrabajo; sin la 148 no hay anulado_at
@@ -67,12 +66,15 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
   // Producción espera que termine Técnica, como en el Gantt (parte 49)
   const pausadas = otsEnPausa(pausas.data);
   const planDT = planDeEmpresa({ proyectos: proyectos.data, divisiones: divisiones.data, cfgValor, personal: personal.data, hoy, pausadas, ajustes: ajustes.data });
-  const modulos = modulosPorOt(mods.data);
+  const params = normalizarParametros(cfgValor);
+  const piezasPlan = await leerPiezasPlan(sbGetAll, `empresa_id=eq.${e}&`, params, opts);
+  const modulos = modulosPorOt(piezasPlan);
+  const paneles = params.modo_calculo === "paneles" && piezasPlan.length ? panelesPorOt(piezasPlan, etapasCodigo) : null;
   const vivo = planVivo(vigentes, {
-    proyectos: abiertas, modulos, etapasCodigo,
+    proyectos: abiertas, modulos, paneles, etapasCodigo,
     avance: avance.data, piezas: conManual,
     terminadas: new Set(proyectos.data.filter((p) => p.terminado_planilla).map((p) => String(p.ot))), hoy,
-    params: normalizarParametros(cfgValor), horasSemana: horasSemanaDeGrilla(emp.data, divisiones.data, cfgValor),
+    params, horasSemana: horasSemanaDeGrilla(emp.data, divisiones.data, cfgValor),
     personal: personalGantt(emp.data, divisiones.data, cfgValor), diasExtra: diasExtraVigentes(conItems),
     manual: faltanManual(ajustes.data), retrabajo: retrabajoPendiente(retrabajos.data),
     pausadas, noAntes: noAntesDeTecnica(planDT.espera),

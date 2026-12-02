@@ -1,0 +1,127 @@
+// tests/planificacion-paneles.test.js — Equivalencia por paneles en la
+// planificación (Tadeo, 02/12, como su archivo "Capacidad de producción 2026"):
+// cada proceso cuenta los paneles que pasan por él × min por panel.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { normalizarParametros, parametrosFaltantes, calculoProceso } from "../app/lib/planificacion.js";
+import { horasOt, panelesOt, panelesPorOt, leerPiezasPlan } from "../app/lib/cargaPlanta.js";
+
+const ETAPAS = { corte: 1, canteado: 2, mecanizado: 3, armado: 4 };
+const BASE = {
+  min_placa: 6, min_metro_canto: 1, min_mecanizado: 3, min_armado_gabinete: 60, eficiencia: 80, personas_canteadora: 1,
+  min_panel_corte: 1.5, min_panel_canto: 1.2, min_panel_mecanizado: 2, min_panel_armado: 3, etapas: ETAPAS,
+};
+const PROYECTO = { ot: "M-1", placas: 10, fondos: 0, metros_canto: 100, placas_mecanizadas: 20, total_modulos: 5, descripcion: "COCINA" };
+
+test("parámetros — sin tocar, se calcula como antes y la mezcla viene con la del archivo", () => {
+  const p = normalizarParametros({});
+  assert.equal(p.modo_calculo, "medidas");
+  assert.equal(p.unidad_panel, "min");
+  assert.equal(p.perforado_ensamble, true);
+  assert.equal(p.paneles_por_placa, 14.9);
+  assert.deepEqual([p.pct_paneles_canto, p.pct_paneles_mecanizado, p.pct_paneles_armado], [76, 67, 67]);
+  assert.equal(normalizarParametros({ modo_calculo: "otro" }).modo_calculo, "medidas");
+  assert.equal(normalizarParametros({ perforado_ensamble: false }).perforado_ensamble, false);
+  assert.equal(calculoProceso(p, "corte"), "por placa");
+  assert.equal(calculoProceso({ modo_calculo: "paneles" }, "corte"), "por panel (todos)");
+});
+
+test("faltantes — con Paneles piden los tiempos por panel y no los de placas", () => {
+  const medidas = parametrosFaltantes(normalizarParametros({ eficiencia: 80 }));
+  assert.ok(medidas.includes("Tiempo de corte por placa"));
+  assert.ok(!medidas.some((t) => t.startsWith("Tiempo por panel")));
+  const paneles = parametrosFaltantes(normalizarParametros({ eficiencia: 80, modo_calculo: "paneles", min_panel_corte: 1 }));
+  assert.ok(!paneles.includes("Tiempo de corte por placa"));
+  assert.ok(paneles.includes("Tiempo por panel de Canto"));
+  assert.ok(!paneles.includes("Tiempo por panel de Corte"));
+});
+
+test("modo medidas — las horas no cambian", () => {
+  const h = horasOt(PROYECTO, normalizarParametros(BASE));
+  assert.equal(h.paneles, null);
+  assert.equal(h.etapas.corte.gente, 1); // 10 placas × 6 min
+  assert.equal(h.etapas.armado.gente, 5); // 5 gabinetes × 60 min
+});
+
+test("sin despiece — paneles = placas × paneles por placa y cada proceso su %", () => {
+  const params = normalizarParametros({ ...BASE, modo_calculo: "paneles", paneles_por_placa: 10, pct_paneles_canto: 50, pct_paneles_mecanizado: 20, pct_paneles_armado: 40 });
+  const pn = panelesOt(PROYECTO, params, null);
+  assert.deepEqual(pn, { total: 100, corte: 100, canteado: 50, mecanizado: 20, armado: 40, origen: "estimado" });
+  const h = horasOt(PROYECTO, params);
+  assert.equal(h.etapas.corte.gente, 2.5); // 100 × 1,5 min
+  assert.equal(h.etapas.canteado.gente, 1); // 50 × 1,2
+  assert.equal(h.etapas.mecanizado.gente, 40 / 60); // 20 × 2
+  assert.equal(h.etapas.armado.gente, 2); // 40 × 3
+});
+
+// Despiece: 4 piezas sueltas con corte; 3 con canto en módulo; 2 con CNC (una en módulo); 1 especial (45°, etapa 5)
+const PIEZAS = [
+  { ot: "M-1", etapas: ["1"], modulo: null },
+  { ot: "M-1", etapas: ["1", "2"], modulo: "GB1" },
+  { ot: "M-1", etapas: ["1", "2"], modulo: "GB1" },
+  { ot: "M-1", etapas: ["1", "2", "3"], modulo: "GB1" },
+  { ot: "M-1", etapas: ["1", "3"], modulo: null },
+  { ot: "M-1", etapas: ["1", "5"], modulo: null },
+  { ot: "M-2", etapas: ["1"], modulo: null },
+];
+
+test("con despiece — se cuentan las piezas de cada proceso", () => {
+  const paneles = panelesPorOt(PIEZAS, ETAPAS);
+  assert.equal(paneles.porOt.get("M-1").total, 6);
+  const sinPerforado = normalizarParametros({ ...BASE, modo_calculo: "paneles", perforado_ensamble: false });
+  // CNC: la 4.ª y la 5.ª; especial: la 6.ª
+  assert.deepEqual(panelesOt(PROYECTO, sinPerforado, paneles), { total: 6, corte: 6, canteado: 3, mecanizado: 3, armado: 3, origen: "despiece" });
+  // Con perforado: además las de módulo sin CNC (2.ª y 3.ª)
+  const conPerforado = normalizarParametros({ ...BASE, modo_calculo: "paneles" });
+  assert.equal(panelesOt(PROYECTO, conPerforado, paneles).mecanizado, 5);
+  // Sin módulos en el despiece: el armado va con el %
+  assert.equal(panelesOt({ ot: "M-2" }, conPerforado, paneles).armado, 0.67);
+  const h = horasOt(PROYECTO, sinPerforado, { paneles });
+  assert.equal(h.sinDatos, false);
+  assert.equal(h.etapas.corte.gente, 6 * 1.5 / 60);
+});
+
+test("con despiece — un proceso que no se escanea por pieza va con el %", () => {
+  // Nadie tiene la etapa 2 (canto) ni la 3 (CNC)
+  const paneles = panelesPorOt([{ ot: "M-1", etapas: ["1"], modulo: "A" }, { ot: "M-1", etapas: ["1"], modulo: null }], ETAPAS);
+  const params = normalizarParametros({ ...BASE, modo_calculo: "paneles", pct_paneles_canto: 50, pct_paneles_mecanizado: 50 });
+  const pn = panelesOt(PROYECTO, params, paneles);
+  assert.equal(pn.canteado, 1);
+  assert.equal(pn.mecanizado, 1);
+  assert.equal(pn.armado, 1);
+  // Con los lados de canto cargados (209), el canto sale de ahí
+  const conLados = panelesPorOt([{ ot: "M-1", etapas: ["1"], lados: 2 }, { ot: "M-1", etapas: ["1"], lados: 0 }, { ot: "M-1", etapas: ["1"], lados: 0 }], ETAPAS);
+  assert.equal(panelesOt(PROYECTO, params, conLados).canteado, 1);
+});
+
+test("leerPiezasPlan — con Paneles lee todas las piezas; sin la 209, sin lados", async () => {
+  const urls = [];
+  const leer = async (url) => { urls.push(url); if (url.includes("lados")) throw new Error("column lados does not exist"); return { data: [{ ot: "1" }] }; };
+  assert.deepEqual(await leerPiezasPlan(leer, "empresa_id=eq.E&", { modo_calculo: "paneles" }), [{ ot: "1" }]);
+  assert.deepEqual(urls, ["piezas_ot?empresa_id=eq.E&select=ot,modulo,etapas,lados", "piezas_ot?empresa_id=eq.E&select=ot,modulo,etapas"]);
+  urls.length = 0;
+  await leerPiezasPlan(leer, "", { modo_calculo: "medidas" });
+  assert.deepEqual(urls, ["piezas_ot?modulo=not.is.null&select=ot,modulo"]);
+  assert.deepEqual(await leerPiezasPlan(async () => { throw new Error("x"); }, "", null), []);
+});
+
+test("⚙ Parámetros — elegir Paneles muestra los tiempos por panel y cambia de unidad", async () => {
+  await import("./helpers/domSetup.js");
+  const { render, screen, fireEvent, cleanup } = await import("@testing-library/react");
+  const React = await import("react");
+  global.fetch = async () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  const { default: ParametrosPlan } = await import("../app/components/planificacion/ParametrosPlan.jsx");
+  const cfg = normalizarParametros({ ...BASE, min_panel_armado: 3 });
+  render(React.createElement(ParametrosPlan, { empresaId: "E", cfg, divisiones: [], etapas: [], onGuardado: () => {} }));
+  assert.ok(screen.getByLabelText(/Tiempo de corte por placa/));
+  assert.equal(screen.queryByText("🧩 Tiempos por panel"), null, "con Placas no se ve");
+  fireEvent.click(screen.getByRole("button", { name: "Paneles" }));
+  assert.ok(screen.getByText("🧩 Tiempos por panel"));
+  assert.equal(screen.queryByLabelText(/Tiempo de corte por placa/), null, "con Paneles no se usa");
+  const armado = () => document.getElementById("plan-min_panel_armado");
+  assert.equal(armado().value, "3");
+  fireEvent.click(screen.getByRole("button", { name: "Paneles por hora" }));
+  assert.equal(armado().value, "20", "3 min por panel = 20 paneles por hora");
+  assert.ok(screen.getByText(/Contar el perforado de ensamble/));
+  cleanup();
+});

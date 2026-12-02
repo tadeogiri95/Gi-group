@@ -21,6 +21,33 @@ export const ETAPAS_PLAN = [
 export const CALCULO_PROCESO = { corte: "por placa", canteado: "por metro de canto", mecanizado: "por mecanizado", armado: "por gabinete" };
 
 /**
+ * Equivalencia por paneles (Tadeo, 02/12, como su archivo "Capacidad de
+ * producción 2026"): cada proceso cuenta los paneles que pasan por él. Corte
+ * = todos; Canto = los que llevan canto; Mecanizado = los que llevan CNC o un
+ * proceso especial (y, con el tilde, el perforado de ensamble: los que van en
+ * un módulo); Armado = los que van en un módulo.
+ */
+export const CALCULO_PANELES = { corte: "por panel (todos)", canteado: "por panel con canto", mecanizado: "por panel con mecanizado", armado: "por panel que va a un módulo" };
+
+/** Cómo se calculan las horas de las OT. */
+export const MODOS_CALCULO = [
+  { id: "medidas", label: "Placas, metros y gabinetes", ayuda: "Corte por placa, canto por metro, mecanizado por mecanizado y armado por gabinete." },
+  { id: "paneles", label: "Paneles", ayuda: "Cada proceso cuenta los paneles que pasan por él. Si la OT tiene el despiece cargado se cuentan sus piezas; si no, se estima con las placas y la mezcla de abajo." },
+];
+
+/** En qué unidad se cargan los tiempos por panel (se guardan siempre en minutos por panel). */
+export const UNIDADES_PANEL = [
+  { id: "min", label: "Minutos por panel" },
+  { id: "hora", label: "Paneles por hora" },
+];
+
+/** Parámetro de minutos por panel de cada proceso. */
+export const MIN_PANEL = { corte: "min_panel_corte", canteado: "min_panel_canto", mecanizado: "min_panel_mecanizado", armado: "min_panel_armado" };
+
+/** Con qué se calculan las horas de cada proceso según el modo elegido. */
+export const calculoProceso = (params, id) => (params?.modo_calculo === "paneles" ? CALCULO_PANELES : CALCULO_PROCESO)[id];
+
+/**
  * Cada parámetro: tipo número con mínimo y máximo. Los tiempos y relaciones
  * arrancan vacíos (los carga Tadeo); las máquinas vienen con lo que hay hoy en
  * la planta (1 seccionadora, 2 CNC, canteadora con 2 personas que tarda la mitad).
@@ -30,6 +57,16 @@ export const PARAMETROS = [
   { id: "min_metro_canto", grupo: "tiempos", label: "Tiempo por metro de canto", unidad: "min", ayuda: "Con 1 persona en la canteadora.", min: 0, max: 120 },
   { id: "min_mecanizado", grupo: "tiempos", label: "Tiempo promedio por mecanizado", unidad: "min", ayuda: "Cada proceso de CNC de una placa.", min: 0, max: 600 },
   { id: "min_armado_gabinete", grupo: "tiempos", label: "Tiempo de armado por gabinete", unidad: "min", ayuda: "Incluye el embalaje.", min: 0, max: 1440 },
+  // Equivalencia por paneles (02/12): ejemplo del archivo de Tadeo 1,5 / 1,2 / 2 / 3 min por panel
+  { id: "min_panel_corte", grupo: "paneles", label: "Corte", unidad: "min por panel", ayuda: "Todos los paneles de la OT.", min: 0, max: 120, panel: true },
+  { id: "min_panel_canto", grupo: "paneles", label: "Canto", unidad: "min por panel", ayuda: "Los paneles que llevan canto, con 1 persona en la canteadora.", min: 0, max: 120, panel: true },
+  { id: "min_panel_mecanizado", grupo: "paneles", label: "Mecanizado", unidad: "min por panel", ayuda: "Los paneles que llevan CNC o un proceso especial.", min: 0, max: 120, panel: true },
+  { id: "min_panel_armado", grupo: "paneles", label: "Armado", unidad: "min por panel", ayuda: "Los paneles que van en un módulo. Incluye el embalaje.", min: 0, max: 120, panel: true },
+  // Mezcla de trabajo sep–nov 2026 (archivo de Tadeo): para las OT sin despiece cargado
+  { id: "paneles_por_placa", grupo: "paneles", label: "Paneles por placa", unidad: "paneles", ayuda: "Para las OT sin despiece: paneles = (placas + fondos) × este número.", min: 0.1, max: 200, defecto: 14.9 },
+  { id: "pct_paneles_canto", grupo: "paneles", label: "Paneles con canto", unidad: "% de los paneles", ayuda: "Para las OT sin despiece (o si el canto no se escanea por pieza).", min: 0, max: 100, defecto: 76 },
+  { id: "pct_paneles_mecanizado", grupo: "paneles", label: "Paneles con mecanizado", unidad: "% de los paneles", ayuda: "Para las OT sin despiece (o si el mecanizado no se escanea por pieza). Con el perforado de ensamble incluido.", min: 0, max: 100, defecto: 67 },
+  { id: "pct_paneles_armado", grupo: "paneles", label: "Paneles que van a un módulo", unidad: "% de los paneles", ayuda: "Para las OT sin despiece.", min: 0, max: 100, defecto: 67 },
   { id: "eficiencia", grupo: "tiempos", label: "Factor de eficiencia", unidad: "%", ayuda: "Qué parte de la jornada se trabaja de verdad. Uno solo para toda la planta.", min: 1, max: 100 },
   { id: "pct_mecanizado", grupo: "relaciones", label: "Placas que se mecanizan", unidad: "% del total de placas", ayuda: "Solo se usa con el cálculo \"% de placas × mecanizados por placa\".", min: 0, max: 100 },
   // 26/11 (Tadeo): se suma al canto usado de los escaneos al asentarlo en el MRP
@@ -57,6 +94,7 @@ const TIPOS_CON_GLOBAL = [...TIPOS_PROYECTO, TIPO_GLOBAL];
 
 export const GRUPOS_PARAMETROS = [
   { id: "tiempos", titulo: "⏱ Tiempos de trabajo" },
+  { id: "paneles", titulo: "🧩 Tiempos por panel" },
   { id: "relaciones", titulo: "🔗 Relaciones" },
   { id: "maquinas", titulo: "🏭 Máquinas" },
   { id: "personal", titulo: "👷 Operarios por puesto" },
@@ -137,6 +175,10 @@ export function normalizarParametros(valor) {
     const n = typeof v[p.id] === "number" ? v[p.id] : leerNumero(v[p.id]);
     out[p.id] = n != null && !errorParametro(p, n) ? n : (p.defecto ?? null);
   }
+  out.modo_calculo = MODOS_CALCULO.some((m) => m.id === v.modo_calculo) ? v.modo_calculo : "medidas";
+  out.unidad_panel = UNIDADES_PANEL.some((u) => u.id === v.unidad_panel) ? v.unidad_panel : "min";
+  // Sin tocar, como en el archivo: el perforado de ensamble cuenta como mecanizado
+  out.perforado_ensamble = v.perforado_ensamble !== false;
   out.modo_mecanizado = MODOS_MECANIZADO.some((m) => m.id === v.modo_mecanizado) ? v.modo_mecanizado : "tipo";
   // Sin cargar, cada tipo arranca con los valores del estudio de la planta
   out.por_tipo = Object.fromEntries(TIPOS_CON_GLOBAL.map((t) => [t.id, Object.fromEntries(RELACIONES_TIPO.map((r) => {
@@ -243,13 +285,20 @@ export function normalizarFeriados(lista) {
 
 /** Parámetros que todavía faltan para poder calcular la carga. */
 /** O2: de qué proceso es cada parámetro (si la empresa no lo hace, no hace falta). */
-const PROCESO_DE_PARAMETRO = { min_placa: "corte", min_metro_canto: "canteado", min_mecanizado: "mecanizado", pct_mecanizado: "mecanizado", min_armado_gabinete: "armado" };
+const PROCESO_DE_PARAMETRO = {
+  min_placa: "corte", min_metro_canto: "canteado", min_mecanizado: "mecanizado", pct_mecanizado: "mecanizado", min_armado_gabinete: "armado",
+  min_panel_corte: "corte", min_panel_canto: "canteado", min_panel_mecanizado: "mecanizado", min_panel_armado: "armado",
+};
+/** Los tiempos que usa solo un modo de cálculo (el otro no los necesita). */
+const SOLO_MEDIDAS = new Set(["min_placa", "min_metro_canto", "min_mecanizado", "min_armado_gabinete", "pct_mecanizado"]);
 
 export function parametrosFaltantes(params) {
+  const paneles = params?.modo_calculo === "paneles";
   return PARAMETROS
+    .filter((p) => (paneles ? !SOLO_MEDIDAS.has(p.id) : !p.panel))
     .filter((p) => !PROCESO_DE_PARAMETRO[p.id] || procesoActivo(params, PROCESO_DE_PARAMETRO[p.id]))
     .filter((p) => params?.[p.id] == null && (p.id !== "pct_mecanizado" || params?.modo_mecanizado === "porcentaje"))
-    .map((p) => p.label);
+    .map((p) => (p.panel ? `Tiempo por panel de ${p.label}` : p.label));
 }
 
 /** Mecanizados y gabinetes por placa del tipo (o del promedio si la OT no tiene tipo). */
