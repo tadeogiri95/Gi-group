@@ -484,3 +484,24 @@ test("/api/finanzas/cheques — a_terceros cambia el cheque solo si sigue propio
   assert.deepEqual([escrito[0].body.clase, escrito[0].body.estado], ["tercero", "en_cartera"]);
   assert.match(escrito[0].body.notas, /Pasado de propio a de terceros por Tadeo/);
 });
+
+// 01/12 (pedido de Tadeo): filtros por vencimiento y monto, además del buscador
+test("Cheques — filtrar por vencimiento y por monto", async () => {
+  const OTRO = { ...PROPIO, id: 12, numero: "111", importe: 50000, fecha_pago: "2026-12-15", beneficiario: "Herrajes Sur", proveedor_id: null };
+  const datos = { ...CTX, cheques: [PROPIO, OTRO] };
+  global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
+  render(<FinanzasCheques />);
+  await screen.findByText("Herrajes Sur");
+  assert.ok(screen.getByText("ANTONIO F PEPERMANS SA"));
+  fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
+  fireEvent.change(screen.getByLabelText("Vence desde"), { target: { value: "2026-12-01" } });
+  await waitFor(() => assert.equal(screen.queryByText("ANTONIO F PEPERMANS SA"), null));
+  assert.ok(screen.getByText("Herrajes Sur"));
+  fireEvent.click(screen.getByRole("button", { name: "✕ Limpiar" }));
+  await screen.findByText("ANTONIO F PEPERMANS SA");
+  fireEvent.change(screen.getByLabelText("Monto desde"), { target: { value: "1.000.000" } });
+  await waitFor(() => assert.equal(screen.queryByText("Herrajes Sur"), null));
+  assert.ok(screen.getByText("ANTONIO F PEPERMANS SA"));
+  fireEvent.change(screen.getByLabelText("Buscar texto"), { target: { value: "28887495" } });
+  assert.ok(screen.getByText("ANTONIO F PEPERMANS SA"), "el buscador por número sigue andando");
+});

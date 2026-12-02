@@ -328,3 +328,25 @@ test("Proveedores — cuenta sugerida de cada proveedor y 🧾 Factura o gasto d
   fireEvent.click(await screen.findByRole("button", { name: "🧾 Factura o gasto" }));
   await waitFor(() => assert.equal(screen.getByLabelText("Proveedor del gasto").value, "ACERCO S A"), "el proveedor de la ficha queda puesto");
 });
+
+// 01/12 (pedido de Tadeo): filtros en los movimientos de la ficha
+test("Proveedores — ficha: filtrar movimientos por fecha y monto, con el total de lo filtrado", async () => {
+  const datos = {
+    cuentas: CUENTAS, proveedores: PROVEEDORES, cuentas_proveedores: [PROV], cuentas_guardadas: {},
+    operaciones: [compra(1, "2026-10-01", 1000), compra(2, "2026-10-15", 500), compra(3, "2026-11-03", 200)],
+  };
+  global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
+  render(<FinanzasProveedores />);
+  fireEvent.click(await screen.findByText("ACERCO S A"));
+  fireEvent.click(await screen.findByText(/^Movimientos \(3\)/));
+  const tabla = screen.getByRole("table", { name: "Movimientos del proveedor" });
+  assert.equal(tabla.querySelectorAll("tbody tr").length, 3);
+  fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
+  fireEvent.change(screen.getByLabelText("Fecha desde"), { target: { value: "2026-10-10" } });
+  await screen.findByText(/2 de 3 movimientos/);
+  fireEvent.change(screen.getByLabelText("Monto hasta"), { target: { value: "300" } });
+  await screen.findByText(/1 de 3 movimientos/);
+  assert.equal(tabla.querySelectorAll("tbody tr").length, 1);
+  fireEvent.click(screen.getByRole("button", { name: "Solo pagos" }));
+  await screen.findByText("Ningún movimiento coincide con los filtros.");
+});

@@ -174,6 +174,11 @@ test("caja — cuánto entra y sale, en la moneda de la caja; las anuladas no cu
   assert.deepEqual(filtrarOperaciones(ops, { proyecto: "9" }).map((o) => o.id), [3]);
   assert.deepEqual(filtrarOperaciones(ops, { buscar: "placas" }).map((o) => o.id), [1]);
   assert.deepEqual(filtrarOperaciones(ops, { buscar: "acerco" }, (o) => (o.proveedor_id === 5 ? "ACERCO S A" : "")).map((o) => o.id), [1]);
+  // 01/12: por monto, sin signo y con puntos y comas
+  const conMonto = [{ id: 1, total: 1500 }, { id: 2, total: -250000.5 }, { id: 3, total: 90000 }];
+  assert.deepEqual(filtrarOperaciones(conMonto, { montoDesde: "100.000" }).map((o) => o.id), [2]);
+  assert.deepEqual(filtrarOperaciones(conMonto, { montoDesde: "1500", montoHasta: "90.000,00" }).map((o) => o.id), [1, 3]);
+  assert.deepEqual(filtrarOperaciones(conMonto, { montoHasta: "abc" }).map((o) => o.id), [1, 2, 3], "mal escrito no filtra");
 });
 
 // ─── Servidor ───

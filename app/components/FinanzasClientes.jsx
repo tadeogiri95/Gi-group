@@ -29,6 +29,8 @@ import AjusteSaldo, { anularAjuste } from "./FinanzasAjusteSaldo";
 import { ORIGEN_AJUSTE_SALDO } from "../lib/finanzasAjusteSaldo";
 import FinanzasUnificados, { LineaUnificada } from "./FinanzasUnificados";
 import FinanzasOtClientes, { ComposicionOt } from "./FinanzasOtClientes";
+import FiltrosFinanzas from "./FiltrosFinanzas";
+import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -303,6 +305,18 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
   const ots = useMemo(() => new Map(datos.proyectos.map((p) => [Number(p.id), p])), [datos.proyectos]);
   const ctxMedio = useMemo(() => ({ tesoreria: datos.tesoreria || [], cuentas: datos.cuentas || [] }), [datos.tesoreria, datos.cuentas]);
   const s = textoSaldoCliente(saldo.saldo);
+  // 01/12 (pedido de Tadeo): filtros en los movimientos; el saldo de cada renglón sigue siendo el real
+  const [filtros, setFiltros] = useState(() => ({ ...FILTROS_VACIOS }));
+  const filtrando = cuantosFiltros(filtros, []) > 0;
+  const visibles = useMemo(() => (filtrando ? filtrarFilas(movimientos, filtros, {
+    fecha: (m) => m.op.fecha,
+    monto: (m) => m.venta || m.cobro,
+    lado: (m) => (m.venta ? "venta" : "cobro"),
+    texto: (m) => {
+      const ot = m.op.proyecto_id && ots.get(Number(m.op.proyecto_id));
+      return [m.op.tipo, m.op.descripcion, m.op.referencia, ot ? `OT ${ot.ot} ${nombreOt(ot)}` : "", medioDePago(m.op, ctxMedio)].join(" ");
+    },
+  }) : movimientos), [filtrando, movimientos, filtros, ots, ctxMedio]);
 
   async function anular(grupo) {
     setError(null);
@@ -376,6 +390,14 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
             </table>
           ) : <p className="m-0 text-[13px] text-gypi-dim">Todavía no hay ventas ni cobros con OT.</p>
         ) : movimientos.length ? (
+          <>
+          <FiltrosFinanzas valor={filtros} onChange={setFiltros} placeholder="Buscar en el tipo, la descripción, la OT o el medio de pago" fechas="Fecha" monto
+            lado={{ etiqueta: "Ventas o cobros", opciones: [{ valor: "venta", nombre: "Solo ventas" }, { valor: "cobro", nombre: "Solo cobros" }] }} />
+          {filtrando && (
+            <p role="status" className="m-0 text-[13px] text-gypi-dim">
+              {visibles.length} de {movimientos.length} movimientos · Ventas {plata(visibles.reduce((a, m) => a + (m.venta || 0), 0), "ARS")} · Cobros {plata(visibles.reduce((a, m) => a + (m.cobro || 0), 0), "ARS")}
+            </p>
+          )}
           <table className="w-full text-[13px] border-collapse" aria-label="Movimientos del cliente">
             <thead>
               <tr className="text-gypi-dim text-left">
@@ -386,7 +408,7 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
               </tr>
             </thead>
             <tbody>
-              {[...movimientos].reverse().map((m) => {
+              {[...visibles].reverse().map((m) => {
                 const grupo = grupoDe(m.op);
                 return (
                   <tr key={m.op.id} className="border-t border-gypi-border">
@@ -406,6 +428,8 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
               })}
             </tbody>
           </table>
+          {filtrando && !visibles.length && <p className="m-0 text-[13px] text-gypi-dim">Ningún movimiento coincide con los filtros.</p>}
+          </>
         ) : <p className="m-0 text-[13px] text-gypi-dim">Sin movimientos todavía.</p>}
       </div>
       {modal === "cobrar" && cliente && <Cobrar datos={datos} cliente={cliente} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}

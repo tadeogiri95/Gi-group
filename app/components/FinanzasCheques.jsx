@@ -23,6 +23,8 @@ import AvisoRepetidos, { repetidosDe } from "./FinanzasAvisoRepetidos";
 import ListadoEcheq from "./FinanzasEcheqListado";
 import BotonesExportar from "./FinanzasExportar";
 import { informeCheques } from "../lib/finanzasInformesSueltos";
+import FiltrosFinanzas from "./FiltrosFinanzas";
+import { FILTROS_VACIOS, filtrarFilas } from "../lib/filtrosFinanzas";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -464,7 +466,9 @@ export default function FinanzasCheques() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [vista, setVista] = useState("propios");
-  const [buscar, setBuscar] = useState("");
+  // 01/12 (pedido de Tadeo): además del buscador, vencimiento y monto desde/hasta
+  const [filtros, setFiltros] = useState(() => ({ ...FILTROS_VACIOS }));
+  const buscar = filtros.texto;
   const [nuevo, setNuevo] = useState(null);
   const [detalle, setDetalle] = useState(null);
   const [copiar, setCopiar] = useState(false);
@@ -492,11 +496,12 @@ export default function FinanzasCheques() {
     const base = vista === "propios" ? cheques.filter((c) => c.clase === "propio" && c.estado === "pendiente")
       : vista === "cartera" ? cheques.filter((c) => c.clase === "tercero" && c.estado === "en_cartera")
         : [...cheques].filter((c) => !ESTADOS_CHEQUE[c.estado]?.vivo).sort((a, b) => (a.fecha_pago < b.fecha_pago ? 1 : -1));
+    const porFechaYMonto = filtrarFilas(base, filtros, { fecha: (c) => c.fecha_pago, monto: (c) => c.importe });
     const b = normal(buscar);
-    if (!b) return base;
+    if (!b) return porFechaYMonto;
     const prov = new Map((datos?.proveedores || []).map((p) => [Number(p.id), p.nombre]));
-    return base.filter((c) => normal([c.numero, c.banco, c.librador, c.beneficiario, c.recibido_de, c.entregado_a, prov.get(Number(c.proveedor_id))].join(" ")).includes(b));
-  }, [cheques, vista, buscar, datos]);
+    return porFechaYMonto.filter((c) => normal([c.numero, c.banco, c.librador, c.beneficiario, c.recibido_de, c.entregado_a, prov.get(Number(c.proveedor_id))].join(" ")).includes(b));
+  }, [cheques, vista, buscar, filtros, datos]);
   const feriados = useMemo(() => new Set(datos?.feriados || []), [datos]);
   const calendario = useMemo(() => calendarioCheques(cheques, hoy, 8, feriados), [cheques, hoy, feriados]);
 
@@ -554,7 +559,9 @@ export default function FinanzasCheques() {
         </table>
       ) : (
         <>
-          <input className="g-input w-full mb-2" aria-label="Buscar cheque" placeholder="Buscar por número, banco, proveedor o cliente" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+          <div className="mb-2">
+            <FiltrosFinanzas valor={filtros} onChange={setFiltros} placeholder="Buscar por número, banco, proveedor o cliente" fechas="Vence" monto />
+          </div>
           {vista !== "historial" && <p className="mb-2 text-[13px] text-gypi-dim">{lista.length} cheque{lista.length === 1 ? "" : "s"} · {plata(suma(lista), "ARS")}</p>}
           <ul className="list-none m-0 p-0 flex flex-col gap-1.5" aria-label="Cheques">
             {lista.slice(0, MAX_LISTA).map((c) => {

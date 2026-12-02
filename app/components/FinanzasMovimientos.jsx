@@ -30,6 +30,7 @@ import BarraImputar, { nombreMaquina, nombreVehiculo } from "./FinanzasImputar";
 import { COLUMNAS_IMPUTAR } from "../lib/finanzasImputar";
 import CorregirOperacion from "./FinanzasCorregir";
 import DescargarExtracto from "./FinanzasDescargarExtracto";
+import { errorFiltros } from "../lib/filtrosFinanzas";
 import Comprobantes from "./FinanzasComprobantes";
 import { comprobantesDe } from "../lib/finanzasAdjuntos";
 import { ORIGENES, filtrarOperaciones, hoyAr, inicioMes, ladoCaja, movimientoCaja, plata } from "../lib/finanzasOperaciones";
@@ -262,7 +263,7 @@ export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaN
   const [periodo, setPeriodo] = useState(() => ({ desde: inicioMes(hoyAr()), hasta: hoyAr() }));
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
-  const [filtros, setFiltros] = useState({ revisar: false, tipo: "", caja: "", proveedor: "", proyecto: "", centro: "", buscar: "", anuladas: false });
+  const [filtros, setFiltros] = useState({ revisar: false, tipo: "", caja: "", proveedor: "", proyecto: "", centro: "", buscar: "", anuladas: false, montoDesde: "", montoHasta: "" });
   // Los filtros se pliegan: en el celular la lista quedaba debajo de 10 casillas (11/11, revisión de interfaz)
   const [verFiltros, setVerFiltros] = useState(false);
   const [detalle, setDetalle] = useState(null);
@@ -320,7 +321,8 @@ export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaN
     </SelectBuscable>
   );
   const revisar = (datos.operaciones || []).filter((o) => o.estado === "para_revisar" && !o.anulada_at).length;
-  const activos = ["tipo", ...(elegidas.size ? [] : ["caja"]), "proveedor", "proyecto", "centro"].filter((k) => filtros[k]).length;
+  const activos = ["tipo", ...(elegidas.size ? [] : ["caja"]), "proveedor", "proyecto", "centro", "montoDesde", "montoHasta"].filter((k) => String(filtros[k] ?? "").trim()).length;
+  const errorMonto = errorFiltros({ montoDesde: filtros.montoDesde, montoHasta: filtros.montoHasta });
   const usadas = (k) => new Set((datos.operaciones || []).map((o) => String(o[k] ?? "")).filter(Boolean));
   const provUsados = usadas("proveedor_id");
   const otsUsadas = usadas("proyecto_id");
@@ -342,8 +344,12 @@ export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaN
         {filtro("proveedor", "Proveedor", datos.proveedores.filter((p) => provUsados.has(String(p.id))).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>))}
         {filtro("proyecto", "OT", datos.proyectos.filter((p) => otsUsadas.has(String(p.id))).map((p) => <option key={p.id} value={p.id}>{textoOt(p)}</option>))}
         {filtro("centro", "Centro de costo", datos.centros.map((c) => <option key={c.codigo} value={c.codigo}>{c.codigo}</option>))}
+        {/* 01/12 (pedido de Tadeo): por monto, sin signo */}
+        <input className="g-input w-[150px]" inputMode="decimal" aria-label="Monto desde" placeholder="Monto desde $" value={filtros.montoDesde} onChange={setFiltro("montoDesde")} />
+        <input className="g-input w-[150px]" inputMode="decimal" aria-label="Monto hasta" placeholder="Monto hasta $" value={filtros.montoHasta} onChange={setFiltro("montoHasta")} />
       </div>
       )}
+      {errorMonto && <p role="alert" className="mb-2 text-[13px] text-gypi-red">⚠ {errorMonto}</p>}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <input className="g-input flex-1 min-w-[180px]" aria-label="Buscar" placeholder="Buscar por descripción, proveedor u OT" value={filtros.buscar} onChange={setFiltro("buscar")} />
         <button type="button" onClick={() => { setImputando((v) => !v); setTildadas(new Set()); }} aria-pressed={imputando}
@@ -430,6 +436,8 @@ export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaN
             filtros.proyecto && textoOt(datos.proyectos.find((p) => String(p.id) === String(filtros.proyecto)) || {}),
             filtros.centro && `Centro ${filtros.centro}`,
             filtros.buscar.trim() && `“${filtros.buscar.trim()}”`,
+            String(filtros.montoDesde || "").trim() && `Desde $ ${String(filtros.montoDesde).trim()}`,
+            String(filtros.montoHasta || "").trim() && `Hasta $ ${String(filtros.montoHasta).trim()}`,
           ].filter(Boolean)} />
       )}
     </div>
