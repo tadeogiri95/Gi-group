@@ -412,6 +412,35 @@ export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
   return { necesarias, disponibles, extra, viable, uso, porEtapa, maquinas, armado, cuello: cuello.uso > 0 ? cuello : null, ots };
 }
 
+/**
+ * Qué frena toda la carga (Tadeo, 02/12, como su archivo de capacidad): con
+ * TODAS las OT tildadas, no solo lo del período en pantalla. Para cada
+ * máquina, sus horas de reloj ÷ las máquinas que trabajan; para Armado, las
+ * horas ÷ los armadores que pueden trabajar a la vez. Lo que más semanas
+ * tarda es el cuello de botella.
+ * @param {{ ots: { etapas: Record<string,{gente:number, maquina:number}> }[], params: object, horasSemana: number, personas?: number, paradas?: Record<string, number>, nombres?: Record<string,string>|null }} p
+ *   horasSemana: horas de reloj de una máquina (o un puesto) en una semana normal
+ * @returns {{ procesos: { id, nombre, horas: number, puestos: number, semanas: number }[], cuello: object|null }}
+ */
+export function cuelloTodaLaCarga({ ots, params, horasSemana, personas = 1, paradas = {}, nombres = null }) {
+  const ef = (params.eficiencia || 100) / 100;
+  const suma = (id, k) => (ots || []).reduce((s, o) => s + (o?.etapas?.[id]?.[k] || 0), 0) / ef;
+  const procesos = MAQUINAS.filter((m) => procesoActivo(params, m.id)).map((m) => {
+    const puestos = Math.max(0, m.cantidad(params) - Math.min(m.cantidad(params), paradas?.[m.id] || 0));
+    return { id: m.id, nombre: m.nombre, horas: suma(m.id, "maquina"), puestos };
+  });
+  if (procesoActivo(params, "armado")) {
+    const puestos = Math.max(1, Math.min((params.max_armadores_ot || 1) * (params.ots_armado_paralelo || 1), personas || 1));
+    procesos.push({ id: "armado", nombre: nombres?.armado || "Armado", horas: suma("armado", "gente"), puestos });
+  }
+  for (const p of procesos) {
+    const porSemana = horasSemana * p.puestos;
+    p.semanas = p.horas <= 0 ? 0 : porSemana > 0 ? p.horas / porSemana : Infinity;
+  }
+  const cuello = procesos.reduce((a, b) => (!a || b.semanas > a.semanas ? b : a), null);
+  return { procesos, cuello: cuello && cuello.semanas > 0 ? cuello : null };
+}
+
 /** OT que vienen tildadas: las que tienen fecha objetivo hasta el fin del período (incluye las atrasadas); sin `hasta`, todas las que tienen. */
 export function preseleccion(ots, hasta = null) {
   return new Set(ots.filter((p) => p.fecha_objetivo && (!hasta || p.fecha_objetivo <= hasta)).map((p) => p.id));

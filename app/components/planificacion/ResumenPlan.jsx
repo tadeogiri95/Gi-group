@@ -157,12 +157,19 @@ export function CartelHorasExtra({ dias }) {
   );
 }
 
+/** 2,4 → "2,4 semanas"; 0,3 → "1,5 días" (semana de 5 días hábiles). */
+function textoSemanas(sem) {
+  if (!Number.isFinite(sem)) return "sin horas disponibles";
+  if (sem < 1) return `${(Math.round(sem * 5 * 10) / 10).toLocaleString("es-AR")} días`;
+  return `${(Math.round(sem * 10) / 10).toLocaleString("es-AR")} semanas`;
+}
+
 /**
  * Qué frena el plan en el período (Tadeo, 24/11): lo más ocupado entre cada
  * máquina, Armado y la gente. Si la gente tiene horas libres pero otra cosa
  * está llena, lo dice: sumar gente no hace llegar más OT.
  */
-export function FrenoDelPlan({ carga, params }) {
+export function FrenoDelPlan({ carga, params, total = null }) {
   const c = carga.cuello;
   const pct = (u) => (Number.isFinite(u) ? `${Math.round(u * 100)} %` : "sin horas disponibles");
   const porque = c.id === "armado"
@@ -173,7 +180,16 @@ export function FrenoDelPlan({ carga, params }) {
   const genteTraba = c.id !== "gente" && carga.uso != null && Number.isFinite(c.uso) && c.uso - carga.uso > 0.15 && libres > 0.5;
   return (
     <div className="rounded-lg border border-gypi-border p-2 mt-1 text-[13px]" aria-label="Lo que frena el plan">
-      <div>🔻 Lo que frena el plan: <b>{c.nombre}</b> ({pct(c.uso)} ocupado): {porque}.</div>
+      <div>🔻 En este período frena: <b>{c.nombre}</b> ({pct(c.uso)} ocupado): {porque}.</div>
+      {total?.cuello && (
+        <div className="mt-1" aria-label="Lo que frena toda la carga">
+          📦 En toda la carga ({carga.ots.length === 1 ? "1 OT tildada" : `${carga.ots.length} OT tildadas`}) frena: <b>{total.cuello.nombre}</b>, {textoSemanas(total.cuello.semanas)} de trabajo.
+          <div className="text-xs text-gypi-dim">
+            {total.procesos.map((p) => `${p.nombre} ${textoSemanas(p.semanas)}${p.puestos > 1 ? ` (${p.puestos} ${p.id === "armado" ? "armadores" : "máquinas"})` : ""}`).join(" · ")}.
+            {" "}Es la cuenta de tu archivo de capacidad: horas de cada proceso ÷ máquinas (o armadores), con todas las OT juntas. El de este período cambia según la semana que mirás, porque el plan arranca cada OT por el corte.
+          </div>
+        </div>
+      )}
       {genteTraba && (
         <div className="text-gypi-dim mt-1">
           La gente tiene {fmtH(libres)} libres, pero no se pueden usar para adelantar OT: el plan va en fila (Corte → Canteado → Mecanizado → Armado, una OT a la vez en cada máquina). Para que lleguen más OT hay que destrabar {c.nombre}{c.id === "armado" ? ` (por ejemplo, en ⚙ Parámetros subir el máximo de armadores por OT, hoy ${params.max_armadores_ot || 1}, o las OT a la vez en Armado, hoy ${params.ots_armado_paralelo || 1})` : ""}, no sumar gente.

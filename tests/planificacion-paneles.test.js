@@ -125,3 +125,21 @@ test("⚙ Parámetros — elegir Paneles muestra los tiempos por panel y cambia 
   assert.ok(screen.getByText(/Contar el perforado de ensamble/));
   cleanup();
 });
+
+test("cuello de toda la carga — horas de cada proceso ÷ máquinas, con todas las OT (como el archivo)", async () => {
+  const { cuelloTodaLaCarga } = await import("../app/lib/cargaPlanta.js");
+  const params = normalizarParametros({ eficiencia: 80, maquinas_corte: 1, maquinas_cnc: 2, max_armadores_ot: 4, ots_armado_paralelo: 1 });
+  const ot = (corte, canteado, mecanizado, armado) => ({ etapas: {
+    corte: { gente: corte, maquina: corte }, canteado: { gente: canteado, maquina: canteado },
+    mecanizado: { gente: mecanizado, maquina: mecanizado }, armado: { gente: armado, maquina: armado },
+  } });
+  // 36 h de reloj por semana y máquina; horas efectivas ÷ 0,8
+  const r = cuelloTodaLaCarga({ ots: [ot(16, 8, 40, 48), ot(12.8, 0, 40, 0)], params, horasSemana: 36, personas: 10 });
+  const sem = Object.fromEntries(r.procesos.map((p) => [p.id, Math.round(p.semanas * 100) / 100]));
+  // Corte 28,8/0,8 = 36 h ÷ 1 = 1 sem; CNC 80/0,8 = 100 h ÷ 2 = 1,39; Armado 60 h ÷ 4 = 0,42
+  assert.deepEqual(sem, { corte: 1, canteado: 0.28, mecanizado: 1.39, armado: 0.42 });
+  assert.equal(r.cuello.id, "mecanizado");
+  // Con una CNC parada, el CNC tarda el doble
+  assert.equal(Math.round(cuelloTodaLaCarga({ ots: [ot(0, 0, 28.8, 0)], params, horasSemana: 36, paradas: { mecanizado: 1 } }).cuello.semanas * 100) / 100, 1);
+  assert.equal(cuelloTodaLaCarga({ ots: [], params, horasSemana: 36 }).cuello, null);
+});
