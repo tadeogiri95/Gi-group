@@ -10,7 +10,7 @@ import { hoyArg } from "../../lib/dates";
 import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
-  periodo, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
+  periodo, periodoEntreFechas, sumarDias, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
   preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
@@ -44,6 +44,8 @@ import {
 const TIPOS = [
   { id: "semana", label: "Semana" },
   { id: "mes", label: "Mes" },
+  // Tadeo, 02/12: elegir el período entre dos fechas
+  { id: "rango", label: "Entre fechas" },
 ];
 
 // Lo que elige gerencia en Carga queda guardado en el navegador (Tadeo, 27/10:
@@ -65,6 +67,7 @@ function textoPaneles(pn) {
 export default function CargaPlan({ empresaId, divisiones, etapas, division, params, onParametros }) {
   const [tipo, setTipo] = useState("semana");
   const [paso, setPaso] = useState(0);
+  const [rango, setRango] = useState(() => { const h = hoyArg(); return { desde: h, hasta: sumarDias(h, 27) }; });
   const [modo, setModo] = useState("semana_domingo");
   const [modoEmpresa, setModoEmpresa] = useState("semana_domingo"); // para cambiar la semana de una OT (144)
   const [datos, setDatos] = useState(null);
@@ -134,7 +137,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   }, [empresaId, modoCalculo]);
 
   const hoy = hoyArg();
-  const per = useMemo(() => periodo(tipo, hoy, paso, modo), [tipo, hoy, paso, modo]);
+  const per = useMemo(() => (tipo === "rango" ? periodoEntreFechas(rango.desde, rango.hasta, hoy) : periodo(tipo, hoy, paso, modo)), [tipo, hoy, paso, modo, rango]);
   useEffect(() => {
     let vivo = true;
     apiFetch("/api/planificacion?horizonte=1")
@@ -405,18 +408,32 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         {TIPOS.map((t) => <Chip key={t.id} active={tipo === t.id} onClick={() => { setTipo(t.id); setPaso(0); }}>{t.label}</Chip>)}
       </div>
-      <div className="flex items-center gap-2 mb-3">
-        <button type="button" aria-label="Período anterior" onClick={() => setPaso(paso - 1)} className="min-w-[44px] min-h-[44px] bg-gypi-surface border border-gypi-border rounded-xl cursor-pointer text-gypi-text">◀</button>
-        <div className="flex-1 text-center font-heading font-bold">{textoPeriodo(per)}</div>
-        <button type="button" aria-label="Período siguiente" onClick={() => setPaso(paso + 1)} className="min-w-[44px] min-h-[44px] bg-gypi-surface border border-gypi-border rounded-xl cursor-pointer text-gypi-text">▶</button>
-      </div>
+      {tipo === "rango" ? (
+        <div className="mb-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <label className="text-xs text-gypi-dim flex-1 min-w-[140px]">Desde
+              <input type="date" className="g-input w-full" aria-label="Desde" value={rango.desde} onChange={(e) => e.target.value && setRango((r) => ({ ...r, desde: e.target.value }))} />
+            </label>
+            <label className="text-xs text-gypi-dim flex-1 min-w-[140px]">Hasta
+              <input type="date" className="g-input w-full" aria-label="Hasta" value={rango.hasta} onChange={(e) => e.target.value && setRango((r) => ({ ...r, hasta: e.target.value }))} />
+            </label>
+          </div>
+          <div className="text-center font-heading font-bold mt-2">{textoPeriodo(per)}</div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 mb-3">
+          <button type="button" aria-label="Período anterior" onClick={() => setPaso(paso - 1)} className="min-w-[44px] min-h-[44px] bg-gypi-surface border border-gypi-border rounded-xl cursor-pointer text-gypi-text">◀</button>
+          <div className="flex-1 text-center font-heading font-bold">{textoPeriodo(per)}</div>
+          <button type="button" aria-label="Período siguiente" onClick={() => setPaso(paso + 1)} className="min-w-[44px] min-h-[44px] bg-gypi-surface border border-gypi-border rounded-xl cursor-pointer text-gypi-text">▶</button>
+        </div>
+      )}
 
       <div className="g-card mb-3" aria-label="Resultado">
         <div className="font-heading text-lg font-bold mb-1">
           {!carga.ots.length ? "Elegí las OT que querés planificar" : yaPaso ? "Ese período ya pasó" : `El plan usa ${carga.uso == null ? "—" : `${Math.round(carga.uso * 100)} %`} de las horas de la gente`}
         </div>
         {!yaPaso && carga.ots.length > 0 && (
-          <div className="text-xs text-gypi-dim mb-1">Lo que el plan pone del {fechaCorta(desdeVisible)} al {fechaCorta(per.hasta)}. El plan sigue hasta que terminan todas las OT; la semana o el mes de arriba solo eligen qué parte se ve acá. Si las OT llegan a su fecha lo dice el paso ④.</div>
+          <div className="text-xs text-gypi-dim mb-1">Lo que el plan pone del {fechaCorta(desdeVisible)} al {fechaCorta(per.hasta)}. El plan sigue hasta que terminan todas las OT; el período de arriba solo elige qué parte se ve acá. Si las OT llegan a su fecha lo dice el paso ④.</div>
         )}
         <div className="text-[13px] text-gypi-dim mb-2">
           {carga.ots.length === 1 ? "1 OT elegida" : `${carga.ots.length} OT elegidas`} · {capacidad.personas === 1 ? "1 operario" : `${capacidad.personas} operarios`} de {division?.label || "la planta"} · eficiencia {params.eficiencia ?? "—"} %

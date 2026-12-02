@@ -143,3 +143,11 @@ test("cuello de toda la carga — horas de cada proceso ÷ máquinas, con todas 
   assert.equal(Math.round(cuelloTodaLaCarga({ ots: [ot(0, 0, 28.8, 0)], params, horasSemana: 36, paradas: { mecanizado: 1 } }).cuello.semanas * 100) / 100, 1);
   assert.equal(cuelloTodaLaCarga({ ots: [], params, horasSemana: 36 }).cuello, null);
 });
+
+test("período entre fechas — al revés se dan vuelta, vacías van con hoy, máximo 2 años", async () => {
+  const { periodoEntreFechas, diasDelPeriodo } = await import("../app/lib/cargaPlanta.js");
+  assert.deepEqual(periodoEntreFechas("2026-12-20", "2026-12-01", "2026-12-02"), { tipo: "rango", desde: "2026-12-01", hasta: "2026-12-20" });
+  assert.deepEqual(periodoEntreFechas("", "2026-12-10", "2026-12-02"), { tipo: "rango", desde: "2026-12-02", hasta: "2026-12-10" });
+  assert.equal(periodoEntreFechas("2026-01-01", "2030-01-01", "2026-01-01").hasta, "2028-01-01");
+  assert.equal(diasDelPeriodo("2026-01-01", "2026-06-30").length, 181, "más de 2 meses también");
+});
