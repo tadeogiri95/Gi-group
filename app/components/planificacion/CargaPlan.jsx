@@ -36,7 +36,7 @@ import SeleccionarTodos from "../ui/SeleccionarTodos";
 import { Cargando, textoPeriodo } from "./comun";
 import PrioridadTildadas from "./PrioridadTildadas";
 import {
-  Valorizacion, AvisosOt, TipoOt, CartelHorasExtra, FrenoDelPlan, ResumenHorizonte, FinDeCadaOt, EstadoGuardado, GuardarPlan, Dato,
+  Valorizacion, AvisosOt, TipoOt, CartelHorasExtra, FrenoDelPlan, TableroCarga, BarrasProcesos, ResumenHorizonte, FinDeCadaOt, EstadoGuardado, GuardarPlan, Dato,
 } from "./ResumenPlan";
 
 // ─── Carga ──────────────────────────────────────────────────────────────────
@@ -46,6 +46,8 @@ const TIPOS = [
   { id: "mes", label: "Mes" },
   // Tadeo, 02/12: elegir el período entre dos fechas
   { id: "rango", label: "Entre fechas" },
+  // Tadeo, 02/12: ver la carga contra todo el plan, de hoy hasta que termina
+  { id: "plan", label: "Todo el plan" },
 ];
 
 // Lo que elige gerencia en Carga queda guardado en el navegador (Tadeo, 27/10:
@@ -137,7 +139,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   }, [empresaId, modoCalculo]);
 
   const hoy = hoyArg();
-  const per = useMemo(() => (tipo === "rango" ? periodoEntreFechas(rango.desde, rango.hasta, hoy) : periodo(tipo, hoy, paso, modo)), [tipo, hoy, paso, modo, rango]);
+  const perElegido = useMemo(() => (tipo === "rango" ? periodoEntreFechas(rango.desde, rango.hasta, hoy) : periodo(tipo, hoy, paso, modo)), [tipo, hoy, paso, modo, rango]);
   useEffect(() => {
     let vivo = true;
     apiFetch("/api/planificacion?horizonte=1")
@@ -221,6 +223,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   const plan = useMemo(() => (trabajos.length ? planHorizonte({ trabajos, dias: capacidadAnio.porDia, params, base, modo, horasSemana, personal }) : null),
     [trabajos, capacidadAnio, params, base, modo, horasSemana, personal]);
   // Las tablas muestran lo que el plan pone en el período elegido (de hoy en adelante)
+  // "Todo el plan": de hoy hasta el último día del plan
+  const per = useMemo(() => (tipo === "plan" ? { tipo: "plan", desde: hoy, hasta: plan?.hasta && plan.hasta > hoy ? plan.hasta : hoy } : perElegido), [tipo, hoy, plan, perElegido]);
   const desdeVisible = per.desde > hoy ? per.desde : hoy;
   const yaPaso = per.hasta < hoy;
   // Con "Según fechas objetivo" se suman los días de horas extra que el plan pone en el período
@@ -408,7 +412,9 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         {TIPOS.map((t) => <Chip key={t.id} active={tipo === t.id} onClick={() => { setTipo(t.id); setPaso(0); }}>{t.label}</Chip>)}
       </div>
-      {tipo === "rango" ? (
+      {tipo === "plan" ? (
+        <div className="text-center font-heading font-bold mb-3">{textoPeriodo(per)}</div>
+      ) : tipo === "rango" ? (
         <div className="mb-3">
           <div className="flex items-center gap-2 flex-wrap">
             <label className="text-xs text-gypi-dim flex-1 min-w-[140px]">Desde
@@ -429,15 +435,17 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
       )}
 
       <div className="g-card mb-3" aria-label="Resultado">
-        <div className="font-heading text-lg font-bold mb-1">
-          {!carga.ots.length ? "Elegí las OT que querés planificar" : yaPaso ? "Ese período ya pasó" : `El plan usa ${carga.uso == null ? "—" : `${Math.round(carga.uso * 100)} %`} de las horas de la gente`}
-        </div>
+        {(!carga.ots.length || yaPaso) && (
+          <div className="font-heading text-lg font-bold mb-1">{!carga.ots.length ? "Elegí las OT que querés planificar" : "Ese período ya pasó"}</div>
+        )}
+        {!yaPaso && carga.ots.length > 0 && <TableroCarga carga={carga} total={cuelloTotal} />}
         {!yaPaso && carga.ots.length > 0 && (
           <div className="text-xs text-gypi-dim mb-1">Lo que el plan pone del {fechaCorta(desdeVisible)} al {fechaCorta(per.hasta)}. El plan sigue hasta que terminan todas las OT; el período de arriba solo elige qué parte se ve acá. Si las OT llegan a su fecha lo dice el paso ④.</div>
         )}
         <div className="text-[13px] text-gypi-dim mb-2">
           {carga.ots.length === 1 ? "1 OT elegida" : `${carga.ots.length} OT elegidas`} · {capacidad.personas === 1 ? "1 operario" : `${capacidad.personas} operarios`} de {division?.label || "la planta"} · eficiencia {params.eficiencia ?? "—"} %
         </div>
+        <div className="text-xs text-gypi-dim mb-1">Horas de la gente (todos los operarios juntos)</div>
         <div className="grid grid-cols-2 gap-2 mb-2">
           <Dato label="Horas que usa el plan" valor={fmtH(carga.necesarias)} />
           <Dato label="Horas de la planta" valor={fmtH(carga.disponibles)} />
@@ -454,35 +462,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
         {!yaPaso && carga.cuello && carga.ots.length > 0 && <FrenoDelPlan carga={carga} params={params} total={cuelloTotal} />}
       </div>
 
-      <div className="g-card mb-3" aria-label="Horas de máquina">
-        <div className="g-label mb-1">🏭 Máquinas</div>
-        <div className="text-xs text-gypi-dim mb-2">
-          Cada máquina puede trabajar las horas en que la planta está abierta ({fmtH(capacidad.maquina)} en el período, del primero que entra al último que sale) × la cantidad de máquinas.
-        </div>
-        <table className="w-full text-[13px]">
-          <thead><tr className="text-gypi-dim text-left"><th className="font-normal">Máquina</th><th className="font-normal text-right">Necesita</th><th className="font-normal text-right">Disponible</th><th className="font-normal text-right">Resultado</th></tr></thead>
-          <tbody>
-            {carga.maquinas.map((m) => {
-              const dif = m.disponibles - m.necesarias;
-              return (
-                <tr key={m.id} className="border-t border-gypi-border">
-                  <td className="py-1.5">{m.nombre}{m.cantidad > 1 ? ` (${m.cantidad})` : ""}{m.paradas > 0 && <span className="block text-xs text-gypi-red">{m.paradas === 1 ? "1 parada" : `${m.paradas} paradas`}</span>}</td>
-                  <td className="text-right">{fmtH(m.necesarias)}</td>
-                  <td className="text-right">{fmtH(m.disponibles)}</td>
-                  <td className={`text-right font-bold ${dif < -0.05 ? "text-gypi-red" : "text-gypi-green"}`}>{dif < -0.05 ? `Faltan ${fmtH(-dif)}` : `Libres ${fmtH(dif)}`}</td>
-                </tr>
-              );
-            })}
-            {/* Armado también es una fila: una OT a la vez con hasta N armadores (24/11) */}
-            {carga.armado.activo && <tr className="border-t border-gypi-border">
-              <td className="py-1.5">{carga.armado.nombre}<span className="block text-xs text-gypi-dim">hasta {carga.armado.personas === 1 ? "1 persona" : `${carga.armado.personas} personas`} a la vez</span></td>
-              <td className="text-right">{fmtH(carga.armado.necesarias)}</td>
-              <td className="text-right">{fmtH(carga.armado.disponibles)}</td>
-              <td className={`text-right font-bold ${carga.armado.extra > 0.05 ? "text-gypi-red" : "text-gypi-green"}`}>{carga.armado.extra > 0.05 ? `Faltan ${fmtH(carga.armado.extra)}` : `Libres ${fmtH(carga.armado.disponibles - carga.armado.necesarias)}`}</td>
-            </tr>}
-          </tbody>
-        </table>
-      </div>
+      {!yaPaso && carga.ots.length > 0 && <BarrasProcesos carga={carga} horasMaquina={capacidad.maquina} />}
 
       <div className="g-card mb-3" aria-label="Horas de gente">
         <div className="g-label mb-1">👷 Gente</div>

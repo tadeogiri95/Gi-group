@@ -151,3 +151,23 @@ test("período entre fechas — al revés se dan vuelta, vacías van con hoy, m�
   assert.equal(periodoEntreFechas("2026-01-01", "2030-01-01", "2026-01-01").hasta, "2028-01-01");
   assert.equal(diasDelPeriodo("2026-01-01", "2026-06-30").length, 181, "más de 2 meses también");
 });
+
+test("tablero de la carga — la carga de la planta es la del cuello, no la de la gente; avisa el desbalanceo", async () => {
+  await import("./helpers/domSetup.js");
+  const { render, screen, cleanup } = await import("@testing-library/react");
+  const React = await import("react");
+  const { TableroCarga } = await import("../app/components/planificacion/ResumenPlan.jsx");
+  const carga = {
+    necesarias: 58, disponibles: 100, extra: 0, uso: 0.58,
+    maquinas: [
+      { id: "corte", nombre: "Seccionadora", cantidad: 1, paradas: 0, necesarias: 45, disponibles: 40, extra: 5, uso: 1.125 },
+      { id: "mecanizado", nombre: "CNC", cantidad: 2, paradas: 0, necesarias: 30, disponibles: 80, extra: 0, uso: 0.375 },
+    ],
+    armado: { activo: true, nombre: "Armado", personas: 4, necesarias: 20, disponibles: 160, extra: 0, uso: 0.125 },
+  };
+  render(React.createElement(TableroCarga, { carga }));
+  assert.match(screen.getByLabelText("Carga de la línea").textContent, /113 %/);
+  assert.match(screen.getByLabelText("Cuello de botella").textContent, /SeccionadoraFaltan 5 h en el período/);
+  assert.match(screen.getByLabelText("Gente ocupada").textContent, /58 %.*42 h ociosas.*Línea desbalanceada: sobra gente y falta Seccionadora/);
+  cleanup();
+});
