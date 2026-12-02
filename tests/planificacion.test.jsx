@@ -377,7 +377,11 @@ test("📊 Carga — vienen tildadas las OT con semana; la semana elegida muestr
   assert.equal(screen.getByLabelText("Planificar OT M-9000").checked, false, "sin semana no viene tildada");
   // La semana muestra solo lo que el plan pone en ella: las 2 h del lunes
   assert.match(carga.textContent, /Lo que el plan pone del 26\/10\/2026 al 31\/10\/2026/);
-  assert.match(carga.textContent, /El plan usa 100 % de las horas de la gente/);
+  // Tablero arriba (02/12): carga de la planta = la del cuello de botella
+  assert.match(within(carga).getByLabelText("Carga de la línea").textContent, /Carga de la planta100 %/);
+  assert.match(within(carga).getByLabelText("Cuello de botella").textContent, /SeccionadoraLe quedan 0 h libres en el período/);
+  assert.match(within(carga).getByLabelText("Gente ocupada").textContent, /100 %2 h de 2 h/);
+  assert.match(within(carga).getByLabelText("Carga de Seccionadora").textContent, /2 h de 2 h100 %/);
   assert.match(within(carga).getByLabelText("Lo que frena el plan").textContent, /🔻 En este período frena: .* ocupado/);
   assert.match(within(carga).getByLabelText("Lo que frena toda la carga").textContent, /📦 En toda la carga \(\d+ OT tildadas?\) frena: .* de trabajo/);
   assert.match(within(carga).getByLabelText("Horas de gente").textContent, /Necesita2 hDisponible2 h/);
@@ -398,6 +402,10 @@ test("📊 Carga — vienen tildadas las OT con semana; la semana elegida muestr
   fireEvent.change(within(carga).getByLabelText("Hasta"), { target: { value: "2026-11-02" } });
   assert.match(carga.textContent, /Del 2\/11\/2026 al 20\/11\/2026/);
   assert.match(carga.textContent, /Lo que el plan pone del 2\/11\/2026 al 20\/11\/2026/);
+  assert.equal(within(carga).queryByLabelText("Período siguiente"), null);
+  // Todo el plan (02/12): de hoy hasta que termina la última OT
+  fireEvent.click(within(carga).getByRole("button", { name: "Todo el plan" }));
+  assert.match(carga.textContent, /Todo el plan: del 26\/10\/2026 al \d+\/\d+\/2026/);
   assert.equal(within(carga).queryByLabelText("Período siguiente"), null);
   fireEvent.click(within(carga).getByRole("button", { name: "Semana" }));
   fireEvent.click(screen.getByLabelText("Período siguiente"));
@@ -463,7 +471,7 @@ test("📊 Carga — switch: según fechas objetivo pide horas extra por semana;
   assert.equal(within(resumen()).queryByLabelText("Horas extra por semana"), null);
   assert.equal(screen.queryByLabelText("Horas extra necesarias"), null, "según capacidad no hay cartel");
   assert.match(resumen().textContent, /🔴 1 OT termina después de su fecha límiteOT M-7473 · Cliente 1: fecha límite el 31\/10\/2026; termina el \d+\/11\/2026/);
-  assert.match(screen.getByLabelText("Carga de la planta").textContent, /El plan usa \d+ % de las horas de la gente/);
+  assert.match(screen.getByLabelText("Gente ocupada").textContent, /\d+ %/);
 });
 
 test("buscarOts y tildarTodas — busca sin tildes por número, cliente o proyecto; tilda o destilda solo las de la lista", () => {

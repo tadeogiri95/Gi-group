@@ -27,7 +27,7 @@ export function Valorizacion({ valor, conPlan, per }) {
     ? valor.porMes.map((m) => ({ key: m.mes, label: nombreMes(m.mes), valor: m.valor, actual: m.mes === per.desde.slice(0, 7) }))
     : valor.porSemana.map((s) => ({ key: s.desde, label: `Semana del ${fechaCorta(s.desde)}`, valor: s.valor,
       // Entre fechas: las semanas que tocan el período
-      actual: per.tipo === "rango" ? s.desde <= per.hasta && sumarDias(s.desde, 6) >= per.desde : s.desde === per.desde }));
+      actual: per.tipo === "rango" || per.tipo === "plan" ? s.desde <= per.hasta && sumarDias(s.desde, 6) >= per.desde : s.desde === per.desde }));
   const delPeriodo = filas.filter((f) => f.actual).reduce((t, f) => t + (f.valor || 0), 0);
   return (
     <div className="g-card mb-3" aria-label="Valorización">
@@ -52,7 +52,7 @@ export function Valorizacion({ valor, conPlan, per }) {
               <div className="text-base font-bold">{fmtPesos(valor.enPlan)}</div>
             </div>
           </div>
-          <div className="text-xs text-gypi-dim mb-1">Cada OT reparte su valor según las horas que el plan pone en cada {porMes ? "mes" : "semana"}. {per.tipo === "rango" ? "Entre fechas se suman las semanas que tocan el período." : `Con ◀ ▶ arriba cambiás ${porMes ? "el mes" : "la semana"} que se ve.`}</div>
+          <div className="text-xs text-gypi-dim mb-1">Cada OT reparte su valor según las horas que el plan pone en cada {porMes ? "mes" : "semana"}. {per.tipo === "rango" || per.tipo === "plan" ? "Se suman las semanas que tocan el período." : `Con ◀ ▶ arriba cambiás ${porMes ? "el mes" : "la semana"} que se ve.`}</div>
           <table className="w-full text-[13px] mb-2" aria-label={porMes ? "Valorización por mes" : "Valorización por semana"}>
             <tbody>
               {filas.map((f) => fila(f.key, f.label, f.valor, { actual: f.actual }))}
@@ -315,6 +315,110 @@ export function GuardarPlan({ cuerpo, confirmado, onGuardado, onFaltaMigracion }
         </button>
       </div>
       <div className="text-xs text-gypi-dim mt-1">El borrador lo ve solo gerencia. Al confirmar, la planta ve qué OT y qué etapa toca cada día. Confirmar reemplaza, desde hoy, el plan confirmado anterior.</div>
+    </div>
+  );
+}
+
+const pctTexto = (u) => (Number.isFinite(u) ? `${Math.round(u * 100)} %` : "—");
+/** Rojo desde 100 %, ámbar desde 85 %, verde abajo. */
+const colorCarga = (u) => (!Number.isFinite(u) || u >= 0.995 ? "red" : u >= 0.85 ? "amber" : "green");
+const CLASE_TEXTO = { red: "text-gypi-red", amber: "text-gypi-amber-ink", green: "text-gypi-green" };
+const CLASE_BARRA = { red: "bg-gypi-red", amber: "bg-gypi-amber", green: "bg-gypi-green" };
+// Ancho de la barra de a 5 % (clases escritas enteras para que Tailwind las genere; sin style sueltos)
+const ANCHOS = ["w-[0%]", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]", "w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]", "w-[85%]", "w-[90%]", "w-[95%]", "w-[100%]"];
+const CLASE_BORDE = { red: "border-gypi-red", amber: "border-gypi-amber", green: "border-gypi-green" };
+
+/** Procesos de la línea (máquinas y Armado) con su carga, el más cargado primero en `linea`. */
+export function procesosLinea(carga) {
+  const filas = [
+    ...carga.maquinas.map((m) => ({ id: m.id, nombre: m.nombre, puestos: m.cantidad, paradas: m.paradas, necesarias: m.necesarias, disponibles: m.disponibles, extra: m.extra, uso: m.uso, tipo: "maquina" })),
+    ...(carga.armado.activo ? [{ id: "armado", nombre: carga.armado.nombre, puestos: carga.armado.personas, paradas: 0, necesarias: carga.armado.necesarias, disponibles: carga.armado.disponibles, extra: carga.armado.extra, uso: carga.armado.uso, tipo: "armado" }] : []),
+  ];
+  const linea = filas.reduce((a, b) => (!a || b.uso > a.uso ? b : a), null);
+  return { filas, linea };
+}
+
+function Recuadro({ label, color, children, aria }) {
+  return (
+    <div className={`rounded-xl border-2 ${CLASE_BORDE[color]} bg-gypi-surf-hi p-3`} aria-label={aria}>
+      <div className="text-xs text-gypi-dim font-semibold uppercase tracking-wide">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * ③ arriba de todo (Tadeo, 02/12: "pasa casi desapercibido"): tres recuadros
+ * grandes. Carga de la planta = el proceso más cargado de la línea (no la
+ * gente); cuello de botella; gente ocupada con las horas ociosas y el aviso
+ * de línea desbalanceada.
+ */
+export function TableroCarga({ carga, total = null }) {
+  const { linea } = procesosLinea(carga);
+  if (!linea) return null;
+  const usoGente = carga.uso;
+  const ociosas = Math.max(0, carga.disponibles - carga.necesarias);
+  // Si hay menos gente que puestos, la que frena es la gente
+  const frenaGente = usoGente != null && (!Number.isFinite(linea.uso) ? false : usoGente > linea.uso);
+  const cuello = frenaGente
+    ? { nombre: "Gente (operarios)", uso: usoGente, extra: carga.extra, libres: ociosas }
+    : { nombre: linea.nombre, uso: linea.uso, extra: linea.extra, libres: Math.max(0, linea.disponibles - linea.necesarias) };
+  const c = colorCarga(cuello.uso);
+  const desbalance = !frenaGente && usoGente != null && Number.isFinite(linea.uso) && linea.uso - usoGente > 0.15 && ociosas > 0.5;
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3" aria-label="Tablero de la carga">
+      <Recuadro label="Carga de la planta" color={c} aria="Carga de la línea">
+        <div className={`font-heading text-3xl font-bold ${CLASE_TEXTO[c]}`}>{pctTexto(cuello.uso)}</div>
+        <div className="text-xs text-gypi-dim">La carga del cuello de botella: la planta no puede sacar más que eso.</div>
+      </Recuadro>
+      <Recuadro label="Cuello de botella" color={c} aria="Cuello de botella">
+        <div className={`font-heading text-2xl font-bold ${CLASE_TEXTO[c]}`}>{cuello.nombre}</div>
+        <div className="text-[13px]">{cuello.extra > 0.05 ? <b className="text-gypi-red">Faltan {fmtH(cuello.extra)}</b> : `Le quedan ${fmtH(cuello.libres)} libres`} en el período</div>
+        {total?.cuello && <div className="text-xs text-gypi-dim mt-0.5">En toda la carga: {total.cuello.nombre}</div>}
+      </Recuadro>
+      <Recuadro label="Gente ocupada" color={frenaGente ? c : desbalance ? "amber" : "green"} aria="Gente ocupada">
+        <div className={`font-heading text-3xl font-bold ${desbalance ? "text-gypi-amber-ink" : ""}`}>{pctTexto(usoGente)}</div>
+        <div className="text-xs text-gypi-dim">{fmtH(carga.necesarias)} de {fmtH(carga.disponibles)} de los operarios{ociosas > 0.5 ? ` · ${fmtH(ociosas)} ociosas` : ""}</div>
+        {frenaGente && <div className="text-xs font-semibold text-gypi-red mt-1">Hay menos gente que puestos: las máquinas esperan operarios.</div>}
+        {desbalance && <div className="text-xs font-semibold text-gypi-amber-ink mt-1">⚠ Línea desbalanceada: sobra gente y falta {linea.nombre}. Sumar gente no adelanta OT.</div>}
+      </Recuadro>
+    </div>
+  );
+}
+
+/** Carga de cada proceso de la línea con una barra (el cuello en rojo). */
+export function BarrasProcesos({ carga, horasMaquina }) {
+  const { filas, linea } = procesosLinea(carga);
+  return (
+    <div className="g-card mb-3" aria-label="Horas de máquina">
+      <div className="g-label mb-1">🏭 Carga de cada proceso</div>
+      <div className="text-xs text-gypi-dim mb-2">
+        Horas que el plan le pone a cada proceso contra las que tiene: las horas en que la planta está abierta ({fmtH(horasMaquina)} en el período) × las máquinas, o × los armadores que pueden trabajar a la vez.
+      </div>
+      <ul className="list-none m-0 p-0">
+        {filas.map((f) => {
+          const color = colorCarga(f.uso);
+          const ancho = ANCHOS[Number.isFinite(f.uso) ? Math.min(20, Math.round(f.uso * 20)) : 20];
+          const dif = f.disponibles - f.necesarias;
+          return (
+            <li key={f.id} className="py-1.5 border-t border-gypi-border first:border-t-0" aria-label={`Carga de ${f.nombre}`}>
+              <div className="flex items-baseline gap-2 text-[13px]">
+                <span className={`flex-1 ${f.id === linea?.id ? "font-bold" : ""}`}>
+                  <span>{f.nombre}</span>{f.puestos > 1 ? ` (${f.puestos}${f.tipo === "armado" ? " armadores" : ""})` : ""}
+                  {f.id === linea?.id && <span className="ml-1 text-xs font-bold text-gypi-red">⚠ cuello</span>}
+                  {f.paradas > 0 && <span className="block text-xs text-gypi-red">{f.paradas === 1 ? "1 parada" : `${f.paradas} paradas`}</span>}
+                </span>
+                <span className="text-gypi-dim">{fmtH(f.necesarias)} de {fmtH(f.disponibles)}</span>
+                <span className={`font-bold w-14 text-right ${CLASE_TEXTO[color]}`}>{pctTexto(f.uso)}</span>
+              </div>
+              <div className="h-2.5 rounded-full bg-gypi-border mt-1 overflow-hidden" role="presentation">
+                <div className={`h-full rounded-full ${CLASE_BARRA[color]} ${ancho}`} />
+              </div>
+              <div className={`text-xs mt-0.5 ${dif < -0.05 ? "text-gypi-red font-semibold" : "text-gypi-dim"}`}>{dif < -0.05 ? `Faltan ${fmtH(-dif)}` : `Libres ${fmtH(dif)}`}</div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
