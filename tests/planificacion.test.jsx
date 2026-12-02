@@ -378,7 +378,8 @@ test("📊 Carga — vienen tildadas las OT con semana; la semana elegida muestr
   // La semana muestra solo lo que el plan pone en ella: las 2 h del lunes
   assert.match(carga.textContent, /Lo que el plan pone del 26\/10\/2026 al 31\/10\/2026/);
   assert.match(carga.textContent, /El plan usa 100 % de las horas de la gente/);
-  assert.match(within(carga).getByLabelText("Lo que frena el plan").textContent, /🔻 Lo que frena el plan: .* ocupado/);
+  assert.match(within(carga).getByLabelText("Lo que frena el plan").textContent, /🔻 En este período frena: .* ocupado/);
+  assert.match(within(carga).getByLabelText("Lo que frena toda la carga").textContent, /📦 En toda la carga \(\d+ OT tildadas?\) frena: .* de trabajo/);
   assert.match(within(carga).getByLabelText("Horas de gente").textContent, /Necesita2 hDisponible2 h/);
   assert.ok(within(within(carga).getByLabelText("Horas de máquina")).getByText("Seccionadora"));
   // El plan sigue semanas hacia adelante y marca la OT atrasada

@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -239,6 +239,11 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
     ...cargaPeriodo({ ots: plan ? [trabajoDelPeriodo(plan.segmentos, desdeVisible, per.hasta, params.eficiencia)] : [], params, capacidad, nombres }),
     ots: ots.filter((p) => elegidas?.has(p.id)).map((p) => horas.get(p.id)),
   }), [plan, desdeVisible, per.hasta, params, capacidad, ots, elegidas, horas, nombres]);
+  // Qué frena toda la carga (02/12, como el archivo de capacidad de Tadeo): todas las OT tildadas
+  const cuelloTotal = useMemo(() => cuelloTodaLaCarga({
+    ots: carga.ots, params, horasSemana: (capacidadAnio.maquina || 0) * 7 / 366,
+    personas: capacidadAnio.personas, paradas, nombres,
+  }), [carga.ots, params, capacidadAnio, paradas, nombres]);
   const valor = useMemo(() => (verPrecios ? valorizarPlan({
     ots: ots.filter((p) => elegidas?.has(p.id)).map((p) => ({ id: p.id, ot: p.ot, completo: horas.get(p.id).completo })),
     segmentos: plan?.segmentos, pendientes: plan?.pendientes, precios, estimadas, eficiencia: params.eficiencia, modo,
@@ -429,7 +434,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
         {capacidad.horasExtra > 0 && (
           <div className="text-[13px] text-gypi-amber-ink mb-1">Las horas de la planta incluyen {fmtH(capacidad.horasExtra)} de horas extra en este período ({capacidad.diasExtra === 1 ? "1 día" : `${capacidad.diasExtra} días`}) que el plan pone para llegar a las fechas.</div>
         )}
-        {!yaPaso && carga.cuello && carga.ots.length > 0 && <FrenoDelPlan carga={carga} params={params} />}
+        {!yaPaso && carga.cuello && carga.ots.length > 0 && <FrenoDelPlan carga={carga} params={params} total={cuelloTotal} />}
       </div>
 
       <div className="g-card mb-3" aria-label="Horas de máquina">
