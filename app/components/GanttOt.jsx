@@ -58,7 +58,7 @@ import { itemsVigentes, itemsConFuera, otsFueraDelPlan, motivoSinDibujar, diasEx
 import { ETAPAS_PLAN, normalizarParametros, divisionPlan, buscarOts, procesosDeEmpresa } from "../lib/planificacion";
 import { MODO_POR_DEFECTO, normalizarModo } from "../lib/semanaObjetivo";
 import { planReordenado, baseGuardada, mover } from "../lib/reordenarPlan";
-import { modulosPorOt } from "../lib/cargaPlanta";
+import { modulosPorOt, leerPiezasPlan, panelesPorOt } from "../lib/cargaPlanta";
 import { sbGetAll, apiFetch } from "../lib/supabase";
 import { hoyArg } from "../lib/dates";
 import { fechaCorta } from "../lib/ot";
@@ -140,6 +140,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
 
   // Reordenar (gerencia): la división de la planificación y su plan confirmado
   const params = useMemo(() => normalizarParametros(cfgValor), [cfgValor]);
+  const modoCalculo = params.modo_calculo;
   // O2 (28/11): los procesos que hace la empresa, con el nombre de sus etapas
   const procesos = useMemo(() => procesosDeEmpresa(etapas, etapasDelPlan(cfgValor, etapas, divisiones), params), [etapas, cfgValor, divisiones, params]);
   const division = divisionPlan(divisiones, params.division_id);
@@ -150,16 +151,19 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   // Vista previa: { ots: OT en el orden nuevo, etapas: orden propio de cada proceso (o null = el de las OT) }
   const [cambio, setCambio] = useState(null);
   const [modulos, setModulos] = useState(null);
+  const [piezasPlan, setPiezasPlan] = useState([]);
   const [aviso, setAviso] = useState(null);
   const [confirmando, setConfirmando] = useState(false);
   // Las etiquetas de módulo cuentan en las horas de Armado (plan vivo y reordenar)
   useEffect(() => {
     let vivo = true;
-    sbGetAll(`piezas_ot?${empresaId ? `empresa_id=eq.${empresaId}&` : ""}modulo=not.is.null&select=ot,modulo`, { maxFilas: 50000 })
-      .then((r) => { if (vivo) setModulos(modulosPorOt(r.data)); })
-      .catch(() => { if (vivo) setModulos(new Map()); });
+    // Con "Calcular por: Paneles" (02/12) también las piezas de cada OT
+    leerPiezasPlan(sbGetAll, empresaId ? `empresa_id=eq.${empresaId}&` : "", { modo_calculo: modoCalculo })
+      .then((data) => { if (vivo) { setModulos(modulosPorOt(data)); setPiezasPlan(modoCalculo === "paneles" ? data : []); } });
     return () => { vivo = false; };
-  }, [empresaId, vuelta]);
+  }, [empresaId, vuelta, modoCalculo]);
+  const paneles = useMemo(() => (piezasPlan.length ? panelesPorOt(piezasPlan, etapasDelPlan(cfgValor, etapas, divisiones)) : null),
+    [piezasPlan, cfgValor, etapas, divisiones]);
   // "⏱ Faltan X h" y motivos de los corrimientos (145): gerencia, supervisores y administración
   const [ajustes, setAjustes] = useState(null);
   useEffect(() => {
@@ -196,9 +200,9 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
     return planReordenado({
       orden: cambio.ots.map((ot) => abiertasPorOt.get(ot)).filter(Boolean), ordenEtapa: cambio.etapas,
       params, empleados: empleados || [], divisiones, division, avance: avanceHoras?.avance || [], piezas: avanceHoras?.piezas || [],
-      modulos, hoy, base: baseGuardada(empresaId, divId), modo: normalizarModo(modo) === "semana_domingo" ? "semana_domingo" : "semana_lunes",
+      modulos, paneles, hoy, base: baseGuardada(empresaId, divId), modo: normalizarModo(modo) === "semana_domingo" ? "semana_domingo" : "semana_lunes",
     });
-  }, [cambio, modulos, abiertasPorOt, params, empleados, divisiones, division, avanceHoras, hoy, empresaId, divId, modo]);
+  }, [cambio, modulos, paneles, abiertasPorOt, params, empleados, divisiones, division, avanceHoras, hoy, empresaId, divId, modo]);
   const planes = useMemo(() => (previa && planesConfirmados
     ? [...planesConfirmados.filter((p) => (p.division_id || null) !== divId), { division_id: divId, confirmado_at: "9999", desde: previa.desde, items: previa.items, dias_extra: previa.dias_extra }]
     : planesConfirmados), [previa, planesConfirmados, divId]);
@@ -217,7 +221,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
     if (!planes) return null;
     const items = itemsConFuera(itemsVigentes(planes), fuera, hoy);
     const opciones = {
-      proyectos: abiertasPorOt, modulos: modulos || SIN_MODULOS,
+      proyectos: abiertasPorOt, modulos: modulos || SIN_MODULOS, paneles,
       etapasCodigo: etapasDelPlan(cfgValor, etapas, divisiones),
       avance: avanceHoras?.avance || [], piezas: avanceHoras?.piezas || [],
       terminadas: new Set(proyectos.filter((p) => p.terminado_planilla).map((p) => String(p.ot))), hoy,
@@ -226,7 +230,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
       nombres: Object.fromEntries(procesos.map((q) => [q.id, q.nombre])),
     };
     return (m) => planVivo(items, { ...opciones, manual: m, retrabajo, retrabajoHecho });
-  }, [planes, fuera, abiertasPorOt, modulos, cfgValor, params, empleados, proyectos, etapas, divisiones, avanceHoras, hoy, retrabajo, retrabajoHecho, pausadas, noAntes, procesos]);
+  }, [planes, fuera, abiertasPorOt, modulos, paneles, cfgValor, params, empleados, proyectos, etapas, divisiones, avanceHoras, hoy, retrabajo, retrabajoHecho, pausadas, noAntes, procesos]);
 
   // Días que se trabajan: con horas en la grilla de horarios o de horas extra del plan
   const feriados = useMemo(() => feriadosDe(params), [params]);

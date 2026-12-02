@@ -264,7 +264,7 @@ const minFecha = (fs) => fs.reduce((m, f) => (f < m ? f : m), fs[0]);
  * cuándo se vuelve a trabajar; antes de eso la barra va punteada) y
  * hechos (retrabajos terminados: de cuándo se cargó a cuándo se terminó,
  * siguen en rojo; la barra llega hasta ahí).
- * @param {{ manual?: Map<string, { horas: number, pendiente: number|null }>, proyectos?: Map<string, object>, etapasCodigo: Record<string, number|null>, avance?: object[], piezas?: object[], modulos?: Map<string, number>, terminadas?: Set<string>, hoy: string, params?: object, horasSemana?: number[], personal?: object|null, diasExtra?: Set<string>|null }} opciones
+ * @param {{ manual?: Map<string, { horas: number, pendiente: number|null }>, proyectos?: Map<string, object>, etapasCodigo: Record<string, number|null>, avance?: object[], piezas?: object[], modulos?: Map<string, number>, paneles?: object|null, terminadas?: Set<string>, hoy: string, params?: object, horasSemana?: number[], personal?: object|null, diasExtra?: Set<string>|null }} opciones
  *   proyectos: las OT por número (fecha objetivo y datos para las horas)
  *   pausadas: OT en pausa (migración 151): salen del plan y las otras toman su
  *     lugar; al reanudarse vuelven en su orden, desde hoy
@@ -274,7 +274,7 @@ const minFecha = (fs) => fs.reduce((m, f) => (f < m ? f : m), fs[0]);
 export function planVivo(items = [], opciones) {
   const { proyectos = new Map(), etapasCodigo = {}, avance = [], piezas = [], modulos = new Map(), terminadas = new Set(), hoy,
     params = null, horasSemana = HORAS_SEMANA_POR_DEFECTO, personal = null, diasExtra = null, manual = null, retrabajo = null, retrabajoHecho = null,
-    pausadas = null, noAntes = null, nombres = null } = opciones;
+    pausadas = null, noAntes = null, nombres = null, paneles = null } = opciones;
   if (pausadas?.size) items = (items || []).filter((i) => !pausadas.has(String(i.ot)));
   const confirmado = procesosPlan(items, { etapasCodigo, avance, piezas, terminadas, hoy, params, horasSemana, personal, diasExtra, nombres });
   const out = new Map();
@@ -290,7 +290,7 @@ export function planVivo(items = [], opciones) {
     else {
       // Con los parámetros de ahora; si un proceso no da horas (la OT sin datos
       // de la planilla o el parámetro sin cargar), lo que decía el plan por lo que falta
-      const h = p && params ? horasOt(p, params, { modulosEtiquetas: modulos.get(o.ot) || null, avance, piezas }) : null;
+      const h = p && params ? horasOt(p, params, { modulosEtiquetas: modulos.get(o.ot) || null, avance, piezas, paneles }) : null;
       horas = Object.fromEntries(ETAPAS_PLAN.map(({ id }) => {
         const vivo = (h?.etapas[id]?.gente || 0) / ef;
         return [id, vivo > 0 ? vivo : (o.horas[id] || 0) * falta(o.ot, id)];

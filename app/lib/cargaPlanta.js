@@ -13,6 +13,8 @@
 //                mecanizan)
 //   Armado     = gabinetes × min por gabinete (módulos de la OT, o las
 //                etiquetas de módulo, o placas × gabinetes por placa del tipo)
+// Con "Calcular por: Paneles" (Tadeo, 02/12) cada etapa = paneles que pasan
+// por ella × min por panel (ver panelesOt).
 // Placas, fondos y metros de canto: los del Plan de trabajo y, lo que falte, de
 // las necesidades del MRP (app/lib/materialMrp.js, Tadeo 23/11).
 // Capacidad = horario semanal de los operarios de la división que no son
@@ -20,7 +22,7 @@
 // máquinas paradas no suman (auditoría 12/11, parte 7). La eficiencia se aplica
 // a las horas de trabajo: con 85 %, una hora de reloj rinde 51 minutos.
 import { buscarDivision } from "./rutas";
-import { ETAPAS_PLAN, procesoActivo, relacionesTipo } from "./planificacion";
+import { ETAPAS_PLAN, MIN_PANEL, procesoActivo, relacionesTipo } from "./planificacion";
 import { tipoDeOt } from "./tipoProyecto";
 import { materialProduccion } from "./materialMrp";
 
@@ -232,9 +234,86 @@ export function gabinetesOt(proyecto, params, { modulosEtiquetas = null } = {}) 
 
 /**
  * Horas de una OT por etapa (horas de trabajo efectivas, antes de la eficiencia).
- * @returns {{ ot, tipo: string|null, sinDatos: boolean, delMrp: { placas: boolean, fondos: boolean, metros: boolean }, algunoDelMrp: boolean, placas, metros, mecanizados, origenMecanizados, gabinetes, origenGabinetes, etapas: Record<string,{gente:number, maquina:number, pendiente:number}>, total: number, completo: number }}
+ * @returns {{ ot, tipo: string|null, sinDatos: boolean, paneles: ReturnType<typeof panelesOt>|null, delMrp: { placas: boolean, fondos: boolean, metros: boolean }, algunoDelMrp: boolean, placas, metros, mecanizados, origenMecanizados, gabinetes, origenGabinetes, etapas: Record<string,{gente:number, maquina:number, pendiente:number}>, total: number, completo: number }}
  */
-export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = [], piezas = [] } = {}) {
+/**
+ * Piezas del despiece de cada OT para la equivalencia por paneles: cuántas
+ * hay, cuántas van en un módulo, cuántas tienen lados con canto y, para cada
+ * combinación de etapas (códigos de la empresa) y módulo sí/no, cuántas
+ * piezas. `codigos` son las etapas que aparecen en alguna pieza de la
+ * empresa: si una etapa no aparece en ninguna, no se escanea por pieza y ese
+ * proceso se estima con la mezcla.
+ * @param {{ ot: string, modulo?: string|null, etapas?: (string|number)[]|null, lados?: number|null }[]} piezas
+ * @param {Record<string, number|null>|null} [etapasCodigo]  proceso → código de etapa (si no, los de params.etapas)
+ * @returns {{ porOt: Map<string, { total: number, modulo: number, lados: number, grupos: { etapas: string[], modulo: boolean, n: number }[] }>, codigos: Set<string>, hayLados: boolean, etapasCodigo: Record<string, number|null>|null }}
+ */
+export function panelesPorOt(piezas, etapasCodigo = null) {
+  const acum = new Map();
+  const codigos = new Set();
+  let hayLados = false;
+  for (const p of piezas || []) {
+    const k = String(p.ot);
+    if (!acum.has(k)) acum.set(k, { total: 0, modulo: 0, lados: 0, grupos: new Map() });
+    const o = acum.get(k);
+    const enModulo = !!String(p.modulo || "").trim();
+    const etapas = [...new Set((Array.isArray(p.etapas) ? p.etapas : []).map(String))].sort();
+    for (const e of etapas) codigos.add(e);
+    o.total += 1;
+    if (enModulo) o.modulo += 1;
+    if (p.lados != null) hayLados = true;
+    if (Number(p.lados) > 0) o.lados += 1;
+    const g = `${etapas.join(",")}|${enModulo ? 1 : 0}`;
+    if (!o.grupos.has(g)) o.grupos.set(g, { etapas, modulo: enModulo, n: 0 });
+    o.grupos.get(g).n += 1;
+  }
+  const porOt = new Map([...acum].map(([k, o]) => [k, { ...o, grupos: [...o.grupos.values()] }]));
+  return { porOt, codigos, hayLados, etapasCodigo };
+}
+
+const pctDe = (v) => Math.max(0, Math.min(100, Number(v) || 0)) / 100;
+
+/**
+ * Paneles que pasan por cada proceso (Tadeo, 02/12, como su archivo de
+ * capacidad). Con despiece cargado se cuentan sus piezas; sin despiece,
+ * paneles = (placas + fondos) × paneles por placa, y cada proceso el % de la
+ * mezcla. Un proceso que no se escanea por pieza también va con el %.
+ * Mecanizado = piezas con una etapa que no es corte ni canto (CNC o especial);
+ * con el tilde de perforado de ensamble, también las que van en un módulo.
+ * @returns {{ total: number, corte: number, canteado: number, mecanizado: number, armado: number, origen: "despiece"|"estimado" }}
+ */
+export function panelesOt(proyecto, params, paneles = null) {
+  const d = paneles?.porOt?.get(String(proyecto?.ot));
+  // Las etapas del plan (las elegidas o las que se reconocen por el nombre)
+  const codigos = paneles?.etapasCodigo || params?.etapas || {};
+  const codigo = (id) => (codigos[id] != null ? String(codigos[id]) : null);
+  const seEscanea = (id) => codigo(id) != null && paneles.codigos.has(codigo(id));
+  const perforado = params?.perforado_ensamble !== false;
+  if (d && d.total > 0) {
+    const total = d.total;
+    const sumar = (cond) => d.grupos.reduce((s, g) => s + (cond(g) ? g.n : 0), 0);
+    // Canto: la etapa de canteado, o los lados con canto (209) si no se escanea por pieza
+    const canteado = seEscanea("canteado") ? sumar((g) => g.etapas.includes(codigo("canteado")))
+      : paneles.hayLados ? d.lados : total * pctDe(params?.pct_paneles_canto);
+    const fijas = new Set([codigo("corte"), codigo("canteado")].filter((c) => c != null));
+    const otraEtapa = (g) => g.etapas.some((c) => !fijas.has(c));
+    const mecanizado = seEscanea("mecanizado") ? sumar((g) => otraEtapa(g) || (perforado && g.modulo))
+      : total * pctDe(params?.pct_paneles_mecanizado);
+    const armado = d.modulo > 0 ? d.modulo : total * pctDe(params?.pct_paneles_armado);
+    return { total, corte: total, canteado, mecanizado, armado, origen: "despiece" };
+  }
+  const mat = materialProduccion(proyecto);
+  const total = ((mat.placas || 0) + (mat.fondos || 0)) * (Number(params?.paneles_por_placa) || 0);
+  return {
+    total,
+    corte: total,
+    canteado: total * pctDe(params?.pct_paneles_canto),
+    mecanizado: total * pctDe(params?.pct_paneles_mecanizado),
+    armado: total * pctDe(params?.pct_paneles_armado),
+    origen: "estimado",
+  };
+}
+
+export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = [], piezas = [], paneles = null } = {}) {
   const mat = materialProduccion(proyecto);
   const placas = (mat.placas || 0) + (mat.fondos || 0);
   const metros = mat.metros || 0;
@@ -253,12 +332,15 @@ export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = []
   const factorCanteadora = doble ? (params.pct_tiempo_canteadora_2 || 100) / 100 : 1;
   const personasCanteadora = doble ? 2 : 1;
 
-  const base = {
-    corte: placas * (params.min_placa || 0),
-    canteado: metros * (params.min_metro_canto || 0),
-    mecanizado: mecanizados * (params.min_mecanizado || 0),
-    armado: gabinetes * (params.min_armado_gabinete || 0),
-  };
+  const porPaneles = params.modo_calculo === "paneles" ? panelesOt(proyecto, params, paneles) : null;
+  const base = porPaneles
+    ? Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, (porPaneles[id] || 0) * (params[MIN_PANEL[id]] || 0)]))
+    : {
+      corte: placas * (params.min_placa || 0),
+      canteado: metros * (params.min_metro_canto || 0),
+      mecanizado: mecanizados * (params.min_mecanizado || 0),
+      armado: gabinetes * (params.min_armado_gabinete || 0),
+    };
   // O2: lo que la empresa no hace no suma horas (y el plan lo saltea)
   for (const id of Object.keys(base)) if (!procesoActivo(params, id)) base[id] = 0;
   const etapas = {};
@@ -272,7 +354,7 @@ export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = []
     etapas[id] = { gente: gente / 60, maquina: maquina / 60, pendiente };
   }
   const total = Object.values(etapas).reduce((s, e) => s + e.gente, 0);
-  return { ot: proyecto.ot, tipo, sinDatos, delMrp: mat.delMrp, algunoDelMrp: mat.algunoDelMrp, placas, metros, mecanizados, origenMecanizados, gabinetes, origenGabinetes, etapas, total, completo };
+  return { ot: proyecto.ot, tipo, sinDatos: sinDatos && porPaneles?.origen !== "despiece", delMrp: mat.delMrp, algunoDelMrp: mat.algunoDelMrp, placas, metros, mecanizados, origenMecanizados, gabinetes, origenGabinetes, paneles: porPaneles, etapas, total, completo };
 }
 
 const MAQUINAS = [
@@ -333,6 +415,24 @@ export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
 /** OT que vienen tildadas: las que tienen fecha objetivo hasta el fin del período (incluye las atrasadas); sin `hasta`, todas las que tienen. */
 export function preseleccion(ots, hasta = null) {
   return new Set(ots.filter((p) => p.fecha_objetivo && (!hasta || p.fecha_objetivo <= hasta)).map((p) => p.id));
+}
+
+/**
+ * Piezas para el plan: con "Calcular por: Paneles" hacen falta todas las
+ * piezas (etapas y lados); si no, alcanza con las que tienen módulo. Sin la
+ * migración 209 (lados) se leen sin lados. Nunca falla: sin piezas, vacío.
+ * @param {(url: string, o?: object) => Promise<{ data: object[] }>} leer  sbGetAll del cliente o del servidor
+ * @param {string} filtro  "empresa_id=eq.X&" o vacío
+ * @returns {Promise<object[]>}
+ */
+export async function leerPiezasPlan(leer, filtro, params, opts = {}) {
+  const o = { ...opts, maxFilas: params?.modo_calculo === "paneles" ? 100000 : 50000 };
+  const vacio = () => ({ data: [] });
+  if (params?.modo_calculo !== "paneles") return ((await leer(`piezas_ot?${filtro}modulo=not.is.null&select=ot,modulo`, o).catch(vacio)).data) || [];
+  const r = await leer(`piezas_ot?${filtro}select=ot,modulo,etapas,lados`, o)
+    .catch(() => leer(`piezas_ot?${filtro}select=ot,modulo,etapas`, o))
+    .catch(vacio);
+  return r.data || [];
 }
 
 /** Gabinetes por OT según las etiquetas de módulo (módulos distintos de sus piezas). */

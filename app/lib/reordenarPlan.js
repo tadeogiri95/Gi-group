@@ -27,15 +27,15 @@ export function mover(lista, desde, hasta) {
 
 /**
  * Cuerpo del plan (como el POST a /api/planificacion, confirmado) con las OT en el orden dado.
- * @param {{ orden: object[], params: object, empleados: object[], divisiones: object[], division: object|null, avance?: object[], piezas?: object[], modulos?: Map<string, number>, hoy: string, base?: string, modo?: string, ordenEtapa?: Record<string, string[]>|null }} p
+ * @param {{ orden: object[], params: object, empleados: object[], divisiones: object[], division: object|null, avance?: object[], piezas?: object[], modulos?: Map<string, number>, paneles?: object|null, hoy: string, base?: string, modo?: string, ordenEtapa?: Record<string, string[]>|null }} p
  *   orden: las OT (proyectos) en el orden nuevo
  *   ordenEtapa: orden propio de algún proceso, por número de OT ({ canteado: ["7858", …] }),
  *   el que se arma en "OT por proceso" (Tadeo, 29/10: queda solo en el plan confirmado)
  * @returns {object|null} null si el plan queda vacío (nada que hacer o nadie en la grilla)
  */
-export function planReordenado({ orden, params, empleados, divisiones, division, avance = [], piezas = [], modulos = new Map(), hoy, base = "capacidad", modo, ordenEtapa = null }) {
+export function planReordenado({ orden, params, empleados, divisiones, division, avance = [], piezas = [], modulos = new Map(), paneles = null, hoy, base = "capacidad", modo, ordenEtapa = null }) {
   const trabajos = orden.map((p) => ({
-    ...horasOt(p, params, { modulosEtiquetas: modulos.get(String(p.ot)) || null, avance, piezas }),
+    ...horasOt(p, params, { modulosEtiquetas: modulos.get(String(p.ot)) || null, avance, piezas, paneles }),
     id: p.id, objetivo: p.fecha_objetivo || null,
   }));
   if (!trabajos.length) return null;

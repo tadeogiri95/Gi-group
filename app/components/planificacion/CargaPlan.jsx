@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -56,6 +56,12 @@ function guardarLocal(clave, valor) {
   try { localStorage.setItem(clave, JSON.stringify(valor)); } catch { /* sin almacenamiento */ }
 }
 
+const redondo = (n) => Math.round(n || 0).toLocaleString("es-AR");
+/** "120 paneles (despiece): 90 con canto · 80 mec. · 80 a armado". */
+function textoPaneles(pn) {
+  return `${redondo(pn.total)} paneles (${pn.origen === "despiece" ? "despiece" : "estimados"}): ${redondo(pn.canteado)} con canto · ${redondo(pn.mecanizado)} mec. · ${redondo(pn.armado)} a armado`;
+}
+
 export default function CargaPlan({ empresaId, divisiones, etapas, division, params, onParametros }) {
   const [tipo, setTipo] = useState("semana");
   const [paso, setPaso] = useState(0);
@@ -94,6 +100,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
     return () => { vivo = false; };
   }, [verPrecios, empresaId]);
   const [manualAbierto, setManualAbierto] = useState(null);
+  const modoCalculo = params.modo_calculo;
 
   useEffect(() => {
     if (!empresaId) return;
@@ -105,7 +112,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
           sbGetAll(`proyectos?empresa_id=eq.${empresaId}&estado=neq.cerrado&order=id.asc`, { maxFilas: 20000 }),
           leerOperariosPlanta(`empresa_id=eq.${empresaId}&`, "id,legajo,nombre,rol,division,diagrama,activo"),
           leerAvanceYHoras(empresaId).catch(() => ({ avance: [], piezas: [] })),
-          sbGetAll(`piezas_ot?empresa_id=eq.${empresaId}&modulo=not.is.null&select=ot,modulo`, { maxFilas: 50000 }).catch(() => ({ data: [] })),
+          // Con "Calcular por: Paneles" (02/12) todas las piezas; si no, las que tienen módulo
+          leerPiezasPlan(sbGetAll, `empresa_id=eq.${empresaId}&`, { modo_calculo: modoCalculo }).then((data) => ({ data })),
           sb.get(`config_sistema?clave=eq.${CLAVE_FECHA_OBJETIVO}&select=valor&limit=1`).catch(() => null),
           // OT en pausa (151): no se planifican; sin la migración, ninguna
           sbGetAll(`pausas_ot?empresa_id=eq.${empresaId}&hasta=is.null&select=ot`, { maxFilas: 20000 }).catch(() => ({ data: [] })),
@@ -117,13 +125,13 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
         // Igual que el Gantt: la semana arranca el domingo, salvo que la empresa cuente de lunes
         setModo(normalizarModo(cfgModo?.[0]?.valor?.modo) === "semana_domingo" ? "semana_domingo" : "semana_lunes");
         setModoEmpresa(normalizarModo(cfgModo?.[0]?.valor?.modo));
-        setDatos({ proyectos: proy.data || [], pausadas: otsEnPausa(paus.data), empleados: emp.data || [], avance: av.avance || [], piezasEscaneo: av.piezasEscaneo || av.piezas || [], modulos: modulosPorOt(pz.data), solicitudes: sols.data || [], maquinas: maqs.data || [] });
+        setDatos({ proyectos: proy.data || [], pausadas: otsEnPausa(paus.data), empleados: emp.data || [], avance: av.avance || [], piezasEscaneo: av.piezasEscaneo || av.piezas || [], modulos: modulosPorOt(pz.data), piezasPlan: modoCalculo === "paneles" ? pz.data : [], solicitudes: sols.data || [], maquinas: maqs.data || [] });
       } catch (e) {
         if (vivo) setError(e.message || "No se pudieron leer los datos.");
       }
     })();
     return () => { vivo = false; };
-  }, [empresaId]);
+  }, [empresaId, modoCalculo]);
 
   const hoy = hoyArg();
   const per = useMemo(() => periodo(tipo, hoy, paso, modo), [tipo, hoy, paso, modo]);
@@ -182,9 +190,12 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
 
   // Escaneo de piezas, con el checkeo manual de cada OT en los procesos sin escaneo (141)
   const piezas = useMemo(() => piezasConManual(datos?.piezasEscaneo || [], datos?.proyectos || []), [datos]);
+  // Equivalencia por paneles (02/12): las piezas del despiece de cada OT
+  const paneles = useMemo(() => (datos?.piezasPlan?.length ? panelesPorOt(datos.piezasPlan, etapasPlanDe(etapas, division, params.etapas)) : null),
+    [datos, etapas, division, params]);
   const horas = useMemo(() => new Map(ots.map((p) => [p.id, horasOt(p, params, {
-    modulosEtiquetas: datos?.modulos.get(String(p.ot)) || null, avance: datos?.avance, piezas,
-  })])), [ots, params, datos, piezas]);
+    modulosEtiquetas: datos?.modulos.get(String(p.ot)) || null, avance: datos?.avance, piezas, paneles,
+  })])), [ots, params, datos, piezas, paneles]);
   const operarios = useMemo(() => operariosDePlanta(datos?.empleados, divisiones, division), [datos, divisiones, division]);
   // Plan día por día de las OT elegidas, en el orden de prioridad, desde hoy
   // hasta que terminan (se calcula un año de grilla)
@@ -347,7 +358,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
                     <NombreOt proyecto={p} truncar className="block text-[14px]" />
                     {semanaVencida(p, hoy) && <div className="text-xs font-bold text-gypi-red" data-vencida>🔴 Semana vencida · {textoObjetivo(p)}</div>}
                     <div className="text-xs text-gypi-dim truncate">
-                      {[textoObjetivo(p) || "sin semana", h.sinDatos ? "sin datos de la planilla" : `${(Math.round(h.placas * 10) / 10).toLocaleString("es-AR")} placas · ${(Math.round(h.mecanizados * 10) / 10).toLocaleString("es-AR")} mec. · ${(Math.round(h.gabinetes * 10) / 10).toLocaleString("es-AR")} gab.`, h.algunoDelMrp ? MARCA_MRP : null].filter(Boolean).join(" · ")}
+                      {[textoObjetivo(p) || "sin semana", h.sinDatos ? "sin datos de la planilla" : h.paneles ? textoPaneles(h.paneles) : `${(Math.round(h.placas * 10) / 10).toLocaleString("es-AR")} placas · ${(Math.round(h.mecanizados * 10) / 10).toLocaleString("es-AR")} mec. · ${(Math.round(h.gabinetes * 10) / 10).toLocaleString("es-AR")} gab.`, h.algunoDelMrp ? MARCA_MRP : null].filter(Boolean).join(" · ")}
                     </div>
                   </div>
                   <div className="text-right">
