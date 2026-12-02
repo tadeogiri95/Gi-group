@@ -392,6 +392,15 @@ test("📊 Carga — vienen tildadas las OT con semana; la semana elegida muestr
   fireEvent.click(screen.getByLabelText("Período siguiente"));
   assert.match(carga.textContent, /Lo que el plan pone del 1\/11\/2026 al 7\/11\/2026/);
   assert.equal(screen.getByLabelText("Planificar OT M-7473").checked, true);
+  // Entre fechas (02/12): se eligen desde y hasta; al revés se dan vuelta
+  fireEvent.click(within(carga).getByRole("button", { name: "Entre fechas" }));
+  fireEvent.change(within(carga).getByLabelText("Desde"), { target: { value: "2026-11-20" } });
+  fireEvent.change(within(carga).getByLabelText("Hasta"), { target: { value: "2026-11-02" } });
+  assert.match(carga.textContent, /Del 2\/11\/2026 al 20\/11\/2026/);
+  assert.match(carga.textContent, /Lo que el plan pone del 2\/11\/2026 al 20\/11\/2026/);
+  assert.equal(within(carga).queryByLabelText("Período siguiente"), null);
+  fireEvent.click(within(carga).getByRole("button", { name: "Semana" }));
+  fireEvent.click(screen.getByLabelText("Período siguiente"));
   fireEvent.click(screen.getByLabelText("Período anterior"));
   fireEvent.click(screen.getByLabelText("Período anterior"));
   assert.match(carga.textContent, /Ese período ya pasó/);

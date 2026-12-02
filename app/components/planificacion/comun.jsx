@@ -14,5 +14,6 @@ export function textoPeriodo(p) {
     const nombre = new Date(Date.UTC(a, m - 1, 1)).toLocaleDateString("es-AR", { month: "long", timeZone: "UTC" });
     return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} ${a}`;
   }
+  if (p.tipo === "rango") return `Del ${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}`;
   return `Semana del ${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}`;
 }

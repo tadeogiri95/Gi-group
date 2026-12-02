@@ -36,7 +36,8 @@ const ms = (fecha) => Date.parse(`${fecha}T00:00:00Z`);
 /** Días ("AAAA-MM-DD") entre dos fechas, las dos incluidas. */
 export function diasDelPeriodo(desde, hasta) {
   const out = [];
-  for (let t = ms(desde); t <= ms(hasta) && out.length < 62; t += DIA) out.push(iso(t));
+  // Hasta 2 años (el período "Entre fechas" puede ser largo)
+  for (let t = ms(desde); t <= ms(hasta) && out.length < 731; t += DIA) out.push(iso(t));
   return out;
 }
 
@@ -45,6 +46,21 @@ export function diasDesde(desde, n) {
   const out = [];
   for (let i = 0, t = ms(desde); i < n; i++, t += DIA) out.push(iso(t));
   return out;
+}
+
+/** "AAAA-MM-DD" + n días. */
+export const sumarDias = (fecha, n) => iso(ms(fecha) + n * DIA);
+
+/**
+ * Período elegido entre dos fechas (Tadeo, 02/12). Si vienen al revés se
+ * dan vuelta; si falta una, va la de hoy. Como mucho 2 años.
+ */
+export function periodoEntreFechas(desde, hasta, hoy) {
+  const ok = (f) => /^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) && Number.isFinite(ms(f));
+  let a = ok(desde) ? desde : hoy, b = ok(hasta) ? hasta : hoy;
+  if (a > b) [a, b] = [b, a];
+  if (ms(b) - ms(a) > 730 * DIA) b = sumarDias(a, 730);
+  return { tipo: "rango", desde: a, hasta: b };
 }
 
 /** Semana (desde el primer día que cuenta la empresa) o mes que contiene la fecha, corrido `paso` lugares. */

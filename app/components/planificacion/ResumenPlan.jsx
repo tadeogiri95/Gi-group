@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { apiFetch } from "../../lib/supabase";
 import { fechaCorta } from "../../lib/ot";
-import { fmtH } from "../../lib/cargaPlanta";
+import { fmtH, sumarDias } from "../../lib/cargaPlanta";
 import { nombreMes } from "../../lib/valorizacion";
 import { fmtPesos } from "../../lib/costo";
 import { inicioDeSemana } from "../../lib/semanaObjetivo";
@@ -25,8 +25,10 @@ export function Valorizacion({ valor, conPlan, per }) {
   const porMes = per.tipo === "mes";
   const filas = porMes
     ? valor.porMes.map((m) => ({ key: m.mes, label: nombreMes(m.mes), valor: m.valor, actual: m.mes === per.desde.slice(0, 7) }))
-    : valor.porSemana.map((s) => ({ key: s.desde, label: `Semana del ${fechaCorta(s.desde)}`, valor: s.valor, actual: s.desde === per.desde }));
-  const delPeriodo = filas.find((f) => f.actual)?.valor || 0;
+    : valor.porSemana.map((s) => ({ key: s.desde, label: `Semana del ${fechaCorta(s.desde)}`, valor: s.valor,
+      // Entre fechas: las semanas que tocan el período
+      actual: per.tipo === "rango" ? s.desde <= per.hasta && sumarDias(s.desde, 6) >= per.desde : s.desde === per.desde }));
+  const delPeriodo = filas.filter((f) => f.actual).reduce((t, f) => t + (f.valor || 0), 0);
   return (
     <div className="g-card mb-3" aria-label="Valorización">
       <div className="g-label mb-1">💲 Valorización</div>
@@ -50,7 +52,7 @@ export function Valorizacion({ valor, conPlan, per }) {
               <div className="text-base font-bold">{fmtPesos(valor.enPlan)}</div>
             </div>
           </div>
-          <div className="text-xs text-gypi-dim mb-1">Cada OT reparte su valor según las horas que el plan pone en cada {porMes ? "mes" : "semana"}. Con ◀ ▶ arriba cambiás {porMes ? "el mes" : "la semana"} que se ve.</div>
+          <div className="text-xs text-gypi-dim mb-1">Cada OT reparte su valor según las horas que el plan pone en cada {porMes ? "mes" : "semana"}. {per.tipo === "rango" ? "Entre fechas se suman las semanas que tocan el período." : `Con ◀ ▶ arriba cambiás ${porMes ? "el mes" : "la semana"} que se ve.`}</div>
           <table className="w-full text-[13px] mb-2" aria-label={porMes ? "Valorización por mes" : "Valorización por semana"}>
             <tbody>
               {filas.map((f) => fila(f.key, f.label, f.valor, { actual: f.actual }))}
