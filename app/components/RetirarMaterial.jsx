@@ -198,9 +198,6 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
         {paso === "articulo" && (
           <>
             {ot !== null && <div className="text-[13px] text-gypi-dim mb-2">Para: <b className="text-gypi-text">{textoDeLaOt}</b></div>}
-            <button onClick={() => setDeUnaOt(true)} className="g-btn g-btn-secondary w-full mb-1">📋 Traer lo que necesita una OT</button>
-            <div className="text-[12px] text-gypi-dim mb-3">Para juntar todos los herrajes y accesorios de una OT y registrarlos de una vez.</div>
-            <button onClick={() => { setEscaneando(false); setPaso("placas"); }} className="g-btn g-btn-secondary w-full mb-3">🪚 Placas cortadas (sin elegir OT)</button>
             {escanerDisponible() && (
               <div className="mb-3">
                 <button onClick={() => { setEscaneando(!escaneando); setAviso(null); }} aria-pressed={escaneando} className="g-btn g-btn-secondary w-full">
@@ -227,6 +224,13 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
                 ))}
               </ul>
             )}
+            {/* 03/12 (parte 3): primero escanear o buscar, que es lo de todos los días; lo demás abajo */}
+            <div className="mt-4 pt-3 border-t border-gypi-border">
+              <div className="text-[13px] font-bold text-gypi-dim mb-2">Otras formas</div>
+              <button onClick={() => setDeUnaOt(true)} className="g-btn g-btn-secondary w-full mb-1">📋 Traer lo que necesita una OT</button>
+              <div className="text-[12px] text-gypi-dim mb-3">Para juntar todos los herrajes y accesorios de una OT y registrarlos de una vez.</div>
+              <button onClick={() => { setEscaneando(false); setPaso("placas"); }} className="g-btn g-btn-secondary w-full">🪚 Placas cortadas (sin elegir OT)</button>
+            </div>
           </>
         )}
 

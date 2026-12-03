@@ -41,9 +41,12 @@ export function escanerDisponible() {
  * @param {{ onCodigo: (texto: string) => void, formatos?: string[], camara?: "user"|"environment", ayuda?: string, mira?: boolean, onVarios?: () => void }} props
  *   onCodigo recibe el texto de cada código leído; quien lo usa decide si sirve.
  *   mira: solo el código del recuadro del medio, y de a uno (onVarios si hay más).
+ *   sinBip: no suena al leer; quien lo usa suena según lo que pasó con el código.
  */
-export default function EscanerCodigo({ onCodigo, formatos = FORMATOS, camara = "environment", ayuda, mira = false, onVarios }) {
+export default function EscanerCodigo({ onCodigo, formatos = FORMATOS, camara = "environment", ayuda, mira = false, onVarios, sinBip = false }) {
   const videoRef = useRef(null);
+  // sinBip (03/12): quien lo usa suena según el resultado (Escanear piezas)
+  const sinBipRef = useRef(sinBip);
   const onCodigoRef = useRef(onCodigo);
   const onVariosRef = useRef(onVarios);
   const [error, setError] = useState("");
@@ -52,7 +55,8 @@ export default function EscanerCodigo({ onCodigo, formatos = FORMATOS, camara = 
   useEffect(() => {
     onCodigoRef.current = onCodigo;
     onVariosRef.current = onVarios;
-  }, [onCodigo, onVarios]);
+    sinBipRef.current = sinBip;
+  }, [onCodigo, onVarios, sinBip]);
 
   useEffect(() => {
     if (!escanerDisponible()) return;
@@ -86,7 +90,7 @@ export default function EscanerCodigo({ onCodigo, formatos = FORMATOS, camara = 
               if (!c.rawValue) continue;
               if (debeSonar(ultimoBip, c.rawValue)) {
                 ultimoBip = { codigo: c.rawValue, t: Date.now() };
-                bip();
+                if (!sinBipRef.current) bip();
               }
               onCodigoRef.current?.(c.rawValue);
             }
