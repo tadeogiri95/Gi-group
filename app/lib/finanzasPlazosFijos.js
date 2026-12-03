@@ -437,6 +437,16 @@ export function interesesPorCobrar(lista = [], hoy) {
     .map((p) => ({ fecha: p.vencimiento < hoy ? hoy : p.vencimiento, importe: p.interes, detalle: `Plazo fijo N° ${p.certificado} · vence ${fechaPf(p.vencimiento).slice(0, 5)}` }));
 }
 
+/**
+ * Lo depositado que vuelve a la caja al vencer (3/12: el plazo fijo es una
+ * inversión, no caja): los que siguen invertidos, en pesos.
+ */
+export function capitalPorVolver(lista = [], hoy) {
+  return lista
+    .filter((p) => p.moneda !== "USD" && Number(p.depositado) > 0 && sigueInvertido(p))
+    .map((p) => ({ fecha: p.vencimiento < hoy ? hoy : p.vencimiento, importe: Number(p.depositado), detalle: `Plazo fijo N° ${p.certificado} · vence ${fechaPf(p.vencimiento).slice(0, 5)}` }));
+}
+
 /** Las cuentas de Intereses Ganados del plan de cuentas (por el nombre). */
 export function cuentasDeInteres(cuentas = []) {
   return cuentas.filter((c) => c?.activa !== false && INTERESES.test(txt(c?.nombre))).map((c) => c.codigo);

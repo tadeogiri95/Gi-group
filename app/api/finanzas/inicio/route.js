@@ -17,7 +17,7 @@ import { hoyAr, inicioMes } from "../../../lib/finanzasOperaciones";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
 import { saldosTesoreria, totalesTesoreria } from "../../../lib/finanzasTesoreria";
-import { cajasPorMoneda, deltaCaja } from "../../../lib/finanzasFlujo";
+import { cajasPorMoneda, deltaCaja, esFondo } from "../../../lib/finanzasFlujo";
 import { ORIGEN_GASTO } from "../../../lib/finanzasGastos";
 import { CLAVE_QUITADOS, costosMantenimiento, leerQuitados } from "../../../lib/finanzasIntegracion";
 import { CLAVE_PLAZOS_FIJOS, leerGuardados, leerOpsPlazos, vencidosPendientes } from "../../../lib/finanzasPlazosFijos";
@@ -62,7 +62,8 @@ export async function GET(request) {
       sbRpc("fin_cuentas_sin_plan", { p_empresa: e }, { sesion, silent: true, fallback: [] }),
     ]);
     const confirmadas = ops.filter((o) => o.estado !== "para_revisar");
-    const totales = totalesTesoreria(saldosTesoreria(confirmadas, tesoreria));
+    // 3/12: la plata es solo caja y bancos (plazos fijos y FCI son inversiones)
+    const totales = totalesTesoreria(saldosTesoreria(confirmadas, tesoreria.filter(esFondo)));
     // Lo que entró y salió de cajas y bancos en el mes (entre cajas propias no cuenta)
     const cajas = cajasPorMoneda(tesoreria);
     let entro = 0;

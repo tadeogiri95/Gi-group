@@ -59,7 +59,7 @@ export default function FinanzasInicio({ opciones = [], onIr, conCompras = false
               <span className="block text-[13px] text-gypi-dim">En cajas y bancos</span>
               <b className={`block font-mono text-[26px] leading-tight ${d.saldo.ARS < 0 ? "text-gypi-red" : ""}`}>{plata(d.saldo.ARS)}</b>
               {Math.abs(d.saldo.USD) >= 0.01 && <span className="block font-mono text-[15px] font-semibold">{plata(d.saldo.USD, "USD")}</span>}
-              <span className="block text-[12px] text-gypi-dim">Con los plazos fijos. Tocá para ver cada una.</span>
+              <span className="block text-[12px] text-gypi-dim">Sin plazos fijos ni FCI (son inversiones). Tocá para ver cada una.</span>
             </button>
             <button type="button" onClick={() => onIr("fin-flujo")} className="text-left p-3 rounded-xl border border-gypi-border bg-gypi-surface cursor-pointer">
               <span className="block text-[13px] text-gypi-dim">Este mes (pesos)</span>
