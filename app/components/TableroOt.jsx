@@ -120,7 +120,8 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
   const hoy = hoyArg();
   const filas = useMemo(() => filasTablero(proyectos, { etapas, divisiones, avance, horas, hoy }), [proyectos, etapas, divisiones, avance, horas, hoy]);
   // Con el checkeo manual de OT (141) en los procesos sin escaneo
-  const porEscaneo = useMemo(() => avancePorOt(piezasConManual(escaneo, proyectos), reglasPieza(etapas).map((r) => r.codigo)), [escaneo, proyectos, etapas]);
+  const conManual = useMemo(() => piezasConManual(escaneo, proyectos), [escaneo, proyectos]);
+  const porEscaneo = useMemo(() => avancePorOt(conManual, reglasPieza(etapas).map((r) => r.codigo)), [conManual, etapas]);
   const visibles = soloPorFirmar ? filas.filter((f) => f.porFirmar > 0) : filas;
   const porFirmar = filas.reduce((s, f) => s + f.porFirmar, 0);
 
@@ -181,7 +182,7 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
   return (
     <div>
       {aviso && <div role="alert" className="text-[12px] text-gypi-red mb-2.5">{aviso}</div>}
-      <PlanSemana divisiones={divisiones} proyectos={proyectos} empresaId={empresaId} etapas={etapas} avance={avance} piezas={escaneo} />
+      <PlanSemana divisiones={divisiones} proyectos={proyectos} empresaId={empresaId} etapas={etapas} avance={avance} piezas={conManual} />
       <div className="flex items-center gap-2 mb-2.5">
         <div className="flex-1 text-[12px] text-gypi-dim">
           {visibles.length} OT · ordenadas por entrega{porFirmar > 0 ? ` · ${porFirmar === 1 ? "1 etapa" : `${porFirmar} etapas`} por firmar` : ""}

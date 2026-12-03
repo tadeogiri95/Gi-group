@@ -158,7 +158,7 @@ test("script — deja las OC de Gypi en fact_ordenes_compra como PENDIENTE y res
     { movimientos: [], anulados: [], hasta: 5, hayMas: true, ordenes: [fila("GY-OC-2", "3.3.1.6", 12), fila("GY-OC-3", "5.1", 60, { fecha_prometida: "" }), fila("GY-OC-4", "1.2.3", 6)] },
     { movimientos: [], anulados: [], hasta: 5, hayMas: false },
   ]);
-  assert.deepEqual(pedidos, ["https://gypi.test/api/stock/planilla?desde=5&ordenes=1", "https://gypi.test/api/stock/planilla?desde=5"], "las OC se piden una sola vez");
+  assert.deepEqual(pedidos, ["https://gypi.test/api/stock/planilla?desde=5&ordenes=1&cerrados=1", "https://gypi.test/api/stock/planilla?desde=5"], "las OC se piden una sola vez");
   assert.deepEqual(ordenes.f[1].slice(0, 8), ["9.9", "Pegamento", "Otro", 4, "", "", "PENDIENTE", "A MANO 1"], "lo cargado a mano queda");
   const perfil = ordenes.f[2];
   assert.deepEqual([perfil[0], perfil[2], perfil[3], perfil[6], perfil[7]], ["3.3.1.6", "Aluar", 12, "PENDIENTE", "GY-OC-2"]);

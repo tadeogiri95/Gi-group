@@ -143,6 +143,10 @@ export function scriptPlanilla({ url, clave }) {
 // nuevos cargados en Gypi (las columnas con fórmula las copia de la fila de
 // arriba). Pegalo en un archivo nuevo de Apps Script, guardá y
 // ejecutá instalarGypi una sola vez. Después corre solo cada hora.
+// Fusible de etapas (03/12): en fact_necesidades_stock escribe la columna
+// "CERRADO POR ETAPA (GYPI)" (la crea al final si no está): "SÍ · Corte" o
+// "SÍ · Canto" en los renglones de las OT que ya pasaron esa etapa; el resto
+// queda vacío. La fórmula del pendiente tiene que contar 0 cuando dice SÍ.
 // instalarGypi también rehace los renglones de Gypi (los "GY-…"): los borra y
 // los vuelve a escribir, así quedan bien aunque una versión vieja los haya
 // dejado a medias.
@@ -154,6 +158,8 @@ var GYPI_HOJA_INGRESOS = "fact_ingresos_stock";
 var GYPI_HOJA_PERSONAL = "PERSONAL";
 var GYPI_HOJA_ORDENES = "fact_ordenes_compra";
 var GYPI_HOJA_ARTICULOS = "ARTICULOS";
+var GYPI_HOJA_NECESIDADES = "fact_necesidades_stock";
+var GYPI_COL_CERRADO = "CERRADO POR ETAPA (GYPI)";
 var GYPI_TZ = null;
 
 function instalarGypi() {
@@ -202,12 +208,14 @@ function traerMovimientosGypi() {
     gypiIds_(cons).concat(gypiIds_(ing)).forEach(function (id) { ya[id] = true; });
     var anulados = null;
     var ordenes = null;
+    var cerrados = null;
     var nuevoSku = {};
     for (var vuelta = 0; vuelta < 20; vuelta++) {
       var r = gypiPedir_(desde, vuelta === 0);
       if (vuelta === 0) nuevoSku = gypiArticulos_(ss.getSheetByName(GYPI_HOJA_ARTICULOS), r.articulos || [], props);
       if (anulados === null) anulados = r.anulados || [];
       if (vuelta === 0 && r.ordenes) ordenes = r.ordenes;
+      if (vuelta === 0 && r.cerrados) cerrados = r.cerrados;
       var filasC = [], filasI = [], dudasC = [], dudasI = [];
       r.movimientos.forEach(function (m) {
         if (m.anulado || ya[m.id]) return;
@@ -241,13 +249,14 @@ function traerMovimientosGypi() {
       ordenes.forEach(function (o) { if (nuevoSku[o.sku]) o.sku = nuevoSku[o.sku]; });
       gypiOrdenes_(ss.getSheetByName(GYPI_HOJA_ORDENES), ordenes);
     }
+    if (cerrados) gypiCerrados_(ss.getSheetByName(GYPI_HOJA_NECESIDADES), cerrados);
   } finally {
     lock.releaseLock();
   }
 }
 
 function gypiPedir_(desde, conOrdenes) {
-  var res = UrlFetchApp.fetch(GYPI_URL + "?desde=" + desde + (conOrdenes ? "&ordenes=1" : ""), {
+  var res = UrlFetchApp.fetch(GYPI_URL + "?desde=" + desde + (conOrdenes ? "&ordenes=1&cerrados=1" : ""), {
     headers: { Authorization: "Bearer " + GYPI_CLAVE },
     muteHttpExceptions: true,
   });
@@ -456,6 +465,38 @@ function gypiOrdenes_(hoja, ordenes) {
   var falta = ultimaAMano + filas.length - hoja.getMaxRows();
   if (falta > 0) hoja.insertRowsAfter(hoja.getMaxRows(), falta);
   gypiEscribir_(hoja.getRange(ultimaAMano + 1, 1, filas.length, ANCHO), filas);
+}
+
+// Fusible de etapas: marca en fact_necesidades_stock los renglones de las OT
+// que ya pasaron Corte (placas y fondos) o Canto (cantos). Busca la fila de
+// títulos (la que tiene SKU y OT) y la columna CERRADO POR ETAPA (GYPI); si
+// no está, la agrega a la derecha. Reescribe la columna entera en cada vuelta.
+function gypiCerrados_(hoja, cerrados) {
+  if (!hoja || hoja.getLastRow() < 2) return;
+  var ancho = hoja.getLastColumn();
+  var arriba = hoja.getRange(1, 1, Math.min(5, hoja.getLastRow()), ancho).getValues();
+  var filaT = -1, colSku = -1, colOt = -1, colC = -1;
+  for (var i = 0; i < arriba.length && filaT < 0; i++) {
+    var t = arriba[i].map(function (c) { return gypiNormalizar_(String(c).replace(/[¿?]/g, "")); });
+    var s = t.indexOf("SKU") >= 0 ? t.indexOf("SKU") : t.indexOf("ID_SKU");
+    if (s >= 0 && t.indexOf("OT") >= 0) {
+      filaT = i + 1; colSku = s; colOt = t.indexOf("OT"); colC = t.indexOf(gypiNormalizar_(GYPI_COL_CERRADO));
+    }
+  }
+  if (filaT < 0) { console.warn("Fusible: no encontré los títulos SKU y OT en " + GYPI_HOJA_NECESIDADES); return; }
+  if (colC < 0) {
+    colC = ancho;
+    hoja.getRange(filaT, colC + 1).setValue(GYPI_COL_CERRADO).setFontWeight("bold");
+  }
+  var marca = {};
+  cerrados.forEach(function (c) { marca[String(c.ot).trim().toUpperCase() + "|" + String(c.sku).trim()] = c.texto; });
+  var n = hoja.getLastRow() - filaT;
+  if (n < 1) return;
+  var datos = hoja.getRange(filaT + 1, 1, n, Math.max(colSku, colOt) + 1).getValues();
+  var columna = datos.map(function (f) {
+    return [marca[String(f[colOt]).trim().toUpperCase() + "|" + String(f[colSku]).trim()] || ""];
+  });
+  gypiEscribir_(hoja.getRange(filaT + 1, colC + 1, n, 1), columna);
 }
 
 function gypiNormalizar_(texto) {

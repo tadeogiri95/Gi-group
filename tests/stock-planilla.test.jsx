@@ -225,7 +225,7 @@ test("script de la planilla — anota al final, reconoce al colaborador, no repi
       { movimientos: [mov(13, { hoja: "ingresos", proveedor: "Masisa", cantidad: 5, precio_unitario: 100 }), mov(14, { colaborador: "Nadie Conocido" })], anulados: [], hasta: 14, hayMas: false },
     ],
   });
-  assert.deepEqual(pedidos.map((p) => p.url), ["https://gypi.test/api/stock/planilla?desde=10&ordenes=1", "https://gypi.test/api/stock/planilla?desde=12"]);
+  assert.deepEqual(pedidos.map((p) => p.url), ["https://gypi.test/api/stock/planilla?desde=10&ordenes=1&cerrados=1", "https://gypi.test/api/stock/planilla?desde=12"]);
   assert.equal(pedidos[0].auth, "Bearer gyp_x");
   assert.equal(props.GYPI_DESDE, "14");
 
@@ -316,7 +316,7 @@ test("script de la planilla — 20/11: proveedor fuera de la lista, fecha en la 
       mov(9, { hoja: "ingresos", sku: "1.1", nombre: "MDF", fecha: "2026-11-10", proveedor: "MASISA", cantidad: 3 }),
     ], anulados: [], hasta: 36, hayMas: false }],
   });
-  assert.equal(pedidos[0].url, "https://gypi.test/api/stock/planilla?desde=0&ordenes=1", "al instalar pide todo de nuevo");
+  assert.equal(pedidos[0].url, "https://gypi.test/api/stock/planilla?desde=0&ordenes=1&cerrados=1", "al instalar pide todo de nuevo");
   assert.equal(props.GYPI_DESDE, "36");
   // Lo de Gypi se borró y se volvió a escribir completo
   const gy3 = ing.f.find((r) => r[0] === "GY-3");
