@@ -10,6 +10,10 @@
 //        Siempre suma los artículos nuevos cargados en Gypi que la planilla
 //        todavía no anotó (articulos, migración 124), para que el script los
 //        agregue a ARTICULOS antes de los movimientos.
+//        Con ?cerrados=1 suma lo que apaga el fusible de etapas superadas
+//        (03/12, app/lib/fusibleEtapas.js): OT · SKU · "SÍ · Corte", para la
+//        columna CERRADO POR ETAPA (GYPI) de fact_necesidades_stock; si no se
+//        pudo calcular, no va (así la planilla no borra la columna).
 //        Sin sesión de usuario: va con service_role, filtrado por la empresa
 //        de la clave (como los crons).
 // PATCH → el script avisa qué artículos nuevos ya anotó y con qué SKU los
@@ -37,6 +41,18 @@ import { SKU_VALIDO } from "../../../lib/stock";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { logger } from "../../../lib/logger";
 import { sumarLectura } from "../../../lib/stockVivo";
+import { leerCerrados } from "../../../lib/fusibleEtapasServidor";
+import { cerradosParaPlanilla } from "../../../lib/fusibleEtapas";
+
+/** Lo que apaga el fusible, como va a la planilla; null si no se pudo calcular. */
+async function cerradosPlanilla(e) {
+  try {
+    return cerradosParaPlanilla((await leerCerrados(e)).cerrados);
+  } catch (err) {
+    logger.error("[stock/planilla] fusible de etapas", err);
+    return null;
+  }
+}
 
 const LOTE = 500;
 const DIAS_ANULADOS = 60;
@@ -113,6 +129,7 @@ export async function GET(request) {
 
     const ordenes = params.get("ordenes") === "1" ? await ordenesAbiertas(e, empresa?.timezone) : null;
     const articulos = await articulosPendientes(e);
+    const cerrados = params.get("cerrados") === "1" ? await cerradosPlanilla(e) : null;
 
     // O3 (28/11): el script pide desde lo último que ya anotó, así que hasta
     // `desde` la planilla ya los tiene; sirve para el stock en vivo
@@ -128,6 +145,7 @@ export async function GET(request) {
       hayMas,
       articulos,
       ...(ordenes ? { ordenes } : {}),
+      ...(cerrados ? { cerrados } : {}),
     });
   } catch (err) {
     logger.error("[stock/planilla] GET error", err);

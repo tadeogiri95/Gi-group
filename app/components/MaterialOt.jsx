@@ -4,9 +4,10 @@
 // 108) contra lo retirado desde la app (movimientos_stock, 107), para ver qué
 // falta. Si la OT no tiene ni necesidades ni retiros, no muestra nada.
 import { useEffect, useState } from "react";
-import { sb } from "../lib/supabase";
+import { apiFetch, sb } from "../lib/supabase";
 import { cantidadTexto, materialOt } from "../lib/stock";
 import { necesidadVigente } from "../lib/consumoOt";
+import { NOMBRE_ETAPA_FUSIBLE } from "../lib/fusibleEtapas";
 
 const MAX_VISIBLES = 60;
 
@@ -20,19 +21,22 @@ export default function MaterialOt({ ot, empresaId }) {
     (async () => {
       const o = encodeURIComponent(ot);
       // Sin las migraciones 107 o 108 no hay tabla: el detalle sigue sin esto
-      const [necesidadesMrp, cambios, movimientos] = await Promise.all([
+      const [necesidadesMrp, cambios, movimientos, fusible] = await Promise.all([
         sb.get(`necesidades_stock?empresa_id=eq.${empresaId}&ot=eq.${o}&select=sku,nombre,cantidad,fecha`).catch(() => []),
         // 27/11 (213): la necesidad cambiada desde Gypi manda sobre la de la planilla
         sb.get(`necesidades_cambios?empresa_id=eq.${empresaId}&ot=eq.${o}&select=id,sku,nombre,cantidad,created_at`).catch(() => []),
         sb.get(`movimientos_stock?empresa_id=eq.${empresaId}&ot=eq.${o}&anulado=eq.false&tipo=in.(consumo,devolucion)&select=sku,nombre,unidad,cantidad,tipo,anulado`).catch(() => []),
+        // 03/12: fusible de etapas superadas (Corte → placas y fondos, Canto → cantos)
+        apiFetch(`/api/stock/cerrados?ot=${o}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
+      const cerrados = new Map((fusible?.cerrados || []).map((c) => [c.sku, c.etapa]));
       const necesidades = [...necesidadVigente(necesidadesMrp || [], cambios || [])].map(([sku, v]) => ({ sku, nombre: v.nombre, cantidad: v.cantidad }));
       const skus = [...new Set([...(necesidades || []), ...(movimientos || [])].map((r) => r.sku))].slice(0, 300);
       const articulos = skus.length
         // Comillas codificadas (%22): los SKU llevan puntos y /api/data no acepta comillas
         ? await sb.get(`articulos_stock?sku=in.(${skus.map((s) => `%22${encodeURIComponent(s)}%22`).join(",")})&select=sku,nombre,unidad`).catch(() => [])
         : [];
-      if (vivo) setMaterial(materialOt(necesidades || [], movimientos || [], articulos || []));
+      if (vivo) setMaterial(materialOt(necesidades || [], movimientos || [], articulos || [], cerrados));
     })();
     return () => { vivo = false; };
   }, [ot, empresaId]);
@@ -43,6 +47,7 @@ export default function MaterialOt({ ot, empresaId }) {
     material.filas.length === 1 ? "1 artículo" : `${material.filas.length} artículos`,
     material.conFalta ? `${material.conFalta} con faltante` : null,
     material.completos ? `${material.completos} completos` : null,
+    material.cerradosSinConsumo ? `${material.cerradosSinConsumo} cerrados por etapa sin consumo` : null,
     material.sinNecesidad ? `${material.sinNecesidad} no previstos` : null,
   ].filter(Boolean).join(" · ");
 
@@ -63,6 +68,10 @@ export default function MaterialOt({ ot, empresaId }) {
             </div>
             {f.falta > 0 ? (
               <span className="text-[12px] font-bold text-gypi-red whitespace-nowrap">Falta {cantidadTexto(f.falta)}</span>
+            ) : f.cerradoPor ? (
+              <span className="text-[12px] font-bold text-gypi-amber-ink whitespace-nowrap" title={f.sinConsumo > 0 ? `La OT ya pasó ${NOMBRE_ETAPA_FUSIBLE[f.cerradoPor]}: no se necesita más, pero faltan cargar ${cantidadTexto(f.sinConsumo)} como consumo` : undefined}>
+                ✂ Cerrado por {NOMBRE_ETAPA_FUSIBLE[f.cerradoPor]}{f.sinConsumo > 0 ? ` · sin consumo ${cantidadTexto(f.sinConsumo)}` : ""}
+              </span>
             ) : f.conNecesidad ? (
               <span className="text-[12px] font-bold text-gypi-green whitespace-nowrap">✅ Completo</span>
             ) : (
@@ -76,7 +85,7 @@ export default function MaterialOt({ ot, empresaId }) {
           Ver los {material.filas.length}
         </button>
       )}
-      <div className="text-xs text-gypi-dim mt-1">Lo necesario sale de la planilla MRP (o del cambio hecho en Gypi). Lo retirado es lo cargado en Gypi (retiros menos devoluciones); lo anotado a mano en la planilla no aparece acá.</div>
+      <div className="text-xs text-gypi-dim mt-1">Lo necesario sale de la planilla MRP (o del cambio hecho en Gypi). Lo retirado es lo cargado en Gypi (retiros menos devoluciones); lo anotado a mano en la planilla no aparece acá. Si la OT ya pasó por completo Corte (o Canto), sus placas y fondos (o cantos) ya no faltan: quedan como "Cerrado por etapa" y lo que nadie retiró se carga desde Materiales → 🔌 Cerrado sin consumo.</div>
     </section>
   );
 }

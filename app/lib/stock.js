@@ -503,8 +503,11 @@ export function leerNecesidades(texto) {
  * @param {object[]} necesidades renglones de necesidades_stock de la OT
  * @param {object[]} movimientos renglones de movimientos_stock de la OT
  * @param {object[]} [articulos] articulos_stock, para el nombre y la unidad
+ * @param {Map<string, string>} [cerrados] SKU → etapa superada (fusible de
+ *   etapas, app/lib/fusibleEtapas.js): lo que falta de esos artículos ya no
+ *   se necesita; queda en sinConsumo y cerradoPor dice la etapa
  */
-export function materialOt(necesidades = [], movimientos = [], articulos = []) {
+export function materialOt(necesidades = [], movimientos = [], articulos = [], cerrados = null) {
   const art = new Map(articulos.map((a) => [a.sku, a]));
   const porSku = new Map();
   const fila = (sku) => {
@@ -525,16 +528,23 @@ export function materialOt(necesidades = [], movimientos = [], articulos = []) {
     f.unidad = f.unidad || m.unidad || null;
   }
   const r3 = (n) => Math.round(n * 1000) / 1000;
-  const filas = [...porSku.values()].map((f) => ({
-    ...f,
-    necesario: r3(f.necesario),
-    retirado: r3(f.retirado),
-    falta: f.conNecesidad ? Math.max(0, r3(f.necesario - f.retirado)) : 0,
-  })).sort((a, b) => (b.falta > 0) - (a.falta > 0) || String(a.nombre || a.sku).localeCompare(String(b.nombre || b.sku), "es"));
+  const filas = [...porSku.values()].map((f) => {
+    const falta = f.conNecesidad ? Math.max(0, r3(f.necesario - f.retirado)) : 0;
+    const cerradoPor = falta > 0 ? cerrados?.get(f.sku) || null : null;
+    return {
+      ...f,
+      necesario: r3(f.necesario),
+      retirado: r3(f.retirado),
+      falta: cerradoPor ? 0 : falta,
+      cerradoPor,
+      sinConsumo: cerradoPor ? falta : 0,
+    };
+  }).sort((a, b) => (b.falta > 0) - (a.falta > 0) || String(a.nombre || a.sku).localeCompare(String(b.nombre || b.sku), "es"));
   return {
     filas,
     conFalta: filas.filter((f) => f.falta > 0).length,
-    completos: filas.filter((f) => f.conNecesidad && f.falta === 0).length,
+    completos: filas.filter((f) => f.conNecesidad && f.falta === 0 && !f.cerradoPor).length,
+    cerradosSinConsumo: filas.filter((f) => f.sinConsumo > 0).length,
     sinNecesidad: filas.filter((f) => !f.conNecesidad).length,
   };
 }
