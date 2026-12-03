@@ -7,7 +7,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import {
-  validarOrden, venceElPlazo, plazoDeForma, sumasPagos, textoPlazo, datosParaCfo, textoWhatsappCfo, htmlOrdenPago, generarPago,
+  diasPlazo, validarOrden, venceElPlazo, plazoDeForma, sumasPagos, textoPlazo, datosParaCfo, textoWhatsappCfo, htmlOrdenPago, generarPago,
 } from "../app/lib/finanzasPagos.js";
 import { FERIADOS_BANCARIOS } from "../app/lib/finanzasDiasHabiles.js";
 import { totalesResumen, renglonesResumen, datosResumenParaCfo, textoWhatsappResumen, htmlResumenPago } from "../app/lib/finanzasResumenPago.js";
@@ -93,7 +93,7 @@ test("CFO, una orden — el plazo fijo debajo del e-cheq, en WhatsApp y PDF con 
   assert.equal(d.formas[2].plazo.importe, 390000);
   assert.equal(d.rescate.rescatar, 590000);
   const w = textoWhatsappCfo(O1, "https://x/op/t");
-  assert.match(w, /Plazo fijo a constituir · vence el 14\/12\/26: \$ 390\.000,00/);
+  assert.match(w, /Plazo fijo a constituir · 24 días · vence el 14\/12\/26: \$ 390\.000,00/);
   assert.match(w, /A rescatar del FCI: \$ 590\.000,00/);
   assert.match(w, /transferencias \$ 200\.000,00 \+ plazos fijos a constituir \$ 390\.000,00/);
   const h = htmlOrdenPago({ orden: O1 });
@@ -157,4 +157,17 @@ test("nueva orden — 27/11: con los feriados, y si cambia la fecha del cheque e
   fireEvent.change(screen.getByLabelText("Vencimiento del plazo fijo"), { target: { value: "2026-12-10" } });
   fireEvent.change(screen.getByLabelText("Fecha de pago del e-cheq"), { target: { value: "2026-12-15" } });
   assert.equal(screen.getByLabelText("Vencimiento del plazo fijo").value, "2026-12-10");
+});
+
+test("03/12: los días de plazo del plazo fijo, de la fecha de la orden al vencimiento", () => {
+  assert.equal(diasPlazo("2026-11-20", "2026-12-14"), 24);
+  assert.equal(diasPlazo("2026-12-03", "2027-01-02"), 30);
+  assert.equal(diasPlazo("2026-12-03", "2026-12-04"), 1);
+  assert.equal(diasPlazo("2026-12-03", "2026-12-03"), null);
+  assert.equal(diasPlazo(null, "2026-12-14"), null);
+  assert.match(textoPlazo(ECHEQ_PF, "2026-11-20"), /Plazo fijo a constituir · 24 días · vence el 14\/12\/26/);
+  assert.match(textoPlazo({ plazo_fijo: { importe: 1, vencimiento: "2026-12-04" } }, "2026-12-03"), /· 1 día ·/);
+  assert.equal(textoPlazo(ECHEQ_PF), "🏦 Plazo fijo a constituir · vence el 14/12/26");
+  assert.match(datosParaCfo(O1, {}).formas[2].plazo.texto, /24 días/);
+  assert.match(htmlOrdenPago({ orden: O1 }), /24 días · vence el 14\/12\/26/);
 });

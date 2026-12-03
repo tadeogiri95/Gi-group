@@ -76,7 +76,7 @@ export function renglonesResumen(ordenes = []) {
       comprobante: i === 0 ? o.comprobante_url || null : null,
       // 22/11: los PDF de las facturas que paga la orden, en el primer renglón
       facturas_comprobantes: i === 0 ? (o.facturas || []).flatMap(comprobantesFactura) : [],
-      plazo: x.forma === "echeq" && x.plazo_fijo ? { texto: textoPlazo(x), importe: centavos(x.plazo_fijo.importe), vencimiento: x.plazo_fijo.vencimiento } : null,
+      plazo: x.forma === "echeq" && x.plazo_fijo ? { texto: textoPlazo(x, o.fecha), importe: centavos(x.plazo_fijo.importe), vencimiento: x.plazo_fijo.vencimiento } : null,
     })));
 }
 
@@ -108,7 +108,7 @@ export function datosResumenParaCfo(resumen, ordenes = [], empresa = {}) {
       comprobante: /^https:\/\//.test(String(o.comprobante_url || "")) ? o.comprobante_url : null,
       adjuntos: adjuntosDe(o),
       facturas_comprobantes: (o.facturas || []).flatMap(comprobantesFactura),
-      formas: (o.formas || []).map((x) => ({ texto: textoForma(x), importe: x.importe, clase: claseForma(x.forma), ...(x.plazo_fijo ? { plazo: { texto: textoPlazo(x), importe: x.plazo_fijo.importe } } : {}) })),
+      formas: (o.formas || []).map((x) => ({ texto: textoForma(x), importe: x.importe, clase: claseForma(x.forma), ...(x.plazo_fijo ? { plazo: { texto: textoPlazo(x, o.fecha), importe: x.plazo_fijo.importe } } : {}) })),
       // El link de la orden, para verla de a una
       token: o.token || null,
       visto: vistaPorCfo(o) ? { por: o.decidida_por_nombre || null } : null,

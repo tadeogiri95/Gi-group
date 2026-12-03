@@ -160,8 +160,25 @@ export function venceElPlazo(fechaCheque, feriados = null) {
   return fechaDebito(fechaCheque, f) || fechaCheque;
 }
 
-/** "Plazo fijo a constituir · vence el 09/12/26" (o "" si el e-cheq no lleva). */
-export const textoPlazo = (x) => (x?.plazo_fijo ? `🏦 Plazo fijo a constituir · vence el ${fechaCorta(x.plazo_fijo.vencimiento)}` : "");
+/**
+ * 03/12: los días de plazo del plazo fijo = de la fecha de la orden (cuando se
+ * constituye) al vencimiento. null si falta una fecha o no da al menos 1 día.
+ */
+export function diasPlazo(desde, hasta) {
+  if (!FECHA.test(String(desde || "")) || !FECHA.test(String(hasta || ""))) return null;
+  const d = Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86400000);
+  return d > 0 ? d : null;
+}
+
+/**
+ * "Plazo fijo a constituir · 30 días · vence el 09/12/26" (o "" si el e-cheq
+ * no lleva). desde = la fecha de la orden; sin ella no se dicen los días.
+ */
+export const textoPlazo = (x, desde = null) => {
+  if (!x?.plazo_fijo) return "";
+  const dias = diasPlazo(desde, x.plazo_fijo.vencimiento);
+  return `🏦 Plazo fijo a constituir${dias ? ` · ${dias} ${dias === 1 ? "día" : "días"}` : ""} · vence el ${fechaCorta(x.plazo_fijo.vencimiento)}`;
+};
 
 /**
  * Lo que hace falta para hacer todas las operaciones (20/11), sin las
@@ -304,7 +321,7 @@ export function datosParaCfo(orden, empresa = {}) {
     numero: orden.numero, fecha: orden.fecha, proveedor: orden.proveedor_nombre, total: Number(orden.total) || 0,
     estado: orden.estado, notas: orden.notas || null, cargada_por: orden.cargada_por_nombre || null,
     facturas: (orden.facturas || []).map((f) => ({ fecha: f.fecha, detalle: f.detalle, importe: f.importe, comprobantes: comprobantesFactura(f) })),
-    formas: (orden.formas || []).map((x) => ({ texto: textoForma(x), importe: x.importe, ...(x.plazo_fijo ? { plazo: { texto: textoPlazo(x), importe: x.plazo_fijo.importe } } : {}) })),
+    formas: (orden.formas || []).map((x) => ({ texto: textoForma(x), importe: x.importe, ...(x.plazo_fijo ? { plazo: { texto: textoPlazo(x, orden.fecha), importe: x.plazo_fijo.importe } } : {}) })),
     rescate: sumasPagos([orden]),
     pagada: orden.estado === "pagada", pagada_fecha: orden.pagada_fecha || null,
     visto: vistaPorCfo(orden) ? { por: orden.decidida_por_nombre || null, at: orden.decidida_at } : null,
@@ -386,7 +403,7 @@ export function textoWhatsappCfo(orden, url, { empresa = "", cfo = "" } = {}) {
     `${cfo ? `Hola ${cfo}, ` : ""}te paso la orden de pago N° ${orden.numero}${empresa ? ` de ${empresa}` : ""} para que sepas lo que hay para firmar en el banco.`,
     `Proveedor: ${orden.proveedor_nombre}`,
     `Total: ${plata(orden.total, "ARS")}`,
-    ...(orden.formas || []).flatMap((x) => [`• ${textoForma(x)}: ${plata(x.importe, "ARS")}`, ...(x.plazo_fijo ? [`   ${textoPlazo(x)}: ${plata(x.plazo_fijo.importe, "ARS")}`] : [])]),
+    ...(orden.formas || []).flatMap((x) => [`• ${textoForma(x)}: ${plata(x.importe, "ARS")}`, ...(x.plazo_fijo ? [`   ${textoPlazo(x, orden.fecha)}: ${plata(x.plazo_fijo.importe, "ARS")}`] : [])]),
     ...(sumasPagos([orden]).plazos > 0 ? ["", ...lineasRescate([orden])] : []),
     "",
     `Para verla abrí este link: ${url}`,
@@ -405,7 +422,7 @@ export function htmlOrdenPago({ empresa = {}, orden }) {
     const links = comprobantesFactura(f).map((a) => `<a href="${esc(a.url)}">${esc(a.nombre)}</a>`).join(" · ");
     return `<tr><td>${esc(fechaCorta(f.fecha))}</td><td>${esc(f.detalle)}${links ? `<span class="chico" style="display:block">📎 ${links}</span>` : ""}</td><td class="n">${esc(plata(f.importe))}</td></tr>`;
   }).join("");
-  const formas = (orden.formas || []).map((x) => `<tr><td>${esc(textoForma(x))}</td><td class="n">${esc(plata(x.importe))}</td></tr>${x.plazo_fijo ? `<tr class="pf"><td>${esc(textoPlazo(x))}</td><td class="n">${esc(plata(x.plazo_fijo.importe))}</td></tr>` : ""}`).join("");
+  const formas = (orden.formas || []).map((x) => `<tr><td>${esc(textoForma(x))}</td><td class="n">${esc(plata(x.importe))}</td></tr>${x.plazo_fijo ? `<tr class="pf"><td>${esc(textoPlazo(x, orden.fecha))}</td><td class="n">${esc(plata(x.plazo_fijo.importe))}</td></tr>` : ""}`).join("");
   const adjuntos = adjuntosDe(orden).map((a) => `<li><a href="${esc(a.url)}">${esc(a.nombre)}</a></li>`).join("");
   const decision = vistaPorCfo(orden)
     ? `<p class="nota"><b>Vista por el CFO</b>${orden.decidida_por_nombre ? ` (${esc(orden.decidida_por_nombre)})` : ""} el ${esc(fechaCorta(String(orden.decidida_at).slice(0, 10)))}.</p>`
