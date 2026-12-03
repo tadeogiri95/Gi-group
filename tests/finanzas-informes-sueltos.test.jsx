@@ -58,7 +58,7 @@ test("Flujo de caja: saldo al empezar, líneas, neto y saldo al cerrar", () => {
   const [hoja] = inf.hojas();
   // 30/11: una línea más arriba con qué quiere decir cada color
   const nombres = hoja.filas.slice(5).map((f) => (typeof f[0] === "string" ? f[0].trim() : f[0].v));
-  assert.deepEqual(nombres, ["Saldo al empezar el mes", "Operativo", "Flujo neto del mes", "Saldo al cerrar el mes"]);
+  assert.deepEqual(nombres, ["Caja y bancos al empezar el mes", "Operativo", "Flujo neto del mes", "Caja y bancos al cerrar el mes"]);
   assert.deepEqual(hoja.filas[5].slice(1, 3).map((c) => c.v), [1000, 1500]);
   assert.equal(hoja.filas[7][3].v, 200);
   // Lo que sale, sin signo y en rojo; el flujo neto con su signo

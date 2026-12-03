@@ -4,7 +4,9 @@
 //   GET ?hasta=AAAA-MM[&desde=AAAA-MM] → los meses de desde a hasta (30/11,
 //       como el Estado de Resultados; sin desde, los 12 que terminan en
 //       hasta; por defecto, el mes en curso) en pesos y en dólares, y las próximas 8 semanas en pesos (con
-//       los intereses de los plazos fijos al vencer).
+//       los intereses de los plazos fijos al vencer). 3/12: la plata es
+//       solo caja y bancos; plazos fijos, FCI y títulos van en Inversiones
+//       (y lo depositado en un plazo fijo vuelve a la caja al vencer).
 //   POST { accion: "lineas", tipos, centros } → las líneas del flujo de cada
 //       tipo de operación (y de cada centro de costo de Desarrollismo),
 //       copiadas de la hoja dim_flujo del libro.
@@ -21,7 +23,8 @@ import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
 import { CLAVE_FLUJO, conciliacionTesoreria, flujoPrevisto, flujoReal, saldoCajas, validarLineasFlujo } from "../../../lib/finanzasFlujo";
 import { cobrosDeOts, pagosAProveedores, pagosDeOcAbiertas } from "../../../lib/finanzasFlujoAdelante";
-import { CLAVE_PLAZOS_FIJOS, interesesPorCobrar, leerGuardados, leerOpsPlazos, listaPlazos } from "../../../lib/finanzasPlazosFijos";
+import { CLAVE_PLAZOS_FIJOS, capitalPorVolver, interesesPorCobrar, leerGuardados, leerOpsPlazos, listaPlazos } from "../../../lib/finanzasPlazosFijos";
+import { CLAVE_TITULOS, leerTitulos } from "../../../lib/finanzasInversiones";
 import { plazosSinInteres } from "../../../lib/finanzasPlazosFijosServidor";
 import { CLAVE_SUELDOS, ORIGEN_PAGO_SUELDO, leerConfigSueldos, pagadoPorEmpleado, totalesLiquidacion } from "../../../lib/finanzasSueldos";
 
@@ -69,7 +72,7 @@ export async function GET(request) {
   // Si "desde" vino mal, al revés o muy largo, son los 12 meses hasta "hasta"
   const meses = mesesEntre(q.get("desde"), hasta);
   try {
-    const [ops, tesoreria, cuentas, lineas, cheques, ordenes, planificacion] = await Promise.all([
+    const [ops, tesoreria, cuentas, lineas, cheques, ordenes, planificacion, titulos] = await Promise.all([
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&select=${COLUMNAS}&order=fecha.asc,id.asc`, 300000),
       leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa`),
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`),
@@ -77,9 +80,11 @@ export async function GET(request) {
       leer(sesion, `fin_cheques?empresa_id=eq.${e}&estado=in.(pendiente,en_cartera)&select=id,clase,estado,fecha_pago,importe,banco,numero,librador,beneficiario`, 20000).catch(() => []),
       leer(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,numero,proveedor_id,proveedor_nombre,fecha,estado,total`).catch(() => []),
       config(sesion, CLAVE_PLANIFICACION),
+      // 3/12: la cuenta de títulos es una inversión, no caja
+      config(sesion, CLAVE_TITULOS),
     ]);
     const lin = validarLineasFlujo(lineas || {});
-    const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses });
+    const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses, cuentaTitulos: leerTitulos(titulos).cuenta });
     const [sueldos, plazos, plazos_sin_interes] = await Promise.all([
       sueldosPorPagar(sesion, ops, cuentas),
       plazosConSituacion(sesion, tesoreria, hoy).catch(() => []),
@@ -87,11 +92,12 @@ export async function GET(request) {
       plazosSinInteres(sesion).catch(() => null),
     ]);
     const intereses = interesesPorCobrar(plazos, hoy);
+    const capitalPlazos = capitalPorVolver(plazos, hoy);
     // 1/12: ¿cuadra el saldo de hoy con la posición de fondos del Reporte de Tesorería?
     const cuadre = conciliacionTesoreria({ ops, tesoreria, hoy, plazos, sinInteres: plazos_sin_interes });
     const adelante = await loQueSeSabe(sesion, { ops, cuentas, ordenes, hoy });
     const previsto = {
-      ...flujoPrevisto({ hoy, saldoHoy: saldoCajas(ops, tesoreria, "ARS"), cheques, ordenes, sueldos, intereses, ...adelante, feriados: feriadosFinanzas(planificacion) }),
+      ...flujoPrevisto({ hoy, saldoHoy: saldoCajas(ops, tesoreria, "ARS"), cheques, ordenes, sueldos, intereses, capitalPlazos, ...adelante, feriados: feriadosFinanzas(planificacion) }),
       avisos: adelante.avisos,
     };
     return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, previsto, cuadre, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });

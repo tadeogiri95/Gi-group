@@ -18,7 +18,7 @@
 // hay en el período).
 import { estadoResultados } from "./finanzasResultados";
 import { textoPctEstimado } from "./finanzasOtClientes";
-import { flujoReal, cajasPorMoneda, deltaCaja, lunesDe } from "./finanzasFlujo";
+import { flujoReal, cajasPorMoneda, deltaCaja, esFondo, lunesDe } from "./finanzasFlujo";
 import { saldosTesoreria, totalesTesoreria, NOMBRE_GRUPO, ORDEN_TIPOS } from "./finanzasTesoreria";
 import { saldosClientes, cuentasDeudores } from "./finanzasClientes";
 import { saldosProveedores, cuentasProveedores } from "./finanzasProveedores";
@@ -195,7 +195,9 @@ export function reporteFinanciero({
     const deTipo = saldos.filter((s) => (s.tipo || "otro") === t).sort((a, b) => a.nombre.localeCompare(b.nombre));
     return { tipo: t, nombre: NOMBRE_GRUPO[t], cajas: deTipo.map((s) => ({ nombre: s.nombre, moneda: s.moneda === "USD" ? "USD" : "ARS", saldo: s.saldo })), totales: totalesTesoreria(deTipo) };
   }).filter((g) => g.cajas.length);
-  const totalFondos = totalesTesoreria(saldos);
+  // 3/12: los fondos son solo caja y bancos; plazos fijos y FCI son inversiones (total aparte)
+  const totalFondos = totalesTesoreria(saldos.filter(esFondo));
+  const totalInversiones = totalesTesoreria(saldos.filter((x) => !esFondo(x)));
 
   // 4. Valores (cheques) como están hoy
   const vivo = (c) => (c.clase === "tercero" ? c.estado === "en_cartera" : c.estado === "pendiente");
@@ -252,7 +254,7 @@ export function reporteFinanciero({
     resultados, materiales_estimados: er.materiales_estimados, hay_entregas: er.hay_entregas,
     entregas_estimadas: { ot: er.entregas_estimadas || 0, total: estimadoTotal },
     materiales_pct: materialesPct ?? null,
-    flujo, fondos, total_fondos: totalFondos, valores,
+    flujo, fondos, total_fondos: totalFondos, total_inversiones: totalInversiones, valores,
     cuentas_a_cobrar: cuentasACobrar, cuentas_a_pagar: cuentasAPagar,
   };
 }
@@ -357,8 +359,10 @@ function tablaFlujo(f, mon) {
 function tablaFondos(r) {
   const filas = r.fondos.map((g) => `<tr class="sec"><td colspan="2">${esc(g.nombre)}</td></tr>${g.cajas.map((c) => `<tr><td>${esc(c.nombre)}</td><td class="n${c.saldo < 0 ? " rojo" : ""}">${$(c.saldo, c.moneda)}</td></tr>`).join("")}`).join("");
   return `<table><tbody>${filas}
-    <tr class="res"><td>Total en pesos</td><td class="n">${$(r.total_fondos.ARS)}</td></tr>
-    ${Math.abs(r.total_fondos.USD) >= 0.01 ? `<tr class="res"><td>Total en dólares</td><td class="n">${$(r.total_fondos.USD, "USD")}</td></tr>` : ""}
+    <tr class="res"><td>Caja y bancos en pesos</td><td class="n">${$(r.total_fondos.ARS)}</td></tr>
+    ${Math.abs(r.total_fondos.USD) >= 0.01 ? `<tr class="res"><td>Caja y bancos en dólares</td><td class="n">${$(r.total_fondos.USD, "USD")}</td></tr>` : ""}
+    ${Math.abs(r.total_inversiones?.ARS || 0) >= 0.01 ? `<tr class="res"><td>Inversiones en pesos (plazos fijos y FCI, aparte)</td><td class="n">${$(r.total_inversiones.ARS)}</td></tr>` : ""}
+    ${Math.abs(r.total_inversiones?.USD || 0) >= 0.01 ? `<tr class="res"><td>Inversiones en dólares (aparte)</td><td class="n">${$(r.total_inversiones.USD, "USD")}</td></tr>` : ""}
   </tbody></table>`;
 }
 

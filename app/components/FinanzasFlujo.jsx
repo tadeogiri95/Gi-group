@@ -96,37 +96,40 @@ function Previsto({ p }) {
  * diferencia (conciliacionTesoreria en app/lib/finanzasFlujo.js).
  */
 function Cuadre({ c, hoy, moneda }) {
+  if (moneda === "TOTAL") return <p className="m-0 mt-4 text-[13px] text-gypi-dim">El cuadre con el Reporte de Tesorería se ve en Pesos o en Dólares (el reporte muestra cada moneda por separado).</p>;
   if (!c?.hay) return null;
   const sig = (n) => (Math.abs(n) >= 0.5 ? miles(n) : "–");
+  const renglon = (f) => (
+    <tr key={f.id} className="border-t border-gypi-border text-gypi-text">
+      <td className="px-2 py-1">{NOMBRES_CUADRE[f.id]}</td>
+      <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{sig(f.flujo)}</td>
+      <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{sig(f.reporte)}</td>
+      <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${Math.abs(f.diferencia) >= 0.5 ? "text-gypi-amber-ink font-semibold" : ""}`}>{sig(f.diferencia)}</td>
+    </tr>
+  );
+  const inversiones = (c.inversiones || []).filter((f) => Math.abs(f.flujo) >= 0.5 || Math.abs(f.reporte) >= 0.5);
   return (
     <section aria-label="Cuadre con el Reporte de Tesorería" className="mt-4">
       <h2 className="m-0 mb-1 text-[16px] font-bold text-gypi-text">¿Cuadra con el Reporte de Tesorería? ({moneda === "USD" ? "dólares" : "pesos"}, a hoy {fechaCorta(hoy)})</h2>
-      <p className="m-0 mb-2 text-[13px] text-gypi-dim">El saldo de hoy del flujo, abierto por tipo de cuenta, contra la posición de fondos del Reporte de Tesorería. Los dos con el mismo criterio: operaciones confirmadas hasta hoy y plazos fijos que siguen invertidos. Los títulos no entran en ninguno de los dos: son una posición de inversión, no plata en caja. Siempre a hoy: el reporte no guarda cómo estaba otros días.</p>
+      <p className="m-0 mb-2 text-[13px] text-gypi-dim">El saldo de hoy del flujo es la plata en caja y bancos, y se compara con la posición de fondos del Reporte de Tesorería. Las inversiones (FCI y plazos fijos) no son caja: van aparte, comparando el libro con el reporte. Los títulos no entran. Mismo criterio en los dos: operaciones confirmadas hasta hoy. Siempre a hoy: el reporte no guarda cómo estaba otros días.</p>
       <div className="overflow-x-auto border border-gypi-border rounded-lg max-w-[720px]">
         <table className="w-full border-collapse text-[13px]" aria-label="Cuadre con el Reporte de Tesorería">
           <thead>
             <tr className="bg-gypi-surface">
               <th className="text-left px-2 py-1.5">Concepto</th>
-              <th className="text-right px-2 py-1.5 whitespace-nowrap">Flujo de caja</th>
+              <th className="text-right px-2 py-1.5 whitespace-nowrap">Flujo / libro</th>
               <th className="text-right px-2 py-1.5 whitespace-nowrap">Reporte de Tesorería</th>
               <th className="text-right px-2 py-1.5">Diferencia</th>
             </tr>
           </thead>
           <tbody>
-            {c.filas.map((f) => (
-              <tr key={f.id} className="border-t border-gypi-border text-gypi-text">
-                <td className="px-2 py-1">{NOMBRES_CUADRE[f.id]}</td>
-                <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{sig(f.flujo)}</td>
-                <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{sig(f.reporte)}</td>
-                <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${Math.abs(f.diferencia) >= 0.5 ? "text-gypi-amber-ink font-semibold" : ""}`}>{sig(f.diferencia)}</td>
+            {c.filas.map(renglon)}
+            {inversiones.length > 0 && (
+              <tr className="border-t-2 border-gypi-border bg-gypi-surface text-gypi-dim">
+                <td colSpan={4} className="px-2 py-1 font-semibold">Inversiones (aparte: no son caja)</td>
               </tr>
-            ))}
-            <tr className="border-t-2 border-gypi-border bg-gypi-surface font-bold text-gypi-text">
-              <td className="px-2 py-1.5">Total</td>
-              <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{miles(c.flujo.total)}</td>
-              <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{miles(c.reporte.total)}</td>
-              <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{sig(c.reporte.total - c.flujo.total)}</td>
-            </tr>
+            )}
+            {inversiones.map(renglon)}
           </tbody>
         </table>
       </div>
@@ -136,7 +139,7 @@ function Cuadre({ c, hoy, moneda }) {
         </ul>
       )}
       <p className={`m-0 mt-2 text-[14px] font-semibold ${c.cuadra ? "text-gypi-green-ink" : "text-gypi-amber-ink"}`}>
-        {c.cuadra ? "✓ Cuadra: el saldo de hoy del flujo es igual a la posición de fondos del Reporte de Tesorería." : "⚠ No cuadra todavía: arriba está qué explica la diferencia y qué hacer."}
+        {c.cuadra ? "✓ Cuadra: la caja y bancos de hoy del flujo es igual a la posición de fondos del Reporte de Tesorería." : "⚠ No cuadra todavía: arriba está qué explica la diferencia y qué hacer."}
       </p>
       {Math.abs(c.para_revisar || 0) >= 0.5 && <p className="m-0 mt-1 text-[13px] text-gypi-dim">ℹ Hay {miles(c.para_revisar)} en operaciones para revisar que todavía no cuentan en ninguno de los dos. Confirmalas en Movimientos.</p>}
     </section>
@@ -200,18 +203,20 @@ export default function FinanzasFlujo() {
           </label>
           <Chip active={moneda === "ARS"} onClick={() => setMoneda("ARS")}>Pesos</Chip>
           <Chip active={moneda === "USD"} onClick={() => setMoneda("USD")}>Dólares</Chip>
+          <Chip active={moneda === "TOTAL"} onClick={() => setMoneda("TOTAL")} title="Pesos y dólares juntos, en pesos (los dólares a lo que costaron)">Todo en pesos</Chip>
           <label className="flex items-center gap-2 text-[13px] text-gypi-text"><input type="checkbox" checked={conDetalle} onChange={(e) => setConDetalle(e.target.checked)} /> Abrir cada línea en sus cuentas</label>
           <div className="ml-auto"><BotonesExportar nombre="el Flujo de caja" disabled={!m.hay} informe={() => informeFlujo(datos, moneda, { cerradas, conDetalle })} /></div>
           {cargando && <Spinner size={16} />}
         </div>
-        <p className="m-0 mb-2 text-[13px] text-gypi-dim"><span className="text-gypi-green-ink font-semibold">Verde</span> = entró plata, <span className="text-gypi-red font-semibold">rojo</span> = salió. En negro, lo neutro: los movimientos entre cuentas propias (con su signo). Tocá una sección para abrirla o cerrarla.</p>
+        <p className="m-0 mb-2 text-[13px] text-gypi-dim"><span className="text-gypi-green-ink font-semibold">Verde</span> = entró plata, <span className="text-gypi-red font-semibold">rojo</span> = salió. En negro, lo neutro: los movimientos entre cuentas propias (con su signo). La plata es solo caja y bancos: poner o sacar plata de plazos fijos, FCI y títulos va en Inversiones. Tocá una sección para abrirla o cerrarla.</p>
+        {moneda === "TOTAL" && <p className="m-0 mb-2 text-[13px] text-gypi-dim">Todo en pesos: los dólares quedan a lo que costaron en pesos, así que comprar o vender dólares entre cuentas propias no cambia el total.</p>}
         {ajustado && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ {desde > hasta ? "\"Desde\" es después de \"Hasta\"" : `Se pueden ver hasta ${MESES_MAX} meses juntos`}: te muestro los 12 meses que terminan en {nombreMes(hasta)}.</p>}
         <AvisoPlazosSinInteres datos={datos.plazos_sin_interes} />
         {datos.tipos_sin_linea.length > 0 && (
           <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Tipos que mueven plata y no tienen línea en dim_flujo: {datos.tipos_sin_linea.join(", ")}.</p>
         )}
         {!m.hay ? (
-          <p className="m-0 text-[13px] text-gypi-dim">No hay movimientos de cajas en {moneda === "USD" ? "dólares" : "pesos"} en estos meses.</p>
+          <p className="m-0 text-[13px] text-gypi-dim">No hay movimientos de caja y bancos en {moneda === "USD" ? "dólares" : "pesos"} en estos meses.</p>
         ) : (
           <div className="overflow-x-auto border border-gypi-border rounded-lg">
             <table className="w-full border-collapse text-[13px]" aria-label="Flujo de caja">
@@ -224,7 +229,7 @@ export default function FinanzasFlujo() {
               </thead>
               <tbody>
                 <tr className="border-t border-gypi-border text-gypi-dim">
-                  <td className="px-2 py-1 sticky left-0 bg-gypi-bg">Saldo al empezar el mes</td>
+                  <td className="px-2 py-1 sticky left-0 bg-gypi-bg">Caja y bancos al empezar el mes</td>
                   {datos.meses.map((x, i) => { const v = i ? m.cierre[i - 1] : m.apertura; return <td key={x} className={`px-2 py-1 text-right font-mono ${color(SALDO, v)}`}>{miles(v)}</td>; })}
                   <td />
                 </tr>
@@ -250,7 +255,7 @@ export default function FinanzasFlujo() {
                   <td className={`px-2 py-1.5 text-right font-mono ${color(neto, m.neto.reduce((s, v) => s + v, 0))}`}>{miles(m.neto.reduce((s, v) => s + v, 0))}</td>
                 </tr>
                 <tr className="border-t border-gypi-border font-semibold text-gypi-text">
-                  <td className="px-2 py-1.5 sticky left-0 bg-gypi-bg">Saldo al cerrar el mes</td>
+                  <td className="px-2 py-1.5 sticky left-0 bg-gypi-bg">Caja y bancos al cerrar el mes</td>
                   {m.cierre.map((v, i) => <td key={i} className={`px-2 py-1.5 text-right font-mono whitespace-nowrap ${color(SALDO, v)}`}>{miles(v)}</td>)}
                   <td />
                 </tr>

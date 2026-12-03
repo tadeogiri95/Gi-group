@@ -101,16 +101,16 @@ export function informeFlujo(d, moneda = "ARS", { empresa = "", cerradas, conDet
   if (!m) return null;
   const neto = m.neto || [];
   const filas = [
-    { tipo: "saldo", nombre: "Saldo al empezar el mes", valores: meses.map((_, i) => (i ? m.cierre[i - 1] : m.apertura)), total: null },
+    { tipo: "saldo", nombre: "Caja y bancos al empezar el mes", valores: meses.map((_, i) => (i ? m.cierre[i - 1] : m.apertura)), total: null },
     ...filasVisiblesFlujo(m.filas || [], { cerradas, conDetalle }).map((f) => ({ tipo: f.tipo, id: f.id, seccion: f.seccion, nombre: f.nombre, valores: f.valores || [], total: f.total })),
     { tipo: "resultado", nombre: "Flujo neto del mes", valores: neto, total: Math.round(neto.reduce((s, v) => s + v, 0) * 100) / 100 },
-    { tipo: "saldo", nombre: "Saldo al cerrar el mes", valores: m.cierre || [], total: null },
+    { tipo: "saldo", nombre: "Caja y bancos al cerrar el mes", valores: m.cierre || [], total: null },
   ];
-  const titulo = `Flujo de caja${moneda === "USD" ? " en dólares" : ""}`;
-  const subtitulo = `${deMes(meses)} · lo que entró y salió de cajas y bancos`;
+  const titulo = `Flujo de caja${moneda === "USD" ? " en dólares" : moneda === "TOTAL" ? " (todo en pesos)" : ""}`;
+  const subtitulo = `${deMes(meses)} · lo que entró y salió de caja y bancos${moneda === "TOTAL" ? " (dólares a lo que costaron en pesos)" : ""}`;
   const t = { meses, filas };
-  const nota = '<p class="dim">Verde: entró plata · Rojo: salió. En negro, lo neutro (movimientos entre cuentas propias), con su signo.</p>';
-  const cuadre = d.cuadre?.monedas?.[moneda];
+  const nota = '<p class="dim">Verde: entró plata · Rojo: salió. En negro, lo neutro (movimientos entre cuentas propias), con su signo. La plata es solo caja y bancos: plazos fijos, FCI y títulos van en Inversiones.</p>';
+  const cuadre = moneda === "TOTAL" ? null : d.cuadre?.monedas?.[moneda];
   return {
     titulo: `${titulo} - ${deMes(meses)}`,
     apaisado: true,
@@ -120,18 +120,19 @@ export function informeFlujo(d, moneda = "ARS", { empresa = "", cerradas, conDet
   };
 }
 
-/** Los renglones del cuadre que se muestran (títulos solo si hay). */
+/** Los renglones del cuadre: caja y bancos, y aparte las inversiones que tienen algo. */
 const filasCuadre = (c) => c.filas;
+const inversionesCuadre = (c) => (c.inversiones || []).filter((f) => Math.abs(f.flujo) >= 0.5 || Math.abs(f.reporte) >= 0.5);
 const sinCero = (n) => (Math.abs(Number(n) || 0) >= 0.5 ? miles(n) : "–");
-const textoCuadra = (c) => (c.cuadra ? "✓ Cuadra: el saldo de hoy del flujo es igual a la posición de fondos del Reporte de Tesorería." : "⚠ No cuadra todavía: arriba está qué explica la diferencia y qué hacer.");
-const NOTA_CUADRE = "Mismo criterio en los dos: operaciones confirmadas hasta hoy y plazos fijos que siguen invertidos. Los títulos no entran: son inversión, no plata en caja.";
+const textoCuadra = (c) => (c.cuadra ? "✓ Cuadra: la caja y bancos de hoy del flujo es igual a la posición de fondos del Reporte de Tesorería." : "⚠ No cuadra todavía: arriba está qué explica la diferencia y qué hacer.");
+const NOTA_CUADRE = "El saldo del flujo es la plata en caja y bancos. Las inversiones (FCI y plazos fijos) no son caja: van aparte, el libro contra el reporte. Los títulos no entran. Mismo criterio en los dos: operaciones confirmadas hasta hoy.";
 
 /** ¿Cuadra con el Reporte de Tesorería? (1/12), en la misma hoja del PDF que el flujo. */
 function htmlCuadre(c, hoy) {
   return `<h2>¿Cuadra con el Reporte de Tesorería? (a hoy ${esc(dma(hoy))})</h2>
-<table style="max-width:720px"><thead><tr><th>Concepto</th><th class="n">Flujo de caja</th><th class="n">Reporte de Tesorería</th><th class="n">Diferencia</th></tr></thead><tbody>
-${filasCuadre(c).map((f) => `<tr><td>${esc(NOMBRES_CUADRE[f.id])}</td><td class="n">${sinCero(f.flujo)}</td><td class="n">${sinCero(f.reporte)}</td><td class="n">${sinCero(f.diferencia)}</td></tr>`).join("\n")}
-<tr class="tot"><td>Total</td><td class="n">${miles(c.flujo.total)}</td><td class="n">${miles(c.reporte.total)}</td><td class="n">${sinCero(c.reporte.total - c.flujo.total)}</td></tr>
+<table style="max-width:720px"><thead><tr><th>Concepto</th><th class="n">Flujo / libro</th><th class="n">Reporte de Tesorería</th><th class="n">Diferencia</th></tr></thead><tbody>
+${filasCuadre(c).map((f) => `<tr class="tot"><td>${esc(NOMBRES_CUADRE[f.id])}</td><td class="n">${miles(f.flujo)}</td><td class="n">${miles(f.reporte)}</td><td class="n">${sinCero(f.diferencia)}</td></tr>`).join("\n")}
+${inversionesCuadre(c).length ? `<tr class="sec"><td colspan="4">Inversiones (aparte: no son caja)</td></tr>${inversionesCuadre(c).map((f) => `<tr><td>${esc(NOMBRES_CUADRE[f.id])}</td><td class="n">${sinCero(f.flujo)}</td><td class="n">${sinCero(f.reporte)}</td><td class="n">${sinCero(f.diferencia)}</td></tr>`).join("\n")}` : ""}
 </tbody></table>
 <p class="dim">${esc(NOTA_CUADRE)}</p>
 ${c.diferencias.map((x) => `<p class="dim">⚠ ${esc(x.texto)} (${miles(x.importe)})</p>`).join("")}
@@ -144,9 +145,9 @@ function hojaCuadre(c, hoy) {
     anchos: [44, 18, 22, 16],
     filas: [
       [T(`¿Cuadra con el Reporte de Tesorería? (a hoy ${dma(hoy)})`)], [NOTA_CUADRE], [],
-      [B("Concepto"), B("Flujo de caja"), B("Reporte de Tesorería"), B("Diferencia")],
-      ...filasCuadre(c).map((f) => [NOMBRES_CUADRE[f.id], N(f.flujo), N(f.reporte), N(f.diferencia)]),
-      [B("Total"), NB(c.flujo.total), NB(c.reporte.total), NB(Math.round((c.reporte.total - c.flujo.total) * 100) / 100)],
+      [B("Concepto"), B("Flujo / libro"), B("Reporte de Tesorería"), B("Diferencia")],
+      ...filasCuadre(c).map((f) => [B(NOMBRES_CUADRE[f.id]), NB(f.flujo), NB(f.reporte), NB(f.diferencia)]),
+      ...(inversionesCuadre(c).length ? [[B("Inversiones (aparte: no son caja)")], ...inversionesCuadre(c).map((f) => [NOMBRES_CUADRE[f.id], N(f.flujo), N(f.reporte), N(f.diferencia)])] : []),
       [],
       ...c.diferencias.map((x) => [`${x.texto} (${miles(x.importe)})`]),
       [textoCuadra(c)],

@@ -26,6 +26,7 @@
 import { LINEAS_RENOMBRADAS, MAPA_TIPOS, NOMBRE_FORMA, claveTipo, formaDePago, lineaDeLista } from "./finanzasTipos";
 import { fechaDebito } from "./finanzasDiasHabiles";
 import { sigueInvertido } from "./finanzasPlazosFijos";
+import { contextoInversiones } from "./finanzasInversiones";
 
 export const CLAVE_FLUJO = "finanzas_flujo";
 export const DESARROLLISMO = "INVERSIONES DESARROLLISMO";
@@ -46,9 +47,11 @@ export const NOMBRES_LINEA = {
   EGR_TERCERIZADOS: "Trabajos tercerizados", EGR_TARJETAS: "Tarjetas de crédito", EGR_OTROS: "Otros gastos", EGR_IMPUESTOS: "Impuestos y cargas fiscales", EGR_AJUSTE: "Ajustes de caja negativos",
   INV_DESARROLLISMO: "Inversiones Desarrollismo",
   "VTA_BS USO": "Venta de bienes de uso", INV_MAQUINARIA: "Maquinaria y herramental", INV_INFRA: "Infraestructura",
+  // 3/12: plazos fijos, FCI y títulos son inversiones, no fondos (pedido de Tadeo)
+  INV_PLAZOS_FIJOS: "Plazos fijos (constitución y vencimiento)", INV_FCI: "FCI (suscripción y rescate)", INV_TITULOS: "Títulos (compra y venta)",
   ING_ALQUILERES: "Alquileres cobrados", ING_RENTA_FIN: "Renta financiera (intereses ganados)", ING_DESARR_VENTAS: "Cobros por ventas Desarrollismo",
   APORTES_SOCIOS: "Aportes de socios", ING_DESARR_APORTES: "Aportes Desarrollismo", DIVIDENDOS: "Pago de dividendos", EGR_FINANCIEROS: "Gastos financieros",
-  TES_USD: "Compra y venta de dólares", TES_TITULOS: "Compra y venta de títulos", TES_APERTURA: "Apertura", TES_TRANSF_INTERNA: "Transferencias entre cajas", TES_MOV_INTERNO: "Depósitos, extracciones, plazos fijos y FCI",
+  TES_USD: "Compra y venta de dólares", TES_TITULOS: "Compra y venta de títulos", TES_APERTURA: "Apertura", TES_TRANSF_INTERNA: "Transferencias entre cajas", TES_MOV_INTERNO: "Depósitos y extracciones",
   // Con los tipos nuevos (parte 2) estos renglones juntan todas las formas de pago
   ING_TRANSF: LINEAS_RENOMBRADAS.ING_TRANSF, ING_AJUSTE: LINEAS_RENOMBRADAS.ING_AJUSTE, EGR_PROVEEDORES: LINEAS_RENOMBRADAS.EGR_PROVEEDORES,
   EGR_BANCARIOS: LINEAS_RENOMBRADAS.EGR_BANCARIOS, EGR_FINANCIEROS: LINEAS_RENOMBRADAS.EGR_FINANCIEROS,
@@ -147,48 +150,87 @@ export function centroDesarrollismo(op, linea) {
   return { clave: l, nombre: nombreLinea(linea) };
 }
 
-/** Cuánto mueve la caja una operación, por moneda: { ARS, USD }. */
+/**
+ * Cuánto mueve la caja una operación, por moneda: { ARS, USD, TOTAL }.
+ * TOTAL (3/12): pesos y dólares juntos en pesos, con el total en pesos de la
+ * operación (los dólares quedan a lo que costaron; comprar o vender dólares
+ * entre cajas propias no mueve el total).
+ */
 export function deltaCaja(op, cajas) {
   // En pesos, el total en pesos; en dólares, el total de la operación
-  const importe = { ARS: Number(op.total_ars ?? op.total) || 0, USD: Number(op.total) || 0 };
-  const r = { ARS: 0, USD: 0 };
-  for (const m of ["ARS", "USD"]) {
+  const importe = { ARS: Number(op.total_ars ?? op.total) || 0, USD: Number(op.total) || 0, TOTAL: Number(op.total_ars ?? op.total) || 0 };
+  const r = { ARS: 0, USD: 0, TOTAL: 0 };
+  for (const m of ["ARS", "USD", "TOTAL"]) {
     const set = cajas[m];
+    if (!set) continue;
     const d = (set.has(op.cuenta_debe) ? 1 : 0) - (set.has(op.cuenta_haber) ? 1 : 0);
     r[m] = centavos(importe[m] * d);
   }
   return r;
 }
 
-/** Las cuentas de caja y banco por moneda. */
-export const cajasPorMoneda = (tesoreria = []) => ({
-  ARS: new Set(tesoreria.filter((t) => t.moneda !== "USD").map((t) => t.cuenta)),
-  USD: new Set(tesoreria.filter((t) => t.moneda === "USD").map((t) => t.cuenta)),
-});
+/**
+ * ¿Es plata (caja o banco)? 3/12, pedido de Tadeo: los fondos son solo cajas
+ * y bancos; los plazos fijos y los FCI son inversiones.
+ */
+export const esFondo = (t) => t?.tipo !== "plazo_fijo" && t?.tipo !== "fci";
+
+/** Las cuentas de caja y banco por moneda (sin plazos fijos ni FCI) y todas juntas. */
+export function cajasPorMoneda(tesoreria = []) {
+  const fondos = tesoreria.filter(esFondo);
+  return {
+    ARS: new Set(fondos.filter((t) => t.moneda !== "USD").map((t) => t.cuenta)),
+    USD: new Set(fondos.filter((t) => t.moneda === "USD").map((t) => t.cuenta)),
+    TOTAL: new Set(fondos.map((t) => t.cuenta)),
+  };
+}
+
+/**
+ * Las cuentas de inversión y su renglón del flujo (3/12): plazos fijos y FCI
+ * (de Cajas y bancos) y la cuenta de títulos (por el nombre, como en Inversiones).
+ */
+export function cuentasDeInversion(tesoreria = [], cuentas = [], cuentaTitulos = null) {
+  const m = new Map();
+  for (const t of tesoreria) {
+    if (t.tipo === "plazo_fijo") m.set(t.cuenta, "INV_PLAZOS_FIJOS");
+    if (t.tipo === "fci") m.set(t.cuenta, "INV_FCI");
+  }
+  const tit = cuentaTitulos || contextoInversiones({ cuentas }).ctx.titulos;
+  if (tit && !m.has(tit)) m.set(tit, "INV_TITULOS");
+  return m;
+}
+
+/** Los renglones que no cambian aunque la otra cuenta sea una inversión (los intereses). */
+const LINEAS_PROPIAS = new Set(["ING_RENTA_FIN", "EGR_FINANCIEROS"]);
 
 /**
  * El flujo real por mes.
  * @returns {{ meses, monedas: { ARS: { apertura, filas, neto, cierre }, USD: … }, sin_clasificar: number, tipos_sin_linea: string[] }}
  */
-export function flujoReal({ ops = [], tesoreria = [], cuentas = [], lineas = {}, meses = [] }) {
+export function flujoReal({ ops = [], tesoreria = [], cuentas = [], lineas = {}, meses = [], cuentaTitulos = null }) {
   const cajas = cajasPorMoneda(tesoreria);
+  const inversiones = cuentasDeInversion(tesoreria, cuentas, cuentaTitulos);
   const nombreCuenta = new Map(cuentas.map((c) => [c.codigo, c.nombre]));
   const idx = new Map(meses.map((m, i) => [m, i]));
   const primero = meses[0];
   const out = {};
   const sinLinea = new Set();
-  for (const mon of ["ARS", "USD"]) out[mon] = { apertura: 0, porLinea: new Map(), porForma: new Map(), porDetalle: new Map() };
+  const MONEDAS = ["ARS", "USD", "TOTAL"];
+  for (const mon of MONEDAS) out[mon] = { apertura: 0, porLinea: new Map(), porForma: new Map(), porDetalle: new Map() };
   for (const op of ops) {
     if (op.anulada_at || op.estado === "para_revisar") continue;
     const d = deltaCaja(op, cajas);
-    if (!d.ARS && !d.USD) continue;
+    if (!d.ARS && !d.USD && !d.TOTAL) continue;
     const mes = String(op.fecha || "").slice(0, 7);
-    for (const mon of ["ARS", "USD"]) {
+    for (const mon of MONEDAS) {
       if (!d[mon]) continue;
       if (mes < primero) { out[mon].apertura += d[mon]; continue; }
       const i = idx.get(mes);
       if (i == null) continue;
-      const original = lineaDe(op, lineas);
+      // 3/12: contra un plazo fijo, un FCI o títulos es una inversión (salvo los intereses)
+      const contraCaja = cajas[mon].has(op.cuenta_debe) ? op.cuenta_haber : op.cuenta_debe;
+      const deLista = lineaDe(op, lineas);
+      const original = !LINEAS_PROPIAS.has(clave(deLista)) && inversiones.has(contraCaja) ? inversiones.get(contraCaja) : deLista;
       if (seccionFlujo(original) === "SIN") sinLinea.add(String(op.tipo));
       const desarr = esDeDesarrollismo(original);
       const linea = desarr ? LINEA_DESARROLLISMO : original;
@@ -219,7 +261,7 @@ export function flujoReal({ ops = [], tesoreria = [], cuentas = [], lineas = {},
     }
   }
   const monedas = {};
-  for (const mon of ["ARS", "USD"]) {
+  for (const mon of MONEDAS) {
     const filas = [];
     const neto = meses.map(() => 0);
     for (const sec of SECCIONES_FLUJO) {
@@ -289,10 +331,11 @@ export function filasVisiblesFlujo(filas = [], { cerradas = new Set(), conDetall
 
 /**
  * ¿Cuadra con el Reporte de Tesorería? (1/12, pedido de Tadeo). A hoy, por
- * moneda, el saldo del flujo abierto por tipo de cuenta contra la posición
- * de fondos del reporte (finanzasInformeTesoreria.js). Los dos usan el mismo
- * criterio: operaciones confirmadas hasta hoy y los plazos fijos que siguen
- * invertidos. Los títulos no entran: son inversión, no plata en caja.
+ * moneda, el saldo del flujo (3/12: solo caja y bancos) contra la posición
+ * de fondos del reporte (finanzasInformeTesoreria.js), y aparte las
+ * inversiones (FCI y plazos fijos: el libro contra el reporte). Los dos usan
+ * el mismo criterio: operaciones confirmadas hasta hoy y los plazos fijos que
+ * siguen invertidos. Los títulos no entran en el cuadre.
  *   - Cajas, bancos y FCI salen iguales: es la misma cuenta.
  *   - Plazos fijos: el flujo, el saldo de la cuenta en el libro; el reporte,
  *     lo depositado de la lista. Lo que difiere suele ser el interés que el
@@ -300,7 +343,7 @@ export function filasVisiblesFlujo(filas = [], { cerradas = new Set(), conDetall
  *     del plazo fijo queda en negativo por el interés).
  * @param {{ ops: object[], tesoreria: object[], hoy: string, plazos?: object[], sinInteres?: { cantidad: number, importe: number } }} d
  */
-export const NOMBRES_CUADRE = { cajas: "Cajas y bancos", fci: "FCI", plazos: "Plazos fijos" };
+export const NOMBRES_CUADRE = { cajas: "Caja y bancos (posición de fondos)", fci: "FCI", plazos: "Plazos fijos" };
 
 export function conciliacionTesoreria({ ops = [], tesoreria = [], hoy, plazos = [], sinInteres = null }) {
   const grupo = (t) => (t.tipo === "fci" ? "fci" : t.tipo === "plazo_fijo" ? "plazos" : "cajas");
@@ -319,7 +362,7 @@ export function conciliacionTesoreria({ ops = [], tesoreria = [], hoy, plazos = 
         if (!t) continue;
         const g = grupo(t);
         const v = importe * signo;
-        if (op.estado === "para_revisar") { if (g !== "plazos") paraRevisar += v; continue; }
+        if (op.estado === "para_revisar") { if (g === "cajas") paraRevisar += v; continue; }
         flujo[g] += v;
         if (g === "cajas") reporte.cajas += v;
         if (g === "fci" && t.activa !== false) reporte.fci += v;
@@ -329,11 +372,14 @@ export function conciliacionTesoreria({ ops = [], tesoreria = [], hoy, plazos = 
       .filter((p) => sigueInvertido(p) && (mon === "USD") === (p.moneda === "USD"))
       .reduce((s, p) => s + (Number(p.depositado) || 0), 0);
     for (const o of [flujo, reporte]) for (const k of Object.keys(o)) o[k] = centavos(o[k]);
-    flujo.total = centavos(flujo.cajas + flujo.fci + flujo.plazos);
-    reporte.total = centavos(reporte.cajas + reporte.fci + reporte.plazos);
-    const filas = ["cajas", "fci", "plazos"].map((k) => ({ id: k, flujo: flujo[k], reporte: reporte[k], diferencia: centavos(reporte[k] - flujo[k]) }));
+    // 3/12: la posición de fondos es solo caja y bancos; FCI y plazos fijos van aparte (inversiones)
+    flujo.total = flujo.cajas;
+    reporte.total = reporte.cajas;
+    const fila = (k) => ({ id: k, flujo: flujo[k], reporte: reporte[k], diferencia: centavos(reporte[k] - flujo[k]) });
+    const filas = [fila("cajas")];
+    const inversiones = [fila("fci"), fila("plazos")];
     const diferencias = [];
-    const pf = filas[2].diferencia;
+    const pf = inversiones[1].diferencia;
     if (Math.abs(pf) >= 0.5) {
       const int = mon === "ARS" ? Number(sinInteres?.importe) || 0 : 0;
       const n = Number(sinInteres?.cantidad) || 0;
@@ -346,12 +392,14 @@ export function conciliacionTesoreria({ ops = [], tesoreria = [], hoy, plazos = 
           : `Plazos fijos: el libro y la lista de plazos fijos no coinciden. ${int >= 0.5 ? `Una parte puede ser que ${deIntereses.charAt(0).toLowerCase()}${deIntereses.slice(1)} El resto: ` : ""}revisá en Finanzas → Inversiones → Plazos fijos si hay alguno sin cargar o que falta en la lista.`,
       });
     }
-    for (const f of filas.slice(0, 2)) {
+    for (const f of [filas[0], inversiones[0]]) {
       if (Math.abs(f.diferencia) >= 0.5) diferencias.push({ id: f.id, importe: f.diferencia, texto: `${NOMBRES_CUADRE[f.id]}: hay una cuenta dada de baja con saldo (el reporte no la muestra). Revisala en Configuración → Cajas y bancos.` });
     }
     out[mon] = {
-      flujo, reporte, filas, diferencias,
-      cuadra: diferencias.length === 0,
+      flujo, reporte, filas, inversiones, diferencias,
+      // El saldo del flujo (caja y bancos) contra la posición de fondos del reporte
+      cuadra: Math.abs(filas[0].diferencia) < 0.5,
+      inversiones_cuadran: inversiones.every((f) => Math.abs(f.diferencia) < 0.5),
       // Lo que está para revisar no cuenta en ninguno de los dos (aviso)
       para_revisar: centavos(paraRevisar),
       hay: cuentas.length > 0 || Math.abs(reporte.total) >= 0.5,
@@ -375,7 +423,7 @@ const dm = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
  * Lo que viene, por semana desde hoy (lo vencido va en la primera).
  * @param {{ hoy, saldoHoy, cheques, ordenes, sueldos: { fecha, importe, detalle }[] }} d
  */
-export function flujoPrevisto({ hoy, saldoHoy = 0, cheques = [], ordenes = [], sueldos = [], intereses = [], cobros = [], aPagar = [], ocs = [], semanas = SEMANAS, feriados = null }) {
+export function flujoPrevisto({ hoy, saldoHoy = 0, cheques = [], ordenes = [], sueldos = [], intereses = [], capitalPlazos = [], cobros = [], aPagar = [], ocs = [], semanas = SEMANAS, feriados = null }) {
   const inicio = lunesDe(hoy);
   const cols = Array.from({ length: semanas }, (_, i) => sumarDias(inicio, i * 7));
   const col = (fecha) => {
@@ -389,6 +437,8 @@ export function flujoPrevisto({ hoy, saldoHoy = 0, cheques = [], ordenes = [], s
     { id: "ordenes", nombre: "Órdenes de pago sin pagar", signo: -1 },
     { id: "sueldos", nombre: "Sueldos por pagar", signo: -1 },
     { id: "intereses", nombre: "Intereses de plazos fijos", signo: 1 },
+    // 3/12: el plazo fijo es una inversión, así que lo depositado vuelve a la caja al vencer
+    { id: "capital_plazos", nombre: "Plazos fijos que vencen (lo depositado)", signo: 1 },
     // Auditoría del 12/11, parte 11 (app/lib/finanzasFlujoAdelante.js)
     { id: "cobros", nombre: "Cobros de clientes por OT (para la entrega)", signo: 1 },
     { id: "a_pagar", nombre: "Facturas de proveedores a pagar (sin orden de pago)", signo: -1 },
@@ -414,8 +464,9 @@ export function flujoPrevisto({ hoy, saldoHoy = 0, cheques = [], ordenes = [], s
     if (["borrador", "para_aprobar", "aprobada", "rechazada"].includes(o.estado)) poner("ordenes", o.fecha < hoy ? hoy : o.fecha, o.total, `OP N° ${o.numero} · ${o.proveedor_nombre}`);
   }
   for (const s of sueldos) if (s.importe > 0) poner("sueldos", s.fecha < hoy ? hoy : s.fecha, s.importe, s.detalle);
-  // El interés entra el día que vence el plazo fijo (lo depositado vuelve al banco y no cambia el saldo)
+  // El interés y lo depositado entran el día que vence el plazo fijo (3/12: el plazo fijo no es caja)
   for (const x of intereses) if (x.importe > 0) poner("intereses", x.fecha < hoy ? hoy : x.fecha, x.importe, x.detalle);
+  for (const x of capitalPlazos) if (x.importe > 0) poner("capital_plazos", x.fecha < hoy ? hoy : x.fecha, x.importe, x.detalle);
   for (const x of cobros) if (x.importe > 0) poner("cobros", x.fecha && x.fecha < hoy ? hoy : x.fecha, x.importe, x.texto);
   for (const x of aPagar) if (x.importe > 0) poner("a_pagar", x.fecha < hoy ? hoy : x.fecha, x.importe, x.texto);
   for (const x of ocs) if (x.importe > 0) poner("ocs", x.fecha < hoy ? hoy : x.fecha, x.importe, x.texto);
