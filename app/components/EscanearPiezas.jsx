@@ -35,6 +35,7 @@ import { indicePdfs } from "../lib/pdfOt";
 import { LinkPdfOt } from "./PdfOt";
 import PiezasOtOperario, { CLAVE_ETAPA_PIEZAS } from "./PiezasOtOperario";
 import { tiposDe, textoTipoCanto } from "../lib/cantoLados";
+import { sonarResultado } from "../lib/bip";
 
 const CLAVE_ETAPA = CLAVE_ETAPA_PIEZAS;
 // Sin leerlo este rato, el QR salió de cuadro y el próximo escaneo cuenta
@@ -132,7 +133,11 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
   };
   const botonesCanto = useMemo(() => (canto && !tiposOt.includes(canto) ? [...tiposOt, canto] : tiposOt), [tiposOt, canto]);
 
-  const agregar = (r) => setResultados((prev) => [{ ...r, key: ++contador.current }, ...prev].slice(0, MAX_RESULTADOS));
+  // 03/12 (parte 3): cada resultado suena y vibra distinto (verde, amarillo, rojo)
+  const agregar = (r) => {
+    sonarResultado(r.tono);
+    setResultados((prev) => [{ ...r, key: ++contador.current }, ...prev].slice(0, MAX_RESULTADOS));
+  };
 
   const anotar = async (codigo, { forzar = false, canto: cantoElegido = null } = {}) => {
     const texto = String(codigo || "").trim();
@@ -148,6 +153,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
     // Etiqueta de otra OT: no se anota sola, queda esperando que confirme
     const ots = otsDelCodigo(texto);
     if (!forzar && esDeOtraOt(ots, otEnCurso)) {
+      sonarResultado("amarillo");
       setResultados((prev) => (prev.some((x) => x.confirmar === texto) ? prev : [{
         tono: "amarillo", confirmar: texto, otNueva: ots[0], key: ++contador.current,
         texto: `Esta etiqueta es de la OT ${ots[0]} y estás con la ${otEnCurso}. ¿La anoto igual?`,
@@ -174,6 +180,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
           agregar({ tono: "amarillo", texto: `${p.nombre || "La pieza"} ya tiene todos sus lados con canto.`, detalle: null });
           return;
         }
+        sonarResultado("amarillo");
         setResultados((prev) => [{
           tono: "amarillo", elegir: { codigo: texto, opciones: ec.opciones }, key: ++contador.current, ot: p.ot || null,
           texto: ec.elegido
@@ -294,7 +301,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
             )}
             {escanerDisponible() ? (
               <div className="mb-2">
-                <EscanerCodigo onCodigo={anotar} mira onVarios={avisarVarios}
+                <EscanerCodigo onCodigo={anotar} mira sinBip onVarios={avisarVarios}
                   ayuda={`Poné una sola etiqueta adentro del recuadro: cada pieza (o módulo armado) que pasa por ${nombreEtapa}`} />
                 {varios && (
                   <div role="alert" className="rounded-xl p-2.5 mb-2 text-[14px] font-semibold bg-gypi-amber/10 text-gypi-amber-ink">
@@ -303,7 +310,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
                 )}
               </div>
             ) : (
-              <div className="text-[13px] text-gypi-dim mb-2">Para escanear con la cámara usá Chrome en un celular Android. Mientras tanto, escribí el número de la etiqueta (N°).</div>
+              <div className="text-[13px] text-gypi-dim mb-2">Este celular no deja usar la cámara para escanear. Escribí el número de la etiqueta (N°).</div>
             )}
             {leido && (
               <div className="rounded-xl p-3 mb-3 bg-gypi-amber/10 border border-gypi-amber">
@@ -326,8 +333,9 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
           <ul aria-label="Piezas escaneadas" className="list-none p-0 m-0 flex flex-col gap-1.5">
             {resultados.map((r) => (
               <li key={r.key} role="status" className={`rounded-xl p-2.5 text-[14px] ${TONOS[r.tono] || TONOS.pendiente}`}>
-                <div className="flex items-start gap-2">
-                  <div className="flex-1 min-w-0">
+                {/* 03/12 (parte 3): el texto a lo ancho y los botones abajo, sin apretarse al costado */}
+                <div className="flex flex-wrap items-center gap-x-1">
+                  <div className="basis-full min-w-0">
                     <div className="font-semibold">{r.texto}</div>
                     {r.detalle && <div className="text-[12px] mt-0.5 opacity-90">{r.detalle}</div>}
                   </div>
@@ -341,9 +349,9 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
                       className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">{r.lados ? "+1 lado" : "+1 otra"}</button>
                   )}
                   {r.elegir && (
-                    <div className="flex flex-col items-end">
+                    <div className="flex flex-wrap items-center">
                       {r.elegir.opciones.map((t) => (
-                        <button key={t} onClick={() => elegirCanto(r, t)} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline text-right">Anotar {textoTipoCanto(t)}</button>
+                        <button key={t} onClick={() => elegirCanto(r, t)} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">Anotar {textoTipoCanto(t)}</button>
                       ))}
                       <button onClick={() => descartar(r)} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">No anotar</button>
                     </div>

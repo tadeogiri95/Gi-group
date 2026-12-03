@@ -20,6 +20,7 @@
     "@afipsdk/afip.js": "^1.2.3",
     "@sentry/nextjs": "^10.76.2",
     "@supabase/supabase-js": "^2.108.1",
+    "barcode-detector": "3.2.4",
     "bcryptjs": "^3.0.3",
     "fflate": "^0.8.2",
     "firebase": "^12.13.0",
