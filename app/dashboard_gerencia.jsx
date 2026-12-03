@@ -22,6 +22,7 @@ import { otEnProduccion, escaneosDelDia, escaneosPorOt, inicioDelDiaArg } from "
 import NombreOt from "./components/NombreOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "./components/MisPlanillas";
 import MiCaja, { detalleMiCaja, useMiCaja } from "./components/MiCaja";
+import { AvisosOficina } from "./components/AvisosEmpresa";
 
 /* ═══════════════════════════════════════════════════════
    PANEL DE CONTROL (Inicio de gerencia)
@@ -369,6 +370,8 @@ export default function DashboardGerencia({ goto, ctx, reload, empresa, isDemo =
       {/* ─── Atajos personales, al final: solo le aparecen a quien es responsable de una
            caja (es la única forma de cargar sus gastos) o arquitecta de Diseño y Técnica ─── */}
       {!isDemo && conOt && <TarjetaMisPlanillas />}
+      {/* 03/12 (operario en el celular, parte 4): avisos que el equipo ve en su Inicio */}
+      {!isDemo && <AvisosOficina />}
       {!isDemo && tieneModulo(empresa, "finanzas") && <TarjetaMiCaja />}
 
       {/* ─── Footer info ─── */}
