@@ -189,7 +189,7 @@ function mockSync({ urls = { inventario: "https://docs.google.com/inv.csv", arti
     // 30/11 (Fase 2): los SKU de la planilla que Gypi ya tenía
     { match: (u, o) => u.includes("/rest/v1/articulos_stock?") && u.includes("origen=eq.planilla&select=sku") && (!o?.method || o.method === "GET"), respond: () => ({ status: 200, body: existentes.map((sku) => ({ sku })) }) },
     {
-      match: (u, o) => ["movimientos_stock", "pedidos_compra", "ordenes_compra_items", "canto_articulos", "necesidades_cambios"].some((t) => u.includes(`/rest/v1/${t}?`)) && o?.method === "PATCH",
+      match: (u, o) => ["movimientos_stock", "pedidos_compra", "ordenes_compra_items", "canto_articulos", "necesidades_cambios", "placa_articulos"].some((t) => u.includes(`/rest/v1/${t}?`)) && o?.method === "PATCH",
       respond: (u, o) => { escrito.push({ metodo: o.method, url: u, body: JSON.parse(o.body) }); return { status: 204, body: null }; },
     },
     {
@@ -241,7 +241,7 @@ test("sincronizar — el SKU que cambió en la planilla con el mismo número se 
   const cambios = escrito.filter((x) => x.metodo === "PATCH" && x.body.sku === "3.3.1.6.109.2");
   assert.match(cambios[0].url, /articulos_stock\?empresa_id=eq\..*&sku=eq\.3\.3\.9\.6\.109\.2/, "primero el artículo, antes de subir la planilla");
   assert.deepEqual(cambios.slice(1).map((x) => x.url.split("/rest/v1/")[1].split("?")[0]),
-    ["movimientos_stock", "pedidos_compra", "ordenes_compra_items", "canto_articulos", "necesidades_cambios"]);
+    ["movimientos_stock", "pedidos_compra", "ordenes_compra_items", "canto_articulos", "necesidades_cambios", "placa_articulos"]);
   assert.ok(escrito.indexOf(cambios[0]) < escrito.findIndex((x) => x.metodo === "POST"), "se renombra antes de subir");
 });
 

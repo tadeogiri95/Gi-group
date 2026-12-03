@@ -13,6 +13,8 @@
 //  - Una OT sin esa placa en sus necesidades empieza en 0 (si hay otras que sí
 //    la tienen). Si ninguna la tiene, se reparte en partes iguales.
 // Cada número se puede cambiar a mano antes de confirmar.
+// 03/12: el operario ya no reparte (registra sin OT, ver placasPorAsignar.js);
+// de acá se usa aDecimas para el reparto de la oficina.
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -58,7 +60,7 @@ export function otsConFalta(pendientes) {
 }
 
 /** Redondea a décimas con el método del mayor resto, para que la suma dé justo el total. */
-function aDecimas(valores, total) {
+export function aDecimas(valores, total) {
   const totalD = Math.round(total * 10);
   const base = valores.map((v) => Math.floor(v * 10 + 1e-9));
   let resto = totalD - base.reduce((s, v) => s + v, 0);

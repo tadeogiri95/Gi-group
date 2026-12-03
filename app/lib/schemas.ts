@@ -379,6 +379,19 @@ const cantidadMovimiento = z.number().finite().refine((n) => n !== 0 && Math.abs
 // Canto usado (26/11, migración 210): asentar en el MRP el canto de los
 // escaneos, o elegir qué artículo es un tipo de canto
 const claveCanto = z.string().trim().min(3).max(100).regex(/^\d+(\.\d+)?\|[^|]{1,60}\|(\d+(\.\d+)?)?$/, "Tipo de canto inválido");
+// 03/12 (Tadeo): Materiales → Placas por asignar (app/api/stock/placas)
+export const placasPorAsignarBody = z.discriminatedUnion("accion", [
+  z.object({
+    accion: z.literal("asignar"),
+    sku: skuMovimiento,
+    renglones: z.array(z.object({
+      ot: otSuelto,
+      cantidad: z.number().finite().positive().max(100000),
+    }).strict()).min(1).max(100),
+  }).strict(),
+  z.object({ accion: z.literal("elegir"), material: z.string().trim().min(1).max(120), sku: skuMovimiento }).strict(),
+]);
+
 export const cantoUsadoBody = z.discriminatedUnion("accion", [
   z.object({
     accion: z.literal("asentar"),

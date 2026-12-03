@@ -70,7 +70,8 @@ test("Consumir lo de una OT — Deseleccionar todo y después Seleccionar todo",
 
 test("Materiales y Compras usan el mismo botón (y no quedan los nombres viejos)", () => {
   const leer = (f) => readFileSync(new URL(`../app/components/${f}`, import.meta.url), "utf8");
-  for (const f of ["AComprar.jsx", "ConsumoOt.jsx", "OrdenesCompra.jsx", "PlacasCortadas.jsx", "StockScreen.jsx"]) {
+  // PlacasCortadas ya no elige OT (03/12): no tiene lista para marcar
+  for (const f of ["AComprar.jsx", "ConsumoOt.jsx", "OrdenesCompra.jsx", "StockScreen.jsx"]) {
     assert.match(leer(f), /<SeleccionarTodos /, `${f} tiene Seleccionar todo`);
   }
   assert.doesNotMatch(leer("AComprar.jsx"), /Seleccionar todos|Destildar todos/);

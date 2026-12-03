@@ -177,7 +177,7 @@ export function estadoNecesidades(nec, previo, ahora) {
 }
 
 /** Tablas de Gypi con el SKU de un artículo, además de las de compras y movimientos. */
-export const TABLAS_RENOMBRAR = [...TABLAS_CON_SKU, "canto_articulos", "necesidades_cambios"];
+export const TABLAS_RENOMBRAR = [...TABLAS_CON_SKU, "canto_articulos", "necesidades_cambios", "placa_articulos"];
 
 /**
  * Los SKU de la planilla que Gypi ya tenía (de a 1000: Supabase corta ahí) y
