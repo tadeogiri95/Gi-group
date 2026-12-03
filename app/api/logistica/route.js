@@ -36,6 +36,13 @@
 //   viaje_salir / viaje_terminar → también guardan dónde estaba el celular
 //   viaje_ubicacion → la última ubicación del viaje en camino (la manda el
 //                     celular del chofer cada 2 minutos con Gypi abierto)
+// Viajes del chofer (03/12, pedido de Tadeo). Lo usan los que manejan: quien
+// tiene un vehículo a su cargo en Flota o ya tuvo algún viaje:
+//   viaje_propio         → el chofer carga su viaje de hoy (tipo, vehículo,
+//                          paradas sin OC) y, si quiere, sale en ese momento.
+//                          Queda con él de chofer y creado_por = él.
+//   viaje_parada_agregar → suma una parada al final de un viaje suyo que no
+//                          terminó (planificado o en camino)
 // La lectura va por /api/data (logistica_lugares, logistica_viajes y
 // logistica_paradas, solo lectura; proyectos).
 // Con RLS_RUTAS=on todo va con el pase del usuario ({ sesion }).
@@ -48,7 +55,7 @@ import { broadcastRefresh } from "../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
 import {
-  puedeGestionarLogistica, puedeHacerViaje, faltaParaCumplir, avanceViaje, viajeEditable, obrasDeOts,
+  puedeGestionarLogistica, puedeHacerViaje, puedeCargarViajes, ordenSiguiente, horaArg, MAX_PARADAS, viajeEnCurso, faltaParaCumplir, avanceViaje, viajeEditable, obrasDeOts,
   AVISO_MIGRACION_LOGISTICA, AVISO_MIGRACION_VIAJES, AVISO_MIGRACION_MIS_VIAJES, AVISO_MIGRACION_REMITO, tieneRemito,
   AVISO_MIGRACION_COMPRAS, ESTADOS_OC_RETIRABLE, itemsRecibidos, AVISO_MIGRACION_UBICACION,
 } from "../../lib/logistica";
@@ -56,9 +63,10 @@ import { recibirOrdenCompra } from "../../lib/comprasRecepcion";
 import { tokenRemito } from "../../lib/logisticaRemitoServidor";
 import { logger } from "../../lib/logger";
 import { cambiosPorParada } from "../../lib/lustradoOt";
+import { hoyArg } from "../../lib/dates";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const ACCIONES_CHOFER = new Set(["viaje_salir", "parada_cumplir", "viaje_terminar", "remito_preparar", "remito_datos", "parada_oc", "viaje_ubicacion"]);
+const ACCIONES_CHOFER = new Set(["viaje_propio", "viaje_parada_agregar", "viaje_salir", "parada_cumplir", "viaje_terminar", "remito_preparar", "remito_datos", "parada_oc", "viaje_ubicacion"]);
 
 function faltaMigracionUbicacion(err) {
   const m = String(err?.message);
@@ -196,7 +204,8 @@ async function armarParadas(sesion, paradas) {
   return { filas };
 }
 
-async function guardarViaje(sesion, d) {
+/** Que el viaje, el vehículo, el chofer y la salida sean de la empresa (y el viaje se pueda cambiar). */
+async function chequearViaje(sesion, d) {
   const e = sesion.empresa_id;
   const opts = { sesion };
   if (d.id) {
@@ -216,6 +225,32 @@ async function guardarViaje(sesion, d) {
     const [o] = (await sbGet(`logistica_lugares?id=eq.${d.origen_id}&empresa_id=eq.${e}&select=id`, opts)) || [];
     if (!o) return noEncontrado("el lugar de salida");
   }
+  return null;
+}
+
+/** Alta de un viaje con el número correlativo por empresa y sus paradas. */
+async function crearViaje(sesion, fila, filasParadas) {
+  const e = sesion.empresa_id;
+  const opts = { sesion };
+  let viaje;
+  // Si dos se guardan a la vez, el segundo toma el siguiente número
+  for (let intento = 0; intento < 3 && !viaje; intento++) {
+    const [ultimo] = (await sbGet(`logistica_viajes?empresa_id=eq.${e}&select=numero&order=numero.desc&limit=1`, opts)) || [];
+    try {
+      [viaje] = (await sbPost("logistica_viajes", { ...fila, empresa_id: e, numero: (ultimo?.numero || 0) + 1, estado: "planificado", creado_por: sesion.empleado_id || null }, opts)) || [];
+    } catch (err) {
+      if (!String(err?.message).includes("23505") || intento === 2) throw err;
+    }
+  }
+  const paradas = (await sbPost("logistica_paradas", filasParadas.map((p) => ({ ...p, viaje_id: viaje.id })), opts)) || [];
+  return { viaje, paradas };
+}
+
+async function guardarViaje(sesion, d) {
+  const e = sesion.empresa_id;
+  const opts = { sesion };
+  const mal = await chequearViaje(sesion, d);
+  if (mal) return mal;
   const armado = await armarParadas(sesion, d.paradas);
   if (armado.error) return armado.error;
 
@@ -223,22 +258,14 @@ async function guardarViaje(sesion, d) {
     tipo: d.tipo, fecha: d.fecha, hora: d.hora, vehiculo_id: d.vehiculo_id, chofer_id: d.chofer_id,
     origen_id: d.origen_id, vuelve: d.vuelve, notas: d.notas, updated_at: new Date().toISOString(),
   };
-  let viaje;
-  if (d.id) {
-    [viaje] = (await sbPatch(`logistica_viajes?id=eq.${d.id}&empresa_id=eq.${e}&estado=eq.planificado`, fila, opts)) || [];
-    if (!viaje) return NextResponse.json({ error: "El viaje ya salió o está cancelado: no se puede cambiar" }, { status: 409 });
-    await sbDelete(`logistica_paradas?viaje_id=eq.${viaje.id}&empresa_id=eq.${e}`, opts);
-  } else {
-    // Número correlativo por empresa; si dos se guardan a la vez, el segundo toma el siguiente
-    for (let intento = 0; intento < 3 && !viaje; intento++) {
-      const [ultimo] = (await sbGet(`logistica_viajes?empresa_id=eq.${e}&select=numero&order=numero.desc&limit=1`, opts)) || [];
-      try {
-        [viaje] = (await sbPost("logistica_viajes", { ...fila, empresa_id: e, numero: (ultimo?.numero || 0) + 1, estado: "planificado", creado_por: sesion.empleado_id || null }, opts)) || [];
-      } catch (err) {
-        if (!String(err?.message).includes("23505") || intento === 2) throw err;
-      }
-    }
+  if (!d.id) {
+    const { viaje, paradas } = await crearViaje(sesion, fila, armado.filas);
+    broadcastRefresh(e, "logistica_viajes");
+    return NextResponse.json({ ok: true, viaje, paradas });
   }
+  const [viaje] = (await sbPatch(`logistica_viajes?id=eq.${d.id}&empresa_id=eq.${e}&estado=eq.planificado`, fila, opts)) || [];
+  if (!viaje) return NextResponse.json({ error: "El viaje ya salió o está cancelado: no se puede cambiar" }, { status: 409 });
+  await sbDelete(`logistica_paradas?viaje_id=eq.${viaje.id}&empresa_id=eq.${e}`, opts);
   const paradas = (await sbPost("logistica_paradas", armado.filas.map((p) => ({ ...p, viaje_id: viaje.id })), opts)) || [];
   broadcastRefresh(e, "logistica_viajes");
   return NextResponse.json({ ok: true, viaje, paradas });
@@ -258,6 +285,61 @@ async function viajeDelChofer(sesion, id) {
   if (!v) return { error: noEncontrado("ese viaje") };
   if (!puedeHacerViaje(sesion.rol, v, sesion.empleado_id)) return { error: NextResponse.json({ error: "Este viaje lo hace otra persona" }, { status: 403 }) };
   return { viaje: v };
+}
+
+/** ¿Esta persona maneja? Tiene un vehículo a su cargo o ya tuvo un viaje. */
+async function manejaEsta(sesion) {
+  const e = sesion.empresa_id;
+  const yo = sesion.empleado_id;
+  if (!yo) return false;
+  if (puedeGestionarLogistica(sesion.rol)) return true;
+  const opts = { sesion };
+  const [vehiculos, viajes] = await Promise.all([
+    sbGet(`vehiculos?empresa_id=eq.${e}&responsable_id=eq.${yo}&activo=eq.true&select=id&limit=1`, opts).catch(() => []),
+    sbGet(`logistica_viajes?empresa_id=eq.${e}&chofer_id=eq.${yo}&select=id&limit=1`, opts),
+  ]);
+  return puedeCargarViajes({ rol: sesion.rol, empleadoId: yo, tieneVehiculo: (vehiculos || []).length > 0, tuvoViajes: (viajes || []).length > 0 });
+}
+
+const NO_MANEJA = "Cargan sus viajes los que manejan: pedí que te asignen un vehículo en Flota";
+
+async function viajePropio(sesion, d) {
+  const e = sesion.empresa_id;
+  if (!(await manejaEsta(sesion))) return NextResponse.json({ error: NO_MANEJA }, { status: 403 });
+  const mal = await chequearViaje(sesion, { vehiculo_id: d.vehiculo_id });
+  if (mal) return mal;
+  const armado = await armarParadas(sesion, d.paradas);
+  if (armado.error) return armado.error;
+  // De hoy, a esta hora, con él de chofer; sale y vuelve a la planta
+  const fila = {
+    tipo: d.tipo, fecha: hoyArg(), hora: horaArg(), vehiculo_id: d.vehiculo_id, chofer_id: sesion.empleado_id,
+    origen_id: null, vuelve: true, notas: d.notas, updated_at: new Date().toISOString(),
+  };
+  const { viaje, paradas } = await crearViaje(sesion, fila, armado.filas);
+  broadcastRefresh(e, "logistica_viajes");
+  if (!d.salir) return NextResponse.json({ ok: true, viaje, paradas });
+  const salida = await salirViaje(sesion, { id: viaje.id, lat: d.lat, lng: d.lng });
+  if (salida.status !== 200) return NextResponse.json({ ok: true, viaje, paradas });
+  const { viaje: enCamino } = await salida.json();
+  return NextResponse.json({ ok: true, viaje: enCamino || viaje, paradas });
+}
+
+async function agregarParada(sesion, { id, parada }) {
+  const e = sesion.empresa_id;
+  const opts = { sesion };
+  const [v] = (await sbGet(`logistica_viajes?id=eq.${id}&empresa_id=eq.${e}&select=id,numero,estado,chofer_id`, opts)) || [];
+  if (!v) return noEncontrado("ese viaje");
+  if (!puedeHacerViaje(sesion.rol, v, sesion.empleado_id)) return NextResponse.json({ error: "Este viaje lo hace otra persona" }, { status: 403 });
+  if (!viajeEnCurso(v)) return NextResponse.json({ error: "El viaje ya terminó o está cancelado" }, { status: 409 });
+  const actuales = (await sbGet(`logistica_paradas?viaje_id=eq.${v.id}&empresa_id=eq.${e}&select=id,orden`, opts)) || [];
+  if (actuales.length >= MAX_PARADAS) return NextResponse.json({ error: `Hasta ${MAX_PARADAS} paradas por viaje` }, { status: 400 });
+  const armado = await armarParadas(sesion, [parada]);
+  if (armado.error) return armado.error;
+  const fila = { ...armado.filas[0], orden: ordenSiguiente(actuales), viaje_id: v.id };
+  const [nueva] = (await sbPost("logistica_paradas", fila, opts)) || [];
+  await sbPatch(`logistica_viajes?id=eq.${v.id}&empresa_id=eq.${e}`, { updated_at: new Date().toISOString() }, opts);
+  broadcastRefresh(e, "logistica_viajes");
+  return NextResponse.json({ ok: true, parada: nueva || fila });
 }
 
 async function salirViaje(sesion, { id, lat, lng }) {
@@ -465,6 +547,8 @@ export async function POST(request) {
       if (d.accion === "lugar_baja") return await bajaLugar(sesion, d);
       if (d.accion === "viaje_guardar") return await guardarViaje(sesion, d);
       if (d.accion === "viaje_cancelar") return await cancelarViaje(sesion, d);
+      if (d.accion === "viaje_propio") return await viajePropio(sesion, d);
+      if (d.accion === "viaje_parada_agregar") return await agregarParada(sesion, d);
       if (d.accion === "viaje_salir") return await salirViaje(sesion, d);
       if (d.accion === "parada_cumplir") return await cumplirParada(sesion, d);
       if (d.accion === "viaje_terminar") return await terminarViaje(sesion, d);

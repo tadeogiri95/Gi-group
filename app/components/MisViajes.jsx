@@ -15,16 +15,21 @@
 // Parte 6 (208): al salir y al terminar se guarda dónde estaba el celular, y
 // con un viaje en camino y Gypi abierto el celular manda su ubicación cada 2
 // minutos (el dueño la ve en el tablero de Logística).
+// 03/12 (pedido de Tadeo): los que manejan (vehículo a su cargo en Flota o ya
+// tuvieron un viaje) cargan su propio viaje con "＋ Cargar viaje": tipo,
+// vehículo y paradas; sale en ese momento y sigue como siempre. A un viaje
+// que no terminó le pueden sumar una parada más.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { sb } from "../lib/supabase";
+import { sb, sbGetAll } from "../lib/supabase";
 import { faltaTabla } from "../lib/compras";
 import { hoyArg } from "../lib/dates";
 import { fotoBase64, subirImagen } from "../lib/foto";
 import {
   AVISO_MIGRACION_VIAJES, ESTADOS_VIAJE, MAX_FOTOS, accionParada, avanceViaje, estadoParada, faltaParaCumplir,
   linkComoLlegar, misViajes, renglonesDeOts, resultadoDeRenglones, textoUbicacion, tipoViaje, viajeEnCurso, tieneRemito,
-  renglonesDeOc, CADA_UBICACION_MS,
+  renglonesDeOc, CADA_UBICACION_MS, ACCIONES_PARADA, TIPOS_VIAJE, MAX_PARADAS, accionPorTipo, obrasDeOts, puedeCargarViajes,
 } from "../lib/logistica";
+import ElegirParada from "./ElegirParada";
 import RemitoParada from "./RemitoParada";
 import { Chip } from "./ui";
 import BotonesRecorrido from "./LogisticaRecorrido";
@@ -89,18 +94,183 @@ export function useUbicacionEnVivo(viajeId) {
 /** Los viajes del chofer para el botón del Inicio. Sin la migración o sin viajes, lista vacía. */
 export function useMisViajes(empleadoId, activo = true) {
   const [viajes, setViajes] = useState([]);
+  const [maneja, setManeja] = useState(false);
   const cargar = useCallback(async () => {
     if (!activo || !empleadoId) return;
     try {
       const desde = sumarDias(hoyArg(), -14);
-      const v = await sb.get(`logistica_viajes?chofer_id=eq.${empleadoId}&fecha=gte.${desde}&estado=in.(planificado,en_camino,terminado)&select=id,numero,tipo,fecha,hora,estado,chofer_id&order=fecha.asc,numero.asc`);
+      const [v, alguno, vehiculos] = await Promise.all([
+        sb.get(`logistica_viajes?chofer_id=eq.${empleadoId}&fecha=gte.${desde}&estado=in.(planificado,en_camino,terminado)&select=id,numero,tipo,fecha,hora,estado,chofer_id&order=fecha.asc,numero.asc`),
+        sb.get(`logistica_viajes?chofer_id=eq.${empleadoId}&select=id&limit=1`),
+        sb.get(`vehiculos?responsable_id=eq.${empleadoId}&activo=eq.true&select=id&limit=1`).catch(() => []),
+      ]);
       setViajes(misViajes(v || [], empleadoId, hoyArg()));
+      // Los que manejan cargan sus viajes (03/12)
+      setManeja(puedeCargarViajes({ empleadoId, tieneVehiculo: (vehiculos || []).length > 0, tuvoViajes: (alguno || []).length > 0 }));
     } catch { /* sin la migración 204 o sin señal: sin botón */ }
   }, [activo, empleadoId]);
   useEffect(() => { cargar(); }, [cargar]);
   // El viaje en camino manda la ubicación mientras Gypi está abierto (208)
   useUbicacionEnVivo(viajes.find((v) => v.estado === "en_camino")?.id || null);
-  return { viajes, cargar };
+  return { viajes, cargar, maneja };
+}
+
+/** Lo que hace falta para elegir paradas y vehículo: lugares, obras de las OT abiertas y vehículos. */
+function useParaCargar(activo) {
+  const [datos, setDatos] = useState(null);
+  useEffect(() => {
+    if (!activo || datos) return;
+    let vivo = true;
+    Promise.all([
+      sbGetAll("logistica_lugares?activo=eq.true&order=nombre.asc,id.asc", { maxFilas: 5000 }).catch(() => ({ data: [] })),
+      sbGetAll("proyectos?estado=neq.cerrado&select=id,ot,cliente,obra,estado,direccion,lat,lng&order=id.desc", { maxFilas: 20000 }).catch(() => ({ data: [] })),
+      sbGetAll("vehiculos?activo=eq.true&select=id,patente,marca,modelo,responsable_id&order=patente.asc,id.asc", { maxFilas: 2000 }).catch(() => ({ data: [] })),
+    ]).then(([l, pr, ve]) => {
+      if (vivo) setDatos({ lugares: l.data || [], obras: obrasDeOts(pr.data || []), vehiculos: ve.data || [] });
+    });
+    return () => { vivo = false; };
+  }, [activo, datos]);
+  return datos;
+}
+
+const nombreVehiculo = (v) => [v.patente, [v.marca, v.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+const claveParada = (p) => (p.lugar_id ? `l${p.lugar_id}` : `o${p.ot_ids.join(",")}`);
+
+/** El chofer carga su viaje: tipo, vehículo y paradas; sale en ese momento (03/12). */
+function CargarViaje({ empleadoId, onVolver, onGuardado }) {
+  const datos = useParaCargar(true);
+  const [tipo, setTipo] = useState("distribucion");
+  const [vehiculoId, setVehiculoId] = useState(undefined);
+  const [paradas, setParadas] = useState([]);
+  const [notas, setNotas] = useState("");
+  const [eligiendo, setEligiendo] = useState(true);
+  const [error, setError] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  const vehiculos = datos?.vehiculos || [];
+  // El vehículo que tiene a su cargo viene marcado
+  const miVehiculo = vehiculos.find((v) => v.responsable_id === empleadoId)?.id ?? null;
+  const elegido = vehiculoId === undefined ? miVehiculo : vehiculoId;
+
+  const agregar = (p) => {
+    setParadas((ps) => (ps.length >= MAX_PARADAS ? ps : [...ps, { ...p, clave: `${claveParada(p)}-${ps.length}`, accion: accionPorTipo(tipo), notas: "" }]));
+    setEligiendo(false);
+  };
+  const cambiarTipo = (t) => {
+    setTipo(t);
+    // Las paradas que todavía tienen la acción del tipo anterior siguen al nuevo
+    setParadas((ps) => ps.map((p) => (p.accion === accionPorTipo(tipo) ? { ...p, accion: accionPorTipo(t) } : p)));
+  };
+
+  const guardar = async (salir) => {
+    if (!paradas.length) { setError("Agregá al menos una parada"); return; }
+    setEnviando(true);
+    setError(null);
+    try {
+      const { lat, lng } = salir ? await ubicacionActual() : { lat: null, lng: null };
+      const r = await postLogistica({
+        accion: "viaje_propio", tipo, vehiculo_id: elegido, notas: notas.trim() || null, salir,
+        ...(lat != null && lng != null ? { lat, lng } : {}),
+        paradas: paradas.map((p) => ({ lugar_id: p.lugar_id, ot_ids: p.ot_ids, accion: p.accion, notas: p.notas.trim() || null })),
+      });
+      await onGuardado(r?.viaje?.id || null);
+    } catch (e) {
+      setError(e.message);
+      setEnviando(false);
+    }
+  };
+
+  if (!datos) return <div className="text-[14px] text-gypi-dim" role="status">Cargando lugares y obras…</div>;
+  const yaElegidas = new Set(paradas.map((p) => (p.lugar_id ? `l${p.lugar_id}` : datos.obras.find((o) => o.ids.join(",") === p.ot_ids.join(","))?.clave)).filter(Boolean));
+  return (
+    <div className="pb-6">
+      <button type="button" className="g-btn g-btn-secondary mb-3" onClick={onVolver}>← Mis viajes</button>
+      <h3 className="m-0 mb-2 text-[17px] font-bold">＋ Cargar un viaje</h3>
+      <div className="text-[13px] font-semibold mb-1">¿Qué viaje es?</div>
+      <div role="group" aria-label="Tipo de viaje" className="grid grid-cols-2 gap-1.5 mb-3">
+        {TIPOS_VIAJE.map((t) => (
+          <button key={t.id} type="button" aria-pressed={tipo === t.id} onClick={() => cambiarTipo(t.id)}
+            className={`p-2.5 min-h-[44px] rounded-[10px] border-[1.5px] text-left font-body text-gypi-text cursor-pointer ${tipo === t.id ? "border-gypi-amber bg-gypi-surface" : "border-gypi-border bg-gypi-bg"}`}>
+            <span className="block text-[14px] font-semibold">{t.emoji} {t.label}</span>
+          </button>
+        ))}
+      </div>
+      <label className="block text-[13px] font-semibold mb-1" htmlFor="cargar-vehiculo">Vehículo</label>
+      <select id="cargar-vehiculo" className="g-input w-full mb-3" value={elegido == null ? "" : String(elegido)} onChange={(e) => setVehiculoId(e.target.value ? Number(e.target.value) : null)}>
+        <option value="">Sin vehículo de la empresa</option>
+        {vehiculos.map((v) => <option key={v.id} value={String(v.id)}>{nombreVehiculo(v)}</option>)}
+      </select>
+      <div className="text-[13px] font-semibold mb-1">Paradas</div>
+      {paradas.length > 0 && (
+        <ol aria-label="Paradas del viaje nuevo" className="list-none m-0 p-0 flex flex-col gap-1.5 mb-2">
+          {paradas.map((p, i) => (
+            <li key={p.clave} className="p-2.5 rounded-[10px] border border-gypi-border bg-gypi-surface">
+              <div className="flex items-center gap-2">
+                <span className="shrink-0 w-7 h-7 rounded-full bg-gypi-bg border border-gypi-border flex items-center justify-center text-[13px] font-bold">{i + 1}</span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[14px] font-semibold truncate">{p.nombre}</span>
+                  <span className="block text-[12px] text-gypi-dim truncate">{[p.ots?.length ? `OT ${p.ots.join(", ")}` : null, textoUbicacion(p)].filter(Boolean).join(" · ")}</span>
+                </span>
+                <button type="button" className="g-btn g-btn-secondary !min-h-[44px]" aria-label={`Sacar ${p.nombre}`} onClick={() => setParadas((ps) => ps.filter((x) => x.clave !== p.clave))}>✕</button>
+              </div>
+              <div className="flex gap-1.5 mt-1.5">
+                <select aria-label={`Qué hacés en ${p.nombre}`} className="g-input flex-1 min-w-0" value={p.accion}
+                  onChange={(e) => setParadas((ps) => ps.map((x) => (x.clave === p.clave ? { ...x, accion: e.target.value } : x)))}>
+                  {ACCIONES_PARADA.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                </select>
+                <input aria-label={`Nota de ${p.nombre}`} className="g-input flex-[2] min-w-0" value={p.notas} maxLength={500} placeholder="Nota (qué llevás, a quién…)"
+                  onChange={(e) => setParadas((ps) => ps.map((x) => (x.clave === p.clave ? { ...x, notas: e.target.value } : x)))} />
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {eligiendo
+        ? <ElegirParada obras={datos.obras} lugares={datos.lugares} yaElegidas={yaElegidas} onElegir={agregar} onCerrar={() => setEligiendo(false)} />
+        : paradas.length < MAX_PARADAS && <button type="button" className="g-btn g-btn-secondary w-full mb-3" onClick={() => setEligiendo(true)}>＋ Agregar parada</button>}
+      <label className="block text-[13px] font-semibold mb-1" htmlFor="cargar-notas">Nota del viaje (opcional)</label>
+      <input id="cargar-notas" className="g-input w-full mb-3" value={notas} maxLength={500} onChange={(e) => setNotas(e.target.value)} placeholder="Ej.: llevo también el sobrante de la obra" />
+      {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+      <button type="button" className="g-btn g-btn-primary w-full mb-2" disabled={enviando || !paradas.length} onClick={() => guardar(true)}>{enviando ? "Un momento…" : "🚚 Guardar y salir ahora"}</button>
+      <button type="button" className="g-btn g-btn-secondary w-full" disabled={enviando || !paradas.length} onClick={() => guardar(false)}>Guardar y salir más tarde</button>
+    </div>
+  );
+}
+
+/** Sumar una parada a un viaje que no terminó (03/12). */
+function AgregarParada({ viaje, onListo, onCancelar }) {
+  const datos = useParaCargar(true);
+  const [elegida, setElegida] = useState(null);
+  const [error, setError] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  const mandar = async () => {
+    setEnviando(true);
+    setError(null);
+    try {
+      await postLogistica({ accion: "viaje_parada_agregar", id: viaje.id, parada: { lugar_id: elegida.lugar_id, ot_ids: elegida.ot_ids, accion: elegida.accion, notas: null } });
+      await onListo();
+    } catch (e) {
+      setError(e.message);
+      setEnviando(false);
+    }
+  };
+  if (!datos) return <div className="text-[14px] text-gypi-dim mb-3" role="status">Cargando lugares y obras…</div>;
+  if (!elegida) {
+    return <ElegirParada obras={datos.obras} lugares={datos.lugares} yaElegidas={new Set()} onElegir={(p) => setElegida({ ...p, accion: accionPorTipo(viaje.tipo) })} onCerrar={onCancelar} />;
+  }
+  return (
+    <div className="p-3 mb-3 rounded-[10px] border border-gypi-border bg-gypi-surface">
+      <div className="text-[14px] font-semibold">{elegida.nombre}</div>
+      <div className="text-[12px] text-gypi-dim mb-1.5">{[elegida.ots?.length ? `OT ${elegida.ots.join(", ")}` : null, textoUbicacion(elegida)].filter(Boolean).join(" · ")}</div>
+      <select aria-label={`Qué hacés en ${elegida.nombre}`} className="g-input w-full mb-2" value={elegida.accion} onChange={(e) => setElegida({ ...elegida, accion: e.target.value })}>
+        {ACCIONES_PARADA.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+      </select>
+      {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+      <div className="flex gap-2">
+        <button type="button" className="g-btn g-btn-secondary flex-1" onClick={onCancelar} disabled={enviando}>Cancelar</button>
+        <button type="button" className="g-btn g-btn-primary flex-1" onClick={mandar} disabled={enviando}>{enviando ? "Un momento…" : "Agregar al viaje"}</button>
+      </div>
+    </div>
+  );
 }
 
 /** Una cantidad escrita con coma o punto. */
@@ -385,6 +555,7 @@ function CumplirParada({ parada, lugar, onVolver, onGuardada }) {
 /** Un viaje: recorrido, salir, las paradas y terminar. */
 function ViajeChofer({ viaje, paradas, lugares, onVolver, onAbrirParada, onAbrirRemito, onCambio, volverLabel }) {
   const [error, setError] = useState(null);
+  const [sumando, setSumando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const t = tipoViaje(viaje.tipo);
   const est = ESTADOS_VIAJE[viaje.estado] || ESTADOS_VIAJE.planificado;
@@ -445,6 +616,9 @@ function ViajeChofer({ viaje, paradas, lugares, onVolver, onAbrirParada, onAbrir
           );
         })}
       </ol>
+      {viajeEnCurso(viaje) && paradas.length < MAX_PARADAS && (sumando
+        ? <AgregarParada viaje={viaje} onCancelar={() => setSumando(false)} onListo={async () => { setSumando(false); await onCambio(); }} />
+        : <button type="button" className="g-btn g-btn-secondary w-full mb-3" onClick={() => setSumando(true)}>＋ Agregar una parada</button>)}
       {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
       {viaje.estado === "en_camino" && (
         <>
@@ -466,8 +640,9 @@ function ViajeChofer({ viaje, paradas, lugares, onVolver, onAbrirParada, onAbrir
  * Pantalla de Mis viajes. Con `viajeId` abre directo ese viaje (desde la
  * ficha del Dueño); si no, los viajes del chofer.
  */
-export default function MisViajes({ empleadoId, viajeId = null, empresaNombre = "", onClose, onCambio }) {
+export default function MisViajes({ empleadoId, viajeId = null, empresaNombre = "", puedeCargar = false, onClose, onCambio }) {
   useEscape(onClose);
+  const [cargando, setCargando] = useState(false);
   const [viajes, setViajes] = useState(null);
   const [paradas, setParadas] = useState([]);
   const [lugares, setLugares] = useState([]);
@@ -503,7 +678,12 @@ export default function MisViajes({ empleadoId, viajeId = null, empresaNombre = 
 
   let cuerpo;
   if (viajes === null) cuerpo = <div className="text-[14px] text-gypi-dim" role="status">Cargando tus viajes…</div>;
-  else if (laParada && viaje) {
+  else if (cargando) {
+    cuerpo = (
+      <CargarViaje empleadoId={empleadoId} onVolver={() => setCargando(false)}
+        onGuardado={async (id) => { setCargando(false); await recargar(); if (id) setAbierto(id); }} />
+    );
+  } else if (laParada && viaje) {
     cuerpo = (
       <CumplirParada key={laParada.id} parada={laParada} lugar={lugares.find((l) => l.id === laParada.lugar_id)} onVolver={() => setParada(null)}
         onGuardada={async (guardada) => {
@@ -519,7 +699,7 @@ export default function MisViajes({ empleadoId, viajeId = null, empresaNombre = 
         onVolver={viajeId ? null : () => setAbierto(null)} volverLabel="Mis viajes" />
     );
   } else if (!viajes.length) {
-    cuerpo = <div className="text-[14px] text-gypi-dim">{error ? "" : "No tenés viajes asignados."}</div>;
+    cuerpo = <div className="text-[14px] text-gypi-dim">{error ? "" : puedeCargar ? "No tenés viajes para hoy. Si vas a salir, cargalo con el botón de arriba." : "No tenés viajes asignados."}</div>;
   } else {
     cuerpo = (
       <ul aria-label="Mis viajes" className="list-none m-0 p-0 flex flex-col gap-1.5">
@@ -555,6 +735,9 @@ export default function MisViajes({ empleadoId, viajeId = null, empresaNombre = 
       </div>
       <div className="flex-1 overflow-y-auto px-[18px] pt-3 lista-ancha w-full mx-auto">
         {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+        {puedeCargar && !viajeId && !viaje && !cargando && viajes !== null && (
+          <button type="button" className="g-btn g-btn-primary w-full mb-3" onClick={() => setCargando(true)}>＋ Cargar viaje</button>
+        )}
         {cuerpo}
       </div>
       {remitoDe && paradas.find((x) => x.id === remitoDe) && (
