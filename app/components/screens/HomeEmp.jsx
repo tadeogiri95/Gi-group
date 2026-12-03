@@ -7,7 +7,7 @@
 // Pedir permiso está en la pestaña "Permisos" y horario, fichadas, documentos,
 // PIN y salir en la pestaña "Mi cuenta" (revisión de la interfaz, 2026-10).
 // Sin estilos sueltos (R11).
-import { useEffect, useState } from "react";
+import { Children, cloneElement, isValidElement, useEffect, useState } from "react";
 import { fmtDate } from "../../lib/theme";
 import { hoyArg, ahoraArg } from "../../lib/dates";
 import BotonFichar from "../BotonFichar";
@@ -27,23 +27,47 @@ import MisViajes, { useMisViajes } from "../MisViajes";
 import { detalleMisViajes } from "../../lib/logistica";
 import AvisarFalla from "../AvisarFalla";
 import PlanSemana from "../PlanSemana";
+import PlacasCortadas from "../PlacasCortadas";
 import VerPdfOt from "../VerPdfOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "../MisPlanillas";
 import { usePdfsOt } from "../../hooks/usePdfsOt";
 import { CAMPOS_VEHICULO, conResponsables, detalleMiMantenimiento, resumenMiMantenimiento } from "../../lib/mantenimiento";
 import { sb } from "../../lib/supabase";
 
-// Botón grande de una acción del trabajo: se toca fácil con guantes o apurado.
-function BotonAccion({ icono, titulo, detalle, destacado = false, onClick }) {
+// Botón de una acción del trabajo: se toca fácil con guantes o apurado.
+// 03/12 (parte 2): en tarjetas de a dos, con el ícono arriba; "ancha" ocupa
+// toda la fila (lo principal y lo urgente), con el ícono al costado.
+function BotonAccion({ icono, titulo, detalle, destacado = false, ancha = false, onClick }) {
   return (
     <button type="button" onClick={onClick}
-      className={`w-full min-h-[80px] flex items-center gap-4 px-4 py-3 rounded-[18px] border-[1.5px] cursor-pointer font-body text-left ${destacado ? "bg-gypi-amber/10 border-gypi-amber/40" : "bg-gypi-surface border-gypi-border"}`}>
-      <span aria-hidden="true" className="w-12 h-12 rounded-2xl flex items-center justify-center text-[26px] bg-gypi-surf-hi shrink-0">{icono}</span>
-      <span className="flex-1 min-w-0">
-        <span className="block text-[18px] font-bold text-gypi-text font-heading">{titulo}</span>
-        <span className="block text-[14px] text-gypi-dim mt-0.5">{detalle}</span>
+      className={`w-full rounded-[18px] border-[1.5px] cursor-pointer font-body text-left ${ancha ? "col-span-2 min-h-[80px] flex items-center gap-4 px-4 py-3" : "min-h-[112px] flex flex-col items-start gap-2 p-3.5"} ${destacado ? "bg-gypi-amber/10 border-gypi-amber/40" : "bg-gypi-surface border-gypi-border"}`}>
+      <span aria-hidden="true" className={`rounded-2xl flex items-center justify-center bg-gypi-surf-hi shrink-0 ${ancha ? "w-12 h-12 text-[26px]" : "w-11 h-11 text-[24px]"}`}>{icono}</span>
+      <span className="flex-1 min-w-0 w-full">
+        <span className={`block font-bold text-gypi-text font-heading leading-tight ${ancha ? "text-[18px]" : "text-[16px]"}`}>{titulo}</span>
+        <span className={`block text-gypi-dim mt-0.5 leading-snug ${ancha ? "text-[14px]" : "text-[13px]"}`}>{detalle}</span>
       </span>
     </button>
+  );
+}
+
+/**
+ * Un grupo del Inicio (03/12, parte 2): título y botones en tarjetas de a
+ * dos. Sin botones no aparece; si queda uno solo o el último sin pareja, va
+ * a lo ancho.
+ */
+function Seccion({ titulo, children }) {
+  const botones = Children.toArray(children).filter(Boolean);
+  if (!botones.length) return null;
+  const sinPareja = botones.filter((b) => !b.props?.ancha).length % 2 === 1;
+  let ultimoAngosto = -1;
+  botones.forEach((b, i) => { if (!b.props?.ancha) ultimoAngosto = i; });
+  return (
+    <section aria-label={titulo} className="mb-[18px]">
+      <h3 className="m-0 mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-gypi-dim font-heading">{titulo}</h3>
+      <div className="grid grid-cols-2 gap-2.5">
+        {botones.map((b, i) => (sinPareja && i === ultimoAngosto && isValidElement(b) ? cloneElement(b, { ancha: true }) : b))}
+      </div>
+    </section>
   );
 }
 
@@ -55,6 +79,8 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   const conFichaje = tieneModulo(empresa, "fichaje");
   const [elegirCarga, setElegirCarga] = useState(false);
   const [retirar, setRetirar] = useState(false);
+  // 🪚 Placas cortadas con botón propio (03/12, parte 2): antes estaba adentro de Retirar material
+  const [placas, setPlacas] = useState(false);
   const [escanearPiezas, setEscanearPiezas] = useState(false);
   // 🧩 Piezas de una OT (26/11): elegir la OT y mirar cuántas piezas van escaneadas
   const [elegirPiezas, setElegirPiezas] = useState(false);
@@ -170,33 +196,61 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
         />
       )}
 
-      {/* El trabajo del día: botones grandes, lo más usado primero */}
-      <section aria-label="Trabajo" className="flex flex-col gap-2.5 mb-[18px]">
-        {(viajes.viajes.length > 0 || viajes.maneja) && (
-          <BotonAccion icono="🚚" titulo="Mis viajes" detalle={detalleMisViajes(viajes.viajes, hoyArg())} destacado={viajes.viajes.some((v) => v.estado === "en_camino" || (v.estado === "planificado" && v.fecha <= hoyArg()))} onClick={() => setVerViajes(true)} />
-        )}
-        {conTareas && !demo && <BotonAccion icono="🧩" titulo="Escanear piezas" detalle="Marcá por qué etapa pasó cada pieza" destacado onClick={() => setEscanearPiezas(true)} />}
-        {conTareas && !demo && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Mirá por módulo cuántas piezas van escaneadas" onClick={() => setElegirPiezas(true)} />}
-        {conProyectos && pdfsOt && <BotonAccion icono="📄" titulo="Ver PDF de una OT" detalle="Escaneá el QR de la OT, una pieza o un módulo" onClick={() => setVerPdf(true)} />}
-        {conStock && <BotonAccion icono="📦" titulo="Retirar material" detalle="Escaneá el QR del artículo y anotá cuánto sacás" onClick={() => setRetirar(true)} />}
-        {/* Acopio y carga: el responsable elige la OT sin depender del QR de un rótulo */}
-        {conTareas && onAbrirCarga && <BotonAccion icono="🚚" titulo="Carga de una OT" detalle="Armar bultos, imprimir rótulos y cargar el camión" onClick={() => setElegirCarga(true)} />}
-        {planillas && <BotonAccion icono="📐" titulo="Mis planillas" detalle={detalleMisPlanillas(planillas)} onClick={() => setVerPlanillas(true)} />}
-        {conMiMant && (
-          <BotonAccion icono="🔧" titulo="Mi mantenimiento" detalle={detalleMiMantenimiento(mant.items)} destacado={resumenMant.vencidas > 0} onClick={() => setVerMant(true)} />
-        )}
-        {miCaja.cajas.length > 0 && <BotonAccion icono="📱" titulo="Mi caja" detalle={detalleMiCaja(miCaja.cajas, miCaja.para_confirmar)} destacado={(miCaja.para_confirmar?.length || 0) > 0} onClick={() => setVerCaja(true)} />}
-        {/* Parte 35 (134): cualquiera avisa que una máquina tiene un problema */}
-        {conMaquinaria && <BotonAccion icono="⚠️" titulo="Avisar una falla" detalle="Una máquina anda mal o se paró: avisá con foto" onClick={() => setAvisarFalla(true)} />}
-        {misVehiculos.length > 0 && (
-          <BotonAccion icono="🚚" titulo="Checklist de mi vehículo" detalle={`Revisá ${misVehiculos.map((v) => v.patente).join(", ")}: fluidos, neumáticos, luces y papeles`} onClick={() => setChecklist(true)} />
-        )}
-        {sinCircular.length > 0 && (
-          <div className="p-3 rounded-[14px] bg-gypi-red/10 text-[14px] font-semibold text-gypi-red">
-            {sinCircular.map((a) => <div key={a.id}>🔴 {a.patente} no puede circular: {a.descripcion}</div>)}
-          </div>
-        )}
-      </section>
+      {/* 03/12 (parte 2): lo urgente arriba, después el trabajo por tema en
+          tarjetas de a dos (Producción, Materiales, Logística, Mantenimiento) */}
+      {(() => {
+        const hoy = hoyArg();
+        const conViajes = viajes.viajes.length > 0 || viajes.maneja;
+        const viajeHoy = viajes.viajes.some((v) => v.estado === "en_camino" || (v.estado === "planificado" && v.fecha <= hoy));
+        const mantVencido = conMiMant && resumenMant.vencidas > 0;
+        const cajaPendiente = (miCaja.para_confirmar?.length || 0) > 0;
+        const botonViajes = <BotonAccion icono="🚚" titulo="Mis viajes" detalle={detalleMisViajes(viajes.viajes, hoy)} destacado={viajeHoy} ancha={viajeHoy} onClick={() => setVerViajes(true)} />;
+        const botonMant = <BotonAccion icono="🔧" titulo="Mi mantenimiento" detalle={detalleMiMantenimiento(mant.items)} destacado={mantVencido} ancha={mantVencido} onClick={() => setVerMant(true)} />;
+        const botonCaja = <BotonAccion icono="📱" titulo="Mi caja" detalle={detalleMiCaja(miCaja.cajas, miCaja.para_confirmar)} destacado={cajaPendiente} ancha={cajaPendiente} onClick={() => setVerCaja(true)} />;
+        return (<>
+          {(sinCircular.length > 0 || (conViajes && viajeHoy) || mantVencido || (miCaja.cajas.length > 0 && cajaPendiente)) && (
+            <section aria-label="Para hoy" className="mb-[18px]">
+              <h3 className="m-0 mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-gypi-amber-ink font-heading">Para hoy</h3>
+              <div className="grid grid-cols-2 gap-2.5">
+                {sinCircular.length > 0 && (
+                  <div role="alert" className="col-span-2 p-3 rounded-[14px] bg-gypi-red/10 text-[14px] font-semibold text-gypi-red">
+                    {sinCircular.map((a) => <div key={a.id}>🔴 {a.patente} no puede circular: {a.descripcion}</div>)}
+                  </div>
+                )}
+                {conViajes && viajeHoy && botonViajes}
+                {mantVencido && botonMant}
+                {miCaja.cajas.length > 0 && cajaPendiente && botonCaja}
+              </div>
+            </section>
+          )}
+          <Seccion titulo="Producción">
+            {conTareas && !demo && <BotonAccion icono="🧩" titulo="Escanear piezas" detalle="Marcá por qué etapa pasó cada pieza" destacado ancha onClick={() => setEscanearPiezas(true)} />}
+            {conTareas && !demo && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Cuántas van escaneadas" onClick={() => setElegirPiezas(true)} />}
+            {conProyectos && pdfsOt && <BotonAccion icono="📄" titulo="Ver PDF de una OT" detalle="Escaneá su QR" onClick={() => setVerPdf(true)} />}
+            {planillas && <BotonAccion icono="📐" titulo="Mis planillas" detalle={detalleMisPlanillas(planillas)} onClick={() => setVerPlanillas(true)} />}
+          </Seccion>
+          <Seccion titulo="Materiales">
+            {conStock && <BotonAccion icono="📦" titulo="Retirar material" detalle="Escaneá el QR y anotá cuánto sacás" onClick={() => setRetirar(true)} />}
+            {conStock && <BotonAccion icono="🪚" titulo="Placas cortadas" detalle="Anotá las placas que cortaste" onClick={() => setPlacas(true)} />}
+          </Seccion>
+          <Seccion titulo="Logística">
+            {conViajes && !viajeHoy && botonViajes}
+            {/* Acopio y carga: el responsable elige la OT sin depender del QR de un rótulo */}
+            {conTareas && onAbrirCarga && <BotonAccion icono="🏷️" titulo="Carga de una OT" detalle="Bultos, rótulos y camión" onClick={() => setElegirCarga(true)} />}
+          </Seccion>
+          <Seccion titulo="Mantenimiento">
+            {conMiMant && !mantVencido && botonMant}
+            {/* Parte 35 (134): cualquiera avisa que una máquina tiene un problema */}
+            {conMaquinaria && <BotonAccion icono="⚠️" titulo="Avisar una falla" detalle="Una máquina anda mal o se paró" onClick={() => setAvisarFalla(true)} />}
+            {misVehiculos.length > 0 && (
+              <BotonAccion icono="🚐" titulo="Checklist de mi vehículo" detalle={`${misVehiculos.map((v) => v.patente).join(", ")}: fluidos, neumáticos, luces y papeles`} onClick={() => setChecklist(true)} />
+            )}
+          </Seccion>
+          <Seccion titulo="Mi caja">
+            {miCaja.cajas.length > 0 && !cajaPendiente && botonCaja}
+          </Seccion>
+        </>);
+      })()}
       {/* Parte 41 (138): lo que gerencia confirmó para la semana, solo lectura */}
       {/* El instalador trabaja en obra: el plan de la planta no le sirve (auditoría 01/11) */}
       {!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos") && <PlanSemana divisionUsuario={usuario?.division} />}
@@ -214,6 +268,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
       {verCaja && <MiCaja datos={miCaja} onClose={() => setVerCaja(false)} onCambio={miCaja.cargar} />}
       {verMant && <MiMantenimiento items={mant.items} empresaNombre={empresa?.nombre || ""} onClose={() => setVerMant(false)} onCambio={mant.cargar} />}
       {checklist && <ChecklistVehiculo vehiculos={misVehiculos} empresaNombre={empresa?.nombre || ""} onClose={() => setChecklist(false)} />}
+      {placas && <PlacasCortadas empresaId={usuario.empresa_id || empresa?.id} onClose={() => setPlacas(false)} />}
       {retirar && <RetirarMaterial empresaId={usuario.empresa_id || empresa?.id} usuario={usuario} onClose={() => setRetirar(false)} />}
       {elegirCarga && (
         <ElegirOtCarga empresaId={usuario.empresa_id || empresa?.id} onClose={() => setElegirCarga(false)}
