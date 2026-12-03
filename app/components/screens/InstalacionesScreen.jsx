@@ -309,7 +309,7 @@ export default function InstalacionesScreen({ empresaId }) {
   useEffect(() => { cargar(); }, [cargar]);
 
   return (
-    <section aria-label="Instalaciones" className="px-[18px] pb-[110px] overflow-y-auto flex-1 flex flex-col gap-3">
+    <section aria-label="Instalaciones" className="px-[18px] pb-8 overflow-y-auto flex-1 flex flex-col gap-3">
       <Button size="planta" className="w-full" onClick={() => { setAviso(null); setEligiendo(true); }}>📝 Generar reporte</Button>
       {aviso && <div role="status" className="text-[14px] font-bold text-gypi-green-ink">{aviso}</div>}
       {error && <div role="alert" className="text-[13px] text-gypi-red">{error}</div>}

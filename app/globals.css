@@ -236,7 +236,13 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allo
 @supports (padding: max(0px)) {
   .safe-bottom { padding-bottom: max(22px, env(safe-area-inset-bottom)); }
   .safe-top { padding-top: max(12px, env(safe-area-inset-top)); }
+  /* Avisos que van arriba de todo (03/12): en el iPhone con la app instalada no quedan bajo la hora */
+  .safe-top-margen { margin-top: max(8px, env(safe-area-inset-top)); }
 }
+
+/* 03/12 (operario en el celular): las ventanas ya tienen su margen; el
+   p-4 del contenido lo duplicaba y en el celular quedaba todo angosto */
+.modal-cuerpo > .p-4 { padding-left: 0; padding-right: 0; padding-top: 0; }
 
 /* ─── App shell responsive ─── */
 .app-shell {

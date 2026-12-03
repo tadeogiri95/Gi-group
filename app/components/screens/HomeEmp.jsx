@@ -123,7 +123,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   })();
 
   return (
-    <div className="g-fade-in flex-1 overflow-y-auto px-4 pb-[120px]">
+    <div className="g-fade-in safe-top flex-1 overflow-y-auto px-4 pb-8">
       {/* Saludo y estado */}
       <section aria-label="Tu día" className={`rounded-[22px] px-5 py-[22px] mb-[18px] border-[1.5px] bg-gypi-surface ${fichado ? "border-gypi-green/20" : "border-gypi-border"}`}>
         <div className="text-[14px] text-gypi-dim font-medium mb-1.5">{fmtDate(new Date())}</div>

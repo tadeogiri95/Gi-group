@@ -12,7 +12,7 @@ export default function MisSolicitudesScreen({ solicitudes = [], usuario, empres
   const lista = solicitudes || [];
 
   return (
-    <section aria-label="Mis permisos" className="px-[18px] pb-[110px] overflow-y-auto flex-1 flex flex-col gap-3">
+    <section aria-label="Mis permisos" className="px-[18px] pb-8 overflow-y-auto flex-1 flex flex-col gap-3">
       {pidiendo ? (
         <NuevaSolicitud
           usuario={usuario}

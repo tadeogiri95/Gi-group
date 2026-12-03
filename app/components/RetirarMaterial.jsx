@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
+import { confirmar } from "./ui/Confirmador";
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import ElegirOtCarga from "./ElegirOtCarga";
 import PlacasCortadas from "./PlacasCortadas";
@@ -123,6 +124,8 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   };
 
   const anular = async (mov) => {
+    // 03/12: un toque sin querer ya no borra el retiro
+    if (!(await confirmar(`¿Anular ${textoMovimiento(mov, porOt)} de ${mov.nombre || mov.sku}? Queda como si no lo hubieras cargado.`, { titulo: "Anular", boton: "Anular", peligro: true }))) return;
     try {
       const res = await apiFetch("/api/stock/movimientos", { method: "POST", body: JSON.stringify({ accion: "anular", id: mov.id }) });
       const data = await res.json().catch(() => ({}));
