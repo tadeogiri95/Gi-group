@@ -336,7 +336,9 @@ export function enProceso(columnas, precios = null, estimadas = new Set()) {
     esperando: tarjetas.filter((t) => t.estado === "esperando").length,
     valor: precios ? tarjetas.reduce((s, t) => s + (precios.get(String(t.ot)) || 0), 0) : null,
     valorEstimado: precios ? tarjetas.filter((t) => estimadas.has(String(t.ot))).reduce((s, t) => s + (precios.get(String(t.ot)) || 0), 0) : null,
-    cuello: cuello ? { id: cuello.id, nombre: cuello.nombre, esperando: cuello.esperando, horasEspera: cuello.horasEspera } : null,
+    // "Dónde se juntan OT hoy" (Tadeo, 03/12): horasEspera es la SUMA de lo que
+    // llevan esperando (no horas de trabajo); esperaPromedio, lo de cada una
+    cuello: cuello ? { id: cuello.id, nombre: cuello.nombre, esperando: cuello.esperando, horasEspera: cuello.horasEspera, esperaPromedio: cuello.esperaPromedio } : null,
   };
 }
 

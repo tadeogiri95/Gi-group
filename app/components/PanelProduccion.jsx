@@ -17,6 +17,21 @@ const num = (n, d = 1) => (n == null ? "—" : Number(n).toLocaleString("es-AR",
 const pctTxt = (n) => (n == null ? "—" : `${num(n)} %`);
 const horasTxt = (h) => (h == null ? "—" : `${num(h)} h`);
 
+/**
+ * Detalle de "Dónde se juntan OT hoy" (Tadeo, 03/12): cuántas esperan y cuánto
+ * lleva cada una en promedio (no es trabajo), y si el plan de la semana le da
+ * lugar a ese proceso (entonces la espera no es falta de capacidad).
+ */
+export function textoSeJuntan(c, porEtapa = null) {
+  if (!c) return "Ninguna OT espera entre etapas";
+  const una = c.esperando === 1;
+  const promedio = c.esperaPromedio ?? (c.esperando ? c.horasEspera / c.esperando : null);
+  let t = `${c.esperando} OT esperando${promedio != null ? `, ${una ? "lleva" : "cada una lleva en promedio"} ${horasTxt(promedio)} de jornada esperando (no son horas de trabajo)` : ""}`;
+  const plan = (porEtapa || []).find((q) => q.etapa === c.id);
+  if (plan?.pct != null && plan.pct < 70) t += `. El plan de la semana le da lugar (${c.nombre} planificado ${pctTxt(plan.pct)}): puede faltar escanear lo hecho o esas OT no están en el plan confirmado`;
+  return t;
+}
+
 /** Lo que les falta a las OT atrasadas y cuándo termina la última (Tadeo, 26/11). */
 function textoPonerseAlDia(a) {
   if (!a?.cantidad || !(a.horasFalta > 0)) return null;
@@ -229,10 +244,10 @@ export default function PanelProduccion() {
             <Indicador id="en-proceso" titulo="OT en proceso hoy" valor={num(panel.ahora.enProceso.ots, 0)}
               detalle={`${panel.ahora.enProceso.esperando} esperando entre etapas`}
               ayuda="OT que hoy están en una etapa (en curso) o terminaron una y no empezaron la siguiente (esperando). Lo mismo que el 🗂️ Trello de OT." />
-            <Indicador id="cuello" titulo="Cuello de botella" valor={panel.ahora.enProceso.cuello?.nombre || "Ninguno"}
+            <Indicador id="cuello" titulo="Dónde se juntan OT hoy" valor={panel.ahora.enProceso.cuello?.nombre || "En ningún lado"}
               tono={panel.ahora.enProceso.cuello ? (panel.ahora.enProceso.cuello.esperando >= 3 ? "mal" : "atencion") : "bien"}
-              detalle={panel.ahora.enProceso.cuello ? `${panel.ahora.enProceso.cuello.esperando} OT esperando · ${horasTxt(panel.ahora.enProceso.cuello.horasEspera)} de espera` : "Ninguna OT espera entre etapas"}
-              ayuda="La etapa de producción (Corte, Canteado, Mecanizado o Armado) donde hoy más OT esperan para empezar (si empatan, la de más horas de espera). Ahí se frena la planta: conviene reforzarla." />
+              detalle={textoSeJuntan(panel.ahora.enProceso.cuello, esActual ? s.plan.carga.porEtapa : null)}
+              ayuda="La etapa de producción (Corte, Canteado, Mecanizado o Armado) donde hoy hay más OT que terminaron la etapa anterior y todavía no empezaron esta (si empatan, la que lleva más tiempo esperando). El tiempo es cuánto llevan esperando en horas de jornada, NO horas de trabajo: lo que el proceso tiene que hacer está en Plan y capacidad. Si el plan de la semana le da lugar a ese proceso y aun así hay OT esperando, puede faltar escanear lo hecho, o esas OT no están en el plan confirmado de la semana: miralas en el 🗂️ Trello de OT." />
           </Bloque>
 
           <Bloque titulo="4. Calidad" nota="Lo que sale bien a la primera y lo que hay que volver a hacer.">
@@ -283,7 +298,7 @@ export default function PanelProduccion() {
                   <tbody>
                     {panel.ahora.enProceso.etapas.map((e) => (
                       <tr key={e.id} className="border-t border-gypi-border" data-etapa={e.id}>
-                        <td className="py-1.5 pr-2 font-semibold">{e.nombre}{panel.ahora.enProceso.cuello?.id === e.id ? " · 🚧 cuello de botella" : ""}</td>
+                        <td className="py-1.5 pr-2 font-semibold">{e.nombre}{panel.ahora.enProceso.cuello?.id === e.id ? " · 📥 acá se juntan OT" : ""}</td>
                         <td className="py-1.5 pr-2 text-right">{e.enCurso}</td>
                         <td className="py-1.5 pr-2 text-right">{e.esperando}</td>
                         <td className="py-1.5 text-right">{horasTxt(e.esperaPromedio)}</td>
