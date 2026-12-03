@@ -5,7 +5,7 @@ import "./helpers/domSetup.js";
 import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, waitFor } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { avisosVigentes, avisosNuevos, falta226, CLAVE_AVISOS_VISTOS } from "../app/lib/avisosEmpresa.js";
 import { avisosEmpresaBody } from "../app/lib/schemas.ts";
@@ -107,7 +107,8 @@ test("Inicio del operario: la cartelera con Nuevo en lo que no vio; después que
   assert.ok(await screen.findByText("Capacitación de seguridad"));
   assert.ok(screen.getByText(/1 nuevo/));
   assert.equal(screen.getAllByText("Nuevo").length, 1);
-  assert.equal(localStorage.getItem(CLAVE_AVISOS_VISTOS), "2");
+  // Se marca visto en un efecto después de mostrarlos: esperar a que corra
+  await waitFor(() => assert.equal(localStorage.getItem(CLAVE_AVISOS_VISTOS), "2"));
 });
 
 test("Inicio: logo, nombre y color de la empresa en el saludo; avisos y plan antes del trabajo", () => {
