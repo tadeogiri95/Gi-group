@@ -139,7 +139,8 @@ export function describirCambio(c, nombreEtapa = (x) => `etapa ${x}`) {
   if (c.tabla === "proyectos") {
     if (c.metodo === "POST") return "Dio de alta la OT";
     if (c.metodo === "DELETE") return "Borró la OT";
-    if (campos.estado === "cerrado" && Object.keys(campos).length === 1) return "Cerró la OT";
+    // 03/12: el cierre puede traer el motivo y si fue sin el acta firmada
+    if (campos.estado === "cerrado") return [campos.sin_acta ? "Cerró la OT sin el acta firmada" : "Cerró la OT", campos.motivo].filter(Boolean).join(" · ");
     if (campos.estado === "activo" && Object.keys(campos).length === 1) return "Reactivó la OT";
     // 201: casilla "Lleva IVA (21 %)"
     if (typeof campos.lleva_iva === "boolean" && Object.keys(campos).length === 1) return campos.lleva_iva ? "Marcó que la OT lleva IVA (21 %)" : "Marcó que la OT va sin IVA";
