@@ -5,7 +5,6 @@ import { Tag, Chip, Modal } from "./components/ui";
 import { getDivisionesConSinAsignar } from "./lib/constants";
 import { useAuth } from "./context/AuthContext";
 import { useToast } from "./components/ui/Toast";
-import { useConfirm } from "./components/ui/ConfirmDialog";
 import { imprimirTarjetas } from "./lib/tarjetasQR";
 import { fechaCorta } from "./lib/ot";
 import NombreOt from "./components/NombreOt";
@@ -38,6 +37,8 @@ import { otSinMovimiento, enTandas, DIAS_SIN_MOVIMIENTO } from "./lib/otOrdenar"
 import { claseDeOt } from "./lib/complejidad";
 import { COLUMNAS_OT, OPCIONES_CLASE, RANGOS_AVANCE, RANGOS_VALOR, estadosPresentes, filasTablaOt, siguienteOrden } from "./lib/otTabla";
 import CerrarOtViejas from "./components/CerrarOtViejas";
+import CerrarOt from "./components/CerrarOt";
+import { MOTIVO_LOTE, textoCierre } from "./lib/cerrarOt";
 import { conRegistroTareas } from "./lib/modulos";
 import { leerAvanceYHoras } from "./lib/otEnCursoDatos";
 import { avancePorOt } from "./lib/piezas";
@@ -242,7 +243,6 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
   const [csvRawText, setCsvRawText] = useState(null);
   const [csvProgreso, setCsvProgreso] = useState("");
   const toast = useToast();
-  const [confirmFn, ConfirmDialog] = useConfirm();
   const fileRef = useRef(null);
   const [syncCfg, setSyncCfg] = useState({ url: "", ultima_sync: null });
   const [syncLoading, setSyncLoading] = useState(false);
@@ -348,23 +348,42 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     setSaving(false);
   };
 
-  const cerrarProyecto = async (id) => {
-    if (!await confirmFn("¿Cerrar esta OT?", { title: "Cerrar OT", confirmLabel: "Cerrar" })) return;
+  // Cerrar OT (03/12): pide el acta de instalación firmada; sin el acta solo
+  // el Dueño o un supervisor, con motivo (CerrarOt + /api/proyectos/cerrar)
+  const [cerrando, setCerrando] = useState(null);
+  const [cierres, setCierres] = useState(() => new Map());
+  const leerCierres = useCallback(async () => {
+    if (!esGestionOt) return;
     try {
-      await sb.patch(`proyectos?id=eq.${id}`, { estado: "cerrado" });
-      await cargar();
-      showToast("OT cerrada", AMBER);
-    } catch (e) { showToast(`Error: ${e.message}`, RED); }
+      const r = await apiFetch("/api/proyectos/cerrar");
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) setCierres(new Map((d.cierres || []).map((c) => [String(c.ot), c])));
+    } catch { /* sin quién la cerró: la lista se ve igual */ }
+  }, [esGestionOt]);
+  useEffect(() => { leerCierres(); }, [leerCierres]);
+  const cierreDe = (p) => textoCierre(p, cierres.get(String(p.ot)) || null);
+  const otCerrada = async () => {
+    setCerrando(null);
+    await cargar(); await leerCierres();
+    showToast("OT cerrada", AMBER);
   };
 
-  // 🧹 Cerrar OT viejas en lote (PR 6): solo el estado en Gypi; la planilla no se toca
+  // 🧹 Cerrar OT viejas en lote (PR 6): solo el estado en Gypi; la planilla no se toca.
+  // Las que no tienen el acta firmada solo las cierra el Dueño o un supervisor (03/12)
   const cerrarVarias = async (ids) => {
     if (!ids.length) return;
     try {
-      for (const tanda of enTandas(ids)) await sb.patch(`proyectos?id=in.(${tanda.join(",")})`, { estado: "cerrado" });
+      let cerradas = 0; const rechazadas = [];
+      for (const tanda of enTandas(ids)) {
+        const r = await apiFetch("/api/proyectos/cerrar", { method: "POST", body: JSON.stringify({ ids: tanda, motivo: MOTIVO_LOTE }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "No se pudieron cerrar");
+        cerradas += d.cerradas || 0; rechazadas.push(...(d.rechazadas || []));
+      }
       setLimpiar(false);
-      await cargar();
-      showToast(`${ids.length} OT cerradas`, AMBER);
+      await cargar(); await leerCierres();
+      if (rechazadas.length) showToast(`${cerradas} OT cerradas. ${rechazadas.length} no, porque no tienen el acta de instalación firmada: solo el Dueño o un supervisor las puede cerrar.`, AMBER);
+      else showToast(`${cerradas} OT cerradas`, AMBER);
     } catch (e) { showToast(`Error: ${e.message}`, RED); }
   };
 
@@ -724,7 +743,10 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                       <NombreOt proyecto={p} forma="bloque" sinCodigo truncar />
                       {p.division && <div className="text-xs text-gypi-dim truncate">{nombreDivisionOt(divisionesCtx || [], p.division)}</div>}
                     </td>
-                    <td className="px-3 py-2.5"><Tag color={estado.tono === "amber" ? AMBER : estado.tono === "green" ? GREEN : estado.tono === "red" ? RED : "var(--color-text-muted)"}>{estado.texto}</Tag></td>
+                    <td className="px-3 py-2.5">
+                      <Tag color={estado.tono === "amber" ? AMBER : estado.tono === "green" ? GREEN : estado.tono === "red" ? RED : "var(--color-text-muted)"}>{estado.texto}</Tag>
+                      {cierreDe(p) && <div className="text-xs text-gypi-dim mt-1 max-w-[220px]">{cierreDe(p)}</div>}
+                    </td>
                     <td className="px-3 py-2.5">
                       {pct != null ? (
                         <div className="flex items-center gap-2">
@@ -772,6 +794,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                 </div>
                 <NombreOt proyecto={p} forma="bloque" sinCodigo truncar className="text-[16px]" />
                 {division && <div className="text-[13px] text-gypi-dim overflow-hidden text-ellipsis whitespace-nowrap">{division}</div>}
+                {cierreDe(p) && <div className="text-[13px] text-gypi-dim">🔒 {cierreDe(p)}</div>}
                 {pct != null && (
                   <progress max={100} value={Math.min(100, Math.max(0, pct))} aria-hidden="true"
                     className={`w-full h-2 mt-1 rounded-full overflow-hidden appearance-none [&::-webkit-progress-bar]:bg-gypi-border [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full ${pct >= 100 ? "[&::-webkit-progress-value]:bg-gypi-green [&::-moz-progress-bar]:bg-gypi-green" : "[&::-webkit-progress-value]:bg-gypi-amber [&::-moz-progress-bar]:bg-gypi-amber"} bg-gypi-border`} />
@@ -820,6 +843,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
               <div className="text-[13px] text-gypi-dim mt-0.5">
                 {[acciones.division && nombreDivisionOt(divisionesCtx || [], acciones.division), acciones.fecha_entrega && `Entrega ${fechaCorta(acciones.fecha_entrega)}`, acciones.cantidad != null && `Cantidad ${acciones.cantidad}`].filter(Boolean).join(" · ")}
               </div>
+              {cierreDe(acciones) && <div className="text-[13px] text-gypi-dim mt-0.5">🔒 {cierreDe(acciones)}</div>}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <BotonOt onClick={() => abrir(setDetalle)}>📊 Detalle</BotonOt>
@@ -832,7 +856,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
               <BotonOt onClick={() => abrir(setActa)}>✍️ Acta</BotonOt>
               <BotonOt tono="cyan" onClick={() => abrir(setModal)}>✏️ Editar</BotonOt>
               {acciones.estado === "activo" ? (
-                <BotonOt onClick={() => abrir((p) => cerrarProyecto(p.id))}>Cerrar OT</BotonOt>
+                <BotonOt onClick={() => abrir(setCerrando)}>Cerrar OT</BotonOt>
               ) : (
                 <BotonOt tono="green" onClick={() => abrir((p) => reabrir(p.id))}>Reactivar</BotonOt>
               )}
@@ -840,11 +864,11 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           </div>
         )}
       </Modal>
+      {cerrando && <CerrarOt proyecto={cerrando} onCerrada={otCerrada} onClose={() => setCerrando(null)} />}
       {limpiar && (
         <CerrarOtViejas abierto={limpiar} proyectos={proyectos} piezas={avanceHoras?.piezasEscaneo || []} hoy={hoyArg()}
           onCerrar={cerrarVarias} onClose={() => setLimpiar(false)} />
       )}
-      {ConfirmDialog}
     </div>
   );
 }

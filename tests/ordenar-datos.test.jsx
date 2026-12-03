@@ -69,7 +69,9 @@ test("OT — aviso que filtra las quietas y botón de cierre en lote; cierra por
   const ot = readFileSync(new URL("../app/proyectos_screen.jsx", import.meta.url), "utf8");
   assert.match(ot, /\{ id: "quietas", texto: `⏸ \$\{quietas\.size\} sin movimiento/);
   assert.match(ot, /🧹 Cerrar OT viejas en lote/);
-  assert.match(ot, /sb\.patch\(`proyectos\?id=in\.\(\$\{tanda\.join\(","\)\}\)`, \{ estado: "cerrado" \}\)/);
+  // 03/12: el lote pasa por /api/proyectos/cerrar (pide el acta firmada), en tandas
+  assert.match(ot, /for \(const tanda of enTandas\(ids\)\)/);
+  assert.match(ot, /apiFetch\("\/api\/proyectos\/cerrar", \{ method: "POST", body: JSON\.stringify\(\{ ids: tanda, motivo: MOTIVO_LOTE \}\) \}\)/);
 });
 
 test("Stock — el negativo no es urgente: va aparte para corregirlo en la planilla", () => {

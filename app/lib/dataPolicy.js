@@ -22,6 +22,7 @@ import { validarAjuste } from "./ajustesTiempo";
 import { validarRetrabajo, validarFinRetrabajo } from "./retrabajo";
 import { validarPausa, validarReanudar } from "./pausaOt";
 import { validarLustrado, validarCambioLustrado, DIAS_PREVISTOS_LUSTRADO } from "./lustradoOt";
+import { ERROR_USAR_BOTON } from "./cerrarOt";
 
 export const ROLES_GESTION = new Set(["gerencial", "administrativo"]);
 
@@ -271,6 +272,11 @@ export function validarPatch(tabla, body, sesion, { comoDueno = sesion?.rol === 
   if (tabla === "registro_actividades" && body && body.cantidad !== undefined && body.cantidad !== null) {
     const n = body.cantidad;
     if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 99999999) return { status: 400, error: "Cantidad inválida" };
+  }
+  // Cerrar una OT (03/12): solo por /api/proyectos/cerrar, que pide el acta
+  // de instalación firmada y deja el motivo
+  if (tabla === "proyectos" && body && body.estado === "cerrado") {
+    return { status: 409, error: ERROR_USAR_BOTON };
   }
   // Total de módulos de la OT (101): entero de 0 a 9999, o null
   if (tabla === "proyectos" && body && body.total_modulos !== undefined && body.total_modulos !== null) {
