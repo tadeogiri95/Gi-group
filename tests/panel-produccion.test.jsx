@@ -16,7 +16,7 @@ import { normalizarParametros } from "../app/lib/planificacion.js";
 
 afterEach(() => cleanup());
 
-const { default: PanelProduccion } = await import("../app/components/PanelProduccion.jsx");
+const { default: PanelProduccion, textoSeJuntan } = await import("../app/components/PanelProduccion.jsx");
 
 const arg = (dia, hora = "10:00") => new Date(Date.parse(`2026-${dia}T${hora}:00-03:00`)).toISOString();
 const SEMANA = { desde: "2026-11-16", hasta: "2026-11-22" };
@@ -174,7 +174,7 @@ test("en proceso — OT por etapa, esperando y cuello de botella", () => {
   assert.equal(r.ots, 4);
   assert.equal(r.esperando, 3);
   assert.equal(r.valor, 100, "las terminadas no están en proceso");
-  assert.deepEqual(r.cuello, { id: "canteado", nombre: "Canteado", esperando: 2, horasEspera: 16 });
+  assert.deepEqual(r.cuello, { id: "canteado", nombre: "Canteado", esperando: 2, horasEspera: 16, esperaPromedio: 8 });
   assert.equal(r.etapas.find((e) => e.id === "canteado").esperaPromedio, 8);
   assert.equal(enProceso([{ id: "corte", nombre: "Corte", tarjetas: [t("1", "en_curso", 1)] }]).cuello, null);
   // Instalación no es producción: aunque tenga más OT esperando, no es el cuello
@@ -293,7 +293,7 @@ test("pantalla — bloques con semáforo y detalle, desde /api/reportes/panel", 
     fecha: "2026-11-20", hoy: "2026-11-20", conPrecios: true,
     semanas: ["2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16"].map((d) => semana(d)),
     ahora: {
-      enProceso: { etapas: [{ id: "corte", nombre: "Corte", enCurso: 2, esperando: 0, horasEspera: 0, esperaPromedio: null }, { id: "armado", nombre: "Armado", enCurso: 1, esperando: 3, horasEspera: 30, esperaPromedio: 10 }], ots: 6, esperando: 3, valor: 2000000, cuello: { id: "armado", nombre: "Armado", esperando: 3, horasEspera: 30 } },
+      enProceso: { etapas: [{ id: "corte", nombre: "Corte", enCurso: 2, esperando: 0, horasEspera: 0, esperaPromedio: null }, { id: "armado", nombre: "Armado", enCurso: 1, esperando: 3, horasEspera: 30, esperaPromedio: 10 }], ots: 6, esperando: 3, valor: 2000000, cuello: { id: "armado", nombre: "Armado", esperando: 3, horasEspera: 30, esperaPromedio: 10 } },
       atrasadas: { cantidad: 1, abiertas: 8, diasPromedio: 3, ots: [{ ot: "7200", cliente: "Beto", diasTarde: 3 }], horasFalta: 30, masHoras: { etapa: "armado", nombre: "Armado", horas: 20 }, ultimoFin: "2026-12-04", semanasHastaUltima: 2 },
       pausadas: { cantidad: 0, ots: [], motivos: [] },
       pendientesAbiertos: 2,
@@ -316,7 +316,10 @@ test("pantalla — bloques con semáforo y detalle, desde /api/reportes/panel", 
   assert.equal(document.querySelector('[data-indicador="tarde"]'), null, "sin llegadas tarde");
   assert.equal(tono("preventivo"), "atencion");
   assert.equal(tono("cuello"), "mal");
-  assert.match(document.querySelector('[data-indicador="cuello"]').textContent, /Armado/);
+  const seJuntan = document.querySelector('[data-indicador="cuello"]').textContent;
+  assert.match(seJuntan, /Dónde se juntan OT hoy.*Armado/);
+  // La espera es por OT y no es trabajo (Tadeo, 03/12)
+  assert.match(seJuntan, /3 OT esperando, cada una lleva en promedio 10 h de jornada esperando \(no son horas de trabajo\)/);
   // Cada proceso dice qué es: horas planificadas, no trabajadas (Tadeo, 24/11)
   const corte = document.querySelector('[data-indicador="carga-corte"]').textContent;
   assert.match(corte, /Corte planificado/);
@@ -331,9 +334,21 @@ test("pantalla — bloques con semáforo y detalle, desde /api/reportes/panel", 
   assert.match(document.querySelector('[data-indicador="carga-gente"]').textContent, /75 %.*\(10 operarios\)/);
   assert.match(document.querySelector('[data-indicador="atrasadas"]').textContent, /Les faltan 30 h de proceso, sobre todo Armado \(20 h\) · la última termina el 4\/12 \(en 2 semanas\)/);
   assert.ok(document.querySelector('[data-indicador="valor"]'), "con precios se ve $ producidos");
-  assert.ok(screen.getByRole("table", { name: "OT en proceso por etapa" }).textContent.includes("cuello de botella"));
+  assert.ok(screen.getByRole("table", { name: "OT en proceso por etapa" }).textContent.includes("acá se juntan OT"));
   assert.match(screen.getByRole("region", { name: "Detalle" }).textContent, /7100.*2 días tarde/s);
   for (const b of ["2. Plan y capacidad", "3. Velocidad", "4. Calidad", "5. Máquinas"]) screen.getByRole("region", { name: b });
+});
+
+test("dónde se juntan OT — promedio por OT y aviso si el plan le da lugar", () => {
+  const c = { id: "canteado", nombre: "Canteado", esperando: 2, horasEspera: 88.6, esperaPromedio: 44.3 };
+  const plan = [{ etapa: "canteado", pct: 29.2 }, { etapa: "corte", pct: 95 }];
+  const t = textoSeJuntan(c, plan);
+  assert.match(t, /2 OT esperando, cada una lleva en promedio 44,3 h de jornada esperando \(no son horas de trabajo\)/);
+  assert.match(t, /El plan de la semana le da lugar \(Canteado planificado 29,2 %\): puede faltar escanear/);
+  assert.doesNotMatch(textoSeJuntan(c, [{ etapa: "canteado", pct: 90 }]), /le da lugar/, "con el proceso lleno no avisa");
+  assert.doesNotMatch(textoSeJuntan(c, null), /le da lugar/, "en otra semana no compara con el plan");
+  assert.match(textoSeJuntan({ ...c, esperando: 1, horasEspera: 5, esperaPromedio: 5 }), /^1 OT esperando, lleva 5 h/);
+  assert.equal(textoSeJuntan(null), "Ninguna OT espera entre etapas");
 });
 
 test("pantalla — si no tiene permiso, lo avisa", async () => {
