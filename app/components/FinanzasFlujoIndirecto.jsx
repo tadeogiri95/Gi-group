@@ -81,7 +81,44 @@ function MayorDeCuenta({ fila, meses, onCerrar }) {
  *   ind = datos.indirecto de /api/finanzas/flujo; las secciones cerradas las
  *   guarda la pantalla, así el PDF sale igual.
  */
-export default function DelResultadoALaCaja({ ind, conDetalle = true, cerradas = new Set(), abrirCerrar = () => {} }) {
+/**
+ * Del resultado de gestión al del libro (parte 3, 3/12): por qué el
+ * resultado del Estado de Resultados no es el mismo que el del libro.
+ */
+function Puente({ p }) {
+  const total = (xs) => xs.reduce((s, v) => s + (Number(v) || 0), 0);
+  return (
+    <div className="mb-3">
+      <h3 className="m-0 mb-1 text-[14px] font-bold text-gypi-text">Del resultado de gestión al del libro</h3>
+      <p className="m-0 mb-2 text-[13px] text-gypi-dim">El Estado de Resultados cuenta las entregas del Plan (también las OT terminadas que no están anotadas en el libro) y estima el costo de materiales; el libro tiene lo cargado en Finanzas. Esto explica la diferencia, mes por mes. <span className="text-gypi-green-ink font-semibold">Verde</span> = el libro da más, <span className="text-gypi-red font-semibold">rojo</span> = da menos.</p>
+      <div className="overflow-x-auto border border-gypi-border rounded-lg">
+        <table className="w-full border-collapse text-[13px]" aria-label="Del resultado de gestión al del libro">
+          <thead>
+            <tr className="bg-gypi-surface">
+              <th className="text-left px-2 py-1.5 sticky left-0 bg-gypi-surface min-w-[260px]">Concepto</th>
+              {p.meses.map((x) => <th key={x} className="text-right px-2 py-1.5 whitespace-nowrap">{nombreMes(x)}</th>)}
+              <th className="text-right px-2 py-1.5 whitespace-nowrap">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.filas.map((f) => {
+              const fuerte = f.tipo !== "linea";
+              return (
+                <tr key={f.id} className={`border-t border-gypi-border text-gypi-text ${fuerte ? "font-semibold" : ""} ${f.tipo === "resultado" ? "bg-gypi-surface" : ""}`}>
+                  <td className={`pr-2 py-1 sticky left-0 ${f.tipo === "resultado" ? "bg-gypi-surface pl-2" : fuerte ? "bg-gypi-bg pl-2" : "bg-gypi-bg pl-5"}`}>{f.tipo === "linea" ? (f.total >= 0 ? "+ " : "− ") : ""}{f.nombre}</td>
+                  {f.valores.map((v, i) => <td key={i} className={`px-2 py-1 text-right font-mono whitespace-nowrap ${fuerte ? (v < 0 ? "text-gypi-red" : "") : color(v)}`}>{sig(v)}</td>)}
+                  <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${fuerte ? (f.total < 0 ? "text-gypi-red" : "") : color(f.total)}`}>{sig(total(f.valores))}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export default function DelResultadoALaCaja({ ind, puente = null, conDetalle = true, cerradas = new Set(), abrirCerrar = () => {} }) {
   const [mayor, setMayor] = useState(null);
   if (!ind?.filas?.length) return null;
   const { meses, control: c } = ind;
@@ -92,6 +129,7 @@ export default function DelResultadoALaCaja({ ind, conDetalle = true, cerradas =
     <section aria-label="Del resultado a la caja" className="mt-5">
       <h2 className="m-0 mb-1 text-[16px] font-bold text-gypi-text">Del resultado a la caja (todo en pesos)</h2>
       <p className="m-0 mb-2 text-[13px] text-gypi-dim">Cómo el resultado del período termina en la caja y bancos. Si ganaste plata, se ve en más caja, o en más cuentas a cobrar, más stock o inversiones; si perdiste, en menos caja, o en más deudas o préstamos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma caja, <span className="text-gypi-red font-semibold">rojo</span> = resta. Es el resultado del libro (lo cargado en Finanzas). Tocá una cuenta para ver su Mayor.</p>
+      {puente && <Puente p={puente} />}
       <div className="overflow-x-auto border border-gypi-border rounded-lg">
         <table className="w-full border-collapse text-[13px]" aria-label="Del resultado a la caja">
           <thead>

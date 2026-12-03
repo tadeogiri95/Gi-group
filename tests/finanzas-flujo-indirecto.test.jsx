@@ -4,7 +4,7 @@ import "./helpers/domSetup.js";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { flujoIndirecto, controlIndirecto, lineaIndirecto } from "../app/lib/finanzasFlujoIndirecto.js";
+import { flujoIndirecto, controlIndirecto, lineaIndirecto, puenteResultados, claseGestion } from "../app/lib/finanzasFlujoIndirecto.js";
 import { flujoReal } from "../app/lib/finanzasFlujo.js";
 import { informeFlujo } from "../app/lib/finanzasInformesSueltos.js";
 import DelResultadoALaCaja, { rangoDeMeses } from "../app/components/FinanzasFlujoIndirecto.jsx";
@@ -119,4 +119,42 @@ test("pantalla — del resultado a la caja, con el Mayor de cada cuenta", async 
   assert.ok(hoja);
   const fila = hoja.filas.find((f) => String(f[0]?.v ?? f[0]).includes("Plazos fijos, FCI y títulos"));
   assert.equal(fila[1].v, -10000, "con su signo");
+});
+
+test("del resultado de gestión al del libro (parte 3)", () => {
+  const cuentas = [...CUENTAS.filter((c) => c.codigo !== VENTAS), { codigo: VENTAS, nombre: "Ventas", linea_eerr: "ING_ENT" }, { codigo: SUELDOS, nombre: "Sueldos", linea_eerr: "GO_ADM_SUE" }, { codigo: AMORTIZACION, nombre: "Amortizaciones", linea_eerr: "GO_ADM_AMO" }];
+  assert.equal(claseGestion({ codigo: VENTAS, nombre: "Ventas", linea_eerr: "ING_ENT" }), "ENT");
+  assert.equal(claseGestion({ codigo: "05.02", nombre: "Materias primas consumidas", linea_eerr: "CMV_MAT" }), "MAT");
+  assert.equal(claseGestion({ codigo: "04.09", nombre: "Ventas sin entregar", linea_eerr: "ING_VTA" }), "FUERA");
+  assert.equal(claseGestion({ codigo: "05.09", nombre: "Sin renglón" }), "FUERA");
+  assert.equal(claseGestion({ codigo: SUELDOS, nombre: "Sueldos", linea_eerr: "GO_ADM_SUE" }), "IGUAL");
+  const ind = flujoIndirecto({ ops: OPS, tesoreria: TES, cuentas, tipos: TIPOS, meses: MESES });
+  assert.equal(ind.filas.find((f) => f.cuenta === VENTAS).gestion, "ENT");
+  // Gestión: entregas del Plan 40000 (una OT terminada no está en el libro), materiales 30 %, sueldos y amortización iguales
+  const gestion = {
+    meses: MESES,
+    filas: [
+      { tipo: "linea", seccion: "ING", grupo: "ENT", valores: [40000] },
+      { tipo: "linea", seccion: "CMV", grupo: "MAT", valores: [12000] },
+      { tipo: "linea", seccion: "ADM", grupo: "ADM", valores: [4500] },
+      { tipo: "resultado", id: "RDO_NETO", valores: [23500] },
+    ],
+  };
+  const p = puenteResultados({ gestion, indirecto: ind });
+  const v = (id) => p.filas.find((f) => f.id === id)?.total;
+  assert.equal(v("GESTION"), 23500);
+  assert.equal(v("ENT"), -10000, "la OT del Plan que el libro no tiene");
+  assert.equal(v("MAT"), 12000, "gestión estima materiales; el libro no tiene costo de materiales");
+  assert.equal(p.filas.some((f) => f.id === "OTRAS"), false, "sin otras diferencias");
+  assert.equal(v("LIBRO"), 25500);
+  assert.equal(puenteResultados({ gestion: { ...gestion, meses: ["2026-10"] }, indirecto: ind }), null, "otros meses: sin puente");
+  // En la pantalla, arriba del cuadro
+  const real = flujoReal({ ops: OPS, tesoreria: TES, cuentas, meses: MESES });
+  const indirecto = { ...ind, control: controlIndirecto(ind, real.monedas.TOTAL) };
+  render(<DelResultadoALaCaja ind={indirecto} puente={p} conDetalle />);
+  assert.ok(screen.getByText("Del resultado de gestión al del libro"));
+  assert.ok(screen.getByText(/Costo de materiales: lo que estima gestión/));
+  const html = informeFlujo({ ...real, indirecto, puente: p }, "ARS").html();
+  assert.match(html, /Del resultado de gestión al del libro/);
+  assert.ok(informeFlujo({ ...real, indirecto, puente: p }, "ARS").hojas().some((h) => h.nombre === "Gestión vs libro"));
 });

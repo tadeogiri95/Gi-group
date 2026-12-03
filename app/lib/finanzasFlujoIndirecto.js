@@ -31,6 +31,7 @@
 import { renglonesEnPesos } from "./finanzasMayor";
 import { RUBROS, rubroDe } from "./finanzasPatrimonio";
 import { cajasPorMoneda, cuentasDeInversion } from "./finanzasFlujo";
+import { niifDe, ubicacionDeCuenta } from "./finanzasResultados";
 
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -70,6 +71,21 @@ function nombreCapitalTrabajo(rubro) {
   return RUBROS[rubro] || `Otras cuentas (${rubro})`;
 }
 
+/**
+ * Parte 3 (3/12): cómo trata el Estado de Resultados de gestión cada cuenta de
+ * resultado del libro. ENT: entregas (gestión usa las del Plan); MAT:
+ * materiales (gestión los estima); IGUAL: va al mismo renglón en los dos;
+ * FUERA: gestión no la muestra (ventas sin entregar, IVA, sin renglón).
+ */
+export function claseGestion(c) {
+  const u = c ? ubicacionDeCuenta(c) : null;
+  if (!u) return "FUERA";
+  if (u.seccion.id === "ING" && u.grupo === "ENT") return "ENT";
+  if (u.seccion.id === "CMV" && u.grupo === "MAT") return "MAT";
+  const niif = niifDe(u.seccion.id, u.grupo);
+  return !niif || niif === "VTA" || niif === "IVA" ? "FUERA" : "IGUAL";
+}
+
 export const nombreLineaIndirecto = (l) => LINEAS_INDIRECTO[l]?.nombre || (l.startsWith("CT|") ? nombreCapitalTrabajo(l.slice(3)) : l);
 export const seccionIndirecto = (l) => LINEAS_INDIRECTO[l]?.seccion || "OPE";
 
@@ -82,6 +98,7 @@ export function flujoIndirecto({ ops = [], tesoreria = [], cuentas = [], tipos =
   const fondos = cajasPorMoneda(tesoreria).TOTAL;
   const inversiones = cuentasDeInversion(tesoreria, cuentas, cuentaTitulos);
   const nombreCuenta = new Map(cuentas.map((c) => [c.codigo, c.nombre]));
+  const porCodigo = new Map(cuentas.map((c) => [c.codigo, c]));
   const idx = new Map(meses.map((m, i) => [m, i]));
   const ctx = { cuentas, tipos };
   const cero = () => meses.map(() => 0);
@@ -139,7 +156,12 @@ export function flujoIndirecto({ ops = [], tesoreria = [], cuentas = [], tipos =
       const detalles = x.cuentasL
         .filter((c) => Math.abs(c.total) >= 0.01 || c.valores.some((v) => Math.abs(v) >= 0.01))
         .sort((a, b) => Math.abs(b.total) - Math.abs(a.total) || a.cuenta.localeCompare(b.cuenta));
-      for (const c of detalles) filas.push({ tipo: "cuenta", id: `${sec.id}|${x.l}|${c.cuenta}`, seccion: sec.id, linea: x.l, cuenta: c.cuenta, nombre: `${c.cuenta} · ${nombreCuenta.get(c.cuenta) || "Sin nombre"}`, valores: c.valores, total: c.total });
+      for (const c of detalles) {
+        filas.push({
+          tipo: "cuenta", id: `${sec.id}|${x.l}|${c.cuenta}`, seccion: sec.id, linea: x.l, cuenta: c.cuenta, nombre: `${c.cuenta} · ${nombreCuenta.get(c.cuenta) || "Sin nombre"}`, valores: c.valores, total: c.total,
+          ...(x.l === "RES" ? { gestion: claseGestion(porCodigo.get(c.cuenta)) } : {}),
+        });
+      }
     }
   }
   const resultado = filas.find((f) => f.id === "OPE|RES")?.valores || cero();
@@ -164,4 +186,54 @@ export function controlIndirecto(ind, total) {
     diferencia,
     cuadra: diferencia.every((d) => Math.abs(d) < 1),
   };
+}
+
+/** Los renglones del puente (parte 3), en orden. */
+export const NOMBRES_PUENTE = {
+  GESTION: "Resultado del período según el Estado de Resultados (gestión)",
+  ENT: "Entregas: lo que tiene el libro menos lo que cuenta gestión (OT del Plan y estimadas sin anotar, o cargadas a mano)",
+  MAT: "Costo de materiales: lo que estima gestión menos lo que tiene el libro",
+  FUERA: "Cuentas del libro que gestión no muestra (ventas sin entregar, cuentas sin renglón)",
+  OTRAS: "Otras diferencias",
+  LIBRO: "Resultado del período según el libro",
+};
+
+/**
+ * Del resultado de gestión al del libro (parte 3, 3/12), por mes.
+ * @param {{ gestion: { meses: string[], filas: object[] }, indirecto: ReturnType<typeof flujoIndirecto> }} d
+ *   gestion = lo que devuelve /api/finanzas/resultados (sin división)
+ * @returns {{ meses, filas: { tipo, id, nombre, valores, total, cuentas? }[] } | null} null si los meses no coinciden
+ */
+export function puenteResultados({ gestion, indirecto }) {
+  const meses = indirecto?.meses || [];
+  if (!gestion?.filas || (gestion.meses || []).join() !== meses.join()) return null;
+  if (!gestion.filas.some((f) => f.id === "RDO_NETO")) return null;
+  const cero = () => meses.map(() => 0);
+  const suma = (filas) => { const t = cero(); for (const f of filas) (f.valores || []).forEach((v, i) => { t[i] += Number(v) || 0; }); return t; };
+  const lineas = (sec, grupo) => gestion.filas.filter((f) => f.tipo === "linea" && f.seccion === sec && f.grupo === grupo);
+  const g = gestion.filas.find((f) => f.id === "RDO_NETO")?.valores || cero();
+  const gEnt = suma(lineas("ING", "ENT"));
+  const gMat = suma(lineas("CMV", "MAT"));
+  const res = indirecto.filas.filter((f) => f.tipo === "cuenta" && f.linea === "RES");
+  const deClase = (k) => res.filter((f) => f.gestion === k);
+  const libro = indirecto.filas.find((f) => f.id === "OPE|RES")?.valores || cero();
+  const lEnt = suma(deClase("ENT"));
+  const lMat = suma(deClase("MAT"));
+  const fuera = suma(deClase("FUERA"));
+  const ent = meses.map((_, i) => lEnt[i] - gEnt[i]);
+  const mat = meses.map((_, i) => gMat[i] + lMat[i]);
+  const otras = meses.map((_, i) => libro[i] - g[i] - ent[i] - mat[i] - fuera[i]);
+  const fila = (tipo, id, valores, cuentas) => {
+    const v = valores.map(centavos);
+    return { tipo, id, nombre: NOMBRES_PUENTE[id], valores: v, total: centavos(v.reduce((s, x) => s + x, 0)), ...(cuentas ? { cuentas: cuentas.map((c) => ({ cuenta: c.cuenta, nombre: c.nombre, total: c.total })) } : {}) };
+  };
+  const filas = [
+    fila("saldo", "GESTION", g),
+    fila("linea", "ENT", ent, deClase("ENT")),
+    fila("linea", "MAT", mat, deClase("MAT")),
+    fila("linea", "FUERA", fuera, deClase("FUERA")),
+    fila("linea", "OTRAS", otras),
+    fila("resultado", "LIBRO", libro),
+  ].filter((f) => f.tipo !== "linea" || Math.abs(f.total) >= 0.5 || f.valores.some((v) => Math.abs(v) >= 0.5));
+  return { meses, filas };
 }

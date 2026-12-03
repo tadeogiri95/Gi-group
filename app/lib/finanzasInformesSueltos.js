@@ -113,7 +113,9 @@ export function informeFlujo(d, moneda = "ARS", { empresa = "", cerradas, conDet
   const cuadre = moneda === "TOTAL" ? null : d.cuadre?.monedas?.[moneda];
   // 3/12: del resultado a la caja, en su propia hoja (sin cortes)
   const ind = d.indirecto?.filas?.length ? { meses: d.indirecto.meses, filas: filasIndirecto(d.indirecto, { cerradas: cerradasInd, conDetalle }), conSigno: true } : null;
-  const htmlInd = ind ? `<section class="pagina flujo"><h2>Del resultado a la caja (todo en pesos)</h2>${tablaFlujo(ind)}<p class="dim">${esc(NOTA_INDIRECTO)}</p><p class="${d.indirecto.control.cuadra ? "verde" : "rojo"}"><b>${esc(textoIndirecto(d.indirecto.control))}</b></p></section>` : "";
+  // Parte 3: del resultado de gestión al del libro, arriba del cuadro
+  const pte = ind && d.puente?.filas?.length ? { meses: d.puente.meses, filas: d.puente.filas, conSigno: true } : null;
+  const htmlInd = ind ? `<section class="pagina flujo"><h2>Del resultado a la caja (todo en pesos)</h2>${pte ? `<h3>Del resultado de gestión al del libro</h3>${tablaFlujo(pte)}<p class="dim">${esc(NOTA_PUENTE)}</p>` : ""}${tablaFlujo(ind)}<p class="dim">${esc(NOTA_INDIRECTO)}</p><p class="${d.indirecto.control.cuadra ? "verde" : "rojo"}"><b>${esc(textoIndirecto(d.indirecto.control))}</b></p></section>` : "";
   return {
     titulo: `${titulo} - ${deMes(meses)}`,
     apaisado: true,
@@ -122,6 +124,7 @@ export function informeFlujo(d, moneda = "ARS", { empresa = "", cerradas, conDet
     hojas: () => [
       hojaFlujo("Flujo de caja", titulo, subtitulo, t),
       ...(cuadre?.hay ? [hojaCuadre(cuadre, d.cuadre.hoy)] : []),
+      ...(pte ? [hojaFlujo("Gestión vs libro", "Del resultado de gestión al del libro", deMes(meses), { ...pte, leyenda: NOTA_PUENTE })] : []),
       ...(ind ? [{ ...hojaFlujo("Del resultado a la caja", "Del resultado a la caja (todo en pesos)", `${deMes(meses)} · ${textoIndirecto(d.indirecto.control)}`, { ...ind, leyenda: NOTA_INDIRECTO }) }] : []),
     ],
   };
@@ -181,6 +184,7 @@ function filasIndirecto(ind, { cerradas, conDetalle }) {
     { tipo: "saldo", nombre: "Caja y bancos al cerrar el mes", valores: c.cierre, total: null },
   ];
 }
+const NOTA_PUENTE = "El Estado de Resultados cuenta las entregas del Plan y estima el costo de materiales; el libro tiene lo cargado en Finanzas. Verde: el libro da más · Rojo: da menos.";
 const NOTA_INDIRECTO = "Del resultado del libro a lo que cambió la caja y bancos (todo en pesos, los dólares a lo que costaron). Verde: suma caja · Rojo: resta.";
 const textoIndirecto = (c) => (c.cuadra ? "✓ Cierra: el resultado, con sus ajustes, explica todo lo que cambió la caja y bancos." : "⚠ No cierra del todo: hay operaciones que mueven la caja con un asiento que no balancea. Revisalas en Finanzas → Mayor.");
 
