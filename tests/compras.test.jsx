@@ -10,7 +10,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   puedePedir, puedeComprar, puedeAnularPedido, leerListaProveedores, formatoCuit, numeroWhatsapp, textoPedido, filtrarPedidos,
-  puedeEditarPedido, cambiosPedido, textoCambio,
+  puedeEditarPedido, cambiosPedido, textoCambio, hrefSeguro, sitioDeLink,
 } from "../app/lib/compras.js";
 import { leerPedidoPegado } from "../app/lib/pedidoPegado.js";
 import { comprasBody } from "../app/lib/schemas.ts";
@@ -158,12 +158,13 @@ test("migración 113 — por empresa, sin borrar; se lee por /api/data solo gest
 
 // ─── Ruta ───
 
-function mockRuta({ supervisor = null, articulo = PLACA, articulos = null, ot = [{ ot: "M-7495" }], pedido = null, proveedores = [], falla = null, duplicado = false, sin121 = false } = {}) {
+function mockRuta({ supervisor = null, articulo = PLACA, articulos = null, ot = [{ ot: "M-7495" }], pedido = null, proveedores = [], falla = null, duplicado = false, sin121 = false, sin224 = false } = {}) {
   const escrito = [];
   const escribir = (tabla) => (u, o) => {
     if (falla) return { status: 404, body: { message: falla } };
     if (!o.method || o.method === "GET") return { status: 200, body: tabla === "pedidos_compra" ? (pedido ? [pedido] : []) : proveedores };
     if (duplicado) return { status: 409, body: { code: "23505", message: "duplicate key value violates unique constraint" } };
+    if (sin224 && String(o.body).includes('"link"')) return { status: 400, body: { code: "PGRST204", message: "Could not find the 'link' column of 'pedidos_compra' in the schema cache" } };
     if (sin121 && String(o.body).includes("editado_at")) return { status: 400, body: { code: "PGRST204", message: "Could not find the 'editado_at' column of 'pedidos_compra' in the schema cache" } };
     const body = JSON.parse(o.body);
     escrito.push({ tabla, metodo: o.method, url: u, body });
@@ -412,7 +413,7 @@ test("🛒 pedir material — busca la placa, pone cantidad y OT; el jefe ve sol
   fireEvent.change(screen.getByLabelText("Para cuándo"), { target: { value: "2026-10-20" } });
   fireEvent.click(screen.getByText("Pedir"));
   await waitFor(() => assert.ok(screen.getByText(/Pedido cargado/)));
-  assert.deepEqual(enviados[0], { accion: "pedido_crear", sku: PLACA.sku, descripcion: null, unidad: null, cantidad: 4, ot: "M-7495", para_fecha: "2026-10-20", notas: null });
+  assert.deepEqual(enviados[0], { accion: "pedido_crear", sku: PLACA.sku, descripcion: null, unidad: null, cantidad: 4, ot: "M-7495", para_fecha: "2026-10-20", notas: null, link: null });
   fireEvent.click(screen.getByText("Pedir otro"));
   assert.equal(screen.getByLabelText("OT (opcional)").value, "M-7495", "pedir otro mantiene la OT");
 });
@@ -481,7 +482,7 @@ test("compras — el jefe corrige su pedido y ve quién lo corrigió", async () 
   fireEvent.change(screen.getByLabelText("Observación para el proveedor (opcional)"), { target: { value: "Blanco" } });
   fireEvent.click(screen.getByText("Guardar corrección"));
   await waitFor(() => assert.equal(enviados.length, 1));
-  assert.deepEqual(enviados[0], { accion: "pedido_editar", id: 5, sku: PLACA.sku, descripcion: null, unidad: null, cantidad: 6, ot: "M-7495", para_fecha: "2026-10-20", notas: "Blanco" });
+  assert.deepEqual(enviados[0], { accion: "pedido_editar", id: 5, sku: PLACA.sku, descripcion: null, unidad: null, cantidad: 6, ot: "M-7495", para_fecha: "2026-10-20", notas: "Blanco", link: null });
   assert.ok(await screen.findByText(/Pedido corregido/));
 });
 
@@ -633,4 +634,84 @@ test("📋 pegar desde la planilla — vista previa, corregir la cantidad y pedi
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.deepEqual(enviados[0], { accion: "pedidos_crear", items: [{ sku: PLACA.sku, cantidad: 20 }], ot: "M-7495", para_fecha: null, notas: null });
   assert.ok(await screen.findByText(/Cargué 1 pedido/));
+});
+
+// ─── Link del producto (224) ───
+
+test("link del producto — se pega con o sin https; solo páginas web", () => {
+  const link = (v) => comprasBody.safeParse({ accion: "pedido_crear", sku: "1.1.2", cantidad: 1, link: v });
+  assert.equal(link("https://www.mercadolibre.com.ar/placa-18mm").data.link, "https://www.mercadolibre.com.ar/placa-18mm");
+  assert.equal(link("  egger.com/es/producto?id=3 ").data.link, "https://egger.com/es/producto?id=3", "sin https se lo agrega");
+  assert.equal(link("").data.link, null);
+  assert.equal(link(null).data.link, null);
+  assert.equal(link(undefined).data.link, null);
+  assert.equal(link("javascript:alert(1)").success, false);
+  assert.equal(link("ftp://x.com/a").success, false);
+  assert.equal(link("placa blanca").success, false, "texto suelto no es un link");
+  assert.equal(link(`https://x.com/${"a".repeat(600)}`).success, false);
+  assert.equal(hrefSeguro("https://www.mercadolibre.com.ar/x"), "https://www.mercadolibre.com.ar/x");
+  assert.equal(hrefSeguro("javascript:alert(1)"), null);
+  assert.equal(hrefSeguro(null), null);
+  assert.equal(sitioDeLink("https://www.mercadolibre.com.ar/x"), "mercadolibre.com.ar");
+  assert.equal(textoCambio({ campo: "link", antes: null, despues: "https://x.com" }), "Link: — → https://x.com");
+});
+
+test("/api/compras — el pedido guarda el link; sin la 224 avisa y sin link pide igual", async () => {
+  let escrito = mockRuta();
+  let res = await api.POST(req(await token("gerencial"), { accion: "pedido_crear", sku: PLACA.sku, cantidad: 1, link: "mercadolibre.com.ar/placa" }));
+  assert.equal(res.status, 200);
+  assert.equal(escrito[0].body.link, "https://mercadolibre.com.ar/placa");
+
+  escrito = mockRuta({ sin224: true });
+  res = await api.POST(req(await token("gerencial"), { accion: "pedido_crear", sku: PLACA.sku, cantidad: 1 }));
+  assert.equal(res.status, 200, "sin link no manda la columna");
+  assert.equal("link" in escrito[0].body, false);
+  res = await api.POST(req(await token("gerencial"), { accion: "pedido_crear", sku: PLACA.sku, cantidad: 1, link: "https://x.com/a" }));
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /migración 224/);
+});
+
+test("/api/compras — corregir el link: se cambia y se borra; sin la 224 no se toca", async () => {
+  let escrito = mockRuta({ pedido: { ...PEDIDO, link: "https://x.com/a" } });
+  let res = await api.POST(req(await token("gerencial"), { ...CORRECCION, cantidad: 10, notas: null, link: "https://x.com/b" }));
+  assert.deepEqual((await res.json()).cambios, [{ campo: "link", antes: "https://x.com/a", despues: "https://x.com/b" }]);
+  assert.equal(escrito[0].body.link, "https://x.com/b");
+
+  escrito = mockRuta({ pedido: { ...PEDIDO, link: "https://x.com/a" } });
+  res = await api.POST(req(await token("gerencial"), { ...CORRECCION, cantidad: 10, notas: null, link: null }));
+  assert.deepEqual((await res.json()).cambios, [{ campo: "link", antes: "https://x.com/a", despues: null }], "borrar el link es un cambio");
+  assert.equal(escrito[0].body.link, null);
+
+  escrito = mockRuta({ pedido: PEDIDO });
+  res = await api.POST(req(await token("gerencial"), { ...CORRECCION, link: null }));
+  assert.equal(res.status, 200);
+  assert.equal("link" in escrito[0].body, false, "sin la columna no la manda");
+  res = await api.POST(req(await token("gerencial"), { ...CORRECCION, link: "https://x.com/a" }));
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /migración 224/);
+});
+
+test("🛒 pedir material — pegar el link del producto y verlo en la lista", async () => {
+  const pedidos = [{ id: 7, sku: PLACA.sku, descripcion: PLACA.nombre, cantidad: 2, unidad: "placas", estado: "pendiente", empleado_id: EMP, created_at: "2026-12-03T12:00:00Z", link: "https://www.mercadolibre.com.ar/placa" }];
+  const { enviados } = mockPantalla({ pedidos });
+  render(<ComprasScreen empresaId={E} usuario={JEFE} />);
+  const ver = await screen.findByText("🔗 Ver producto en mercadolibre.com.ar");
+  assert.equal(ver.getAttribute("href"), "https://www.mercadolibre.com.ar/placa");
+  assert.equal(ver.getAttribute("target"), "_blank");
+  assert.match(ver.getAttribute("rel"), /noopener/);
+  fireEvent.click(screen.getByText("🛒 Pedir material"));
+  fireEvent.change(screen.getByLabelText("Material"), { target: { value: "Tornillos 4x40" } });
+  fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("Link del producto (opcional)"), { target: { value: " https://x.com/tornillo " } });
+  fireEvent.click(screen.getByText("Pedir"));
+  await waitFor(() => assert.equal(enviados.length, 1));
+  assert.equal(enviados[0].link, "https://x.com/tornillo");
+});
+
+test("migración 224 — link en pedidos y renglones de OC, solo http(s), en un bloque", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/224_link_producto_compras.sql", import.meta.url), "utf8");
+  assert.match(sql, /^do \$mig\$$/m);
+  assert.match(sql, /alter table public\.pedidos_compra add column if not exists link text/);
+  assert.match(sql, /alter table public\.ordenes_compra_items add column if not exists link text/);
+  assert.equal((sql.match(/link ~\* '\^https\?:\/\/'/g) || []).length, 2);
 });

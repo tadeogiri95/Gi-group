@@ -10,7 +10,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   redondearMultiplo, importeTexto, leerImporte, totalOrden, ocAtrasada, proveedorSugerido, lineasAComprar, agruparPorProveedor,
-  textoOrdenCompra, htmlOrdenCompra,
+  textoOrdenCompra, htmlOrdenCompra, textoCotizacion,
 } from "../app/lib/ordenesCompra.js";
 import { unirArticulos } from "../app/lib/stock.js";
 import { comprasBody } from "../app/lib/schemas.ts";
@@ -136,6 +136,19 @@ test("la observación de cada renglón sale en el WhatsApp y en el PDF (120)", (
   assert.equal(html.match(/class="obs"/g).length, 1);
 });
 
+test("el link del producto sale en el WhatsApp, el pedido de cotización y el PDF (224)", () => {
+  const oc = { numero: 12, proveedor_nombre: "Aluar", moneda: "ARS", created_at: "2026-10-17T12:00:00Z" };
+  const items = [
+    { descripcion: "Perfil 0277", cantidad: 12, unidad: "MT", precio_unitario: null, observacion: "Negro", link: "https://x.com/perfil?a=1&b=2" },
+    { descripcion: "Tornillos", cantidad: 2, unidad: "cajas", precio_unitario: null, link: "javascript:alert(1)" },
+  ];
+  assert.match(textoOrdenCompra({ oc, items }), /• 12 MT Perfil 0277\n {3}Obs\.: Negro\n {3}Link: https:\/\/x\.com\/perfil\?a=1&b=2\n/);
+  assert.match(textoCotizacion({ oc, items }), /Link: https:\/\/x\.com\/perfil/);
+  const html = htmlOrdenCompra({ empresa: { nombre: "GI" }, oc, items });
+  assert.match(html, /Link: <a href="https:\/\/x\.com\/perfil\?a=1&amp;b=2">/);
+  assert.doesNotMatch(html, /javascript:/, "un link que no es web no sale en el PDF");
+});
+
 test("planilla — la sincronización trae último precio, proveedor principal, múltiplo y plazo", () => {
   const inventario = "SKU,ARTICULO,STOCK TOTAL,LEAD TIME (d),SEMÁFORO MRP,MÚLTIPLO,CANTIDAD SUGERIDA\n1.2.3,Bisagra,10,7,🔴,5,8";
   const articulos = "ID,ID_SKU,Nombre normalizado,Unidad Medida,ÚLTIMO PRECIO,PROVEEDOR PRINCIPAL,LOTE MÍNIMO / MÚLTIPLO\n1,1.2.3,Bisagra cazoleta,u,\"$1.012,50\",Herrajes SA,";
@@ -188,7 +201,7 @@ test("migración 114 — columnas de la planilla, OC por empresa, sin borrar OC"
 
 // ─── Ruta ───
 
-function mockRuta({ supervisor = null, proveedores = [ALUAR, EGGER], pedidos = null, ultima = 7, oc = null, items = [], choques = 0, falla = null, sin120 = false } = {}) {
+function mockRuta({ supervisor = null, proveedores = [ALUAR, EGGER], pedidos = null, ultima = 7, oc = null, items = [], choques = 0, falla = null, sin120 = false, sin224 = false } = {}) {
   const escrito = [];
   let choquesQuedan = choques;
   const anotar = (tabla, u, o) => {
@@ -210,7 +223,10 @@ function mockRuta({ supervisor = null, proveedores = [ALUAR, EGGER], pedidos = n
     {
       match: (u) => u.includes("/rest/v1/pedidos_compra"),
       respond: (u, o) => {
-        if (!o.method || o.method === "GET") return { status: 200, body: pedidos ?? [] };
+        if (!o.method || o.method === "GET") {
+          if (sin224 && u.includes(",link")) return { status: 400, body: { code: "42703", message: "column pedidos_compra.link does not exist" } };
+          return { status: 200, body: pedidos ?? [] };
+        }
         anotar("pedidos_compra", u, o);
         return { status: 200, body: [] };
       },
@@ -220,6 +236,9 @@ function mockRuta({ supervisor = null, proveedores = [ALUAR, EGGER], pedidos = n
       respond: (u, o) => {
         if (falla) return { status: 404, body: { message: falla } };
         if (!o.method || o.method === "GET") return { status: 200, body: items };
+        if (sin224 && String(o.body).includes('"link"')) {
+          return { status: 400, body: { code: "PGRST204", message: "Could not find the 'link' column of 'ordenes_compra_items' in the schema cache" } };
+        }
         if (sin120 && String(o.body).includes("observacion")) {
           return { status: 400, body: { code: "PGRST204", message: "Could not find the 'observacion' column of 'ordenes_compra_items' in the schema cache" } };
         }
@@ -293,6 +312,24 @@ test("/api/compras oc_crear — la nota del pedido pasa a la observación del re
   assert.equal(its.length, 2);
   assert.equal("observacion" in its[0].body[0], false);
   assert.equal(escrito.some((x) => x.tabla === "ordenes_compra" && x.body?.estado === "anulada"), false);
+});
+
+test("/api/compras oc_crear — el link del producto del pedido pasa al renglón (224)", async () => {
+  let escrito = mockRuta({ pedidos: [{ id: 5, estado: "pendiente", notas: "Blanco", link: "https://x.com/placa" }, { id: 6, estado: "pendiente" }] });
+  let res = await api.POST(req(await token("gerencial"), { accion: "oc_crear", lineas: LINEAS }));
+  assert.equal(res.status, 200);
+  let its = escrito.filter((x) => x.tabla === "ordenes_compra_items");
+  assert.equal(its[0].body[0].link, "https://x.com/placa");
+  assert.equal(its[0].body[0].observacion, "Blanco");
+  assert.equal("link" in its[0].body[1], false, "sin link no manda la columna");
+
+  // Sin la 224 (el pedido no tiene link) la OC se arma igual y conserva la observación
+  escrito = mockRuta({ pedidos: [{ id: 5, estado: "pendiente", notas: "Blanco" }, { id: 6, estado: "pendiente" }], sin224: true });
+  res = await api.POST(req(await token("gerencial"), { accion: "oc_crear", lineas: LINEAS }));
+  assert.equal(res.status, 200);
+  its = escrito.filter((x) => x.tabla === "ordenes_compra_items");
+  assert.equal(its[0].body[0].observacion, "Blanco");
+  assert.equal("link" in its[0].body[0], false);
 });
 
 test("/api/compras oc_crear — si dos arman a la vez, toma el número siguiente", async () => {

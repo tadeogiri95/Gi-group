@@ -16,6 +16,7 @@ import { OPCION_NUEVA, VentanaAltaPersona } from "./AltaPersona";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import LinkProducto from "./ui/LinkProducto";
 
 const MOSTRAR = 100;
 const COLUMNAS_ARTICULO = "sku,nombre,unidad,semaforo,sugerido,proxima_necesidad,activo";
@@ -216,6 +217,7 @@ export default function AComprar({ empresaId, onCreadas }) {
                   {l.detalle && <div className="text-[12px] text-gypi-dim">{l.detalle}</div>}
                 </div>
               </label>
+              {l.link && <LinkProducto link={l.link} className="ml-7" />}
               {elegidas.has(l.clave) && (
                 <div className="flex gap-2 mt-2 flex-wrap">
                   <select aria-label={`Proveedor de ${l.descripcion}`} className="g-input flex-1 min-w-[140px]" value={l.proveedor_id || ""}

@@ -24,6 +24,7 @@ import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import LinkProducto from "./ui/LinkProducto";
 
 const numTexto = (n) => (n === null || n === undefined ? "" : String(n).replace(".", ","));
 const fechaCorta = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
@@ -791,6 +792,7 @@ function DetalleOrden({ oc, empresa, onVolver, onCambio, aFactura = false }) {
                     {it.observacion && <div className="italic">Obs.: {it.observacion}</div>}
                   </div>
                 )}
+                <LinkProducto link={it.link} />
               </li>
             ))}
           </ul>
