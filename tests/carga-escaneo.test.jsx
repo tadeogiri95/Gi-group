@@ -239,6 +239,6 @@ test("cotejarQr — código de barras del módulo tilda su bulto; (OT)-BULTO3 el
   const aMano = [{ id: 5, numero: 3, contenido: "caja de herrajes" }];
   assert.equal(cotejarQr("M7495-BULTO3", { ot: "M-7495", bultos: aMano, sueltos: [] }).item.id, 5);
   assert.match(cotejarQr("M7495-BULTO4", { ot: "M-7495", bultos: aMano, sueltos: [] }).error, /no tiene el bulto 4/);
-  assert.equal(textoBarrasBulto("M-7495", bultos[0]), "M7495-GB2P");
-  assert.equal(textoBarrasBulto("M-7495", aMano[0]), "M7495-BULTO3");
+  assert.equal(textoBarrasBulto("M-7495", bultos[0]), "M-7495-GB2P");
+  assert.equal(textoBarrasBulto("M-7495", aMano[0]), "M-7495-BULTO3");
 });

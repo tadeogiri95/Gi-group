@@ -45,8 +45,8 @@ test("htmlEtiquetasModulos — una página por módulo con su código de barras 
   assert.ok(html.includes("M&lt;1&gt;"));
   assert.ok(html.includes("BULTO 1 DE 3"));
   assert.ok(html.includes("3 piezas"));
-  assert.ok(html.includes('data-barras="M7495-M2"'));
-  assert.ok(html.includes('data-barras="M7495-M&lt;1&gt;"'));
+  assert.ok(html.includes('data-barras="M-7495-M2"'));
+  assert.ok(html.includes('data-barras="M-7495-M&lt;1&gt;"'));
   // Con ñ no entra en un código de barras: va el QR de antes
   assert.equal((html.match(/class="etiqueta con-barras"/g) || []).length, 2);
   assert.equal((html.match(/class="qr"/g) || []).length, 1);
