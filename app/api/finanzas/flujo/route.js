@@ -7,6 +7,7 @@
 //       los intereses de los plazos fijos al vencer). 3/12: la plata es
 //       solo caja y bancos; plazos fijos, FCI y títulos van en Inversiones
 //       (y lo depositado en un plazo fijo vuelve a la caja al vencer).
+//       Y "Del resultado a la caja" (método indirecto, app/lib/finanzasFlujoIndirecto.js).
 //   POST { accion: "lineas", tipos, centros } → las líneas del flujo de cada
 //       tipo de operación (y de cada centro de costo de Desarrollismo),
 //       copiadas de la hoja dim_flujo del libro.
@@ -25,10 +26,11 @@ import { CLAVE_FLUJO, conciliacionTesoreria, flujoPrevisto, flujoReal, saldoCaja
 import { cobrosDeOts, pagosAProveedores, pagosDeOcAbiertas } from "../../../lib/finanzasFlujoAdelante";
 import { CLAVE_PLAZOS_FIJOS, capitalPorVolver, interesesPorCobrar, leerGuardados, leerOpsPlazos, listaPlazos } from "../../../lib/finanzasPlazosFijos";
 import { CLAVE_TITULOS, leerTitulos } from "../../../lib/finanzasInversiones";
+import { controlIndirecto, flujoIndirecto } from "../../../lib/finanzasFlujoIndirecto";
 import { plazosSinInteres } from "../../../lib/finanzasPlazosFijosServidor";
 import { CLAVE_SUELDOS, ORIGEN_PAGO_SUELDO, leerConfigSueldos, pagadoPorEmpleado, totalesLiquidacion } from "../../../lib/finanzasSueldos";
 
-const COLUMNAS = "id,fecha,tipo,centro_costo,total,total_ars,cuenta_debe,cuenta_haber,estado,anulada_at,origen,origen_id,proveedor_id,cliente_id,entidad,proyecto_id,referencia";
+const COLUMNAS = "id,fecha,tipo,centro_costo,neto,iva,otros_impuestos,moneda,tipo_cambio,total,total_ars,cuenta_debe,cuenta_haber,estado,anulada_at,origen,origen_id,proveedor_id,cliente_id,entidad,proyecto_id,referencia";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const config = async (sesion, clave) => (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${clave}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0]?.valor || null;
@@ -72,7 +74,7 @@ export async function GET(request) {
   // Si "desde" vino mal, al revés o muy largo, son los 12 meses hasta "hasta"
   const meses = mesesEntre(q.get("desde"), hasta);
   try {
-    const [ops, tesoreria, cuentas, lineas, cheques, ordenes, planificacion, titulos] = await Promise.all([
+    const [ops, tesoreria, cuentas, lineas, cheques, ordenes, planificacion, titulos, tipos] = await Promise.all([
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&select=${COLUMNAS}&order=fecha.asc,id.asc`, 300000),
       leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa`),
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`),
@@ -82,9 +84,15 @@ export async function GET(request) {
       config(sesion, CLAVE_PLANIFICACION),
       // 3/12: la cuenta de títulos es una inversión, no caja
       config(sesion, CLAVE_TITULOS),
+      // Para abrir cada operación en sus renglones (el IVA a su cuenta), como el Mayor
+      leer(sesion, `fin_tipos_operacion?empresa_id=eq.${e}&select=codigo,nombre,grupo`).catch(() => []),
     ]);
     const lin = validarLineasFlujo(lineas || {});
-    const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses, cuentaTitulos: leerTitulos(titulos).cuenta });
+    const cuentaTitulos = leerTitulos(titulos).cuenta;
+    const real = flujoReal({ ops, tesoreria, cuentas, lineas: lin, meses, cuentaTitulos });
+    // 3/12, parte 2: del resultado a la caja (método indirecto), todo en pesos
+    const ind = flujoIndirecto({ ops, tesoreria, cuentas, tipos, meses, cuentaTitulos });
+    const indirecto = { ...ind, control: controlIndirecto(ind, real.monedas.TOTAL) };
     const [sueldos, plazos, plazos_sin_interes] = await Promise.all([
       sueldosPorPagar(sesion, ops, cuentas),
       plazosConSituacion(sesion, tesoreria, hoy).catch(() => []),
@@ -100,7 +108,7 @@ export async function GET(request) {
       ...flujoPrevisto({ hoy, saldoHoy: saldoCajas(ops, tesoreria, "ARS"), cheques, ordenes, sueldos, intereses, capitalPlazos, ...adelante, feriados: feriadosFinanzas(planificacion) }),
       avisos: adelante.avisos,
     };
-    return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, previsto, cuadre, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
+    return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, indirecto, previsto, cuadre, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
   } catch (err) {
     return errorFinanzas(err, "flujo GET");
   }
