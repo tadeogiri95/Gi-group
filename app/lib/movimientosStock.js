@@ -34,12 +34,16 @@ export function puedeCargar(tipo, rol) {
 /** Por qué un retiro no lleva OT. */
 export const MOTIVOS_SIN_OT = ["Mantenimiento de máquinas", "Uso general del taller", "Muestra o prueba", "Otro"];
 export const PREFIJO_SIN_OT = "Sin OT: ";
+// 03/12 (Tadeo): las placas que corta el operario van sin OT y la oficina las
+// asigna con los escaneos de Corte (app/lib/placasPorAsignar.js). Es un motivo
+// válido pero no se ofrece en la lista de Retirar material.
+export const MOTIVO_PLACAS_POR_ASIGNAR = "Placas por asignar";
 export const AVISO_FALTA_OT = "Elegí la OT. Si el retiro no es para una OT, elegí el motivo (mantenimiento, uso general del taller…).";
 
 /** El motivo si es uno de la lista; si no, null. */
 export function motivoSinOt(motivo) {
   const t = String(motivo ?? "").trim().toLowerCase();
-  return MOTIVOS_SIN_OT.find((m) => m.toLowerCase() === t) || null;
+  return [...MOTIVOS_SIN_OT, MOTIVO_PLACAS_POR_ASIGNAR].find((m) => m.toLowerCase() === t) || null;
 }
 
 /** ¿Es un retiro sin OT y sin motivo? (lo único que ya no se puede guardar) */

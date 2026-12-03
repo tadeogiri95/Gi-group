@@ -7,7 +7,8 @@
 // "Retirar otro" mantiene la OT, para cargar varios artículos seguidos.
 // También sirve para devolver lo que sobró.
 // 27/11: "🪚 Placas cortadas" abre el reparto de un corte entre varias OT
-// (PlacasCortadas).
+// (PlacasCortadas). 03/12: ahí solo se registran las placas, sin OT; la
+// oficina las asigna con los escaneos de Corte (PlacasPorAsignar).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
@@ -196,7 +197,7 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
             {ot !== null && <div className="text-[13px] text-gypi-dim mb-2">Para: <b className="text-gypi-text">{textoDeLaOt}</b></div>}
             <button onClick={() => setDeUnaOt(true)} className="g-btn g-btn-secondary w-full mb-1">📋 Traer lo que necesita una OT</button>
             <div className="text-[12px] text-gypi-dim mb-3">Para juntar todos los herrajes y accesorios de una OT y registrarlos de una vez.</div>
-            <button onClick={() => { setEscaneando(false); setPaso("placas"); }} className="g-btn g-btn-secondary w-full mb-3">🪚 Placas cortadas (una o varias OT)</button>
+            <button onClick={() => { setEscaneando(false); setPaso("placas"); }} className="g-btn g-btn-secondary w-full mb-3">🪚 Placas cortadas (sin elegir OT)</button>
             {escanerDisponible() && (
               <div className="mb-3">
                 <button onClick={() => { setEscaneando(!escaneando); setAviso(null); }} aria-pressed={escaneando} className="g-btn g-btn-secondary w-full">

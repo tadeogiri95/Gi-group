@@ -135,6 +135,7 @@ export const MIGRACIONES = [
   { n: 214, archivo: "214_canto_lado_tipo.sql", nombre: "Canto: qué lado y qué canto se pegó", tablas: { lados_pieza: ["lado", "canto"] } },
   { n: 221, archivo: "221_lustrado_ot.sql", nombre: "Lustrado tercerizado de la OT", tablas: { lustrados_ot: [] } },
   { n: 223, archivo: "223_precio_lustrado_ot.sql", nombre: "Precio acordado con el lustrador", tablas: { precios_lustrado_ot: [] } },
+  { n: 224, archivo: "224_placa_articulos.sql", nombre: "Placas por asignar: placa de cada material", tablas: { placa_articulos: [] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */
