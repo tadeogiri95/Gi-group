@@ -1544,3 +1544,18 @@ export const facturasSueltasBody = z.discriminatedUnion("accion", [
 export const planillaConfirmarBody = z.object({
   articulos: z.array(z.object({ alta: valorEntrada(20), sku: valorEntrada(200) })).max(5000).optional(),
 });
+
+// 📣 Cartelera de avisos de la empresa (03/12, migración 226)
+export const avisosEmpresaBody = z.discriminatedUnion("accion", [
+  z.object({
+    accion: z.literal("crear"),
+    titulo: z.string().trim().min(1).max(80),
+    texto: z.string().trim().max(600).optional().nullable(),
+    fijado: z.boolean().optional(),
+    hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  }).strict(),
+  z.object({
+    accion: z.literal("borrar"),
+    id: z.number().int().positive(),
+  }).strict(),
+]);

@@ -28,6 +28,7 @@ import { detalleMisViajes } from "../../lib/logistica";
 import AvisarFalla from "../AvisarFalla";
 import PlanSemana from "../PlanSemana";
 import PlacasCortadas from "../PlacasCortadas";
+import { CarteleraAvisos } from "../AvisosEmpresa";
 import VerPdfOt from "../VerPdfOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "../MisPlanillas";
 import { usePdfsOt } from "../../hooks/usePdfsOt";
@@ -151,7 +152,14 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   return (
     <div className="g-fade-in safe-top flex-1 overflow-y-auto px-4 pb-8">
       {/* Saludo y estado */}
-      <section aria-label="Tu día" className={`rounded-[22px] px-5 py-[22px] mb-[18px] border-[1.5px] bg-gypi-surface ${fichado ? "border-gypi-green/20" : "border-gypi-border"}`}>
+      {/* 03/12 (parte 4): con el logo, el nombre y el color de la empresa, para que se sienta de la casa */}
+      <section aria-label="Tu día" className={`rounded-[22px] px-5 py-[22px] mb-[18px] border-[1.5px] border-l-[6px] border-l-gypi-amber bg-gypi-surface ${fichado ? "border-gypi-green/20" : "border-gypi-border"}`}>
+        {(empresa?.logo_url || empresa?.nombre_corto || empresa?.nombre) && (
+          <div className="flex items-center gap-2 mb-2.5">
+            {empresa?.logo_url && <img src={empresa.logo_url} alt="" width={28} height={28} className="w-7 h-7 rounded-lg object-contain bg-gypi-surf-hi" />}
+            <span className="text-[13px] font-bold uppercase tracking-wide text-gypi-amber-ink truncate">{empresa.nombre_corto || empresa.nombre}</span>
+          </div>
+        )}
         <div className="text-[14px] text-gypi-dim font-medium mb-1.5">{fmtDate(new Date())}</div>
         <h2 className="m-0 font-heading text-[26px] font-extrabold text-gypi-text tracking-tight leading-[1.1]">Hola, {usuario.apodo}</h2>
         {diagH && <div className="text-[15px] text-gypi-dim mt-1.5">Tu horario hoy: <span className="text-gypi-text font-bold">{diagH.in} a {diagH.out}</span></div>}
@@ -223,6 +231,11 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
               </div>
             </section>
           )}
+          {/* 03/12 (parte 4): lo que avisa la oficina y el plan de los próximos días, antes del trabajo */}
+          {!demo && <CarteleraAvisos />}
+          {/* Parte 41 (138): lo que gerencia confirmó para la semana, solo lectura.
+              El instalador trabaja en obra: el plan de la planta no le sirve (auditoría 01/11) */}
+          {!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos") && <PlanSemana divisionUsuario={usuario?.division} />}
           <Seccion titulo="Producción">
             {conTareas && !demo && <BotonAccion icono="🧩" titulo="Escanear piezas" detalle="Marcá por qué etapa pasó cada pieza" destacado ancha onClick={() => setEscanearPiezas(true)} />}
             {conTareas && !demo && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Cuántas van escaneadas" onClick={() => setElegirPiezas(true)} />}
@@ -251,9 +264,6 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
           </Seccion>
         </>);
       })()}
-      {/* Parte 41 (138): lo que gerencia confirmó para la semana, solo lectura */}
-      {/* El instalador trabaja en obra: el plan de la planta no le sirve (auditoría 01/11) */}
-      {!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos") && <PlanSemana divisionUsuario={usuario?.division} />}
       {escanearPiezas && <EscanearPiezas usuario={usuario} etapas={etapas} tareaActiva={tareaActiva} onClose={() => setEscanearPiezas(false)} />}
       {elegirPiezas && (
         <ElegirOtCarga empresaId={usuario.empresa_id || empresa?.id} titulo="¿De qué OT querés ver las piezas?" verbo="Ver las piezas de"
