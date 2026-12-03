@@ -364,7 +364,7 @@ test("validación — viaje con fecha, hora y paradas (un lugar o las OT de una 
   assert.equal(autorizar("logistica_paradas", "DELETE", { rol: "gerencial" }).ok, false, "se escribe por /api/logistica");
 });
 
-function mockViajes({ viaje = null, ultimo = 6, sin204 = false } = {}) {
+function mockViajes({ viaje = null, ultimo = 6, sin204 = false, conVehiculo = false, paradasActuales = [] } = {}) {
   const escrito = [];
   const anotar = (tabla, u, o) => {
     const body = o.body ? JSON.parse(o.body) : null;
@@ -375,7 +375,7 @@ function mockViajes({ viaje = null, ultimo = 6, sin204 = false } = {}) {
     ...authPassHandlers(),
     { match: (u) => u.includes("/rest/v1/empresa?id=eq."), respond: () => ({ status: 200, body: [{ plan_activo: "pro", plan_vence: "2099-01-01" }] }) },
     { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
-    { match: (u) => u.includes("/rest/v1/vehiculos"), respond: (u) => ({ status: 200, body: u.includes("id=eq.7&") ? [{ id: 7 }] : [] }) },
+    { match: (u) => u.includes("/rest/v1/vehiculos"), respond: (u) => ({ status: 200, body: u.includes("responsable_id=eq.") ? (conVehiculo ? [{ id: 7 }] : []) : u.includes("id=eq.7&") ? [{ id: 7 }] : [] }) },
     { match: (u) => u.includes("/rest/v1/empleados?id=eq."), respond: (u) => ({ status: 200, body: u.includes(EMP) ? [{ id: EMP }] : [] }) },
     {
       match: (u) => u.includes("/rest/v1/logistica_lugares"),
@@ -402,6 +402,7 @@ function mockViajes({ viaje = null, ultimo = 6, sin204 = false } = {}) {
       match: (u) => u.includes("/rest/v1/logistica_paradas"),
       respond: (u, o) => {
         const body = anotar("logistica_paradas", u, o);
+        if (!o.method || o.method === "GET") return { status: 200, body: paradasActuales };
         return o.method === "DELETE" ? { status: 204 } : { status: 201, body: Array.isArray(body) ? body : [] };
       },
     },
@@ -1388,4 +1389,131 @@ test("/api/logistica parada_cumplir en el lustrador — la OT llevada sale y la 
   escrito = mockMisViajes({ parada: { id: 1, viaje_id: 40, accion: "entregar", lugar_id: 3, ots: ["7450"] }, lugarTipo: "lustrador", lustrados });
   await api.POST(req(await token("operativo"), { accion: "parada_cumplir", id: 1, estado: "no_visitado", motivo: "Cerrado", fotos: [foto] }));
   assert.equal(escrito.filter((x) => x.tabla === "lustrados_ot" && x.metodo === "PATCH").length, 0);
+});
+
+// ─── El chofer carga sus viajes (03/12) ───
+
+test("viajes del chofer — quién los carga, el orden de una parada nueva y la marca para la oficina", () => {
+  assert.equal(L3.puedeCargarViajes({ rol: "operativo", empleadoId: EMP, tieneVehiculo: true }), true, "tiene un vehículo a su cargo");
+  assert.equal(L3.puedeCargarViajes({ rol: "operativo", empleadoId: EMP, tuvoViajes: true }), true, "ya tuvo un viaje");
+  assert.equal(L3.puedeCargarViajes({ rol: "operativo", empleadoId: EMP }), false, "un operario de planta no");
+  assert.equal(L3.puedeCargarViajes({ rol: "gerencial", empleadoId: EMP }), true);
+  assert.equal(L3.puedeCargarViajes({ rol: "gerencial", empleadoId: null }), false);
+  assert.equal(L3.ordenSiguiente([{ orden: 1 }, { orden: 3 }]), 4);
+  assert.equal(L3.ordenSiguiente([]), 1);
+  assert.equal(L3.cargadoPorChofer({ creado_por: EMP, chofer_id: EMP }), true);
+  assert.equal(L3.cargadoPorChofer({ creado_por: "otro", chofer_id: EMP }), false);
+  assert.equal(L3.cargadoPorChofer({ creado_por: null, chofer_id: null }), false);
+  assert.equal(L3.detalleMisViajes([], "2026-12-03"), "Cargá el viaje que vas a hacer");
+  assert.match(L3.horaArg(new Date("2026-12-03T15:05:00Z")), /^12:05$/);
+});
+
+test("validación — el viaje del chofer lleva paradas sin OC; sumar una parada pide el viaje", () => {
+  const ok = logisticaBody.safeParse({ accion: "viaje_propio", tipo: "distribucion", paradas: [{ ot_ids: [10] }] });
+  assert.equal(ok.success, true);
+  assert.equal(ok.data.salir, true, "por defecto sale en ese momento");
+  assert.equal(ok.data.paradas[0].orden_compra_id, null);
+  assert.equal(logisticaBody.safeParse({ accion: "viaje_propio", tipo: "abastecimiento", paradas: [{ lugar_id: 2, accion: "retirar", orden_compra_id: 5 }] }).success, false, "la OC la arma la oficina");
+  assert.equal(logisticaBody.safeParse({ accion: "viaje_propio", tipo: "distribucion", chofer_id: EMP, paradas: [{ lugar_id: 1 }] }).success, false, "el chofer es él");
+  assert.equal(logisticaBody.safeParse({ accion: "viaje_propio", tipo: "distribucion", paradas: [] }).success, false);
+  assert.equal(logisticaBody.safeParse({ accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 1, accion: "retirar" } }).success, true);
+  assert.equal(logisticaBody.safeParse({ accion: "viaje_parada_agregar", id: 40, parada: { ot_ids: [] } }).success, false);
+});
+
+test("/api/logistica viaje_propio — el que maneja carga su viaje de hoy, queda de chofer y sale; el de planta no", async () => {
+  const HOY = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  let escrito = mockViajes({ conVehiculo: true, viaje: { id: 40, numero: 7, estado: "planificado", chofer_id: EMP } });
+  let res = await api.POST(req(await token("operativo"), {
+    accion: "viaje_propio", tipo: "distribucion", vehiculo_id: 7, lat: -34.5, lng: -58.9,
+    paradas: [{ ot_ids: [10, 11], accion: "entregar", notas: "Bultos 1 a 4" }, { lugar_id: 2, accion: "retirar" }],
+  }));
+  assert.equal(res.status, 200);
+  const alta = escrito.find((x) => x.tabla === "logistica_viajes" && x.metodo === "POST").body;
+  assert.deepEqual([alta.chofer_id, alta.creado_por, alta.fecha, alta.vehiculo_id, alta.numero, alta.estado], [EMP, EMP, HOY, 7, 7, "planificado"]);
+  assert.match(alta.hora, /^\d{2}:\d{2}$/);
+  const ps = escrito.find((x) => x.tabla === "logistica_paradas" && x.metodo === "POST").body;
+  assert.deepEqual(ps.map((p) => [p.orden, p.nombre]), [[1, "Torre Norte"], [2, "Maderera"]]);
+  const salida = escrito.find((x) => x.tabla === "logistica_viajes" && x.metodo === "PATCH").body;
+  assert.deepEqual([salida.estado, salida.salida_lat], ["en_camino", -34.5], "sale en ese momento, con la ubicación");
+
+  // Guardar sin salir: queda planificado
+  escrito = mockViajes({ conVehiculo: true });
+  res = await api.POST(req(await token("operativo"), { accion: "viaje_propio", tipo: "interno", salir: false, paradas: [{ lugar_id: 1 }] }));
+  assert.equal(res.status, 200);
+  assert.equal(escrito.filter((x) => x.tabla === "logistica_viajes" && x.metodo === "PATCH").length, 0);
+
+  // Sin vehículo a su cargo ni viajes: no carga
+  escrito = mockViajes();
+  res = await api.POST(req(await token("operativo"), { accion: "viaje_propio", tipo: "interno", paradas: [{ lugar_id: 1 }] }));
+  assert.equal(res.status, 403);
+  assert.match((await res.json()).error, /los que manejan/);
+  assert.equal(escrito.filter((x) => x.metodo === "POST").length, 0);
+  // Un vehículo de otra empresa
+  mockViajes({ conVehiculo: true });
+  assert.equal((await api.POST(req(await token("operativo"), { accion: "viaje_propio", tipo: "interno", vehiculo_id: 8, paradas: [{ lugar_id: 1 }] }))).status, 404);
+});
+
+test("/api/logistica viaje_parada_agregar — el chofer suma una parada al final de su viaje que no terminó", async () => {
+  let escrito = mockViajes({ viaje: { id: 40, numero: 7, estado: "en_camino", chofer_id: EMP }, paradasActuales: [{ id: 1, orden: 1 }, { id: 2, orden: 2 }] });
+  let res = await api.POST(req(await token("operativo"), { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 2, accion: "retirar" } }));
+  assert.equal(res.status, 200);
+  const nueva = escrito.find((x) => x.tabla === "logistica_paradas" && x.metodo === "POST").body;
+  assert.deepEqual([nueva.orden, nueva.viaje_id, nueva.lugar_id, nueva.nombre, nueva.accion, nueva.estado], [3, 40, 2, "Maderera", "retirar", "pendiente"]);
+  // De otro chofer
+  mockViajes({ viaje: { id: 40, numero: 7, estado: "en_camino", chofer_id: "33333333-3333-3333-3333-333333333333" } });
+  assert.equal((await api.POST(req(await token("operativo"), { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 2 } }))).status, 403);
+  // Terminado
+  mockViajes({ viaje: { id: 40, numero: 7, estado: "terminado", chofer_id: EMP } });
+  assert.equal((await api.POST(req(await token("operativo"), { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 2 } }))).status, 409);
+  // Ya con 15 paradas
+  mockViajes({ viaje: { id: 40, numero: 7, estado: "planificado", chofer_id: EMP }, paradasActuales: Array.from({ length: 15 }, (_, i) => ({ id: i + 1, orden: i + 1 })) });
+  assert.equal((await api.POST(req(await token("operativo"), { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 2 } }))).status, 400);
+});
+
+test("pantalla Mis viajes — el que maneja carga un viaje con su vehículo marcado y sale", async () => {
+  const enviados = mockPantallaChofer({ paradas: [] });
+  const fetchBase = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    const tabla = String(body?.path || url).split("?")[0];
+    if (tabla === "logistica_viajes" && !String(url).includes("/api/logistica")) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    if (tabla === "vehiculos") return new Response(JSON.stringify({ data: [{ id: 7, patente: "AB123CD", marca: "Ford", modelo: "Transit", responsable_id: EMP }, { id: 8, patente: "XY999ZZ" }] }), { status: 200 });
+    if (tabla === "logistica_lugares") return new Response(JSON.stringify({ data: [{ id: 2, nombre: "Maderera López", tipo: "proveedor", activo: true, direccion: "Calle 2" }] }), { status: 200 });
+    if (tabla === "proyectos") return new Response(JSON.stringify({ data: [{ id: 10, ot: "7450", obra: "Torre Norte", cliente: "Pérez", estado: "activo", direccion: "Libertador 100" }] }), { status: 200 });
+    return fetchBase(url, opts);
+  };
+  render(<MisViajes empleadoId={EMP} puedeCargar onClose={() => {}} />);
+  await screen.findByText(/No tenés viajes para hoy/);
+  fireEvent.click(screen.getByRole("button", { name: "＋ Cargar viaje" }));
+  await screen.findByLabelText("Buscar parada");
+  assert.equal(screen.getByLabelText("Vehículo").value, "7", "su vehículo viene marcado");
+  fireEvent.click(screen.getByRole("button", { name: /Torre Norte/ }));
+  fireEvent.click(screen.getByRole("button", { name: "＋ Agregar parada" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Maderera López/ }));
+  fireEvent.change(screen.getByLabelText("Qué hacés en Maderera López"), { target: { value: "retirar" } });
+  fireEvent.click(screen.getByRole("button", { name: "🚚 Guardar y salir ahora" }));
+  await waitFor(() => assert.equal(enviados.length, 1));
+  const b = enviados[0];
+  assert.deepEqual([b.accion, b.tipo, b.vehiculo_id, b.salir], ["viaje_propio", "distribucion", 7, true]);
+  assert.deepEqual(b.paradas.map((p) => [p.lugar_id, p.ot_ids, p.accion]), [[null, [10], "entregar"], [2, [], "retirar"]]);
+});
+
+test("pantalla Mis viajes — sin poder cargar no ve el botón; en un viaje en curso suma una parada", async () => {
+  const enviados = mockPantallaChofer({ estadoViaje: "en_camino" });
+  const fetchBase = global.fetch;
+  global.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    const tabla = String(body?.path || url).split("?")[0];
+    if (tabla === "logistica_lugares" && String(body?.path || url).includes("activo=eq.true")) return new Response(JSON.stringify({ data: [{ id: 5, nombre: "Depósito Sur", tipo: "deposito", activo: true }] }), { status: 200 });
+    return fetchBase(url, opts);
+  };
+  render(<MisViajes empleadoId={EMP} onClose={() => {}} />);
+  await screen.findByRole("list", { name: "Mis viajes" });
+  assert.equal(screen.queryByRole("button", { name: "＋ Cargar viaje" }), null);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir viaje 7" }));
+  fireEvent.click(screen.getByRole("button", { name: "＋ Agregar una parada" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Depósito Sur/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Agregar al viaje" }));
+  await waitFor(() => assert.equal(enviados.length, 1));
+  assert.deepEqual(enviados[0], { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 5, ot_ids: [], accion: "entregar", notas: null } });
 });

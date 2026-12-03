@@ -29,6 +29,8 @@ export const BOTONES_GESTION = {
       { id: "panel", label: "Panel de control", modulo: "proyectos", soloGerencia: true },
       // Planificación de la producción (parte 38): la arman el Dueño y los supervisores
       { id: "planificacion", label: "Planificación", modulo: "proyectos", soloGerencia: true },
+      // Simulador de balanceo de línea (Tadeo, 03/12): probar puestos y tiempos sin tocar el plan
+      { id: "balanceo", label: "Balanceo", modulo: "proyectos", soloGerencia: true },
       { id: "reportes", label: "Reportes", modulo: "actividad" },
       // Minuta de la reunión de Buenos Días (Minuta, parte M1, 150): Dueño y supervisores
       { id: "minuta", label: "Minuta", modulo: "minutas", soloGerencia: true },
@@ -136,7 +138,7 @@ export function renglonDe(id) {
 
 /** El ícono de cada opción (menú de la izquierda y tarjetas del Inicio de Finanzas). */
 export const ICONO_GESTION = {
-  vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", minuta: "📝",
+  vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", balanceo: "⚖️", minuta: "📝",
   stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
 };
 
