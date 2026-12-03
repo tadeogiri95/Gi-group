@@ -5,10 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const { modulosCode128, svgBarras, entraEnBarras, textoBarrasPieza, leerBarrasPieza, leerBarrasPiezaNumero, otParaBarras } = await import("../app/lib/codigoBarras.js");
-const { leerQrPieza, htmlEtiquetasPiezas } = await import("../app/lib/piezas.js");
+const { modulosCode128, svgBarras, entraEnBarras, textoBarrasPieza, leerBarrasPieza, leerBarrasPiezaNumero, otParaBarras, variantesOt, filtroOt, claveOt } = await import("../app/lib/codigoBarras.js");
+const { leerQrPieza, htmlEtiquetasPiezas, otsDelCodigo, esDeOtraOt } = await import("../app/lib/piezas.js");
 const { leerQr, cotejarQr, otDelQr } = await import("../app/lib/escaneoCarga.js");
-const { otDeQr } = await import("../app/lib/pdfOt.js");
+const { otDeQr, numeroDeOt, numeroDePdf } = await import("../app/lib/pdfOt.js");
 
 const leer = (ruta) => readFileSync(new URL(`../${ruta}`, import.meta.url), "utf8");
 
@@ -34,11 +34,48 @@ test("Code 128 — solo letras sin tilde, números y signos; si no, null", () =>
   assert.match(svg, /preserveAspectRatio="none"/);
 });
 
-test("código de la pieza — OT sin el guion de adentro + nombre de la planilla", () => {
-  assert.equal(otParaBarras("M-7819"), "M7819");
-  assert.equal(otParaBarras("m-7498-36"), "M7498-36");
+test("código de la pieza — OT con la hija unida por _ + Panel de la planilla (03/12)", () => {
+  assert.equal(otParaBarras("M-7819"), "M-7819");
+  assert.equal(otParaBarras("m7819"), "M-7819");
+  assert.equal(otParaBarras("m-7498-36"), "M-7498_36");
+  assert.equal(otParaBarras("M-7932_232"), "M-7932_232");
   assert.equal(otParaBarras("7961"), "7961");
-  assert.equal(textoBarrasPieza("M-7819", "GB2P-11"), "M7819-GB2P-11");
+  assert.equal(textoBarrasPieza("M-7819", "GB2P-11"), "M-7819-GB2P-11");
+  assert.equal(textoBarrasPieza("M-7932-232", "GB2P-31"), "M-7932_232-GB2P-31");
+});
+
+test("código nuevo M-7932_232-GB2P-31 — OT madre_hija, módulo y pieza sin dudas", () => {
+  assert.deepEqual(leerBarrasPieza("M-7932_232-GB2P-31"), [{ ot: "M-7932_232", nombre: "GB2P-31" }]);
+  assert.deepEqual(leerBarrasPieza("m7932_232-GB2P-31"), [{ ot: "M-7932_232", nombre: "GB2P-31" }]);
+  // Sin hija, igual que siempre
+  assert.deepEqual(leerBarrasPieza("M-7932-GB2P-31"), [{ ot: "M-7932", nombre: "GB2P-31" }]);
+  // Con "_" la pieza puede ser solo un número: no se confunde con la OT
+  assert.deepEqual(leerBarrasPieza("M-7932_232-31"), [{ ot: "M-7932_232", nombre: "31" }]);
+  // El código de la OT sola no es una pieza
+  assert.equal(leerBarrasPieza("M-7932_232"), null);
+  assert.deepEqual(leerQrPieza("M-7932_232-GB2P-31"), { ot: "M-7932_232", nombre: "GB2P-31" });
+  assert.deepEqual(leerQr("M-7932_232-GB2P-31"), { ot: "M-7932_232", piezaNombre: "GB2P-31" });
+  assert.deepEqual(leerQr("M-7932_232"), { ot: "M-7932_232" });
+});
+
+test("M-7932_232 y M-7932-232 son la misma OT (planillas viejas con guion)", () => {
+  assert.deepEqual(variantesOt("M-7932_232"), ["M-7932_232", "M-7932-232"]);
+  assert.deepEqual(variantesOt("M-7932-232"), ["M-7932-232", "M-7932_232"]);
+  assert.deepEqual(variantesOt("M-7932"), ["M-7932"]);
+  assert.equal(filtroOt("M-7495"), "eq.M-7495");
+  assert.equal(filtroOt("M-7932_232"), "in.(%22M-7932_232%22,%22M-7932-232%22)");
+  assert.equal(claveOt("m7932_232"), claveOt("M-7932-232"));
+  assert.notEqual(claveOt("M-7932_232"), claveOt("M-7932"));
+  // La pantalla de Carga y Ver PDF encuentran la OT escrita de la otra forma
+  assert.equal(otDelQr("M-7932_232-GB2P-31", [{ ot: "M-7932-232" }]), "M-7932-232");
+  assert.equal(otDelQr("M7932-232-GB2P-31", [{ ot: "M-7932_232" }]), "M-7932_232");
+  // El aviso de "otra OT" no salta por escribir la hija con _ o con -
+  assert.equal(esDeOtraOt(otsDelCodigo("M-7932_232-GB2P-31"), "M-7932-232"), false);
+  assert.equal(esDeOtraOt(otsDelCodigo("M-7932_232-GB2P-31"), "M-7932"), false);
+  assert.equal(esDeOtraOt(otsDelCodigo("M-7932_232-GB2P-31"), "M-7819"), true);
+  // El PDF de la OT hija
+  assert.equal(numeroDeOt("M-7932_232"), "7932-232");
+  assert.equal(numeroDePdf("7932_232-CLIENTE.pdf"), "7932-232");
 });
 
 test("leer el código — con o sin guion en la OT; la OT sola sigue siendo la OT", () => {
@@ -115,8 +152,8 @@ test("cámara — por defecto lee QR y código de barras", () => {
 test("etiquetas de 🧩 Piezas — código de barras abajo con el texto legible", async () => {
   const html = await htmlEtiquetasPiezas({ ot: "M-7819", piezas: [{ id: 5, nombre: "GB2P-11", modulo: "GB2P", unidad: 1, de: 3 }], tamano: { ancho: 50, alto: 30 } });
   assert.match(html, /class="etiqueta con-barras"/);
-  assert.match(html, /data-barras="M7819-GB2P-11"/);
-  assert.match(html, /<div class="codigo">M7819-GB2P-11<\/div>/);
+  assert.match(html, /data-barras="M-7819-GB2P-11"/);
+  assert.match(html, /<div class="codigo">M-7819-GB2P-11<\/div>/);
   assert.match(html, /Cant\. 3/);
   // Con ñ o tildes no entra en barras: va el QR de siempre
   const conEnie = await htmlEtiquetasPiezas({ ot: "M-7819", piezas: [{ id: 6, nombre: "Puño", unidad: 1, de: 1 }], tamano: { ancho: 50, alto: 30 } });

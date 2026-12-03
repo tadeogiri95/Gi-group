@@ -1,8 +1,10 @@
 // app/lib/codigoBarras.js — Código de barras de las piezas (06/11, Tadeo): la
 // máquina que imprime las etiquetas de las piezas hace código de barras, no
-// QR. El código es OT-Módulo-Pieza, "M7819-GB2P-11" (la OT sin el guion de
-// adentro, para que sea corto; el resto es el nombre de la pieza tal cual en
-// la planilla, que ya es Módulo-Pieza). Se lee con la cámara de Gypi.
+// QR. El código es OT-Módulo-Pieza: la OT y después el Panel tal cual en la
+// planilla, que ya es Módulo-Pieza. Desde el 03/12 la OT hija va unida a la
+// madre con "_": "M-7932_232-GB2P-31"; sin hija, "M-7819-GB2P-11". Se siguen
+// leyendo las etiquetas de antes ("M7819-GB2P-11", "M7498-36-GB2P-11").
+// Se lee con la cámara de Gypi.
 //
 // Code 128 (juego B: letras, números y signos comunes), dibujado como SVG sin
 // librerías. Sin dependencias, para que lo usen piezas.js y escaneoCarga.js.
@@ -64,28 +66,77 @@ export function svgBarras(texto) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} 1" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Código de barras ${String(texto).replace(/[&<>"']/g, "")}"><rect width="${ancho}" height="1" fill="#fff"/><g fill="#000">${rects.join("")}</g></svg>`;
 }
 
-/** "M-7819" → "M7819"; "M-7498-36" → "M7498-36" (solo el guion entre la letra y el número). */
+/**
+ * La OT como va en el código de barras (03/12, Tadeo): con el guion después
+ * de la letra y la OT hija unida a la madre con "_": "M-7819" → "M-7819";
+ * "M-7498-36" (como viene del Plan) → "M-7498_36"; "m7932_232" → "M-7932_232".
+ */
 export function otParaBarras(ot) {
-  return String(ot ?? "").trim().toUpperCase().replace(/^([A-Z]{1,3})-(?=\d)/, "$1");
+  return String(ot ?? "").trim().toUpperCase()
+    .replace(/^([A-Z]{1,3})-?(?=\d)/, "$1-")
+    .replace(/^((?:[A-Z]{1,3}-)?\d{2,6})[-_](\d{1,6})$/, "$1_$2");
 }
 
-/** Código de barras de una pieza: "M7819-GB2P-11". */
+/** Código de barras de una pieza: OT + "-" + Panel, "M-7932_232-GB2P-31" o "M-7819-GB2P-11". */
 export function textoBarrasPieza(ot, nombre) {
   return `${otParaBarras(ot)}-${String(nombre ?? "").trim()}`;
 }
 
 /**
+ * Las formas en que puede estar escrita una OT madre con su hija (03/12):
+ * "M-7932_232" (criterio nuevo) y "M-7932-232" (planillas y Plan de antes)
+ * son la misma OT. Devuelve la OT tal cual y, si es madre e hija, la otra
+ * forma. Para buscarla en la base con ot=in.(…).
+ */
+export function variantesOt(ot) {
+  const s = String(ot ?? "").trim();
+  const m = s.match(/^((?:[A-Za-z]{1,3}-?)?\d{2,6})([-_])(\d{1,6})$/);
+  if (!m) return [s];
+  return [s, `${m[1]}${m[2] === "_" ? "-" : "_"}${m[3]}`];
+}
+
+/**
+ * Filtro de PostgREST para una OT en cualquiera de sus formas:
+ * "in.(%22M-7932_232%22,%22M-7932-232%22)"; sin hija, "eq.M-7495".
+ */
+export function filtroOt(ot) {
+  const v = variantesOt(ot);
+  if (v.length === 1) return `eq.${encodeURIComponent(v[0])}`;
+  return `in.(${v.map((x) => encodeURIComponent(`"${x.replace(/"/g, "")}"`)).join(",")})`;
+}
+
+/**
+ * "M-7932_232" y "M-7932-232", "M7819" y "m-7819": la misma OT. Para
+ * comparar, nunca para mostrar ni para buscar en la base.
+ */
+export function claveOt(ot) {
+  return String(ot ?? "").trim().toUpperCase()
+    .replace(/^([A-Z]{1,3})-?(?=\d)/, "$1-")
+    .replace(/^((?:[A-Z]{1,3}-)?\d{2,6})_(?=\d)/, "$1-");
+}
+
+/**
  * Código de barras de pieza → las lecturas posibles, la más probable primero:
  * [{ ot: "M-7819", nombre: "GB2P-11" }]. Acepta la OT con o sin guion
- * ("M-7819-GB2P-11" también). Con sub-OT ("M7498-36-GB2P-11") hay dos
- * lecturas: la OT M-7498-36 con la pieza GB2P-11, o la OT M-7498 con la pieza
- * "36-GB2P-11"; el servidor se queda con la que existe. Null si no es un
- * código de pieza: la pieza no puede ser solo un número, así "M-7498-36" (el
- * código de la OT) sigue siendo la OT.
+ * después de la letra ("M7819-GB2P-11" también).
+ * Criterio nuevo (03/12): la OT hija va unida a la madre con "_",
+ * "M-7932_232-GB2P-31" = OT M-7932_232, Panel GB2P-31 (módulo GB2P, pieza
+ * 31). No hay dudas, así que la pieza puede ser solo un número.
+ * Planillas de antes, con "-" entre madre e hija ("M7498-36-GB2P-11"): dos
+ * lecturas, primero la que deja un Panel (módulo-pieza) con la OT hija
+ * M-7498-36, después la OT M-7498 con la pieza "36-GB2P-11"; el servidor se
+ * queda con la que existe. Null si no es un código de pieza: sin "_" la
+ * pieza no puede ser solo un número, así "M-7498-36" (el código de la OT)
+ * sigue siendo la OT.
  */
 export function leerBarrasPieza(texto) {
   const s = String(texto ?? "").trim();
   if (s.length > MAX_TEXTO_BARRAS + 10) return null;
+  const nueva = s.match(/^(?:([A-Za-z]{1,3})-?)?(\d{2,6})_(\d{1,6})-(\S(?:.*\S)?)$/);
+  if (nueva) {
+    const madre = nueva[1] ? `${nueva[1].toUpperCase()}-${nueva[2]}` : nueva[2];
+    return [{ ot: `${madre}_${nueva[3]}`, nombre: nueva[4] }];
+  }
   const m = s.match(/^(?:([A-Za-z]{1,3})-?)?(\d{2,6})-(\S(?:.*\S)?)$/);
   if (!m) return null;
   const ot = m[1] ? `${m[1].toUpperCase()}-${m[2]}` : m[2];

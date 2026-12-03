@@ -515,6 +515,19 @@ const datosProveedor = {
   condicion_pago: textoSuelto(120),
   notas: textoSuelto(300),
 };
+// Link del producto (224): lo que se pega del navegador, con o sin https://.
+// Vacío = sin link; solo http o https (nada de javascript: ni archivos).
+const linkProducto = z.string().trim().max(500, "El link es muy largo").nullable().optional()
+  .transform((v) => (!v ? null : /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`))
+  .refine((v) => {
+    if (v === null) return true;
+    try {
+      const u = new URL(v);
+      return (u.protocol === "http:" || u.protocol === "https:") && u.hostname.includes(".");
+    } catch {
+      return false;
+    }
+  }, { message: "Ese link no parece una página web. Copialo de la barra del navegador." });
 const datosPedido = {
   sku: skuMovimiento.nullable().optional().transform((v) => v || null),
   descripcion: textoSuelto(200),
@@ -523,6 +536,7 @@ const datosPedido = {
   ot: otSuelto.nullable().optional().transform((v) => v || null),
   para_fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().transform((v) => v || null),
   notas: textoSuelto(300),
+  link: linkProducto,
 };
 const monedaOc = z.enum(["ARS", "USD"]);
 const cantidadOc = z.number().finite().positive().max(1e10);
