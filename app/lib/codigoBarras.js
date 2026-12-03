@@ -105,14 +105,53 @@ export function filtroOt(ot) {
   return `in.(${v.map((x) => encodeURIComponent(`"${x.replace(/"/g, "")}"`)).join(",")})`;
 }
 
+const OT_NUMERO = /^(?:[A-Za-z]{1,3}\s*-?\s*)?(\d{2,6})(?:\s*[-_]\s*(\d{1,6}))?$/;
+
 /**
- * "M-7932_232" y "M-7932-232", "M7819" y "m-7819": la misma OT. Para
- * comparar, nunca para mostrar ni para buscar en la base.
+ * El número de la OT sin la letra y sin ceros en la hija (03/12, planillas
+ * viejas): "M-7749-17", "7749-17", "M7749_017" → "7749-17"; "M-7932" →
+ * "7932". Null si no tiene forma de OT.
+ */
+export function numeroOt(ot) {
+  const m = String(ot ?? "").trim().match(OT_NUMERO);
+  if (!m) return null;
+  return m[2] != null ? `${m[1]}-${Number(m[2])}` : m[1];
+}
+
+/**
+ * "M-7932_232" y "M-7932-232", "M7819" y "m-7819", "7749-17" (la planilla
+ * vieja trae la OT sin la letra) y "M-7749-17", "M-7408-004" y "M-7408-4":
+ * la misma OT. Para comparar, nunca para mostrar ni para buscar en la base.
  */
 export function claveOt(ot) {
-  return String(ot ?? "").trim().toUpperCase()
-    .replace(/^([A-Z]{1,3})-?(?=\d)/, "$1-")
-    .replace(/^((?:[A-Z]{1,3}-)?\d{2,6})_(?=\d)/, "$1-");
+  return numeroOt(ot) ?? String(ot ?? "").trim().toUpperCase();
+}
+
+/**
+ * Patrones ilike de PostgREST para encontrar en la base la OT escrita de
+ * cualquier forma (03/12): con o sin letra, la hija con "-" o "_" (el "_"
+ * de ilike vale por un carácter) y con o sin ceros. "7408-4" →
+ * ["*7408_4", "*7408_04", "*7408_004"]. Lo que devuelva la base se filtra
+ * después con numeroOt (el "*" de adelante también toma "M-17408").
+ */
+export function patronesOt(ot) {
+  const n = numeroOt(ot);
+  if (!n) return [];
+  const [madre, hija] = n.split("-");
+  if (hija == null) return [`*${madre}`];
+  return [...new Set([hija, hija.padStart(2, "0"), hija.padStart(3, "0")])].map((h) => `*${madre}_${h}`);
+}
+
+/**
+ * De las OT que trajo la base, la que corresponde a la leída: mismo número;
+ * si la leída trae letra, primero la de esa letra. Null si ninguna.
+ */
+export function elegirOt(leida, encontradas = []) {
+  const n = numeroOt(leida);
+  if (!n) return null;
+  const iguales = [...new Set(encontradas.map(String))].filter((o) => numeroOt(o) === n);
+  const letra = String(leida ?? "").trim().match(/^[A-Za-z]{1,3}/)?.[0]?.toUpperCase();
+  return (letra && iguales.find((o) => o.trim().toUpperCase().startsWith(letra))) || iguales[0] || null;
 }
 
 /**
