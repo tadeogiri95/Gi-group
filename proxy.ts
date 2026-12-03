@@ -28,7 +28,9 @@ export function proxy(request: NextRequest) {
   const evalSoloEnDesarrollo = process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'";
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${evalSoloEnDesarrollo}`,
+    // 'wasm-unsafe-eval' (03/12): deja compilar WebAssembly (el lector de
+    // códigos para iPhone, /zxing/zxing_reader.wasm), pero no eval() ni new Function()
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${evalSoloEnDesarrollo}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     // data: para favicons/logos en base64, blob: para exports PDF/CSV
     "img-src 'self' data: blob: https:",

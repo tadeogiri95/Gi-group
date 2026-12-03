@@ -1,6 +1,6 @@
 "use client";
 // EscanerCodigo — Lee códigos QR o de barras con la cámara (BarcodeDetector,
-// Chrome en Android). Lo usan el kiosco (tarjeta QR del operario) y el inicio
+// Chrome en Android; desde el 03/12 también iPhone con barcode-detector). Lo usan el kiosco (tarjeta QR del operario) y el inicio
 // de tareas (código de la OT, D8). Si el navegador no lo soporta no muestra
 // nada (o el aviso), y quien lo usa ofrece escribir el dato a mano.
 // Por defecto lee QR y código de barras (06/11: las etiquetas de piezas de la
@@ -33,8 +33,34 @@ export function codigosEnMira(codigos, ancho, alto) {
   });
 }
 
+/** ¿El navegador trae su propio lector (Chrome en Android)? */
+export function lectorPropio() {
+  return typeof window !== "undefined" && "BarcodeDetector" in window;
+}
+
+/**
+ * 03/12 (Tadeo eligió sumarlo): con cámara alcanza. Sin lector propio (iPhone,
+ * Firefox, la computadora) se usa barcode-detector, que lee con el
+ * /zxing/zxing_reader.wasm servido por Gypi; se baja recién al abrir la cámara.
+ */
 export function escanerDisponible() {
-  return typeof window !== "undefined" && "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia;
+  if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) return false;
+  // En la computadora sin lector propio no se ofrece (no prende la cámara web sola)
+  return lectorPropio() || (navigator.maxTouchPoints || 0) > 0;
+}
+
+export const RUTA_WASM_LECTOR = "/zxing/zxing_reader.wasm";
+
+let lectorDeRepuesto = null;
+async function claseLector() {
+  if (lectorPropio()) return window.BarcodeDetector;
+  if (!lectorDeRepuesto) {
+    lectorDeRepuesto = import("barcode-detector/ponyfill").then((m) => {
+      m.prepareZXingModule({ overrides: { locateFile: (ruta, prefijo) => (ruta.endsWith(".wasm") ? RUTA_WASM_LECTOR : prefijo + ruta) } });
+      return m.BarcodeDetector;
+    });
+  }
+  return lectorDeRepuesto;
 }
 
 /**
@@ -66,13 +92,14 @@ export default function EscanerCodigo({ onCodigo, formatos = FORMATOS, camara = 
     let ultimoBip = null;
     (async () => {
       try {
-        const soportados = (await window.BarcodeDetector.getSupportedFormats?.()) || formatosClave.split(",");
+        const Lector = await claseLector();
+        const soportados = (await Lector.getSupportedFormats?.()) || formatosClave.split(",");
         const usar = formatosClave.split(",").filter((f) => soportados.includes(f));
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camara }, audio: false });
         if (cancelado) return;
         videoRef.current.srcObject = stream;
         try { await videoRef.current.play(); } catch { /* sin autoplay: el detector igual lee el cuadro */ }
-        const detector = new window.BarcodeDetector({ formats: usar.length ? usar : ["qr_code"] });
+        const detector = new Lector({ formats: usar.length ? usar : ["qr_code"] });
         timer = setInterval(async () => {
           try {
             let codigos = (await detector.detect(videoRef.current)).filter((c) => c.rawValue);

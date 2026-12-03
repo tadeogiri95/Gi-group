@@ -19,7 +19,9 @@ test("CSP en producción — scripts solo propios y sin 'unsafe-eval'", () => {
   process.env.NODE_ENV = "production";
   const s = scriptSrc();
   assert.match(s, /^script-src 'self'/);
-  assert.doesNotMatch(s, /unsafe-eval/);
+  assert.doesNotMatch(s, /'unsafe-eval'/);
+  // 03/12: solo WebAssembly (el lector de códigos para iPhone), no eval()
+  assert.match(s, /'wasm-unsafe-eval'/);
 });
 
 test("CSP en desarrollo — mantiene 'unsafe-eval' para next dev", () => {

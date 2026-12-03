@@ -310,7 +310,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
                 )}
               </div>
             ) : (
-              <div className="text-[13px] text-gypi-dim mb-2">Para escanear con la cámara usá Chrome en un celular Android. Mientras tanto, escribí el número de la etiqueta (N°).</div>
+              <div className="text-[13px] text-gypi-dim mb-2">Este celular no deja usar la cámara para escanear. Escribí el número de la etiqueta (N°).</div>
             )}
             {leido && (
               <div className="rounded-xl p-3 mb-3 bg-gypi-amber/10 border border-gypi-amber">

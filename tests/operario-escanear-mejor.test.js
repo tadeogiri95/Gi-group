@@ -39,3 +39,14 @@ test("Retirar material: escanear y buscar primero; Traer de una OT y Placas abaj
   assert.ok(s.lastIndexOf("📋 Traer lo que necesita una OT") > otras);
   assert.ok(s.indexOf("🪚 Placas cortadas (sin elegir OT)") > otras);
 });
+
+test("iPhone: sin lector propio usa barcode-detector con el .wasm servido por Gypi (el mismo de la librería)", async () => {
+  const { createHash } = await import("node:crypto");
+  const s = leer("app/components/EscanerCodigo.jsx");
+  assert.match(s, /import\("barcode-detector\/ponyfill"\)/);
+  assert.match(s, /RUTA_WASM_LECTOR = "\/zxing\/zxing_reader\.wasm"/);
+  const { ZXING_WASM_SHA256 } = await import("barcode-detector/ponyfill");
+  const propio = createHash("sha256").update(readFileSync(new URL("../public/zxing/zxing_reader.wasm", import.meta.url))).digest("hex");
+  assert.equal(propio, ZXING_WASM_SHA256.reader ?? ZXING_WASM_SHA256, "al actualizar barcode-detector, copiar de nuevo node_modules/zxing-wasm/dist/reader/zxing_reader.wasm a public/zxing/");
+  assert.doesNotMatch(leer("app/components/EscanearPiezas.jsx"), /usá Chrome/);
+});

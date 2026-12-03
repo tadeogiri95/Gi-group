@@ -47,7 +47,7 @@ export default function VerPdfOt({ onClose }) {
           <EscanerCodigo onCodigo={leer} formatos={["qr_code", "code_128", "code_39"]}
             ayuda="Apuntá al QR de la OT, de una pieza, de un bulto o de un módulo" />
         ) : (
-          <div className="text-[13px] text-gypi-dim">Para escanear con la cámara usá Chrome en un celular Android. Mientras tanto, escribí el número de la OT.</div>
+          <div className="text-[13px] text-gypi-dim">Este celular no deja usar la cámara para escanear. Escribí el número de la OT.</div>
         )}
         <form onSubmit={escribir} className="flex gap-2">
           <input className="g-input flex-1" value={numero} onChange={(e) => setNumero(e.target.value)}
