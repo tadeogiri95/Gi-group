@@ -77,7 +77,8 @@ export async function GET(request) {
     const [ops, tesoreria, cuentas, lineas, cheques, ordenes, planificacion, titulos, tipos] = await Promise.all([
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&select=${COLUMNAS}&order=fecha.asc,id.asc`, 300000),
       leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa`),
-      leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`),
+      // Con su renglón del Estado de Resultados (migración 179), para el puente de la parte 3; sin la 179, sin él
+      leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa,rubro,linea_eerr`).catch(() => leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`)),
       config(sesion, CLAVE_FLUJO),
       leer(sesion, `fin_cheques?empresa_id=eq.${e}&estado=in.(pendiente,en_cartera)&select=id,clase,estado,fecha_pago,importe,banco,numero,librador,beneficiario`, 20000).catch(() => []),
       leer(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,numero,proveedor_id,proveedor_nombre,fecha,estado,total`).catch(() => []),

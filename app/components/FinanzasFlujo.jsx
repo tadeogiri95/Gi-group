@@ -22,6 +22,7 @@ import BotonesExportar from "./FinanzasExportar";
 import { informeFlujo } from "../lib/finanzasInformesSueltos";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import DelResultadoALaCaja from "./FinanzasFlujoIndirecto";
+import { puenteResultados } from "../lib/finanzasFlujoIndirecto";
 
 const miles = (n) => Math.round(Number(n) || 0).toLocaleString("es-AR");
 /** Verde si entra, rojo si sale, negro si es neutro (30/11). */
@@ -174,10 +175,20 @@ export default function FinanzasFlujo() {
     }
   }, [desde, hasta]);
   useEffect(() => { cargar(); }, [cargar]);
+  // Parte 3 (3/12): el Estado de Resultados de gestión de los mismos meses, para el puente con el libro (si falla, sin puente)
+  const [gestion, setGestion] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch(`/api/finanzas/resultados?desde=${desde}&hasta=${hasta}`)
+      .then(async (r) => { const d = await r.json().catch(() => null); if (vivo) setGestion(r.ok ? d : null); })
+      .catch(() => vivo && setGestion(null));
+    return () => { vivo = false; };
+  }, [desde, hasta]);
 
   if (error) return <p role="alert" className="m-[18px] text-[14px] text-gypi-red">⚠ {error}</p>;
   if (!datos) return <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
   const m = datos.monedas[moneda];
+  const puente = gestion && datos.indirecto ? puenteResultados({ gestion, indirecto: datos.indirecto }) : null;
   const abrirCerrar = (id) => setCerradas((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Si Desde/Hasta quedó al revés o es muy largo, el servidor muestra 12 meses: se avisa
   const ajustado = desde > hasta || mesesEntre(desde, hasta).length !== datos.meses.length;
@@ -208,7 +219,7 @@ export default function FinanzasFlujo() {
           <Chip active={moneda === "USD"} onClick={() => setMoneda("USD")}>Dólares</Chip>
           <Chip active={moneda === "TOTAL"} onClick={() => setMoneda("TOTAL")} title="Pesos y dólares juntos, en pesos (los dólares a lo que costaron)">Todo en pesos</Chip>
           <label className="flex items-center gap-2 text-[13px] text-gypi-text"><input type="checkbox" checked={conDetalle} onChange={(e) => setConDetalle(e.target.checked)} /> Abrir cada línea en sus cuentas</label>
-          <div className="ml-auto"><BotonesExportar nombre="el Flujo de caja" disabled={!m.hay} informe={() => informeFlujo(datos, moneda, { cerradas, conDetalle, cerradasInd })} /></div>
+          <div className="ml-auto"><BotonesExportar nombre="el Flujo de caja" disabled={!m.hay} informe={() => informeFlujo({ ...datos, puente }, moneda, { cerradas, conDetalle, cerradasInd })} /></div>
           {cargando && <Spinner size={16} />}
         </div>
         <p className="m-0 mb-2 text-[13px] text-gypi-dim"><span className="text-gypi-green-ink font-semibold">Verde</span> = entró plata, <span className="text-gypi-red font-semibold">rojo</span> = salió. En negro, lo neutro: los movimientos entre cuentas propias (con su signo). La plata es solo caja y bancos: poner o sacar plata de plazos fijos, FCI y títulos va en Inversiones. Tocá una sección para abrirla o cerrarla.</p>
@@ -267,7 +278,7 @@ export default function FinanzasFlujo() {
           </div>
         )}
         <Cuadre c={datos.cuadre?.monedas?.[moneda]} hoy={datos.cuadre?.hoy || datos.hoy} moneda={moneda} />
-        <DelResultadoALaCaja ind={datos.indirecto} conDetalle={conDetalle} cerradas={cerradasInd} abrirCerrar={(id) => setCerradasInd((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
+        <DelResultadoALaCaja ind={datos.indirecto} puente={puente} conDetalle={conDetalle} cerradas={cerradasInd} abrirCerrar={(id) => setCerradasInd((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
       </section>
     </div>
   );
