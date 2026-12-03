@@ -32,7 +32,7 @@ export default function MiCuentaScreen({ usuario, ctx, goto, logout, onPinCambia
   };
 
   return (
-    <div className="g-fade-in flex-1 overflow-y-auto px-4 pb-[120px]">
+    <div className="g-fade-in flex-1 overflow-y-auto px-4 pb-8">
       <p className="m-0 mb-5 text-[15px] text-gypi-dim">{usuario.nombre || usuario.apodo}{usuario.legajo ? ` · Legajo ${usuario.legajo}` : ""}</p>
 
       {/* Horario */}

@@ -729,11 +729,18 @@ export default function MisViajes({ empleadoId, viajeId = null, empresaNombre = 
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Mis viajes" className="fixed inset-0 z-[60] bg-gypi-bg flex flex-col">
-      <div className="flex items-center gap-2 px-[18px] py-3 border-b border-gypi-border">
+      {/* 03/12: pantalla completa (mapa, fotos y firma) pero con la misma ✕
+          que las demás ventanas, y abajo de la hora en el iPhone */}
+      <div className="safe-top flex items-center gap-2 px-[18px] pb-3 border-b border-gypi-border">
         <h2 className="flex-1 m-0 font-heading text-[19px] font-extrabold">🚚 {viajeId && viaje ? `Viaje ${viaje.numero}` : "Mis viajes"}</h2>
-        <button type="button" className="g-btn g-btn-secondary" onClick={onClose}>Cerrar</button>
+        <button type="button" onClick={onClose} aria-label="Cerrar"
+          className="w-11 h-11 rounded-lg bg-gypi-surface border-none text-gypi-text cursor-pointer flex items-center justify-center shrink-0">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
-      <div className="flex-1 overflow-y-auto px-[18px] pt-3 lista-ancha w-full mx-auto">
+      <div className="safe-bottom flex-1 overflow-y-auto px-[18px] pt-3 lista-ancha w-full mx-auto">
         {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
         {puedeCargar && !viajeId && !viaje && !cargando && viajes !== null && (
           <button type="button" className="g-btn g-btn-primary w-full mb-3" onClick={() => setCargando(true)}>＋ Cargar viaje</button>

@@ -64,7 +64,7 @@ export default function DocumentosScreen() {
   const cargadosCount = exigidos.filter((e) => (e.documentos || []).some((d) => d.estado === "cargado")).length;
 
   return (
-    <div className="g-fade-in flex-1 overflow-y-auto px-4 pb-[110px]">
+    <div className="g-fade-in flex-1 overflow-y-auto px-4 pb-8">
       <div className="grid grid-cols-2 gap-2 mb-4">
         <div className="g-card text-center">
           <div className="g-overline">Cargados</div>

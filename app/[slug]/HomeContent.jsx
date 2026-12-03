@@ -93,6 +93,11 @@ export default function HomeContent() {
     init, slugInvalido, isGer,
     login, logout, updateEmpresa, cargarEmpresa, actualizarUsuario,
   } = useAuth();
+  // 03/12: la primera pasada en el navegador muestra lo mismo que el servidor
+  // (la ruedita de carga); si no, React avisaba que no coincidían y la
+  // pantalla de ingreso parpadeaba al abrir
+  const [montado, setMontado] = useState(false);
+  useEffect(() => { setMontado(true); }, []);
 
   // ─── Screen desde URL ───
   // ?screen=planta (enlaces de antes del menú nuevo) abre Proyectos
@@ -325,7 +330,7 @@ export default function HomeContent() {
 
   // ─── Early returns ───
   if (slugInvalido && !isDemo) return <EmpresaNoEncontrada slugActual={pathname?.split("/")[1]} />;
-  if ((!init && !isDemo) || (isDemo && !demoMod)) return (
+  if (!montado || (!init && !isDemo) || (isDemo && !demoMod)) return (
     <div className="flex h-dvh items-center justify-center bg-gypi-bg">
       <div className="flex flex-col items-center gap-3.5">
         {empresa?.logo_url
