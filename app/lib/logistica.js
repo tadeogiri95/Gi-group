@@ -232,6 +232,23 @@ export const MAX_RENGLONES = 200;
 /** Quién puede cumplir un viaje: su chofer, o quien gestiona Logística. */
 export const puedeHacerViaje = (rol, viaje, empleadoId) => !!viaje && (puedeGestionarLogistica(rol) || (!!empleadoId && viaje.chofer_id === empleadoId));
 
+/**
+ * Quién carga sus propios viajes desde el celular (pedido de Tadeo, 03/12):
+ * los que manejan, o sea quien tiene un vehículo a su cargo en Flota o ya
+ * tuvo algún viaje. Quien gestiona Logística también.
+ */
+export const puedeCargarViajes = ({ rol, empleadoId, tieneVehiculo = false, tuvoViajes = false } = {}) =>
+  !!empleadoId && (puedeGestionarLogistica(rol) || !!tieneVehiculo || !!tuvoViajes);
+
+/** El viaje lo cargó el mismo chofer (desde su celular, 03/12). */
+export const cargadoPorChofer = (v) => !!v?.creado_por && v.creado_por === v.chofer_id;
+
+/** El número de orden de una parada nueva al final del viaje. */
+export const ordenSiguiente = (paradas = []) => paradas.reduce((m, p) => Math.max(m, Number(p?.orden) || 0), 0) + 1;
+
+/** La hora de ahora en Argentina, "HH:MM". */
+export const horaArg = (d = new Date()) => d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" });
+
 /** Un viaje se cumple mientras no terminó ni se canceló. */
 export const viajeEnCurso = (v) => !!v && (v.estado === "planificado" || v.estado === "en_camino");
 
@@ -315,6 +332,7 @@ export function misViajes(viajes = [], empleadoId, hoy) {
 
 /** Texto corto para el botón del Inicio. */
 export function detalleMisViajes(viajes = [], hoy) {
+  if (!viajes.length) return "Cargá el viaje que vas a hacer";
   const enCamino = viajes.find((v) => v.estado === "en_camino");
   if (enCamino) return `Viaje ${enCamino.numero} en camino: seguí con las paradas`;
   const deHoy = viajes.filter((v) => v.estado === "planificado" && v.fecha <= hoy).length;

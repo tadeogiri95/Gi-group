@@ -172,7 +172,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
 
       {/* El trabajo del día: botones grandes, lo más usado primero */}
       <section aria-label="Trabajo" className="flex flex-col gap-2.5 mb-[18px]">
-        {viajes.viajes.length > 0 && (
+        {(viajes.viajes.length > 0 || viajes.maneja) && (
           <BotonAccion icono="🚚" titulo="Mis viajes" detalle={detalleMisViajes(viajes.viajes, hoyArg())} destacado={viajes.viajes.some((v) => v.estado === "en_camino" || (v.estado === "planificado" && v.fecha <= hoyArg()))} onClick={() => setVerViajes(true)} />
         )}
         {conTareas && !demo && <BotonAccion icono="🧩" titulo="Escanear piezas" detalle="Marcá por qué etapa pasó cada pieza" destacado onClick={() => setEscanearPiezas(true)} />}
@@ -210,7 +210,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
       {verPlanillas && <MisPlanillas datos={planillas} onClose={() => setVerPlanillas(false)} />}
       {verPdf && <VerPdfOt onClose={() => setVerPdf(false)} />}
       {avisarFalla && <AvisarFalla onClose={() => { setAvisarFalla(false); mant.cargar(); }} />}
-      {verViajes && <MisViajes empleadoId={usuario.id} empresaNombre={empresa?.nombre || ""} onClose={() => { setVerViajes(false); viajes.cargar(); }} onCambio={viajes.cargar} />}
+      {verViajes && <MisViajes empleadoId={usuario.id} empresaNombre={empresa?.nombre || ""} puedeCargar={viajes.maneja} onClose={() => { setVerViajes(false); viajes.cargar(); }} onCambio={viajes.cargar} />}
       {verCaja && <MiCaja datos={miCaja} onClose={() => setVerCaja(false)} onCambio={miCaja.cargar} />}
       {verMant && <MiMantenimiento items={mant.items} empresaNombre={empresa?.nombre || ""} onClose={() => setVerMant(false)} onCambio={mant.cargar} />}
       {checklist && <ChecklistVehiculo vehiculos={misVehiculos} empresaNombre={empresa?.nombre || ""} onClose={() => setChecklist(false)} />}

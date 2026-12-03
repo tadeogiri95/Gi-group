@@ -14,6 +14,7 @@ import { linkGoogleMaps } from "../lib/ubicacion";
 import {
   AVISO_MIGRACION_VIAJES, ESTADOS_VIAJE, avanceViaje, entregasATiempo, estadoParada, firmasPendientes, haceCuanto,
   incidencias, tipoViaje, ultimaUbicacion, viajesPor,
+  cargadoPorChofer,
 } from "../lib/logistica";
 import RemitoParada from "./RemitoParada";
 
@@ -102,7 +103,7 @@ export default function LogisticaTablero({ empresaId }) {
   const filaViaje = (v) => {
     const a = avanceViaje(paradasDe(v.id));
     const est = ESTADOS_VIAJE[v.estado] || ESTADOS_VIAJE.planificado;
-    return `${tipoViaje(v.tipo).emoji} Viaje ${v.numero} · ${est.label.toLowerCase()} · ${a.hechas} de ${a.total}`;
+    return `${tipoViaje(v.tipo).emoji} Viaje ${v.numero} · ${est.label.toLowerCase()} · ${a.hechas} de ${a.total}${cargadoPorChofer(v) ? " · 📱 lo cargó el chofer" : ""}`;
   };
 
   if (viajes === null) return <div className="flex-1 px-[18px] text-[14px] text-gypi-dim" role="status">Cargando el tablero…</div>;

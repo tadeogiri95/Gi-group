@@ -1328,6 +1328,24 @@ const longitud = z.number().min(-180).max(180).nullable().optional().transform((
 const conPinCompleto = (d: { lat: number | null; lng: number | null }) => (d.lat === null) === (d.lng === null);
 const MENSAJE_PIN = { message: "El pin necesita latitud y longitud", path: ["lat"] };
 
+// Una parada de un viaje: un lugar de la libreta o las OT de una obra
+const paradaViajeBase = z.object({
+  lugar_id: idFlota.nullable().optional().transform((v) => v ?? null),
+  ot_ids: z.array(idFlota).max(50).default([]),
+  accion: z.enum(["entregar", "retirar", "entregar_retirar"]).default("entregar"),
+  notas: textoSuelto(500),
+  // Parte 5 (207): la orden de compra que se retira (solo en un lugar, retirando)
+  orden_compra_id: idFlota.nullable().optional().transform((v) => v ?? null),
+}).strict();
+const MENSAJE_PARADA = { message: "Cada parada es un lugar o las OT de una obra" };
+// Un lugar lleva OT solo si es el lustrador (lo revisa el servidor, 222)
+const paradaViaje = paradaViajeBase.refine((p) => p.lugar_id !== null || p.ot_ids.length > 0, MENSAJE_PARADA)
+  .refine((p) => p.orden_compra_id === null || (p.lugar_id !== null && p.accion !== "entregar"), { message: "La orden de compra va en una parada donde se retira, en un lugar" });
+// La del chofer: sin OC
+const paradaPropia = paradaViajeBase.omit({ orden_compra_id: true }).strict()
+  .refine((p) => p.lugar_id !== null || p.ot_ids.length > 0, MENSAJE_PARADA)
+  .transform((p) => ({ ...p, orden_compra_id: null }));
+
 export const logisticaBody = z.discriminatedUnion("accion", [
   z.object({
     accion: z.literal("lugar_guardar"),
@@ -1365,18 +1383,22 @@ export const logisticaBody = z.discriminatedUnion("accion", [
     origen_id: idFlota.nullable().optional().transform((v) => v ?? null),
     vuelve: z.boolean().default(true),
     notas: textoSuelto(500),
-    paradas: z.array(z.object({
-      lugar_id: idFlota.nullable().optional().transform((v) => v ?? null),
-      ot_ids: z.array(idFlota).max(50).default([]),
-      accion: z.enum(["entregar", "retirar", "entregar_retirar"]).default("entregar"),
-      notas: textoSuelto(500),
-      // Parte 5 (207): la orden de compra que se retira (solo en un lugar, retirando)
-      orden_compra_id: idFlota.nullable().optional().transform((v) => v ?? null),
-    // Un lugar lleva OT solo si es el lustrador (lo revisa el servidor, 222)
-    }).strict().refine((p) => p.lugar_id !== null || p.ot_ids.length > 0, { message: "Cada parada es un lugar o las OT de una obra" })
-      .refine((p) => p.orden_compra_id === null || (p.lugar_id !== null && p.accion !== "entregar"), { message: "La orden de compra va en una parada donde se retira, en un lugar" }))
-      .min(1, "Agregá al menos una parada").max(15, "Hasta 15 paradas por viaje"),
+    paradas: z.array(paradaViaje).min(1, "Agregá al menos una parada").max(15, "Hasta 15 paradas por viaje"),
   }).strict(),
+  // El chofer carga su propio viaje desde el celular (03/12): sale hoy, lo
+  // maneja él y las paradas no llevan OC (eso lo arma la oficina)
+  z.object({
+    accion: z.literal("viaje_propio"),
+    tipo: z.enum(["distribucion", "abastecimiento", "interno", "devolucion"]),
+    vehiculo_id: idFlota.nullable().optional().transform((v) => v ?? null),
+    notas: textoSuelto(500),
+    salir: z.boolean().default(true),
+    lat: latitud,
+    lng: longitud,
+    paradas: z.array(paradaPropia).min(1, "Agregá al menos una parada").max(15, "Hasta 15 paradas por viaje"),
+  }).strict().refine(conPinCompleto, MENSAJE_PIN),
+  // El chofer suma una parada a su viaje mientras no terminó (03/12)
+  z.object({ accion: z.literal("viaje_parada_agregar"), id: idFlota, parada: paradaPropia }).strict(),
   z.object({ accion: z.literal("viaje_cancelar"), id: idFlota, motivo: z.string().trim().min(1, "Poné el motivo").max(300) }).strict(),
   // Parte 3 (205): el chofer sale, cumple cada parada y termina el viaje
   // Parte 6 (208): con la ubicación del celular al salir y al terminar (si dio permiso)
