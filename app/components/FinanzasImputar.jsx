@@ -94,8 +94,11 @@ export default function BarraImputar({ datos, ids, total, onTodas, onNinguna, on
       {(campo === "vehiculo" || campo === "maquina") && !opciones.length && (
         <p className="m-0 text-[12px] text-gypi-dim">No hay {campo === "vehiculo" ? "vehículos en Flota" : "máquinas en Maquinaria"} todavía.</p>
       )}
-      {["cliente", "proveedor", "cuenta", "caja"].includes(campo) && (
+      {["cliente", "proveedor", "caja"].includes(campo) && (
         <p className="m-0 text-[12px] text-gypi-dim">Solo en las que se corrigen acá: las de una factura, un cheque o una orden se cambian desde donde salieron.</p>
+      )}
+      {campo === "cuenta" && (
+        <p className="m-0 text-[12px] text-gypi-dim">En las compras (facturas, S.O.S, compras sin factura, gastos) cambia la cuenta del gasto: lo que se le debe al proveedor y el IVA quedan igual. Las de un cheque o una orden se cambian desde donde salieron.</p>
       )}
       {motivos.length > 0 && (
         <div role="status" className="text-[12px] text-gypi-amber-ink">

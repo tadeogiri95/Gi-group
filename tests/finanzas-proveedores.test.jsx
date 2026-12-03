@@ -323,6 +323,10 @@ test("Proveedores — cuenta sugerida de cada proveedor y 🧾 Factura o gasto d
   await waitFor(() => assert.deepEqual(enviados[0], { accion: "cuentas", cuentas: { p5: MP } }));
 
   await waitFor(() => assert.equal(screen.queryByRole("combobox", { name: "Cuenta de ACERCO S A" }), null));
+  // 03/12: ofrece aplicar la cuenta nueva a las compras ya cargadas
+  assert.ok(screen.getByRole("button", { name: "🔁 Aplicar a sus compras" }));
+  fireEvent.click(screen.getByRole("button", { name: "Listo" }));
+  await waitFor(() => assert.equal(screen.queryByRole("button", { name: "🔁 Aplicar a sus compras" }), null));
   fireEvent.click(screen.getByText("ACERCO S A"));
   assert.equal(screen.queryByRole("button", { name: "＋ Compra sin factura" }), null, "ya no hay un formulario aparte");
   fireEvent.click(await screen.findByRole("button", { name: "🧾 Factura o gasto" }));

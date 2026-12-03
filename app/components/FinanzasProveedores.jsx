@@ -33,6 +33,8 @@ import AjusteSaldo, { anularAjuste } from "./FinanzasAjusteSaldo";
 import { ORIGEN_AJUSTE_SALDO } from "../lib/finanzasAjusteSaldo";
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
+import ReimputarCompras from "./FinanzasReimputar";
+import { NOTA_REGLA } from "../lib/finanzasReimputar";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -231,11 +233,47 @@ export function CuentasDeProveedores({ datos, cuentasProv, aprendidas, onCerrar,
       const x = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(x.error || "No se pudo guardar");
       toast.success(`Listo: ${x.cuentas} proveedores con su cuenta`);
-      onGuardadas();
+      // 03/12: ofrecer aplicar la cuenta nueva a las compras ya cargadas
+      const conCuenta = cambios.filter((k) => /^p\d+$/.test(k) && elegidas[k]);
+      if (conCuenta.length) { setAplicar(conCuenta); setGuardando(false); }
+      else onGuardadas();
     } catch (e) {
       setError(e.message);
       setGuardando(false);
     }
+  }
+  const [aplicar, setAplicar] = useState(null);
+  const [reimputar, setReimputar] = useState(null);
+  const [aplicados, setAplicados] = useState(() => new Set());
+  const nombreProv = (k) => (datos.proveedores || []).find((p) => `p${p.id}` === k)?.nombre || k;
+
+  if (aplicar) {
+    return (
+      <Modal open onClose={onGuardadas} title="¿Y las compras ya cargadas?" maxWidth={720}>
+        <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
+          <p className="m-0 text-[13px] text-gypi-dim">
+            La cuenta nueva ya se usa para las compras que vienen. Si querés, aplicala también a las que ya están cargadas: te muestra cuáles cambian y elegís todas, algunas o ninguna.
+          </p>
+          <ul className="list-none m-0 p-0 flex flex-col gap-2 max-h-[50vh] overflow-y-auto" aria-label="Proveedores con cuenta nueva">
+            {aplicar.map((k) => (
+              <li key={k} className="flex flex-wrap items-center gap-2 border-b border-gypi-border pb-2">
+                <span className="flex-1 min-w-[180px]"><b>{nombreProv(k)}</b> → {nombreCuenta.get(elegidas[k]) || elegidas[k]}</span>
+                {aplicados.has(k) && <span className="text-[12px] text-gypi-green">✅ Aplicada</span>}
+                <button type="button" className="g-btn g-btn-secondary" onClick={() => setReimputar(k)}>🔁 Aplicar a sus compras</button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-end">
+            <button type="button" className="g-btn g-btn-primary" onClick={onGuardadas}>Listo</button>
+          </div>
+        </div>
+        {reimputar && (
+          <ReimputarCompras proveedorId={Number(reimputar.slice(1))} nombre={nombreProv(reimputar)} cuentaInicial={elegidas[reimputar]}
+            cuentas={datos.cuentas || []} cuentasProv={cuentasProv} nota={NOTA_REGLA}
+            onCerrar={() => setReimputar(null)} onHecho={() => { setAplicados((s) => new Set(s).add(reimputar)); setReimputar(null); }} />
+        )}
+      </Modal>
+    );
   }
 
   return (
@@ -339,6 +377,7 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
   const [manual, setManual] = useState(null);
   const [ajuste, setAjuste] = useState(false);
   const [errorAjuste, setErrorAjuste] = useState(null);
+  const [reimputar, setReimputar] = useState(false);
   const ctxMedio = useMemo(() => ({ tesoreria: datos.tesoreria || [], cuentas: datos.cuentas || [] }), [datos.tesoreria, datos.cuentas]);
   async function anularElAjuste(id) {
     setErrorAjuste(null);
@@ -390,6 +429,7 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
             <BotonCargar documentos={["gasto"]} contexto={{ proveedorId: saldo.proveedor_id, cuentaGasto: cuenta }} onHecho={onCargada} className="g-btn g-btn-secondary">🧾 Factura o gasto</BotonCargar>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setManual("nota_credito")}>＋ Nota de crédito</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setAjuste(true)}>⚖ Ajustar saldo</button>
+            <button type="button" className="g-btn g-btn-secondary" onClick={() => setReimputar(true)}>🔁 Cambiar cuenta de compras</button>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
@@ -472,6 +512,10 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
       {pagos && (
         <NuevaOrden datos={pagos} proveedorId={saldo.proveedor_id} pendientes={pendientes} onCerrar={() => setPagos(null)}
           onGuardada={() => setPagos(null)} />
+      )}
+      {reimputar && saldo.proveedor_id && (
+        <ReimputarCompras proveedorId={saldo.proveedor_id} nombre={saldo.nombre} cuentaInicial={cuenta}
+          cuentas={datos.cuentas || []} cuentasProv={cuentasProv} onCerrar={() => setReimputar(false)} onHecho={() => { setReimputar(false); onCargada(); }} />
       )}
       {ajuste && <AjusteSaldo lado="proveedor" clave={saldo.clave} nombre={saldo.nombre} saldo={saldo.deuda} onCerrar={() => setAjuste(false)} onHecho={() => { setAjuste(false); onCargada(); }} />}
       {manual && (

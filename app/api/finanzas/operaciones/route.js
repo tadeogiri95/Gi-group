@@ -43,6 +43,13 @@
 //       máquina con la migración 200; reglas en app/lib/finanzasImputar.js).
 //       Cada una anota el cambio en su historial (199). Las que no se pueden
 //       vuelven en saltadas, con el motivo.
+//       03/12: también la cuenta del gasto de las compras (factura, S.O.S,
+//       compra sin factura, gasto). nota opcional para el historial; las de
+//       un mes cerrado vuelven en saltadas.
+//   POST { accion: "reimputar_ver", proveedor_id, cuenta } → (03/12) las
+//       compras ya cargadas de ese proveedor, con su cuenta de hoy y si se
+//       les puede poner la cuenta nueva (o por qué no). Se cambian con
+//       "imputar" (campo cuenta).
 //   GET ?vehiculo=<id> o ?maquina=<id> → lo imputado a ese vehículo o esa
 //       máquina, para su ficha de Flota o Maquinaria (punto 13).
 //   POST { accion: "comprobantes", id, comprobantes } → cambia la lista de
@@ -79,7 +86,9 @@ import { columnasComprobantes, falta187, validarComprobantes } from "../../../li
 import { MARCA_CORREGIDA, MAX_ANULAR_JUNTAS, SE_ANULAN, SE_CONFIRMAN, operacionCorregida, puedeCorregir } from "../../../lib/finanzasCorregir";
 import { AVISO_FALTA_199, conEntrada, entradaCorreccion, falta199 } from "../../../lib/historialCambios";
 import { CLAVE_LIBRO_FIN } from "../../../lib/finanzasLibro";
-import { CAMPOS_200, CAMPOS_IMPUTAR, MAX_IMPUTAR, imputacion } from "../../../lib/finanzasImputar";
+import { CAMPOS_200, CAMPOS_IMPUTAR, MAX_IMPUTAR, imputacion, ladoDeGasto } from "../../../lib/finanzasImputar";
+import { cuentasProveedores } from "../../../lib/finanzasProveedores";
+import { mesCerradoDeError, nombreMes } from "../../../lib/finanzasMeses";
 import { operacionDelPago } from "../../../lib/finanzasPagoJunto";
 
 /** ¿Faltan vehiculo_id o maquina_id (migración 200)? */
@@ -266,11 +275,13 @@ async function imputar(sesion, d) {
   const campo = String(d.campo || "");
   if (!CAMPOS_IMPUTAR[campo]) return NextResponse.json({ error: "No sé imputar eso" }, { status: 400 });
   const valor = d.valor === null || d.valor === undefined ? null : String(d.valor).slice(0, 60);
-  const [ctx, espejo, ops] = await Promise.all([
+  const nota = String(d.nota || "").replace(/\s+/g, " ").trim().slice(0, 120) || `Imputada: ${CAMPOS_IMPUTAR[campo].toLowerCase()}`;
+  const [ctxBase, espejo, ops] = await Promise.all([
     listas(sesion, { paraImputar: true }),
     espejoCompleto(sesion),
     sbGetAll(`fin_operaciones?empresa_id=eq.${e}&id=in.(${ids.join(",")})&select=*`, { sesion, maxFilas: MAX_IMPUTAR }).then((r) => r.data || []),
   ]);
+  const ctx = { ...ctxBase, cuentasProv: cuentasProveedores(ctxBase.cuentas || []) };
   const quien = (await nombreEmpleado(sesion)) || "Dueño";
   const porId = new Map(ops.map((o) => [Number(o.id), o]));
   const saltadas = [];
@@ -290,9 +301,18 @@ async function imputar(sesion, d) {
   for (let i = 0; i < cambios.length; i += 10) {
     const tanda = await Promise.all(cambios.slice(i, i + 10).map(async ({ op, campos, detalle }) => {
       const fila = { ...campos, updated_at: ahora };
-      if ("historial" in op) fila.historial = conEntrada(op.historial, entradaCorreccion({ por: quien, at: ahora, cambios: detalle, nota: `Imputada: ${CAMPOS_IMPUTAR[campo].toLowerCase()}` }));
+      if ("historial" in op) fila.historial = conEntrada(op.historial, entradaCorreccion({ por: quien, at: ahora, cambios: detalle, nota }));
       const mismaVersion = op.updated_at ? `&updated_at=eq.${encodeURIComponent(op.updated_at)}` : "";
-      const filas = await sbPatch(`fin_operaciones?id=eq.${op.id}&empresa_id=eq.${e}&anulada_at=is.null${mismaVersion}`, fila, { sesion });
+      let filas;
+      try {
+        filas = await sbPatch(`fin_operaciones?id=eq.${op.id}&empresa_id=eq.${e}&anulada_at=is.null${mismaVersion}`, fila, { sesion });
+      } catch (err) {
+        // 03/12: un mes cerrado no frena a las demás
+        const mes = mesCerradoDeError(err);
+        if (!mes) throw err;
+        saltadas.push({ id: Number(op.id), motivo: `${nombreMes(mes).replace(/^./, (c) => c.toUpperCase())} está cerrado` });
+        return 0;
+      }
       if (!filas?.length) saltadas.push({ id: Number(op.id), motivo: "Alguien la cambió recién" });
       return filas?.length ? 1 : 0;
     }));
@@ -300,6 +320,46 @@ async function imputar(sesion, d) {
   }
   if (imputadas) broadcastRefresh(e, "fin_operaciones");
   return NextResponse.json({ ok: true, imputadas, saltadas });
+}
+
+/**
+ * 03/12: las compras ya cargadas de un proveedor y si se les puede poner la
+ * cuenta nueva. Para "Aplicar a las compras ya cargadas" (regla hacia atrás)
+ * y para cambiar la cuenta de una sola desde la ficha.
+ */
+async function reimputarVer(sesion, d) {
+  const e = sesion.empresa_id;
+  const proveedorId = Number(d.proveedor_id);
+  if (!Number.isInteger(proveedorId) || proveedorId <= 0) return NextResponse.json({ error: "Falta el proveedor" }, { status: 400 });
+  const cuenta = d.cuenta ? String(d.cuenta).slice(0, 60) : null;
+  const [ctxBase, espejo, r, cerrados] = await Promise.all([
+    listas(sesion, { paraImputar: true }),
+    espejoCompleto(sesion),
+    sbGetAll(`fin_operaciones?empresa_id=eq.${e}&proveedor_id=eq.${proveedorId}&anulada_at=is.null&select=*&order=fecha.desc,id.desc`, { sesion, maxFilas: 5000 }),
+    sbGet(`fin_meses_cerrados?empresa_id=eq.${e}&cerrado=eq.true&select=mes`, { sesion, silent: true, fallback: [] }),
+  ]);
+  const ctx = { ...ctxBase, cuentasProv: cuentasProveedores(ctxBase.cuentas || []) };
+  const cajas = new Set((ctx.tesoreria || []).map((t) => t.cuenta));
+  const mesesCerrados = new Set((cerrados || []).map((m) => m.mes));
+  const compras = [];
+  for (const op of r.data || []) {
+    const lado = ladoDeGasto(op, ctx.cuentasProv, cajas);
+    if (!lado) continue;
+    const actual = lado === "debe" ? op.cuenta_debe : op.cuenta_haber;
+    const mes = String(op.fecha || "").slice(0, 7);
+    let motivo = null;
+    if (mesesCerrados.has(mes)) motivo = `${nombreMes(mes).replace(/^./, (c) => c.toUpperCase())} está cerrado`;
+    else if (cuenta) {
+      const x = imputacion(op, "cuenta", cuenta, ctx, { espejo });
+      if (x.error) motivo = x.error;
+    }
+    compras.push({
+      id: Number(op.id), fecha: op.fecha, tipo: op.tipo, descripcion: op.descripcion, referencia: op.referencia,
+      origen: op.origen, total_ars: op.total_ars, neto: op.neto, nota_credito: lado === "haber",
+      cuenta_actual: actual, ya_esta: !!cuenta && actual === cuenta, motivo: cuenta && actual === cuenta ? null : motivo,
+    });
+  }
+  return NextResponse.json({ compras, truncado: !!r.truncado, max: MAX_IMPUTAR });
 }
 
 export async function GET(request) {
@@ -434,6 +494,7 @@ export async function POST(request) {
     }
     if (d.accion === "comprobantes") return await cambiarComprobantes(sesion, d);
     if (d.accion === "imputar") return await imputar(sesion, d);
+    if (d.accion === "reimputar_ver") return await reimputarVer(sesion, d);
     if (d.accion === "leer_gasto") return await leerGasto(request, sesion, d);
     if (d.accion === "proveedor_nuevo") return await proveedorNuevo(sesion, d);
     if (d.accion === "anular") {

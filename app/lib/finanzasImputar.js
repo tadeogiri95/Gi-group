@@ -13,7 +13,41 @@
 //     las de una factura, un cheque o una orden se cambian desde donde salieron.
 //   - cuenta = el lado que no es caja; caja = el lado que es caja. Un pase
 //     entre dos cajas o un asiento sin caja se corrige con ✏ Corregir.
+//   - 03/12 (pedido de Tadeo): la cuenta de una COMPRA (gasto contra
+//     Proveedores, o una nota de crédito al revés) se puede cambiar aunque
+//     salga de una factura, del S.O.S, de una compra sin factura o de un
+//     gasto: cambia solo la cuenta del gasto; la deuda con el proveedor y el
+//     IVA quedan igual, y corregir la factura después no la pisa
+//     (finanzasCompras.js no toca las cuentas). Lo del libro, solo con el
+//     libro como copia completa (si no, al pasar el histórico vuelve).
 import { puedeCorregir } from "./finanzasCorregir";
+
+/** De dónde salen las compras a las que se les cambia la cuenta (03/12). */
+export const ORIGENES_COMPRA_CUENTA = new Set(["sos", "factura_oc", "factura_oc_otra", "factura_suelta", "compra_manual", "gasto"]);
+
+/**
+ * El lado del gasto de una compra: "debe" (compra: gasto contra Proveedores),
+ * "haber" (nota de crédito: Proveedores contra gasto) o null si no es una
+ * compra (un pago, un pase, un asiento con caja o sin Proveedores).
+ * @param {object} op
+ * @param {Set<string>} cuentasProv las cuentas de Proveedores
+ * @param {Set<string>} [cajas] las cuentas de cajas y bancos
+ */
+export function ladoDeGasto(op, cuentasProv, cajas = new Set()) {
+  if (!op || !cuentasProv?.size) return null;
+  const d = cuentasProv.has(op.cuenta_debe);
+  const h = cuentasProv.has(op.cuenta_haber);
+  if (d === h) return null;
+  const gasto = h ? op.cuenta_debe : op.cuenta_haber;
+  if (!gasto || cajas.has(gasto)) return null;
+  return h ? "debe" : "haber";
+}
+
+/** ¿Es una compra a la que se le puede cambiar la cuenta acá? */
+function esCompraReimputable(op, { espejo = false, cuentasProv, cajas } = {}) {
+  if (!ladoDeGasto(op, cuentasProv, cajas)) return false;
+  return ORIGENES_COMPRA_CUENTA.has(op.origen) || puedeCorregir(op, { espejo });
+}
 
 export const CAMPOS_IMPUTAR = {
   cliente: "Cliente", proveedor: "Proveedor", ot: "OT", centro_costo: "Centro de costo",
@@ -34,12 +68,14 @@ export const CAMPOS_200 = new Set(["vehiculo", "maquina"]);
  * ¿Se le puede imputar este campo? Devuelve null si sí, o por qué no.
  * @param {{ espejo?: boolean }} [opts]
  */
-export function porQueNoImputar(op, campo, { espejo = false } = {}) {
+export function porQueNoImputar(op, campo, { espejo = false, cuentasProv, cajas } = {}) {
   if (!op) return "No encontré la operación";
   if (op.anulada_at) return "Está anulada";
   if (!CAMPOS_IMPUTAR[campo]) return "No sé imputar eso";
   if (["centro_costo", "vehiculo", "maquina"].includes(campo)) return null;
   if (campo === "ot") return ORIGENES_CON_OT.has(op.origen) ? "La OT la pone Gypi (sale de la OT)" : null;
+  if (campo === "cuenta" && esCompraReimputable(op, { espejo, cuentasProv, cajas })) return null;
+  if (campo === "cuenta" && op.origen === "libro" && ladoDeGasto(op, cuentasProv, cajas)) return "Viene del libro: cambiala en el libro y volvé a pasar el histórico";
   if (!puedeCorregir(op, { espejo })) return "Sale de otra pantalla: se cambia desde ahí";
   return null;
 }
@@ -57,7 +93,9 @@ export function ladoDeCaja(op, cajas = new Set()) {
  * @returns {{ campos?: object, detalle?: { campo: string, antes: any, despues: any }[], error?: string }}
  */
 export function imputacion(op, campo, valor, ctx = {}, opts = {}) {
-  const no = porQueNoImputar(op, campo, opts);
+  const cajasCtx = new Set((ctx.tesoreria || []).map((t) => t.cuenta));
+  const cuentasProv = ctx.cuentasProv instanceof Set ? ctx.cuentasProv : new Set(ctx.cuentasProv || []);
+  const no = porQueNoImputar(op, campo, { ...opts, cuentasProv, cajas: cajasCtx });
   if (no) return { error: no };
   const vacio = valor === null || valor === undefined || valor === "";
   const buscar = (lista, k, v) => (lista || []).find((x) => String(x[k]) === String(v));
@@ -99,14 +137,17 @@ export function imputacion(op, campo, valor, ctx = {}, opts = {}) {
   } else {
     // cuenta o caja: un lado del asiento
     if (vacio) return { error: `Elegí ${campo === "caja" ? "la caja o el banco" : "la cuenta"}` };
-    const cajas = new Set((ctx.tesoreria || []).map((t) => t.cuenta));
+    const cajas = cajasCtx;
+    const gasto = campo === "cuenta" ? ladoDeGasto(op, cuentasProv, cajas) : null;
     const lado = ladoDeCaja(op, cajas);
-    if (!lado || lado === "los dos") return { error: lado ? "Es un pase entre dos cajas: corregila con ✏ Corregir" : "No tiene caja ni banco: corregila con ✏ Corregir" };
-    const ladoCambia = campo === "caja" ? lado : lado === "debe" ? "haber" : "debe";
+    if (!gasto && (!lado || lado === "los dos")) return { error: lado ? "Es un pase entre dos cajas: corregila con ✏ Corregir" : "No tiene caja ni banco: corregila con ✏ Corregir" };
+    // En una compra, el lado del gasto (el otro es Proveedores)
+    const ladoCambia = gasto || (campo === "caja" ? lado : lado === "debe" ? "haber" : "debe");
     if (campo === "caja" && !cajas.has(valor)) return { error: "Esa no es una caja ni un banco" };
     if (campo === "cuenta") {
       if (!buscar(ctx.cuentas, "codigo", valor)) return { error: `La cuenta ${valor} no está en el plan de cuentas` };
       if (cajas.has(valor)) return { error: "Esa es una caja: para cambiar la caja elegí Caja o banco" };
+      if (gasto && cuentasProv.has(valor)) return { error: "La cuenta del gasto no puede ser Proveedores" };
     }
     const col = ladoCambia === "debe" ? "cuenta_debe" : "cuenta_haber";
     const otra = ladoCambia === "debe" ? op.cuenta_haber : op.cuenta_debe;
