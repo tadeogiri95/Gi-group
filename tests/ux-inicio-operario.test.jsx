@@ -46,7 +46,8 @@ test("inicio — botones grandes del trabajo, escanear piezas primero", () => {
   inicio({ demo: false });
   const botones = screen.getAllByRole("button").filter((b) => /Escanear piezas|Retirar material|Carga de una OT/.test(b.textContent));
   assert.deepEqual(botones.map((b) => b.textContent.match(/Escanear piezas|Retirar material|Carga de una OT/)[0]), ["Escanear piezas", "Retirar material", "Carga de una OT"]);
-  for (const b of botones) assert.match(b.className, /min-h-\[80px\]/);
+  // 03/12 (parte 2): tarjetas de a dos (112 px) o a lo ancho (80 px)
+  for (const b of botones) assert.match(b.className, /min-h-\[(80|112)px\]/);
 });
 
 test("inicio — una tarea vieja abierta no vuelve a ofrecer Tareas", () => {
