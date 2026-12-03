@@ -23,6 +23,7 @@ import ReportesCompras from "./ReportesCompras";
 import FacturasSueltas from "./FacturasSueltas";
 import ArticuloNuevo from "./ArticuloNuevo";
 import FilaDeslizable from "./ui/FilaDeslizable";
+import LinkProducto from "./ui/LinkProducto";
 import { useOts } from "../hooks/useOts";
 import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
@@ -39,7 +40,7 @@ const VentanaCargar = dynamic(() => import("./FinanzasCargar").then((m) => m.Ven
 const MiCaja = dynamic(() => import("./MiCaja"), { ssr: false });
 
 const CUANTOS = 300;
-const VACIO = { texto: "", articulo: null, descripcion: "", unidad: "", cantidad: "", ot: "", para_fecha: "", notas: "" };
+const VACIO = { texto: "", articulo: null, descripcion: "", unidad: "", cantidad: "", ot: "", para_fecha: "", notas: "", link: "" };
 // Los jefes de taller piden y reciben; el comprador además arma las OC y maneja proveedores
 const PESTANAS_JEFE = [["pedidos", "🛒 Pedidos"], ["recibir", "📦 Recibir"]];
 const PESTANAS_COMPRADOR = [["pedidos", "🛒 Pedidos"], ["acomprar", "🧾 A comprar"], ["ordenes", "📄 Órdenes"], ["recibir", "📦 Recibir"], ["proveedores", "🏭 Proveedores"], ["reportes", "📊 Reportes"]];
@@ -72,7 +73,18 @@ function formDePedido(p, articulos) {
     ot: p.ot || "",
     para_fecha: p.para_fecha || "",
     notas: p.notas || "",
+    link: p.link || "",
   };
+}
+
+// Botón "Pegar" del link (224): el navegador lo permite en celular y PC; si no, se pega a mano
+const pegarDisponible = () => typeof navigator !== "undefined" && Boolean(navigator.clipboard?.readText);
+async function leerPortapapeles() {
+  try {
+    return (await navigator.clipboard.readText()).trim().slice(0, 500);
+  } catch {
+    return "";
+  }
 }
 
 /** Pedir material o, con `pedido`, corregir uno pendiente. */
@@ -107,6 +119,7 @@ function PedirMaterial({ articulos, ots, onListo, onCancelar, pedido = null, onC
           ot: form.ot.trim() || null,
           para_fecha: form.para_fecha || null,
           notas: form.notas.trim() || null,
+          link: form.link.trim() || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -188,7 +201,17 @@ function PedirMaterial({ articulos, ots, onListo, onCancelar, pedido = null, onC
       </div>
 
       <label className="g-label" htmlFor="ped-notas">Observación para el proveedor (opcional)</label>
-      <input id="ped-notas" className="g-input w-full mb-3" value={form.notas} onChange={cambiar("notas")} maxLength={300} placeholder="Medida, color, marca…" />
+      <input id="ped-notas" className="g-input w-full mb-2" value={form.notas} onChange={cambiar("notas")} maxLength={300} placeholder="Medida, color, marca…" />
+
+      <label className="g-label" htmlFor="ped-link">Link del producto (opcional)</label>
+      <div className="flex gap-2 mb-3">
+        <input id="ped-link" type="url" inputMode="url" className="g-input flex-1 min-w-0" value={form.link} onChange={cambiar("link")} maxLength={500}
+          placeholder="Pegá el link de la página del producto" />
+        {pegarDisponible() && (
+          <button type="button" onClick={async () => { const t = await leerPortapapeles(); if (t) setForm((f) => ({ ...f, link: t })); }}
+            className="g-btn g-btn-secondary shrink-0">📋 Pegar</button>
+        )}
+      </div>
 
       {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
       <div className="flex gap-2">
@@ -580,6 +603,7 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
                           {p.notas ? ` · ${p.notas}` : ""}
                           {p.faltante_de ? ` · ↩ Faltó de la ${p.faltante_de}` : ""}
                         </div>
+                        <LinkProducto link={p.link} />
                       </div>
                       {puedeEditarPedido(p, { comprador, empleadoId: usuario?.id }) && (
                         <button onClick={() => { setEditando(p); setPidiendo(false); setPegando(false); setError(null); setAviso(null); }} aria-label={`Editar pedido de ${textoPedido(p, porOt)}`}

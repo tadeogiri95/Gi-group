@@ -54,7 +54,25 @@ export const CAMPOS_PEDIDO = {
   ot: "OT",
   para_fecha: "Para cuándo",
   notas: "Observación",
+  link: "Link",
 };
+
+/** El link del producto (224) solo si es una página web (http o https); si no, null. */
+export function hrefSeguro(link) {
+  if (!link) return null;
+  try {
+    const u = new URL(String(link).trim());
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "mercadolibre.com.ar" de "https://www.mercadolibre.com.ar/algo…". */
+export function sitioDeLink(link) {
+  const href = hrefSeguro(link);
+  return href ? new URL(href).hostname.replace(/^www\./, "") : "";
+}
 
 const valorCampo = (campo, v) => {
   if (v === null || v === undefined || v === "") return null;

@@ -95,6 +95,13 @@ function faltaMigracionObservacion(err) {
   return /observacion/.test(m) && /does not exist|42703|PGRST204|schema cache/.test(m);
 }
 
+function faltaMigracionLink(err) {
+  const m = String(err?.message);
+  return /\blink\b/.test(m) && /does not exist|42703|PGRST204|schema cache/.test(m);
+}
+
+const FALTA_224 = "Para guardar el link del producto falta correr la migración 224 en Supabase.";
+
 function faltaMigracionCierre(err) {
   const m = String(err?.message);
   return (/cerrada_motivo|cerrada_por|cerrada_at|faltante_de/.test(m) && /does not exist|42703|PGRST204|schema cache/.test(m))
@@ -276,6 +283,8 @@ async function datosDelPedido(sesion, d) {
       ot,
       para_fecha: d.para_fecha,
       notas: d.notas,
+      // Link del producto (224): solo si hay, así sin la migración se sigue pidiendo igual
+      ...(d.link ? { link: d.link } : {}),
     },
   };
 }
@@ -316,6 +325,7 @@ async function crearPedido(sesion, d) {
     if (origen.origen && /origen/.test(String(err?.message)) && /42703|PGRST204|schema cache/.test(String(err?.message))) {
       return NextResponse.json({ error: "Para pedir material desde un problema falta correr la migración 185 en Supabase." }, { status: 409 });
     }
+    if (faltaMigracionLink(err)) return NextResponse.json({ error: FALTA_224 }, { status: 409 });
     throw err;
   }
   broadcastRefresh(e, "pedidos_compra");
@@ -407,6 +417,9 @@ async function editarPedido(sesion, d) {
   }
   const { datos, error } = await datosDelPedido(sesion, d);
   if (error) return error;
+  // Borrar el link (224) también es un cambio; sin la migración el pedido no tiene la columna
+  if ("link" in pedido) datos.link = d.link || null;
+  else if (d.link) return NextResponse.json({ error: FALTA_224 }, { status: 409 });
   const cambios = cambiosPedido(pedido, datos);
   if (!cambios.length) return NextResponse.json({ ok: true, pedido, cambios: [] });
   const quien = await nombreEmpleado(sesion);
@@ -447,12 +460,16 @@ async function crearOrdenes(sesion, { moneda, lineas }) {
 
   const idsPedidos = [...new Set(lineas.map((l) => l.pedido_id).filter(Boolean))];
   const notaPedido = new Map();
+  const linkPedido = new Map();
   if (idsPedidos.length) {
-    const pedidos = (await sbGet(`pedidos_compra?empresa_id=eq.${e}&id=in.(${idsPedidos.join(",")})&select=id,estado,notas`, opts)) || [];
+    const base = `pedidos_compra?empresa_id=eq.${e}&id=in.(${idsPedidos.join(",")})&select=id,estado,notas`;
+    // Con la 224 el pedido trae el link del producto; sin ella, se lee sin link
+    const pedidos = (await sbGet(`${base},link`, { ...opts, silent: true, fallback: null })) || (await sbGet(base, opts)) || [];
     if (pedidos.length !== idsPedidos.length || pedidos.some((p) => p.estado !== "pendiente")) {
       return NextResponse.json({ error: "Algún pedido ya no está pendiente (lo anularon o ya está en otra OC). Actualizá la lista." }, { status: 409 });
     }
     for (const p of pedidos) if (p.notas) notaPedido.set(p.id, String(p.notas).slice(0, 300));
+    for (const p of pedidos) if (p.link) linkPedido.set(p.id, p.link);
   }
 
   const [empleado] = sesion.empleado_id
@@ -485,14 +502,24 @@ async function crearOrdenes(sesion, { moneda, lineas }) {
       cantidad: l.cantidad, precio_unitario: l.precio_unitario, ot: l.ot, pedido_id: l.pedido_id,
       ...columnasUnidad(l),
       ...(notaPedido.get(l.pedido_id) ? { observacion: notaPedido.get(l.pedido_id) } : {}),
+      // El link del producto del pedido pasa al renglón (224)
+      ...(linkPedido.get(l.pedido_id) ? { link: linkPedido.get(l.pedido_id) } : {}),
     }));
     try {
-      try {
-        await sbPost("ordenes_compra_items", filas, opts);
-      } catch (err) {
-        // Sin la migración 120 la OC se arma igual, sin observaciones
-        if (!faltaMigracionObservacion(err)) throw err;
-        await sbPost("ordenes_compra_items", filas.map(({ observacion, ...f }) => f), opts);
+      // Sin la migración 120 (observación) o la 224 (link) la OC se arma igual, sin eso
+      let aGuardar = filas;
+      for (let intento = 0; ; intento++) {
+        try {
+          await sbPost("ordenes_compra_items", aGuardar, opts);
+          break;
+        } catch (err) {
+          const sinObs = faltaMigracionObservacion(err);
+          const sinLink = faltaMigracionLink(err);
+          if (intento > 1 || (!sinObs && !sinLink)) throw err;
+          aGuardar = aGuardar.map(({ observacion, link, ...f }) => ({
+            ...f, ...(sinObs || observacion === undefined ? {} : { observacion }), ...(sinLink || link === undefined ? {} : { link }),
+          }));
+        }
       }
     } catch (err) {
       // Sin renglones la OC no sirve: queda anulada (las OC no se borran)

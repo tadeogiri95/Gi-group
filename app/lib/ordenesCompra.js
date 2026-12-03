@@ -9,6 +9,7 @@
 // PDF) y por WhatsApp o email con el texto armado.
 import { nivelSemaforo } from "./stock";
 import { hoyArg } from "./dates";
+import { hrefSeguro } from "./compras";
 
 export const ESTADOS_OC = {
   borrador:         { id: "borrador",         nombre: "Borrador",          icono: "📝" },
@@ -135,6 +136,7 @@ export function lineasAComprar({ pedidos = [], articulos = [], proveedores = [],
       proveedor_id: proveedorSugerido(a || { sku: p.sku }, proveedores, ultimoPorSku),
       pedido_id: p.id,
       ot: p.ot || null,
+      link: p.link || null,
       detalle: [p.faltante_de ? `↩ faltó de la ${p.faltante_de}` : null, p.empleado_nombre, p.para_fecha ? `para el ${p.para_fecha.split("-").reverse().join("/")}` : null, p.notas].filter(Boolean).join(" · "),
       nivel: null,
     });
@@ -211,7 +213,8 @@ export function textoCotizacion({ empresa, oc, items, proveedor = null }) {
   const saludo = proveedor?.contacto ? `Hola ${proveedor.contacto}` : "Hola";
   const renglones = (items || []).map((it) => {
     const obs = it.observacion ? `\n   Obs.: ${it.observacion}` : "";
-    return `• ${cantTexto(it.cantidad)}${it.unidad ? ` ${it.unidad}` : ""} ${it.descripcion}${it.sku ? ` (${it.sku})` : ""}${obs}`;
+    const link = hrefSeguro(it.link) ? `\n   Link: ${hrefSeguro(it.link)}` : "";
+    return `• ${cantTexto(it.cantidad)}${it.unidad ? ` ${it.unidad}` : ""} ${it.descripcion}${it.sku ? ` (${it.sku})` : ""}${obs}${link}`;
   });
   return [
     `${saludo}, te pido cotización${empresa ? ` para ${empresa}` : ""} (pedido N° ${oc.numero}):`,
@@ -232,7 +235,8 @@ export function textoOrdenCompra({ empresa, oc, items, proveedor = null }) {
   const renglones = (items || []).map((it) => {
     const precio = it.precio_unitario !== null && it.precio_unitario !== undefined ? ` · ${importeTexto(it.precio_unitario, oc.moneda)} c/u` : "";
     const obs = it.observacion ? `\n   Obs.: ${it.observacion}` : "";
-    return `• ${cantTexto(it.cantidad)}${it.unidad ? ` ${it.unidad}` : ""} ${it.descripcion}${it.sku ? ` (${it.sku})` : ""}${precio}${obs}`;
+    const link = hrefSeguro(it.link) ? `\n   Link: ${hrefSeguro(it.link)}` : "";
+    return `• ${cantTexto(it.cantidad)}${it.unidad ? ` ${it.unidad}` : ""} ${it.descripcion}${it.sku ? ` (${it.sku})` : ""}${precio}${obs}${link}`;
   });
   const total = totalOrden(items);
   return [
@@ -271,7 +275,7 @@ export function htmlOrdenCompra({ empresa = {}, oc, items = [], proveedor = null
   const filas = items.map((it) => {
     const sub = it.precio_unitario !== null && it.precio_unitario !== undefined ? Number(it.cantidad) * Number(it.precio_unitario) : null;
     return `<tr>
-      <td>${esc(it.descripcion)}${it.sku ? `<div class="sku">${esc(it.sku)}</div>` : ""}${it.ot ? `<div class="sku">OT ${esc(it.ot)}</div>` : ""}${it.observacion ? `<div class="obs">Obs.: ${esc(it.observacion)}</div>` : ""}</td>
+      <td>${esc(it.descripcion)}${it.sku ? `<div class="sku">${esc(it.sku)}</div>` : ""}${it.ot ? `<div class="sku">OT ${esc(it.ot)}</div>` : ""}${it.observacion ? `<div class="obs">Obs.: ${esc(it.observacion)}</div>` : ""}${hrefSeguro(it.link) ? `<div class="obs">Link: <a href="${esc(hrefSeguro(it.link))}">${esc(hrefSeguro(it.link))}</a></div>` : ""}</td>
       <td class="n">${esc(cantTexto(it.cantidad))}</td>
       <td>${esc(it.unidad || "")}</td>
       ${cotizacion ? "" : `<td class="n">${esc(it.precio_unitario !== null && it.precio_unitario !== undefined ? importeTexto(it.precio_unitario, oc.moneda) : "")}</td>
@@ -297,6 +301,7 @@ export function htmlOrdenCompra({ empresa = {}, oc, items = [], proveedor = null
   .items .n { text-align: right; white-space: nowrap; }
   .sku { font-size: 8pt; color: #444; font-family: ui-monospace, monospace; }
   .obs { font-size: 9pt; font-style: italic; margin-top: .5mm; }
+  .obs a { color: inherit; word-break: break-all; }
   .total { margin-top: 3mm; text-align: right; font-size: 12pt; font-weight: 800; }
   .nota { margin-top: 5mm; font-size: 9.5pt; }
 </style></head><body>
