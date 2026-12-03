@@ -22,7 +22,7 @@ import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { numeroWhatsapp } from "../lib/compras";
 import {
-  ESTADOS_ORDEN, FORMAS_PAGO, SIN_PAGAR, accionesOrden, adjuntosDe, comprobantesFactura, cuentasParaPagar, fechaCorta, imprimirOrdenPago, mandadaAlCfo, sinRegistrar, sumasPagos, textoForma, textoPlazo, textoWhatsappCfo, venceElPlazo, vistaPorCfo,
+  ESTADOS_ORDEN, FORMAS_PAGO, SIN_PAGAR, accionesOrden, adjuntosDe, comprobantesFactura, cuentasParaPagar, diasPlazo, fechaCorta, imprimirOrdenPago, mandadaAlCfo, sinRegistrar, sumasPagos, textoForma, textoPlazo, textoWhatsappCfo, venceElPlazo, vistaPorCfo,
 } from "../lib/finanzasPagos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
@@ -231,6 +231,7 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
                     <div className="flex flex-wrap items-end gap-2 pl-6">
                       {campo("Monto a depositar", <input className="g-input w-[150px] text-right font-mono" inputMode="decimal" aria-label="Monto del plazo fijo" placeholder="Importe" value={f.pf_importe} onChange={cambiar(i, "pf_importe")} />)}
                       {campo("Vence el", <input type="date" className="g-input" aria-label="Vencimiento del plazo fijo" value={f.pf_vence} max={debitoDe(f.fecha_pago) || undefined} onChange={cambiar(i, "pf_vence")} />)}
+                      {diasPlazo(fecha, f.pf_vence) && <span className="text-[12px] text-gypi-dim self-center" data-testid="dias-plazo">{diasPlazo(fecha, f.pf_vence)} {diasPlazo(fecha, f.pf_vence) === 1 ? "día" : "días"} de plazo</span>}
                     </div>
                   )}
                 </div>
@@ -340,7 +341,7 @@ function Detalle({ orden, datos, url, onCerrar, onCambio }) {
               </div>
               {f.plazo_fijo && (
                 <div className="flex items-baseline gap-2 pl-4 text-gypi-dim">
-                  <span className="flex-1 min-w-0">{textoPlazo(f)}</span>
+                  <span className="flex-1 min-w-0">{textoPlazo(f, orden.fecha)}</span>
                   <span className="font-mono">{plata(f.plazo_fijo.importe, "ARS")}</span>
                 </div>
               )}
