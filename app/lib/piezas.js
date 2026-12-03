@@ -7,7 +7,7 @@ import { textoLado, textoTipoCanto } from "./cantoLados";
 import { filasTsv } from "./sueltos";
 import { svgQR } from "./tarjetasQR";
 import { textoDeQr, linkQr } from "./linkQr";
-import { leerBarrasPieza, leerBarrasPiezaNumero, svgBarras, textoBarrasPieza } from "./codigoBarras";
+import { claveOt, leerBarrasPieza, leerBarrasPiezaNumero, svgBarras, textoBarrasPieza } from "./codigoBarras";
 import { textoMotivoPausa } from "./pausaOt";
 import { detalleOt, otCompleta, textoOt } from "./nombreOt";
 
@@ -381,7 +381,7 @@ export function textoQrPiezaRenglon(ot, nombre) {
  *   { ot, id }                    etiqueta vieja de Gypi (N° de cada unidad)
  *   { ot, nombre, unidad, de }    "OT X - PIEZA - nombre - 2 DE 4" (una unidad)
  *   { ot, nombre }                "OT X - PIEZA - nombre" (el renglón: suma de a una)
- *   { ot, nombre, otras? }        código de barras "M7819-GB2P-11" (el renglón;
+ *   { ot, nombre, otras? }        código de barras "M-7932_232-GB2P-31" o "M7819-GB2P-11" (el renglón;
  *                                 otras = otras lecturas posibles, con sub-OT)
  * o null si no es de una pieza. Un nombre que es solo un número ("11") llega
  * como { id }: el servidor, si no hay pieza con ese N° en la OT, lo busca por nombre.
@@ -443,7 +443,7 @@ const qrConLink = (texto, link) => (link?.origen && link?.slug ? linkQr(link.ori
 /**
  * Página con una etiqueta por pieza, del tamaño del rollo de la impresora de
  * etiquetas (una por página): OT, pieza, cantidad, medidas, material, módulo,
- * las etapas que le tocan y, abajo, el código de barras "M7819-GB2P-11"
+ * las etapas que le tocan y, abajo, el código de barras "M-7932_232-GB2P-31"
  * (06/11, Tadeo: el mismo que imprime la máquina de etiquetas). Si el nombre
  * tiene letras que no entran en un código de barras (ñ, tildes), va el QR.
  * @param {{ empresa?: string, ot: string, proyecto?: object | null, piezas: object[], tamano: { ancho: number, alto: number }, nombres?: Record<number, string> }} datos
@@ -710,13 +710,17 @@ export function otsDelCodigo(texto) {
 
 /**
  * ¿El código es de otra OT que la que se está trabajando? Una sub-OT
- * (M-7498-36) cuenta como de la misma OT (M-7498) y al revés. Sin OT en curso
+ * (M-7498-36 o M-7498_36) cuenta como de la misma OT (M-7498) y al revés. Sin OT en curso
  * o sin saber de qué OT es el código, no se frena.
  */
 export function esDeOtraOt(ots, enCurso) {
-  const actual = otCanonica(enCurso);
+  // "M-7932_232" y "M-7932-232" son la misma OT hija (03/12)
+  const actual = claveOt(enCurso);
   if (!actual || !ots?.length) return false;
-  const misma = (ot) => ot === actual || ot.startsWith(`${actual}-`) || actual.startsWith(`${ot}-`);
+  const misma = (o) => {
+    const ot = claveOt(o);
+    return ot === actual || ot.startsWith(`${actual}-`) || actual.startsWith(`${ot}-`);
+  };
   return !ots.some(misma);
 }
 

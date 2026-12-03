@@ -39,7 +39,7 @@ import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { leerQrPieza, leerQrModulo, etapasSalteadas, etapaPorLados, columnasDeTexto, escaneosPorPieza } from "../../../lib/piezas";
 import { falta209, falta210 } from "../../../lib/piezasServidor";
 import { usaCantos, ladoParaEscaneo, avanceTipo, tiposDe, falta214 } from "../../../lib/cantoLados";
-import { leerBarrasPiezaNumero } from "../../../lib/codigoBarras";
+import { filtroOt, leerBarrasPiezaNumero } from "../../../lib/codigoBarras";
 import { normalizarOt } from "../../../lib/escaneoCarga";
 import { logger } from "../../../lib/logger";
 
@@ -222,15 +222,16 @@ async function progresoEtapa(sesion, ot, etapa, opts) {
 
 /** Piezas de un módulo de la OT (el módulo sale del nombre de la pieza en la planilla). */
 async function piezasDelModulo(sesion, ot, modulo, opts) {
-  return (await sbGet(`piezas_ot?empresa_id=eq.${sesion.empresa_id}&ot=eq.${encodeURIComponent(ot)}&modulo=eq.${encodeURIComponent(modulo)}&select=id,ot,etapas&order=id.asc`, opts)) || [];
+  return (await sbGet(`piezas_ot?empresa_id=eq.${sesion.empresa_id}&ot=${filtroOt(ot)}&modulo=eq.${encodeURIComponent(modulo)}&select=id,ot,etapas&order=id.asc`, opts)) || [];
 }
 
 async function escanearModulo(sesion, datos, lectura) {
   const e = sesion.empresa_id;
   const opts = { sesion };
-  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(lectura.ot)}&select=ot&limit=1`, opts)) || [];
-  const ot = proyecto?.ot || lectura.ot;
-  const piezas = await piezasDelModulo(sesion, ot, lectura.modulo, opts);
+  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=${filtroOt(lectura.ot)}&select=ot&limit=1`, opts)) || [];
+  const piezas = await piezasDelModulo(sesion, proyecto?.ot || lectura.ot, lectura.modulo, opts);
+  // La OT como quedó en las piezas (M-7932-232 o M-7932_232, 03/12)
+  const ot = proyecto?.ot || piezas[0]?.ot || lectura.ot;
   if (!piezas.length) {
     return NextResponse.json({ error: `El módulo ${lectura.modulo} no tiene piezas en la OT ${ot} (puede que se haya vuelto a pegar la planilla). Reimprimí su etiqueta.` }, { status: 404 });
   }
@@ -301,10 +302,10 @@ async function escanear(sesion, datos) {
 /** Las unidades de un renglón de la OT (mismo nombre), en orden: { ot, piezas }. */
 async function unidadesDelRenglon(sesion, otQr, nombre, opts) {
   const e = sesion.empresa_id;
-  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(otQr)}&select=ot&limit=1`, opts)) || [];
-  const ot = proyecto?.ot || otQr;
-  const piezas = await leerPiezasOt(`piezas_ot?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&nombre=eq.${encodeURIComponent(nombre)}&order=unidad.asc`, opts);
-  return { ot, piezas };
+  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=${filtroOt(otQr)}&select=ot&limit=1`, opts)) || [];
+  const piezas = await leerPiezasOt(`piezas_ot?empresa_id=eq.${e}&ot=${filtroOt(proyecto?.ot || otQr)}&nombre=eq.${encodeURIComponent(nombre)}&order=unidad.asc`, opts);
+  // La OT como quedó en las piezas (M-7932-232 o M-7932_232, 03/12)
+  return { ot: proyecto?.ot || piezas[0]?.ot || otQr, piezas };
 }
 
 /**
@@ -325,7 +326,7 @@ async function escanearRenglon(sesion, datos, lectura, renglon = null) {
   // una pieza; si la OT tiene ese módulo, pasan todas sus piezas
   if (!piezas.length && !renglon) {
     for (const l of [lectura, ...(lectura.otras || [])]) {
-      const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(l.ot)}&select=ot&limit=1`, opts)) || [];
+      const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=${filtroOt(l.ot)}&select=ot&limit=1`, opts)) || [];
       if (!proyecto) continue;
       if ((await piezasDelModulo(sesion, proyecto.ot, l.nombre, opts)).length) return escanearModulo(sesion, datos, { ot: proyecto.ot, modulo: l.nombre });
     }
@@ -373,9 +374,9 @@ async function escanearRenglon(sesion, datos, lectura, renglon = null) {
 async function escanearPiezaPlanilla(sesion, datos, lectura) {
   const e = sesion.empresa_id;
   const opts = { sesion };
-  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(lectura.ot)}&select=ot&limit=1`, opts)) || [];
+  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=${filtroOt(lectura.ot)}&select=ot&limit=1`, opts)) || [];
   const ot = proyecto?.ot || lectura.ot;
-  const [pieza] = await leerPiezasOt(`piezas_ot?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&nombre=eq.${encodeURIComponent(lectura.nombre)}&unidad=eq.${lectura.unidad}&limit=1`, opts);
+  const [pieza] = await leerPiezasOt(`piezas_ot?empresa_id=eq.${e}&ot=${filtroOt(ot)}&nombre=eq.${encodeURIComponent(lectura.nombre)}&unidad=eq.${lectura.unidad}&limit=1`, opts);
   if (!pieza) {
     return NextResponse.json({ error: `La OT ${ot} no tiene la pieza ${lectura.nombre} (${lectura.unidad} de ${lectura.de}). Revisá que la planilla esté pegada en 🧩 Piezas y que la OT y el nombre estén escritos igual.` }, { status: 404 });
   }

@@ -22,12 +22,15 @@
 //     lleva "M7819-BULTO3".
 // Un suelto se carga entero con un escaneo (una lectura por renglón).
 import { textoDeQr } from "./linkQr";
-import { leerBarrasPieza, leerBarrasPiezaNumero, textoBarrasPieza } from "./codigoBarras";
+import { claveOt, leerBarrasPieza, leerBarrasPiezaNumero, textoBarrasPieza } from "./codigoBarras";
 
 const OT_VALIDA = /^[\w.-]{1,40}$/;
 
-/** "m-7495 " → "M-7495"; para comparar OT sin importar mayúsculas ni espacios. */
-export const normalizarOt = (ot) => String(ot ?? "").trim().toUpperCase();
+/**
+ * "m-7495 " → "M-7495"; para comparar OT sin importar mayúsculas ni espacios.
+ * "M-7932_232" y "M-7932-232" son la misma OT (03/12: madre e hija con "_").
+ */
+export const normalizarOt = (ot) => claveOt(ot);
 
 const normalizarTexto = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 

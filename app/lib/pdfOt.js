@@ -36,13 +36,13 @@ const clave = (num, sub) => (sub != null && sub !== "" ? `${Number(num)}-${Numbe
  * Null si el nombre no empieza con un número.
  */
 export function numeroDePdf(nombre) {
-  const m = String(nombre ?? "").trim().match(/^(\d{3,6})(?:\s*-\s*(\d{1,3})(?=\s*[-–]|\s*\.pdf$|$))?/i);
+  const m = String(nombre ?? "").trim().match(/^(\d{3,6})(?:\s*[-_]\s*(\d{1,3})(?=\s*[-–_]|\s*\.pdf$|$))?/i);
   return m ? clave(m[1], m[2]) : null;
 }
 
-/** Número de una OT de Gypi sin la letra: "M-7498-36" → "7498-36", "m-7495 " → "7495". */
+/** Número de una OT de Gypi sin la letra: "M-7498-36" o "M-7498_36" → "7498-36", "m-7495 " → "7495". */
 export function numeroDeOt(ot) {
-  const m = String(ot ?? "").trim().toUpperCase().match(/^[A-ZÁÉÍÓÚÑ]*\s*-?\s*(\d{3,6})(?:\s*-\s*(\d{1,3}))?$/);
+  const m = String(ot ?? "").trim().toUpperCase().match(/^[A-ZÁÉÍÓÚÑ]*\s*-?\s*(\d{3,6})(?:\s*[-_]\s*(\d{1,3}))?$/);
   return m ? clave(m[1], m[2]) : null;
 }
 
