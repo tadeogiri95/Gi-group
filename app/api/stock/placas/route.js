@@ -1,5 +1,5 @@
 // /api/stock/placas — 🪚 Placas por asignar (pedido de Tadeo, 03/12;
-// migración 224 opcional). Reglas del cálculo en app/lib/placasPorAsignar.js.
+// migración 225 opcional). Reglas del cálculo en app/lib/placasPorAsignar.js.
 // Solo la oficina.
 //
 // GET  → por placa: lo que el operario cortó sin OT, y para cada OT que la
@@ -35,8 +35,8 @@ const lista = (vals) => encodeURIComponent(enLista(vals));
 const filtroPorAsignar = `tipo=eq.consumo&anulado=eq.false&ot=is.null&notas=like.${encodeURIComponent(`${PREFIJO_POR_ASIGNAR}*`)}`;
 const CAMPOS_CORTE = "id,sku,nombre,unidad,division,cantidad,fecha,created_at,notas,empleado_id,legajo,empleado_nombre,tipo,ot,anulado";
 
-/** ¿Falta la migración 224? Sin ella la placa elegida no se recuerda. */
-const falta224 = (err) => /placa_articulos/.test(String(err?.message)) && /does not exist|could not find|PGRST20[45]|42P01/i.test(String(err?.message));
+/** ¿Falta la migración 225? Sin ella la placa elegida no se recuerda. */
+const falta225 = (err) => /placa_articulos/.test(String(err?.message)) && /does not exist|could not find|PGRST20[45]|42P01/i.test(String(err?.message));
 
 async function permiso(request) {
   const sesion = await validarToken(request);
@@ -60,9 +60,9 @@ async function porLotes(valores, leerLote) {
 async function recordados(sesion) {
   try {
     const filas = await leer(sesion, `placa_articulos?empresa_id=eq.${sesion.empresa_id}&select=material,sku`, 5000);
-    return { mapa: new Map(filas.map((f) => [f.material, f.sku])), falta224: false };
+    return { mapa: new Map(filas.map((f) => [f.material, f.sku])), falta225: false };
   } catch (err) {
-    if (falta224(err)) return { mapa: new Map(), falta224: true };
+    if (falta225(err)) return { mapa: new Map(), falta225: true };
     throw err;
   }
 }
@@ -142,7 +142,7 @@ export async function GET(request) {
       })),
       materiales: materiales.filter((m) => otsConPorAsignar.has(m.ot)),
       sinEtapaCorte: !corte,
-      falta224: rec.falta224,
+      falta225: rec.falta225,
       // Para elegir a mano la placa de un material
       catalogo: placas.slice(0, 3000).map(resumen),
     });
@@ -181,7 +181,7 @@ export async function POST(request) {
       try {
         await recordar(sesion, datos.material, datos.sku);
       } catch (err) {
-        if (falta224(err)) return NextResponse.json({ error: "Para recordar la placa de un material falta correr la migración 224 en Supabase." }, { status: 409 });
+        if (falta225(err)) return NextResponse.json({ error: "Para recordar la placa de un material falta correr la migración 225 en Supabase." }, { status: 409 });
         throw err;
       }
       return NextResponse.json({ ok: true });

@@ -181,7 +181,7 @@ export default function PlacasPorAsignar() {
           <h3 className="m-0 mb-1 text-[15px] font-bold">¿Qué placa es cada material?</h3>
           <p className="m-0 mb-2 text-[12px] text-gypi-dim">
             Estos materiales de las piezas no coinciden con una sola placa del MRP. Elegila una vez y Gypi se acuerda.
-            {datos?.falta224 ? " (Para que se acuerde falta correr la migración 224.)" : ""}
+            {datos?.falta225 ? " (Para que se acuerde falta correr la migración 225.)" : ""}
           </p>
           <ul className="list-none p-0 m-0 flex flex-col gap-3">
             {materiales.map((m) => <MaterialSinPlaca key={`${m.material}-${vuelta}`} m={m} catalogo={datos.catalogo || []} onListo={listo} />)}

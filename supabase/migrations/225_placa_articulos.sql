@@ -1,4 +1,4 @@
--- 224: Placas cortadas sin OT (pedido de Tadeo, 03/12)
+-- 225: Placas cortadas sin OT (pedido de Tadeo, 03/12)
 --
 -- CONTEXTO: el operario registra las placas que cortó sin elegir OT (quedan
 -- "por asignar"). La oficina, en Materiales → Placas por asignar, las reparte

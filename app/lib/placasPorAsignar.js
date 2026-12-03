@@ -17,7 +17,7 @@
 //
 // Qué placa del MRP es el material de una pieza ("MDF 18 BLANCO"):
 //   1. la placa de las necesidades de esa OT que coincide (espesor y palabras);
-//   2. la que la oficina eligió antes para ese material (placa_articulos, 224);
+//   2. la que la oficina eligió antes para ese material (placa_articulos, 225);
 //   3. la única del catálogo que coincide.
 // Si no hay una sola, la oficina la elige y Gypi la recuerda.
 //

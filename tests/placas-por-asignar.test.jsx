@@ -142,8 +142,8 @@ test("asignar — cada corte se reparte entre las OT (el más viejo primero) y l
   assert.ok(partirCortes([c1], []).error);
 });
 
-test("migración 224 — tabla con RLS por empresa; menú solo para la oficina", () => {
-  const sql = readFileSync(new URL("../supabase/migrations/224_placa_articulos.sql", import.meta.url), "utf8");
+test("migración 225 — tabla con RLS por empresa; menú solo para la oficina", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/225_placa_articulos.sql", import.meta.url), "utf8");
   assert.match(sql, /create table if not exists public\.placa_articulos/);
   assert.match(sql, /placa_articulos enable row level security/);
   assert.match(sql, /revoke all on public\.placa_articulos from anon/);
@@ -221,15 +221,15 @@ test("/api/stock/placas GET — por placa, el reparto según los escaneos de Cor
   assert.deepEqual(p.cortes.map((c) => [c.cantidad, c.fecha, c.empleado]), [[6, "2026-12-01", "Juan"], [4, "2026-12-02", "Juan"]]);
   // "MELAMINA 18" en M-1 puede ser la blanca o la grafito: la elige la oficina
   assert.deepEqual(d.materiales.map((m) => [m.ot, m.material, m.opciones.length]), [["M-1", "MELAMINA 18", 2]]);
-  assert.equal(d.falta224, false);
+  assert.equal(d.falta225, false);
 });
 
-test("/api/stock/placas — solo la oficina; sin la 224 avisa pero calcula", async () => {
+test("/api/stock/placas — solo la oficina; sin la 225 avisa pero calcula", async () => {
   mockRuta();
   assert.equal((await api.GET(pedir(await token("operativo")))).status, 403);
   mockRuta({ recordadosFalla: true });
   const d = await (await api.GET(pedir(await token()))).json();
-  assert.equal(d.falta224, true);
+  assert.equal(d.falta225, true);
   assert.equal(d.placas.length, 1);
   mockRuta({ recordadosFalla: true });
   assert.equal((await api.POST(pedir(await token(), { accion: "elegir", material: "MELAMINA 18", sku: GRAFITO.sku }))).status, 409);
