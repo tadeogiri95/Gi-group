@@ -19,7 +19,7 @@ import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
 import { cargaBody } from "../../lib/schemas";
 import { sbGet, sbPost, sbPatch, sbDelete } from "../../lib/sbHelpers";
-import { filtroOt } from "../../lib/codigoBarras";
+import { buscarOtReal } from "../../lib/otReal";
 import { ROLES_GESTION } from "../../lib/dataPolicy";
 import { broadcastRefresh } from "../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
@@ -52,9 +52,10 @@ async function procesar(sesion, datos) {
     if (!bulto) return json({ error: "No encontré ese bulto" }, 404);
     ot = bulto.ot;
   } else {
-    const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=${filtroOt(ot)}&select=id,ot&limit=1`, opts)) || [];
-    if (!proyecto) return json({ error: "No encontré esa OT" }, 404);
-    ot = proyecto.ot;
+    // La OT como está en Gypi: "7749-17" de una planilla vieja es la M-7749-17 (03/12)
+    const otGypi = await buscarOtReal(e, ot, opts);
+    if (!otGypi) return json({ error: "No encontré esa OT" }, 404);
+    ot = otGypi;
   }
   const otq = encodeURIComponent(ot);
   const filtroCarga = `cargas_ot?empresa_id=eq.${e}&ot=eq.${otq}`;
