@@ -21,6 +21,7 @@ import { Chip, Modal, Spinner } from "./ui";
 import BotonesExportar from "./FinanzasExportar";
 import { informeFlujo } from "../lib/finanzasInformesSueltos";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
+import DelResultadoALaCaja from "./FinanzasFlujoIndirecto";
 
 const miles = (n) => Math.round(Number(n) || 0).toLocaleString("es-AR");
 /** Verde si entra, rojo si sale, negro si es neutro (30/11). */
@@ -150,6 +151,8 @@ export default function FinanzasFlujo() {
   const [hasta, setHasta] = useState(hoyAr().slice(0, 7));
   const [desde, setDesde] = useState(() => mesesHasta(hoyAr().slice(0, 7))[0]);
   const [moneda, setMoneda] = useState("ARS");
+  // Secciones cerradas de "Del resultado a la caja" (3/12)
+  const [cerradasInd, setCerradasInd] = useState(() => new Set());
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [cargando, setCargando] = useState(false);
@@ -205,7 +208,7 @@ export default function FinanzasFlujo() {
           <Chip active={moneda === "USD"} onClick={() => setMoneda("USD")}>Dólares</Chip>
           <Chip active={moneda === "TOTAL"} onClick={() => setMoneda("TOTAL")} title="Pesos y dólares juntos, en pesos (los dólares a lo que costaron)">Todo en pesos</Chip>
           <label className="flex items-center gap-2 text-[13px] text-gypi-text"><input type="checkbox" checked={conDetalle} onChange={(e) => setConDetalle(e.target.checked)} /> Abrir cada línea en sus cuentas</label>
-          <div className="ml-auto"><BotonesExportar nombre="el Flujo de caja" disabled={!m.hay} informe={() => informeFlujo(datos, moneda, { cerradas, conDetalle })} /></div>
+          <div className="ml-auto"><BotonesExportar nombre="el Flujo de caja" disabled={!m.hay} informe={() => informeFlujo(datos, moneda, { cerradas, conDetalle, cerradasInd })} /></div>
           {cargando && <Spinner size={16} />}
         </div>
         <p className="m-0 mb-2 text-[13px] text-gypi-dim"><span className="text-gypi-green-ink font-semibold">Verde</span> = entró plata, <span className="text-gypi-red font-semibold">rojo</span> = salió. En negro, lo neutro: los movimientos entre cuentas propias (con su signo). La plata es solo caja y bancos: poner o sacar plata de plazos fijos, FCI y títulos va en Inversiones. Tocá una sección para abrirla o cerrarla.</p>
@@ -264,6 +267,7 @@ export default function FinanzasFlujo() {
           </div>
         )}
         <Cuadre c={datos.cuadre?.monedas?.[moneda]} hoy={datos.cuadre?.hoy || datos.hoy} moneda={moneda} />
+        <DelResultadoALaCaja ind={datos.indirecto} conDetalle={conDetalle} cerradas={cerradasInd} abrirCerrar={(id) => setCerradasInd((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
       </section>
     </div>
   );

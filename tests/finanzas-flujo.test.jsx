@@ -264,6 +264,9 @@ test("/api/finanzas/flujo — solo el Dueño; el flujo y lo que viene", async ()
   assert.equal((await (await get("gerencial", "?desde=2026-11&hasta=2026-10")).json()).meses.length, 12, "al revés: 12 meses");
   // 1/12: el cuadre con el Reporte de Tesorería viene con el flujo
   assert.ok(d.cuadre.monedas.ARS.flujo);
+  // 3/12, parte 2: del resultado a la caja, y cierra con el flujo
+  assert.equal(d.indirecto.control.cuadra, true);
+  assert.deepEqual(d.indirecto.control.cierre, d.monedas.TOTAL.cierre);
   assert.equal(typeof d.cuadre.monedas.ARS.cuadra, "boolean");
 });
 
