@@ -29,6 +29,7 @@ import LogisticaScreen from "../LogisticaScreen";
 import LogisticaViajes from "../LogisticaViajes";
 import LogisticaTablero from "../LogisticaTablero";
 import PlanificacionScreen from "../PlanificacionScreen";
+import BalanceoLinea from "../BalanceoLinea";
 import MinutaPestana from "../MinutaPestana";
 import FinanzasConfig from "../FinanzasConfig";
 import FinanzasCheques from "../FinanzasCheques";
@@ -146,6 +147,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "log-viajes" && <LogisticaViajes empresaId={empresaId} usuario={usuario} />}
         {!bloqueado && actual.id === "log-lugares" && <LogisticaScreen empresaId={empresaId} usuario={usuario} />}
         {!bloqueado && actual.id === "planificacion" && <PlanificacionScreen empresaId={empresaId} />}
+        {!bloqueado && actual.id === "balanceo" && <BalanceoLinea empresaId={empresaId} />}
         {!bloqueado && actual.id === "minuta" && <MinutaPestana empresa={empresa} />}
         {!bloqueado && actual.id === "panel" && <PanelProduccion />}
         {!bloqueado && actual.id === "reportes" && <ReportesGerencia empresa={empresa} usuario={usuario} />}
