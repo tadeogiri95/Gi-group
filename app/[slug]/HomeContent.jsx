@@ -35,6 +35,7 @@ import ErrorBoundary from "../components/ErrorBoundary";
 import EmpresaNoEncontrada from "../components/EmpresaNoEncontrada";
 import MisSolicitudesScreen from "../components/screens/MisSolicitudesScreen";
 import { partirDestino } from "../lib/menuGestion";
+import { esAtajoBuscar } from "../lib/buscadorGeneral";
 import { consultasInicio } from "../lib/cargaInicio";
 
 // Screens — lazy-loaded: solo se descarga el código de la pantalla activa
@@ -63,6 +64,7 @@ const InstalacionesScreen = dynamic(() => import("../components/screens/Instalac
 const FichaArticulo = dynamic(() => import("../components/FichaArticulo"), { ssr: false });
 const AvisarFalla = dynamic(() => import("../components/AvisarFalla"), { ssr: false });
 const QrAbierto = dynamic(() => import("../components/QrAbierto"), { ssr: false });
+const BuscadorGeneral = dynamic(() => import("../components/BuscadorGeneral"), { ssr: false });
 const EscanearPiezas = dynamic(() => import("../components/EscanearPiezas"), { ssr: false });
 
 // Demo data — cargado dinámicamente solo cuando ?demo=true (nunca para usuarios reales)
@@ -307,6 +309,22 @@ export default function HomeContent() {
   );
   useRealtimeSync(!isDemo && u ? (u.empresa_id || empresa?.id) : null, pedirRecarga);
 
+  // Buscador general (auditoría 04/12, C2): Ctrl+K o "/" en la PC, 🔍 en el celular
+  const [buscando, setBuscando] = useState(false);
+  const conBuscador = !!u && uIsGer && !isDemo;
+  useEffect(() => {
+    if (!conBuscador) return;
+    const alTeclear = (e) => { if (esAtajoBuscar(e)) { e.preventDefault(); setBuscando(true); } };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, [conBuscador]);
+  const abrirResultado = (r) => {
+    const a = r?.accion || {};
+    if (a.param) cambiarParams((p) => { p.delete("qr"); p.delete("articulo"); p.set(a.param, a.valor); });
+    else if (a.ir) irA(a.ir, a.legajo);
+  };
+  const botonBuscar = conBuscador ? () => setBuscando(true) : undefined;
+
   const pend = (ctx.solicitudes || []).filter(s => s.estado === "pendiente").length;
   // Pantallas que son de un módulo (ítem 36): sin el módulo se ve el aviso en vez de la pantalla
   const MODULO_PANTALLA = { chat: ["chat"], actividad: ["actividad", "obra"], "ger-actividad": ["actividad"] };
@@ -390,7 +408,7 @@ export default function HomeContent() {
   return (
     <div className={`app-shell bg-gypi-bg ${ancho ? "app-shell--ancho" : ""} ${uIsGer ? "app-shell--pc" : ""}`}>
       {/* En la computadora la oficina tiene el menú a la izquierda (auditoría 01/11, PR 5) */}
-      {uIsGer && <MenuLateral empresa={isDemo ? { ...empresa, modulos: undefined } : empresa} usuario={u} pend={pend} screen={screen} seccion={seccionMas} onIr={irA} />}
+      {uIsGer && <MenuLateral empresa={isDemo ? { ...empresa, modulos: undefined } : empresa} usuario={u} pend={pend} screen={screen} seccion={seccionMas} onIr={irA} onBuscar={botonBuscar} />}
       <div className="columna-app">
       {!isDemo && <PushManager legajo={u.legajo} empresaId={u.empresa_id || empresa?.id} />}
 
@@ -415,12 +433,21 @@ export default function HomeContent() {
               ← Volver al inicio
             </button>
           )}
-          <div className="g-overline text-gypi-dim mb-0.5">
-            {getScreenSubtitle()}
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0">
+              <div className="g-overline text-gypi-dim mb-0.5">
+                {getScreenSubtitle()}
+              </div>
+              <h1 className="m-0 text-[22px] font-bold text-gypi-text font-heading tracking-tight">
+                {getScreenTitle()}
+              </h1>
+            </div>
+            {botonBuscar && (
+              <button type="button" onClick={botonBuscar} aria-label="Buscar en Gypi" className="solo-cel shrink-0 w-11 h-11 rounded-xl bg-gypi-surface text-gypi-dim border border-gypi-border flex items-center justify-center cursor-pointer">
+                <span aria-hidden="true">🔍</span>
+              </button>
+            )}
           </div>
-          <h1 className="m-0 text-[22px] font-bold text-gypi-text font-heading tracking-tight">
-            {getScreenTitle()}
-          </h1>
         </div>
       )}
 
@@ -438,7 +465,7 @@ export default function HomeContent() {
         {uIsGer && (
           <div className={screen === "home" ? "contents" : "hidden"}>
             <ErrorBoundary name="home">
-              <DashboardGerencia goto={irA} ctx={ctx} reload={loadData} logout={logout} empresa={empresa} isDemo={isDemo} />
+              <DashboardGerencia goto={irA} onBuscar={botonBuscar} ctx={ctx} reload={loadData} logout={logout} empresa={empresa} isDemo={isDemo} />
             </ErrorBoundary>
           </div>
         )}
@@ -507,6 +534,7 @@ export default function HomeContent() {
         <CargaOt ot={otCarga} empresaId={u?.empresa_id || empresa?.id} empresa={empresa} usuario={u} checklist={checklistCarga}
           esGestion={u?.rol === "gerencial" || u?.rol === "administrativo"} onClose={cerrarCarga} onAbrirActa={abrirActa} />
       )}
+      {conBuscador && buscando && <BuscadorGeneral open onClose={() => setBuscando(false)} onElegir={abrirResultado} empresa={empresa} usuario={u} empleados={ctx.empleados || []} />}
       {qrAbierto && !otCarga && !otActa && !isDemo && <QrAbierto texto={qrAbierto} onAnotar={anotarQr} onCarga={cargaQr} onClose={cerrarQr} />}
       {qrAnotar && !qrAbierto && !otCarga && !otActa && !isDemo && <EscanearPiezas usuario={u} etapas={etapasEmpresa} codigoInicial={qrAnotar} onClose={cerrarQr} />}
       {codigoMaquina && !skuArticulo && !otCarga && !otActa && !isDemo && <AvisarFalla codigoInicial={codigoMaquina} onClose={cerrarMaquina} />}
