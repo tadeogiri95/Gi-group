@@ -102,19 +102,19 @@ function ModalProyecto({ initial, divisiones, onClose, onSave, saving }) {
 
         <div className="mb-3">
           <label className="g-label">OT / Código *</label>
-          <input value={f.ot} onChange={e => set("ot", e.target.value)} className="g-input" placeholder="Ej: 7450" />
+          <input aria-label="OT / Código" value={f.ot} onChange={e => set("ot", e.target.value)} className="g-input" placeholder="Ej: 7450" />
         </div>
         <div className="mb-3">
           <label className="g-label">Cliente</label>
-          <input value={f.cliente} onChange={e => set("cliente", e.target.value)} className="g-input" />
+          <input aria-label="Cliente" value={f.cliente} onChange={e => set("cliente", e.target.value)} className="g-input" />
         </div>
         <div className="mb-3">
           <label className="g-label">Obra</label>
-          <input value={f.obra} onChange={e => set("obra", e.target.value)} className="g-input" />
+          <input aria-label="Obra" value={f.obra} onChange={e => set("obra", e.target.value)} className="g-input" />
         </div>
         <div className="mb-3">
           <label className="g-label">Descripción</label>
-          <input value={f.proyecto} onChange={e => set("proyecto", e.target.value)} className="g-input" />
+          <input aria-label="Descripción" value={f.proyecto} onChange={e => set("proyecto", e.target.value)} className="g-input" />
         </div>
         <div className="mb-3">
           <label className="g-label" htmlFor="ot-modulos">Total de módulos</label>
@@ -123,7 +123,7 @@ function ModalProyecto({ initial, divisiones, onClose, onSave, saving }) {
         </div>
         <div className="mb-5">
           <label className="g-label">División</label>
-          <select value={f.division || ""} onChange={e => set("division", e.target.value)} className="g-input cursor-pointer">
+          <select aria-label="División" value={f.division || ""} onChange={e => set("division", e.target.value)} className="g-input cursor-pointer">
             {divisiones.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
           </select>
         </div>

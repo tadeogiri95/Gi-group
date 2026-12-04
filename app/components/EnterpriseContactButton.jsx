@@ -76,19 +76,19 @@ export default function EnterpriseContactButton({ className, style, children }) 
                 </p>
 
                 <label style={LABEL}>Tu nombre</label>
-                <input value={form.nombre} onChange={set("nombre")} placeholder="Ej: Juan García" style={FIELD} />
+                <input aria-label="Tu nombre" value={form.nombre} onChange={set("nombre")} placeholder="Ej: Juan García" style={FIELD} />
 
                 <label style={LABEL}>Email</label>
-                <input type="email" value={form.email} onChange={set("email")} placeholder="juan@tuempresa.com" style={FIELD} />
+                <input aria-label="Email" type="email" value={form.email} onChange={set("email")} placeholder="juan@tuempresa.com" style={FIELD} />
 
                 <label style={LABEL}>Empresa</label>
-                <input value={form.empresa} onChange={set("empresa")} placeholder="Ej: Metalúrgica García" style={FIELD} />
+                <input aria-label="Empresa" value={form.empresa} onChange={set("empresa")} placeholder="Ej: Metalúrgica García" style={FIELD} />
 
                 <label style={LABEL}>Teléfono (opcional)</label>
-                <input value={form.telefono} onChange={set("telefono")} placeholder="Ej: +54 9 11 1234-5678" style={FIELD} />
+                <input aria-label="Teléfono (opcional)" value={form.telefono} onChange={set("telefono")} placeholder="Ej: +54 9 11 1234-5678" style={FIELD} />
 
                 <label style={LABEL}>Mensaje (opcional)</label>
-                <textarea value={form.mensaje} onChange={set("mensaje")} rows={3} placeholder="Contanos cuántos empleados tenés, qué necesitás..." style={{ ...FIELD, resize: "vertical" }} />
+                <textarea aria-label="Mensaje (opcional)" value={form.mensaje} onChange={set("mensaje")} rows={3} placeholder="Contanos cuántos empleados tenés, qué necesitás..." style={{ ...FIELD, resize: "vertical" }} />
 
                 {error && <div role="alert" style={{ color: "#EF4444", fontSize: 12, marginBottom: 10 }}>{error}</div>}
 

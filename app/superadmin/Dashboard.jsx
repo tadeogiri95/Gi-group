@@ -264,7 +264,7 @@ export default function Dashboard({ initialData }) {
             </div>
 
             {/* Search */}
-            <input
+            <input aria-label="Buscar empresa"
               value={search}
               onChange={(e) => handleSearch(e.target.value)}
               placeholder="Buscar por nombre o slug…"
@@ -294,7 +294,7 @@ export default function Dashboard({ initialData }) {
                           <span style={{ padding: "3px 8px", borderRadius: 6, fontSize: 11, fontWeight: 700, background: `${PLAN_COLOR[e.plan_activo] || "#6B7280"}22`, color: PLAN_COLOR[e.plan_activo] || "#9B8F85", whiteSpace: "nowrap" }}>
                             {PLAN_LABEL[e.plan_activo] || e.plan_activo || "—"}
                           </span>
-                          <select
+                          <select aria-label="Plan de la empresa"
                             value={e.plan_activo || "free"}
                             onChange={(ev) => cambiarPlan(e.id, ev.target.value)}
                             disabled={changingPlan === e.id}
@@ -535,7 +535,7 @@ export default function Dashboard({ initialData }) {
           <>
             {/* Filtros */}
             <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-              <select
+              <select aria-label="Empresa"
                 value={auditEmpresa}
                 onChange={(e) => setAuditEmpresa(e.target.value)}
                 style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid rgba(255,240,220,0.1)", background: "rgba(255,255,255,0.04)", color: "#F5F0E8", fontSize: 13, outline: "none" }}
@@ -543,7 +543,7 @@ export default function Dashboard({ initialData }) {
                 <option value="">Todas las empresas</option>
                 {empresas.map((e) => <option key={e.id} value={e.id}>{e.nombre_corto || e.nombre}</option>)}
               </select>
-              <select
+              <select aria-label="Acción"
                 value={auditAccion}
                 onChange={(e) => setAuditAccion(e.target.value)}
                 style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid rgba(255,240,220,0.1)", background: "rgba(255,255,255,0.04)", color: "#F5F0E8", fontSize: 13, outline: "none" }}

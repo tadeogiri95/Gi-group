@@ -111,7 +111,7 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
           return (
             <div key={key} className="mb-3">
               <label className="g-label block mb-1.5">{label}{bloqueado ? " (no editable)" : ""}</label>
-              <input value={form[key] || ""} onChange={e => set(key, e.target.value)} disabled={bloqueado} placeholder={key === "legajo" ? "Opcional — se asigna uno provisorio" : ""} className="g-input" style={bloqueado ? { opacity: 0.5, cursor: "not-allowed" } : undefined} />
+              <input aria-label={label} value={form[key] || ""} onChange={e => set(key, e.target.value)} disabled={bloqueado} placeholder={key === "legajo" ? "Opcional — se asigna uno provisorio" : ""} className="g-input" style={bloqueado ? { opacity: 0.5, cursor: "not-allowed" } : undefined} />
             </div>
           );
         })}
@@ -119,13 +119,13 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
         <div className="grid grid-cols-2 gap-2.5 mb-3">
           <div>
             <label className="g-label block mb-1.5">Área</label>
-            <select value={form.area || "produccion"} onChange={e => set("area", e.target.value)} className="g-input cursor-pointer text-[13px]">
+            <select aria-label="Área" value={form.area || "produccion"} onChange={e => set("area", e.target.value)} className="g-input cursor-pointer text-[13px]">
               {AREAS.map(a => <option key={a} value={a}>{nombreArea(a)}</option>)}
             </select>
           </div>
           <div>
             <label className="g-label block mb-1.5">Division</label>
-            <select value={form.division || ""} onChange={e => set("division", e.target.value)} className="g-input cursor-pointer text-[13px]">
+            <select aria-label="Division" value={form.division || ""} onChange={e => set("division", e.target.value)} className="g-input cursor-pointer text-[13px]">
               {divisiones.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
             </select>
           </div>

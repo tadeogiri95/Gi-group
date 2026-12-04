@@ -170,7 +170,7 @@ function ModalUbicacion({ ubicacion, onClose, onSave, saving, plantas = [] }) {
         {/* Nombre */}
         <div className="mb-3">
           <label className="g-label">Nombre</label>
-          <input value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej: Oficina Central, Planta 2"
+          <input aria-label="Nombre" value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej: Oficina Central, Planta 2"
             className="g-input" />
         </div>
 
@@ -206,7 +206,7 @@ function ModalUbicacion({ ubicacion, onClose, onSave, saving, plantas = [] }) {
           <div className="mb-3">
             <label className="g-label">Dirección, ciudad o lugar</label>
             <div className="flex gap-2">
-              <input value={addressQuery} onChange={e => setAddressQuery(e.target.value)}
+              <input aria-label="Dirección, ciudad o lugar" value={addressQuery} onChange={e => setAddressQuery(e.target.value)}
                 onKeyDown={e => e.key === "Enter" && handleAddressSearch()}
                 placeholder="Av. Corrientes 1234, CABA"
                 className="g-input flex-1" />
@@ -249,7 +249,7 @@ function ModalUbicacion({ ubicacion, onClose, onSave, saving, plantas = [] }) {
           <div className="mb-3">
             <label className="g-label">Plus Code de Google Maps</label>
             <div className="flex gap-2">
-              <input value={plusCode} onChange={e => setPlusCode(e.target.value)}
+              <input aria-label="Plus Code de Google Maps" value={plusCode} onChange={e => setPlusCode(e.target.value)}
                 onKeyDown={e => e.key === "Enter" && handlePlusCodeDecode()}
                 placeholder="Ej: 87GC+2G"
                 className="g-input flex-1 font-mono" />
@@ -269,7 +269,7 @@ function ModalUbicacion({ ubicacion, onClose, onSave, saving, plantas = [] }) {
           <div className="mb-3">
             <label className="g-label">Link de Google Maps o coordenadas</label>
             <div className="flex gap-2">
-              <input value={mapaUrl} onChange={e => handleMapaChange(e.target.value)}
+              <input aria-label="Link de Google Maps o coordenadas" value={mapaUrl} onChange={e => handleMapaChange(e.target.value)}
                 onPaste={e => { const pasted = e.clipboardData.getData("text"); setTimeout(() => handleMapaChange(pasted), 0); }}
                 placeholder="Pegá un link de Google Maps"
                 className="g-input flex-1" />
@@ -297,12 +297,12 @@ function ModalUbicacion({ ubicacion, onClose, onSave, saving, plantas = [] }) {
             <div className="flex gap-2 mb-3">
               <div className="flex-1">
                 <label className="g-label">Latitud</label>
-                <input type="number" step="any" value={lat} onChange={e => setLat(e.target.value)}
+                <input aria-label="Latitud" type="number" step="any" value={lat} onChange={e => setLat(e.target.value)}
                   className="g-input font-mono" />
               </div>
               <div className="flex-1">
                 <label className="g-label">Longitud</label>
-                <input type="number" step="any" value={lng} onChange={e => setLng(e.target.value)}
+                <input aria-label="Longitud" type="number" step="any" value={lng} onChange={e => setLng(e.target.value)}
                   className="g-input font-mono" />
               </div>
             </div>
@@ -321,7 +321,7 @@ function ModalUbicacion({ ubicacion, onClose, onSave, saving, plantas = [] }) {
           <label className="g-label">
             Radio de tolerancia: {radio}m
           </label>
-          <input type="range" min={50} max={500} step={10} value={radio} onChange={e => setRadio(Number(e.target.value))}
+          <input aria-label="Radio de tolerancia en metros" type="range" min={50} max={500} step={10} value={radio} onChange={e => setRadio(Number(e.target.value))}
             className="w-full accent-gypi-cyan" />
           <div className="flex justify-between text-xs text-gypi-mute mt-1">
             <span>50m</span><span>500m</span>
@@ -654,7 +654,7 @@ export default function GeolocalizacionScreen({ empresaId }) {
                 {/* Ubicación */}
                 <div className="mb-3">
                   <label className="g-label">Ubicación</label>
-                  <select
+                  <select aria-label="Ubicación"
                     value={masivoCfg.ubicacion_id}
                     onChange={e => setMasivoCfg(p => ({ ...p, ubicacion_id: e.target.value }))}
                     className="g-input"
@@ -671,7 +671,7 @@ export default function GeolocalizacionScreen({ empresaId }) {
                   <label className="g-label">
                     Radio de tolerancia: {masivoCfg.radio}m
                   </label>
-                  <input
+                  <input aria-label="Radio de tolerancia en metros"
                     type="range"
                     min={50}
                     max={500}
@@ -817,7 +817,7 @@ export default function GeolocalizacionScreen({ empresaId }) {
                           {/* Ubicación select */}
                           <div className="mb-3">
                             <label className="g-label">Ubicación</label>
-                            <select
+                            <select aria-label="Ubicación"
                               value={gc.ubicacion_id || ""}
                               onChange={e => setGeoConfig(emp.id, "ubicacion_id", e.target.value || null)}
                               className="g-input"
@@ -834,7 +834,7 @@ export default function GeolocalizacionScreen({ empresaId }) {
                             <label className="g-label">
                               Radio: {gc.radio || 150}m
                             </label>
-                            <input
+                            <input aria-label="Radio en metros"
                               type="range"
                               min={50}
                               max={500}
