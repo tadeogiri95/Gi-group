@@ -7,6 +7,10 @@
 // Body: { id, estado: "aprobado" | "rechazado", nota? }
 // Devuelve: { ok, push: { legajo, titulo, cuerpo } } — el aviso al celular lo
 // manda la bandeja con /api/send-push, como antes.
+//
+// Auditoría B4 (04/12): las lecturas van con el pase del usuario ({ sesion }),
+// así la base misma limita a su empresa. La escritura sigue con la función
+// resolver_solicitud, que solo puede llamar el servidor (migración 086).
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../../lib/validate";
@@ -34,7 +38,7 @@ export async function POST(request) {
     const sinPlan = await rechazarSiSinPlan(e);
     if (sinPlan) return sinPlan;
 
-    const [sol] = (await sbGet(`solicitudes?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
+    const [sol] = (await sbGet(`solicitudes?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`, { sesion })) || [];
     if (!sol) return NextResponse.json({ ok: false, error: "Ese pedido no existe" }, { status: 404 });
     // Un supervisor de división solo responde pedidos de su gente (D2)
     if (sol.estado !== "pendiente") {
@@ -42,13 +46,13 @@ export async function POST(request) {
     }
 
     const [[yo], [empresa]] = await Promise.all([
-      sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=apodo,nombre&limit=1`).then((r) => r || []),
-      sbGet(`empresa?id=eq.${e}&select=timezone&limit=1`, { silent: true, fallback: [] }).then((r) => r || []),
+      sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=apodo,nombre&limit=1`, { sesion }).then((r) => r || []),
+      sbGet(`empresa?id=eq.${e}&select=timezone&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => r || []),
     ]);
     const tz = empresa?.timezone || undefined;
     const aprobador = yo?.apodo || yo?.nombre || "Gestión";
     const horaExtra = sol.tipo === "hora_extra" && estado === "aprobado"
-      ? await buscarHoraExtraAprobable((path) => sbGet(`${path}&empresa_id=eq.${e}`), sol)
+      ? await buscarHoraExtraAprobable((path) => sbGet(`${path}&empresa_id=eq.${e}`, { sesion }), sol)
       : null;
 
     const plan = planResolucion({
