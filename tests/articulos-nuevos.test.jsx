@@ -265,6 +265,7 @@ class HojaArticulos {
 
 function correr(script, { hojas, respuestas, props = {} }) {
   const pedidos = [];
+  const errores = [];
   const entorno = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: (n) => hojas[n] || null }), flush: () => {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
@@ -277,10 +278,10 @@ function correr(script, { hojas, respuestas, props = {} }) {
       },
     },
     ScriptApp: { getProjectTriggers: () => [] },
-    console: { warn: () => {} },
+    console: { warn: () => {}, error: (m) => errores.push(String(m)) },
   };
   new Function(...Object.keys(entorno), `${script}\ntraerMovimientosGypi();`)(...Object.values(entorno));
-  return { pedidos, props };
+  return { pedidos, props, errores };
 }
 
 test("script — anota el artículo en ARTICULOS sin pisar las fórmulas y cambia el SKU de los retiros del mismo día", () => {
@@ -370,4 +371,32 @@ test("formulario — sin la hoja TABLAS conectada dice qué hacer", async () => 
   global.fetch = async () => new Response(JSON.stringify({ puede: true, listas: null }), { status: 200 });
   render(<ArticuloNuevo onCreado={() => {}} onCancelar={() => {}} />);
   await waitFor(() => assert.ok(screen.getByText(/Falta conectar la hoja TABLAS/)));
+});
+
+test("script — si ARTICULOS rechaza el artículo nuevo, igual trae los movimientos y no repite la fila", () => {
+  const script = scriptPlanilla({ url: "https://gypi.test/api/stock/planilla", clave: "gyp_x" });
+  const titulos = ["ID", "ID_SKU", "Numero Articulo", "Categoría", "Nombre normalizado", "Nombre Articulo", "División", "Familia", "Tipo de Material", "Marca", "Color/Acabado", "Unidad Medida", "Pack/Bulto", "Stock_de_seguridad", "Factor Tiempo", "P-T"];
+  const formula = (txt) => ({ v: "x", f: txt });
+  const art = new HojaArticulos(titulos, [
+    ["0a0acaa2b157", formula("=SKU(R[0]C[5])"), formula("=ROW()-1"), "C", formula("=NOMBRE()"), "LANA", "HIERRO", "Aislantes", "Componente", "Isover", "S/COLOR", "MT2", "20 MT2", "", "", ""],
+  ], (r, c) => (c === 2 ? `2.10.2.52.155.1.30.${r - 1}` : "calc"));
+  // La planilla rechaza la escritura de la fila nueva (lista desplegable sin ese valor)
+  const original = art.getRange.bind(art);
+  art.getRange = (r, c, nr, nc) => {
+    const rango = original(r, c, nr, nc);
+    if (r > 2) rango.setValues = () => { throw new Error("Los datos ingresados en la celda H3 infringen las reglas de validación"); };
+    return rango;
+  };
+  const filasConsumos = [];
+  const cons = { getLastRow: () => 1, getMaxRows: () => 1, insertRowsAfter: () => {}, getRange: (r, c, nr, nc) => ({ getValues: () => Array.from({ length: nr || 1 }, () => Array(nc || 1).fill("")), setValues: (v) => filasConsumos.push(...v) }) };
+  const personal = { getLastRow: () => 1, getRange: () => ({ getValues: () => [] }) };
+  const mov = { id: "GY-20", hoja: "consumos", fecha: "2026-12-03", momento: "2026-12-03T12:00:00Z", sku: "1.1.1.2.155.8.4.2917", nombre: "PLACA", cantidad: 2, origen: "CONSUMO FÁBRICA", detalle: "GYPI · Retiro", ot: "", colaborador: "", anulado: false };
+  const respuesta = () => ({ movimientos: [mov], anulados: [], hasta: 20, hayMas: false, articulos: [articuloParaPlanilla(ALTA)] });
+  const r1 = correr(script, { hojas: { ARTICULOS: art, fact_consumos_stock: cons, fact_ingresos_stock: cons, PERSONAL: personal }, respuestas: [respuesta()] });
+  assert.equal(filasConsumos.length, 1, "el consumo llega aunque el artículo falle");
+  assert.ok(r1.errores.length >= 1, "el error queda avisado");
+  const antes = art.celdas.length;
+  const r2 = correr(script, { hojas: { ARTICULOS: art, fact_consumos_stock: cons, fact_ingresos_stock: cons, PERSONAL: personal }, props: r1.props, respuestas: [{ ...respuesta(), movimientos: [] }] });
+  assert.equal(art.celdas.length, antes, "no se agrega otra fila en la vuelta siguiente");
+  assert.equal(r2.errores.length, 0);
 });
