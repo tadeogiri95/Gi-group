@@ -61,12 +61,14 @@ function panel({ modulos = modulosEfectivos({ plan: "planta_15" }), respuestas =
   return { destinos, pedidos };
 }
 
-test("panel — solo Equipo, OT en curso, Escaneos de hoy y Flota, en ese orden", async () => {
+// C3 (auditoría 04/12, plan aprobado por Tadeo): arriba de los cuatro bloques
+// va "Para decidir hoy", lo que espera una decisión en un solo lugar
+test("panel — Para decidir hoy y después Equipo, OT en curso, Escaneos de hoy y Flota, en ese orden", async () => {
   panel();
   await screen.findByRole("region", { name: "Escaneos de hoy" });
   await screen.findByRole("region", { name: "Flota" });
   const regiones = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
-  assert.deepEqual(regiones, ["Equipo", "OT en curso", "Escaneos de hoy", "Flota"]);
+  assert.deepEqual(regiones, ["Para decidir hoy", "Equipo", "OT en curso", "Escaneos de hoy", "Flota"]);
   for (const fuera of ["Asistencia del día", "Asistencia semanal", "Permisos del personal", "Pedidos de material", "OT atrasadas", "Mantenimiento", "Alertas activas"]) {
     assert.equal(screen.queryByRole("region", { name: fuera }), null, fuera);
   }
@@ -118,11 +120,11 @@ test("panel — Flota: alertas de los vehículos y 'Ir a Flota'", async () => {
   assert.deepEqual(destinos, ["mantenimiento:flota-alertas"]);
 });
 
-test("panel — sin OT ni Flota contratados, solo queda Equipo", async () => {
+test("panel — sin OT ni Flota contratados, solo quedan Para decidir hoy y Equipo", async () => {
   panel({ modulos: modulosEfectivos({ plan: "asistencia_15" }) });
   await screen.findByRole("region", { name: "Equipo" });
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")), ["Equipo"]);
+  assert.deepEqual(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")), ["Para decidir hoy", "Equipo"]);
 });
 
 test("otEnProduccion — avance entre 0 y 100, sin cerradas ni terminadas en la planilla, la más avanzada arriba", () => {
