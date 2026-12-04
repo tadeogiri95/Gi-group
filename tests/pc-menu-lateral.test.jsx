@@ -20,7 +20,11 @@ test("menú — los botones con sus opciones, lo no contratado con candado, y Em
   const prod = g.find((x) => x.id === "proyectos").items;
   assert.deepEqual(prod.map((i) => i.label), ["Órdenes de trabajo", "Panel de control", "Planificación", "Balanceo", "Reportes", "Minuta"]);
   const mat = g.find((x) => x.id === "inventario").items;
-  assert.deepEqual(mat.map((i) => [i.label, !!i.bloqueado]), [["Stock", false], ["Inventario valorizado", false], ["Movimientos", false], ["Canto usado", false], ["Placas por asignar", false], ["Cerrado sin consumo", false], ["Compras", true]]);
+  assert.deepEqual(mat.map((i) => [i.label, !!i.bloqueado]), [["Stock", false], ["Inventario valorizado", false], ["Movimientos", false], ["Por acomodar", false], ["Compras", true]]);
+  // C1 (auditoría 04/12): las tres bandejas en un renglón, abre Placas por asignar
+  const acomodar = mat.find((i) => i.label === "Por acomodar");
+  assert.deepEqual(acomodar.hijos, ["placas-por-asignar", "cerrado-sin-consumo", "canto-usado"]);
+  assert.equal(acomodar.destino, "inventario:placas-por-asignar");
   assert.equal(g.find((x) => x.id === "personal").items.find((i) => i.label === "Permisos").badge, 3);
   // Planificación y Minuta son solo del dueño
   const admin = gruposMenu(empresa, { rol: "administrativo" }).find((x) => x.id === "proyectos").items;

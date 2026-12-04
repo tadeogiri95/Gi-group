@@ -60,7 +60,21 @@ import { GRUPOS_FINANZAS } from "../../lib/finanzasInicio";
  * en otra pantalla, Inicio y las de su mismo tema.
  */
 export function pestanasCelular(boton, opciones, actualId) {
-  if (boton !== "finanzas") return opciones;
+  // C1 (auditoría 04/12): un renglón que junta pantallas (🧺 Por acomodar en
+  // Materiales) es una sola pestaña arriba; sus pantallas, pestañas debajo
+  if (boton !== "finanzas") {
+    if (!opciones.some((o) => renglonDe(o.id))) return opciones;
+    const vistos = new Set();
+    return opciones.flatMap((o) => {
+      const r = renglonDe(o.id);
+      if (!r) return [o];
+      if (vistos.has(r.id)) return [];
+      vistos.add(r.id);
+      const hijos = r.hijos.filter((id) => opciones.some((x) => x.id === id));
+      const elegida = hijos.includes(actualId) ? actualId : hijos[0];
+      return [{ ...opciones.find((x) => x.id === elegida), label: r.label }];
+    });
+  }
   if (actualId === "fin-inicio") return [];
   // Las que no tienen renglón propio (19/11) muestran las pestañas de donde se abren
   const deGrupo = { "fin-cuenta-ot": "fin-cuentas", "fin-unificados": "fin-personas" }[actualId] || actualId;
@@ -127,7 +141,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
       {/* N1 (28/11): Informes, Cierre de mes y Libro y S.O.S son un renglón del
           menú de la izquierda; sus pantallas, pestañas acá arriba */}
       {juntas.length > 1 && (
-        <div className="solo-pc shrink-0 pt-3">
+        <div className={`${boton === "finanzas" ? "solo-pc " : ""}shrink-0 pt-3`}>
           <Pestanas label={renglonDe(actual.id).label} opciones={juntas} actual={actual.id} onElegir={setOpcion} bloqueada={(o) => !tieneModulo(empresa, o.modulo)} />
         </div>
       )}
