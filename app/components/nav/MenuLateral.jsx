@@ -28,7 +28,7 @@ const TEMA_FINANZAS = new Map(GRUPOS_FINANZAS.flatMap((g) => g.opciones.map((id)
 
 /** Junta en un renglón las pantallas de RENGLONES_JUNTOS. Abre la primera
  *  de sus pantallas y queda marcado con cualquiera de ellas. */
-function juntarRenglones(items) {
+function juntarRenglones(items, boton = 'finanzas') {
   const vistos = new Set();
   const out = [];
   for (const it of items) {
@@ -39,7 +39,7 @@ function juntarRenglones(items) {
     const hijos = r.hijos.filter((id) => items.some((x) => x.opcion === id));
     const primera = items.find((x) => x.opcion === hijos[0]);
     out.push({
-      ...primera, id: `finanzas:${r.id}`, label: r.label, icono: r.icono, hijos,
+      ...primera, id: `${boton}:${r.id}`, label: r.label, icono: r.icono, hijos,
       bloqueado: hijos.every((id) => items.find((x) => x.opcion === id)?.bloqueado),
     });
   }
@@ -59,7 +59,8 @@ export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
     }));
     // N1 (28/11): Informes, Cierre de mes y Libro y S.O.S van en un renglón
     // cada uno (las pantallas de adentro son pestañas): 12 renglones, no 20
-    if (b === 'finanzas') items = juntarRenglones(items);
+    // C1 (auditoría 04/12): también Materiales → 🧺 Por acomodar
+    items = juntarRenglones(items, b);
     if (b === 'finanzas' && abierto !== 'finanzas') {
       items = items.filter((it) => !it.tema).map((it) => (it.opcion === 'fin-inicio' ? { ...it, label: 'Inicio y todo Finanzas' } : it));
     }

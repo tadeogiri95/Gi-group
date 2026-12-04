@@ -131,6 +131,10 @@ export const RENGLONES_JUNTOS = [
   { id: "fin-informes", label: "Informes", icono: "📊", hijos: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },
   { id: "fin-cierre-mes", label: "Cierre de mes", icono: "🔍", hijos: ["fin-cierre", "fin-devengamiento"] },
   { id: "fin-libro-sos", label: "Libro de Google y S.O.S", icono: "📗", hijos: ["fin-libro", "fin-sos"] },
+  // C1 (auditoría 04/12): Materiales tenía 7 pestañas; las tres bandejas de
+  // "cosas para acomodar" (placas sin OT, lo cerrado sin retirar y el canto de
+  // los escaneos) van en un solo renglón con sus pestañas adentro
+  { id: "mat-por-acomodar", label: "Por acomodar", icono: "🧺", hijos: ["placas-por-asignar", "cerrado-sin-consumo", "canto-usado"] },
 ];
 
 /** El renglón que junta a esta pantalla (o null si tiene renglón propio). */

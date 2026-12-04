@@ -89,7 +89,7 @@ test("N1 — en la computadora, las pantallas de un renglón junto son pestañas
   assert.equal(pestanasJuntas(ops, "fin-flujo").length, 7);
   assert.deepEqual(pestanasJuntas(ops, "fin-pagos"), [], "las de renglón propio, sin pestañas");
   const boton = leer("components/screens/BotonGestionScreen.jsx");
-  assert.match(boton, /className="solo-pc shrink-0 pt-3"/);
+  assert.match(boton, /boton === "finanzas" \? "solo-pc " : ""\}shrink-0 pt-3/);
   // Ninguna pantalla se pierde: todas siguen en el Inicio de Finanzas y con su id
   assert.equal(ops.filter((o) => o.enMenu !== false).length, 20);
 });
