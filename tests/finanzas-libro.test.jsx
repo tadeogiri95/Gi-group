@@ -163,6 +163,7 @@ function correrScript(hojas, respuesta) {
       flush: () => {},
       CopyPasteType: { PASTE_FORMAT: "PASTE_FORMAT", PASTE_DATA_VALIDATION: "PASTE_DATA_VALIDATION", PASTE_FORMULA: "PASTE_FORMULA" },
       DataValidationCriteria: { VALUE_IN_LIST: "VALUE_IN_LIST", VALUE_IN_RANGE: "VALUE_IN_RANGE" },
+      ProtectionType: { SHEET: "SHEET", RANGE: "RANGE" },
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     UrlFetchApp: { fetch: (url, o) => { pedidos.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => JSON.stringify(respuesta) }; } },
@@ -406,6 +407,7 @@ function correrScriptConProps(hojas, respuesta, props) {
       flush: () => {},
       CopyPasteType: { PASTE_FORMAT: "PASTE_FORMAT", PASTE_DATA_VALIDATION: "PASTE_DATA_VALIDATION", PASTE_FORMULA: "PASTE_FORMULA" },
       DataValidationCriteria: { VALUE_IN_LIST: "VALUE_IN_LIST", VALUE_IN_RANGE: "VALUE_IN_RANGE" },
+      ProtectionType: { SHEET: "SHEET", RANGE: "RANGE" },
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     UrlFetchApp: { fetch: (url, o) => { pedidos.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => JSON.stringify(respuesta) }; } },
@@ -563,4 +565,36 @@ test("/api/finanzas/libro — ?respaldo=1 da el zip con la clave; el script cuen
   const post = await api.POST(new Request("http://localhost/api/finanzas/libro", { method: "POST", headers: { Authorization: `Bearer ${clave}` }, body: JSON.stringify({ accion: "respaldo", nombre: "gypi-respaldo-2026-11-15.zip", bytes: 2048, carpeta: "Gypi - respaldos" }) }));
   assert.equal(post.status, 200);
   assert.deepEqual([valor.respaldo.nombre, valor.respaldo.bytes, valor.hash], ["gypi-respaldo-2026-11-15.zip", 2048, hash]);
+});
+
+test("script — E2: como copia de Gypi, T-OPERACIONES y R-CHEQUES avisan al escribir a mano (una sola vez); si no, nada", () => {
+  const protecciones = [];
+  const conProteccion = (h) => {
+    h.protecciones = [];
+    h.protect = () => {
+      const p = { desc: "", aviso: false, setDescription(d) { this.desc = d; return this; }, setWarningOnly(v) { this.aviso = v; return this; }, getDescription() { return this.desc; }, remove() { h.protecciones = h.protecciones.filter((x) => x !== p); } };
+      h.protecciones.push(p);
+      protecciones.push(p);
+      return p;
+    };
+    h.getProtections = () => h.protecciones;
+    return h;
+  };
+  const correr = correrScriptConProps;
+  const { ops, cheques } = libroDePrueba();
+  const hojas = { "T-OPERACIONES": conProteccion(ops), "R-CHEQUES": conProteccion(cheques) };
+  // Sin copia completa: no protege
+  correr(hojas, datosParaLibro({ operaciones: [], cuentas: CUENTAS }), new Map());
+  assert.equal(protecciones.length, 0);
+  const props = new Map();
+  const respuesta = datosParaLibro({ operaciones: [{ ...OP, id: 5, fecha: "2026-11-09" }], cuentas: CUENTAS, espejoCompleto: "2026-11-19T12:00:00Z" });
+  const est = estadoEnviado(correr(hojas, respuesta, props));
+  assert.deepEqual(est.errores, []);
+  assert.equal(ops.protecciones.length, 1);
+  assert.equal(cheques.protecciones.length, 1);
+  assert.equal(ops.protecciones[0].aviso, true, "solo advertencia: no bloquea a nadie");
+  assert.match(ops.protecciones[0].desc, /Copia de Gypi/);
+  assert.match(est.avisos.join(" "), /R-CHEQUES quedó con aviso/);
+  correr(hojas, respuesta, props);
+  assert.equal(protecciones.length, 2, "no la vuelve a poner");
 });

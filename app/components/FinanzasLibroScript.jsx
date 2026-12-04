@@ -118,6 +118,8 @@ export function EspejoCompleto({ cfg, onCambio }) {
       <div className="p-2 rounded-lg border border-gypi-green/40 bg-gypi-green/10 text-[13px] text-gypi-text">
         ✓ Desde el {fechaHora(cfg.espejo_completo_at)} el libro es una <b>copia completa de Gypi</b>. Todo se carga y se corrige en Gypi, y el
         libro se actualiza solo. La T-OPERACIONES de antes quedó en una hoja que termina en <b>_bk_espejo_</b>.
+        T-OPERACIONES y R-CHEQUES avisan si alguien quiere escribir a mano (se puede seguir, pero lo cargado ahí no entra a Gypi).
+        Para que aparezca el aviso, generá el código de nuevo y pegalo en el libro.
       </div>
     );
   }
