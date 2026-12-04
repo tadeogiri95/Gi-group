@@ -93,6 +93,24 @@ test("leer el código — con o sin guion en la OT; la OT sola sigue siendo la O
   }
 });
 
+test("leer el código — planilla vieja con OT hija y pieza que es solo un número (7408-234-32)", () => {
+  // Primero la OT hija con la pieza "32"; si no existe, la madre con "234-32"
+  assert.deepEqual(leerBarrasPieza("7408-234-32"), [
+    { ot: "7408-234", nombre: "32" },
+    { ot: "7408", nombre: "234-32" },
+  ]);
+  assert.deepEqual(leerBarrasPieza("M7408-234-32"), [
+    { ot: "M-7408-234", nombre: "32" },
+    { ot: "M-7408", nombre: "234-32" },
+  ]);
+  assert.deepEqual(leerQrPieza("M7408-234-32"), {
+    ot: "M-7408-234", nombre: "32", otras: [{ ot: "M-7408", nombre: "234-32" }],
+  });
+  // La OT hija sola y la pieza solo número sin hija siguen como antes
+  assert.equal(leerBarrasPieza("M-7408-234"), null);
+  assert.equal(leerBarrasPieza("M7541-32"), null);
+});
+
 test("Escanear piezas — el código de barras es el renglón (cada lectura suma una)", () => {
   assert.deepEqual(leerQrPieza("M7819-GB2P-11"), { ot: "M-7819", nombre: "GB2P-11" });
   assert.deepEqual(leerQrPieza("M7498-36-GB2P-11"), { ot: "M-7498-36", nombre: "GB2P-11", otras: [{ ot: "M-7498", nombre: "36-GB2P-11" }] });
