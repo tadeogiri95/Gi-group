@@ -23,12 +23,17 @@ import NombreOt from "./components/NombreOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "./components/MisPlanillas";
 import MiCaja, { detalleMiCaja, useMiCaja } from "./components/MiCaja";
 import { AvisosOficina } from "./components/AvisosEmpresa";
+import ParaDecidirHoy from "./components/ParaDecidirHoy";
+import { otAtrasadas } from "./lib/paraDecidirHoy";
+import { avancePorOt } from "./lib/piezas";
 
 /* ═══════════════════════════════════════════════════════
    PANEL DE CONTROL (Inicio de gerencia)
    Pedido de Tadeo (23/11): solo cuatro bloques y en este orden:
    Equipo · OT en curso en producción · Escaneos de hoy · Flota.
    La asistencia todavía no corre por Gypi: no se muestra.
+   Arriba de los cuatro, "Para decidir hoy" (auditoría 04/12, C3): lo que
+   espera una decisión de la oficina, cada renglón con su pantalla.
    ═══════════════════════════════════════════════════════ */
 
 // R11: colores por token. El color dice si algo está bien, para atender o mal;
@@ -126,6 +131,9 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
   const [otCurso, setOtCurso] = useState(null);
   const [escaneos, setEscaneos] = useState(null);
   const [flota, setFlota] = useState(null);
+  // Para decidir hoy (auditoría 04/12, C3): OT atrasadas y una vuelta por cada "Actualizar"
+  const [atrasadas, setAtrasadas] = useState(null);
+  const [vuelta, setVuelta] = useState(0);
 
   const hoy = hoyArg();
   const empleados = ctx.empleados || [];
@@ -151,6 +159,8 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
         leerAvanceYHoras(empresaId),
       ]);
       setOtCurso(otEnProduccion(proy.data || [], avHs.piezas || []));
+      const pct = new Map([...avancePorOt(avHs.piezas || [])].map(([ot, a]) => [ot, a?.porcentaje]));
+      setAtrasadas(otAtrasadas(proy.data || [], hoyArg(), pct).length);
     } catch (e) {
       console.error("Panel OT en curso:", e);
       setOtCurso(null);
@@ -231,7 +241,7 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
               <span className={`text-[12px] font-bold ${TONO.bien.txt}`}>En vivo</span>
             </div>
             <button
-              onClick={async () => { setRefreshing(true); try { await Promise.all([reload?.(), cargarOt(), cargarEscaneos(), cargarFlota()]) } finally { setNow(new Date()); setRefreshing(false) } }}
+              onClick={async () => { setRefreshing(true); try { setVuelta((v) => v + 1); await Promise.all([reload?.(), cargarOt(), cargarEscaneos(), cargarFlota()]) } finally { setNow(new Date()); setRefreshing(false) } }}
               aria-label="Actualizar datos"
               className="w-11 h-11 rounded-xl bg-gypi-surface text-gypi-dim border border-gypi-border flex items-center justify-center cursor-pointer shadow-sm"
             >
@@ -245,6 +255,9 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
       {!supervisor && <TrialBanner onUpgrade={() => setShowBilling(true)} reload={reload} />}
       {!isDemo && !supervisor && <ChecklistActivacion empresa={empresa} goto={goto} />}
       {!isDemo && usuario?.rol === "gerencial" && <AvisoMigraciones />}
+      {/* Lo que espera una decisión, en un solo lugar (auditoría 04/12, C3) */}
+      {!isDemo && <ParaDecidirHoy empresa={empresa} usuario={usuario} goto={goto} vuelta={vuelta}
+        permisos={(ctx.solicitudes || []).filter((x) => x.estado === "pendiente").length} atrasadas={atrasadas} />}
       {showBilling && <BillingScreen onClose={() => setShowBilling(false)} />}
 
       {/* ─── 1. Equipo: con qué personal cuenta la empresa ─── */}

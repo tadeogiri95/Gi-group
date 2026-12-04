@@ -1,0 +1,55 @@
+// app/lib/paraDecidirHoy.js — "Para decidir hoy" en el Inicio de gerencia
+// (auditoría 04/12, C3). Antes los pendientes de la oficina vivían en 6
+// lugares (Permisos, Por acomodar, órdenes de pago, extracto, repetidos…) y
+// había que entrar a cada uno para saber si había algo. Ahora el Inicio
+// junta en una tarjeta lo que espera una decisión, cada renglón con su número
+// y un toque que lleva a la pantalla. Funciones puras: los datos los trae
+// app/components/ParaDecidirHoy.jsx.
+
+const plural = (n, uno, varios) => (n === 1 ? uno : varios.replace("N", String(n)));
+
+/**
+ * OT atrasadas: con fecha objetivo (la SEMANA del Plan) ya pasada, sin cerrar
+ * ni terminar en la planilla y sin el 100 % escaneado.
+ * avance: Map ot → porcentaje (opcional).
+ */
+export function otAtrasadas(proyectos = [], hoy, avance = new Map()) {
+  return (proyectos || []).filter((p) => {
+    if (!p || p.estado === "cerrado" || p.terminado_planilla) return false;
+    if (!p.fecha_objetivo || String(p.fecha_objetivo).slice(0, 10) >= hoy) return false;
+    const pct = avance.get(String(p.ot));
+    return !(pct >= 100);
+  });
+}
+
+/**
+ * Renglones de la tarjeta, lo más urgente primero. Un número null o 0 no
+ * suma renglón (null = no se pudo leer o la empresa no usa ese módulo).
+ * finanzas: los pendientes de /api/finanzas/inicio (solo el Dueño).
+ * @returns {{ id, icono, texto, cantidad, ir, tono: "rojo"|"ambar"|"normal" }[]}
+ */
+export function itemsParaDecidir({ permisos = 0, atrasadas = null, placas = null, cerrados = null, canto = null, faltantes = null, finanzas = [] } = {}) {
+  const out = [];
+  const sumar = (n, item) => { if (Number(n) > 0) out.push({ ...item, cantidad: Number(n) }); };
+  sumar(permisos, { id: "permisos", icono: "📨", ir: "solicitudes", tono: "ambar", texto: plural(Number(permisos), "1 permiso del personal para aprobar", "N permisos del personal para aprobar") });
+  sumar(atrasadas, { id: "ot_atrasadas", icono: "⏰", ir: "proyectos:ot", tono: "rojo", texto: plural(Number(atrasadas), "1 OT pasó su semana del Plan sin terminar", "N OT pasaron su semana del Plan sin terminar") });
+  sumar(faltantes, { id: "faltantes", icono: "📦", ir: "inventario:stock", tono: "rojo", texto: plural(Number(faltantes), "1 artículo no alcanza para las OT (disponible en negativo)", "N artículos no alcanzan para las OT (disponible en negativo)") });
+  sumar(placas, { id: "placas", icono: "🪚", ir: "inventario:placas-por-asignar", tono: "normal", texto: plural(Number(placas), "1 tipo de placa cortado sin OT para asignar", "N tipos de placa cortados sin OT para asignar") });
+  sumar(cerrados, { id: "cerrados", icono: "🔌", ir: "inventario:cerrado-sin-consumo", tono: "normal", texto: plural(Number(cerrados), "1 material de una etapa cerrada sin retirar", "N materiales de etapas cerradas sin retirar") });
+  sumar(canto, { id: "canto", icono: "✂️", ir: "inventario:canto-usado", tono: "normal", texto: plural(Number(canto), "1 OT con canto usado para asentar", "N OT con canto usado para asentar") });
+  for (const p of finanzas || []) {
+    if (!p?.texto || !p?.ir) continue;
+    out.push({ id: `fin_${p.id}`, icono: "💰", ir: `finanzas:${p.ir}`, tono: p.tono || "normal", texto: p.texto, cantidad: Number(p.cantidad) || null });
+  }
+  const orden = { rojo: 0, ambar: 1, normal: 2 };
+  return out.map((x, i) => ({ x, i })).sort((a, b) => (orden[a.x.tono] ?? 2) - (orden[b.x.tono] ?? 2) || a.i - b.i).map((r) => r.x);
+}
+
+/** Cuántos pendientes hay en Por acomodar según cada respuesta de /api/stock. */
+export function contarPorAcomodar({ placas, cerrados, canto } = {}) {
+  return {
+    placas: Array.isArray(placas?.placas) ? placas.placas.length : null,
+    cerrados: Array.isArray(cerrados?.cerrados) ? cerrados.cerrados.filter((c) => Number(c.sinConsumo) > 0).length : null,
+    canto: Array.isArray(canto?.ots) ? canto.ots.length : null,
+  };
+}
