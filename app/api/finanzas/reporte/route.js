@@ -13,7 +13,8 @@ import { NextResponse } from "next/server";
 import { sbGet, sbGetAll } from "../../../lib/sbHelpers";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
-import { CLAVE_RESULTADOS, configResultados } from "../../../lib/finanzasResultados";
+import { CLAVE_RESULTADOS, METODO_NECESIDADES, configResultados } from "../../../lib/finanzasResultados";
+import { necesidadesDeEntregas } from "../../../lib/finanzasMaterialesOt";
 import { CLAVE_FLUJO, validarLineasFlujo } from "../../../lib/finanzasFlujo";
 import { errorPeriodo, periodoReporte, reporteFinanciero } from "../../../lib/finanzasReporte";
 import { entregasEstimadas } from "../../../lib/finanzasEntregasEstimadas";
@@ -39,7 +40,7 @@ export async function GET(request) {
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=lte.${periodo.hasta}&select=${COLUMNAS}&order=fecha.asc,id.asc`, 300000),
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,rubro,linea_eerr,activa&order=codigo.asc`),
       leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa&order=nombre.asc`),
-      leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,division`, 20000),
+      leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,division`, 20000),
       leer(sesion, `fin_centros_costo?empresa_id=eq.${e}&select=codigo,division`).catch(() => []),
       config(sesion, CLAVE_RESULTADOS),
       config(sesion, CLAVE_FLUJO),
@@ -52,9 +53,15 @@ export async function GET(request) {
     const { estimadas } = await entregasEstimadas(sesion, periodo.desde, periodo.hasta);
     // Las OT terminadas con precio sin entrega anotada, por su PRECIO (24/11)
     const plan = await entregasDelPlan(sesion, periodo.desde, periodo.hasta);
+    // 04/12: materiales por necesidades de las OT entregadas en el período
+    const cfgMat = configResultados(cfgRes);
+    const enPeriodo = (ops || []).filter((o) => o.fecha >= periodo.desde && o.fecha <= periodo.hasta);
+    const necesidadesOt = cfgMat.materiales_metodo === METODO_NECESIDADES
+      ? await necesidadesDeEntregas(sesion, enPeriodo, cuentas || [], [...estimadas, ...plan.entregas].map((x) => x.proyecto_id), proyectos || []).catch(() => null)
+      : null;
     const reporte = reporteFinanciero({
       tipo, fecha, hasta, ops, cuentas, tesoreria, proyectos, centros, lineas: validarLineasFlujo(cfgFlujo || {}),
-      materialesPct: configResultados(cfgRes).materiales_pct, materialesMetodo: configResultados(cfgRes).materiales_metodo, cheques, clientes, proveedores, hoy, entregasEstimadas: estimadas, entregasPlan: plan.entregas,
+      materialesPct: cfgMat.materiales_pct, materialesMetodo: cfgMat.materiales_metodo, necesidadesOt, cheques, clientes, proveedores, hoy, entregasEstimadas: estimadas, entregasPlan: plan.entregas,
     });
     return NextResponse.json({ ...reporte, empresa: empresas?.[0]?.nombre || "" });
   } catch (err) {

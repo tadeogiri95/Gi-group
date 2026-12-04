@@ -52,6 +52,13 @@
 //     caso no se usan el %, el costo real ni el asiento de consumo, y esas
 //     cuentas no aparecen en otro renglón. No cuentan el saldo inicial del
 //     libro ni los asientos de consumo (no son compras).
+//   - Necesidades de las OT entregadas (04/12, pedido de Tadeo;
+//     materiales_metodo "necesidades"): los materiales de cada mes son las
+//     necesidades del MRP de las OT entregadas ese mes × el precio de cada
+//     artículo sin IVA del mes más cercano (el más caro si hay varios en ese
+//     mes; app/lib/finanzasMaterialesNecesidades.js). Las entregas de OT sin
+//     necesidades van con el %, en otro renglón, y se listan; los artículos
+//     sin precio se listan con sus OT. Sin %, costo real ni asiento de consumo.
 //   - Mercaderías de reventa (01/12, pedido de Tadeo): la cuenta va siempre
 //     en Costo de ventas, en su propio renglón (lo comprado, debe − haber),
 //     aunque en el plan esté en Materiales (que el % reemplaza) o sea una
@@ -63,6 +70,7 @@
 //     divisiones del ponderador es compartido y se reparte con el % que el
 //     Dueño le pone a cada una (config_sistema "finanzas_resultados",
 //     ponderador). Como el libro, los % deben sumar 100.
+import { materialesOtEnMes, tieneNecesidades } from "./finanzasMaterialesNecesidades";
 export const CLAVE_RESULTADOS = "finanzas_resultados";
 /** finanzasConsumoOt.ORIGEN_CONSUMO (acá sin importar el lado del servidor). */
 export const ORIGEN_CONSUMO_OT = "consumo_ot";
@@ -72,6 +80,9 @@ export const MATERIALES_PCT = 30;
 /** Cómo se calcula el costo de materiales (01/12): % de las entregas o promedio de compras. */
 export const METODO_PCT = "pct";
 export const METODO_COMPRAS = "compras";
+/** 04/12: necesidades del MRP de las OT entregadas en el mes × precio del mes. */
+export const METODO_NECESIDADES = "necesidades";
+export const METODOS_MATERIALES = [METODO_PCT, METODO_COMPRAS, METODO_NECESIDADES];
 export const MESES_VENTANA = 12;
 /** Lo más largo que se puede pedir con Desde/Hasta (26/11). */
 export const MESES_MAX = 36;
@@ -264,7 +275,7 @@ const esDeResultado = (c) => /resultado/i.test(String(c.rubro || "")) || /^0[45]
 export const ENTREGAS_PLAN = "Entregas a precio del Plan";
 export const ENTREGAS_ESTIMADAS = "Entregas estimadas por materiales";
 
-export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centros = [], hasta, desde = "", materialesPct = MATERIALES_PCT, materialesMetodo = METODO_PCT, ponderador = {}, division = "", materialesOt = null, entregasEstimadas = [], entregasPlan = [] }) {
+export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centros = [], hasta, desde = "", materialesPct = MATERIALES_PCT, materialesMetodo = METODO_PCT, ponderador = {}, division = "", materialesOt = null, necesidadesOt = null, entregasEstimadas = [], entregasPlan = [] }) {
   const meses = mesesEntre(desde, hasta);
   const idx = new Map(meses.map((m, i) => [m, i]));
   const porCodigo = new Map(cuentas.map((c) => [c.codigo, c]));
@@ -290,6 +301,10 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   const sinLinea = new Map();
   // 01/12: promedio de compras de Materias Primas + Insumos
   const porCompras = materialesMetodo === METODO_COMPRAS;
+  const porNecesidades = materialesMetodo === METODO_NECESIDADES;
+  const otDe = new Map(proyectos.map((p) => [Number(p.id), String(p.ot || p.id)]));
+  const sinPrecioArt = new Map();
+  const sinNecesidadesOt = new Map();
   let comprasMat = 0;
   // Entregas de cada OT por mes (para el costo real de materiales)
   const entregaOt = new Map();
@@ -354,7 +369,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     if (!f) continue;
     if (op.origen === ORIGEN_CONSUMO_OT) {
       // Con el promedio de compras, el consumo de cada OT no es compra ni costo aparte
-      if (porCompras) continue;
+      if (porCompras || porNecesidades) continue;
       const pid = Number(op.proyecto_id) || 0;
       if (!consumoOt.has(pid)) consumoOt.set(pid, cero());
       consumoOt.get(pid)[idx.get(String(op.fecha).slice(0, 7))] += importeResultado(op) * f;
@@ -421,6 +436,50 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
       lineas.set("materiales|compras", {
         cuenta: null, linea: "CMV_MAT", division: "", nombre: "Costo de materiales (promedio de compras de Materias Primas + Insumos del período)",
         seccion: "CMV", origen: "CMV", grupo: "MAT", estimado: true, valores: meses.map(() => porMes),
+      });
+    }
+  } else if (porNecesidades) {
+    for (const [k, l] of lineas) if (l.origen === "CMV" && l.grupo === "MAT") lineas.delete(k);
+    const nec = cero();
+    const porPct = cero();
+    for (const [pid, vals] of entregaOt) {
+      const tot = vals.reduce((a, b) => a + b, 0);
+      const necesidades = necesidadesOt?.necesidades?.get(pid) || [];
+      const ot = otDe.get(pid) || String(pid);
+      if (!tieneNecesidades(necesidades) || tot <= 0.01) {
+        vals.forEach((v, i) => { porPct[i] += v * pct / 100; });
+        if (Math.abs(tot) >= 0.01) {
+          const x = sinNecesidadesOt.get(ot) || { ot, entregas: 0 };
+          x.entregas += tot;
+          sinNecesidadesOt.set(ot, x);
+        }
+        continue;
+      }
+      // La parte de la división (o 1) ya va en las entregas; la proporción no la cambia
+      const f = factor({ proyecto_id: pid });
+      vals.forEach((v, i) => {
+        if (Math.abs(v) < 0.01) return;
+        const r = materialesOtEnMes(necesidades, necesidadesOt?.precios || new Map(), meses[i]);
+        nec[i] += r.total * (v / tot) * f;
+        for (const a of r.sinPrecio) {
+          const x = sinPrecioArt.get(a.sku) || { sku: a.sku, nombre: a.nombre || "", ots: new Set() };
+          if (!x.nombre && a.nombre) x.nombre = a.nombre;
+          x.ots.add(ot);
+          sinPrecioArt.set(a.sku, x);
+        }
+      });
+    }
+    estimados = true;
+    if (nec.some((v) => Math.abs(v) >= 0.01)) {
+      lineas.set("materiales|necesidades", {
+        cuenta: null, linea: "CMV_MAT", division: "", nombre: "Costo de materiales (necesidades de las OT entregadas, a precio del mes)",
+        seccion: "CMV", origen: "CMV", grupo: "MAT", estimado: true, valores: nec,
+      });
+    }
+    if (porPct.some((v) => Math.abs(v) >= 0.01)) {
+      lineas.set("materiales|estimado", {
+        cuenta: null, linea: "CMV_MAT", division: "", nombre: `Costo de materiales (estimado ${String(pct).replace(".", ",")} % de las entregas de OT sin necesidades)`,
+        seccion: "CMV", origen: "CMV", grupo: "MAT", estimado: true, valores: porPct,
       });
     }
   } else if (pct > 0 || materialesOt || conConsumo) {
@@ -519,7 +578,11 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     para_revisar: paraRevisar,
     clasificado: cuentas.some((c) => c.linea_eerr),
     materiales_estimados: estimados,
-    materiales_metodo: porCompras ? METODO_COMPRAS : METODO_PCT,
+    materiales_metodo: porCompras ? METODO_COMPRAS : porNecesidades ? METODO_NECESIDADES : METODO_PCT,
+    ...(porNecesidades ? {
+      materiales_sin_precio: [...sinPrecioArt.values()].map((x) => ({ sku: x.sku, nombre: x.nombre, ots: [...x.ots].sort((a, b) => a.localeCompare(b, "es", { numeric: true })) })).sort((a, b) => a.sku.localeCompare(b.sku)),
+      materiales_sin_necesidades: [...sinNecesidadesOt.values()].map((x) => ({ ot: x.ot, entregas: centavos(x.entregas) })).sort((a, b) => a.ot.localeCompare(b.ot, "es", { numeric: true })),
+    } : {}),
     compras_materiales: centavos(comprasMat),
     entregas_estimadas: estimadasOt,
     entregas_plan: planOt,
@@ -552,7 +615,7 @@ export function validarPonderador(p) {
 export function configResultados(valor) {
   const n = Number(valor?.materiales_pct);
   const p = validarPonderador(valor?.ponderador);
-  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...(valor?.materiales_metodo === METODO_COMPRAS ? { materiales_metodo: METODO_COMPRAS } : {}) };
+  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...([METODO_COMPRAS, METODO_NECESIDADES].includes(valor?.materiales_metodo) ? { materiales_metodo: valor.materiales_metodo } : {}) };
 }
 
 /**

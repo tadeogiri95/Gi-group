@@ -122,3 +122,46 @@ export async function materialesDeOts(sesion, proyectos, empresaId = sesion?.emp
   }
   return out;
 }
+
+/**
+ * 04/12 (Estado de Resultados, materiales por necesidades): las necesidades
+ * del MRP de cada OT y todos los precios con fecha de sus artículos, para
+ * valorizar en el mes de la entrega (finanzasMaterialesNecesidades.js).
+ * @param {object} sesion la del usuario
+ * @param {{ id: number, ot: string }[]} proyectos las OT entregadas
+ * @returns {Promise<{ necesidades: Map<number, object[]>, precios: Map<string, object[]> }>} necesidades por id de OT
+ */
+export async function necesidadesYPrecios(sesion, proyectos) {
+  const e = sesion.empresa_id;
+  const idDe = new Map(proyectos.filter((p) => p?.ot).map((p) => [String(p.ot), Number(p.id)]));
+  const ots = [...idDe.keys()];
+  const necesidades = new Map();
+  const precios = new Map();
+  if (!ots.length) return { necesidades, precios };
+  const filas = await enTandas(ots, 80, (t) => leer(sesion, `necesidades_stock?empresa_id=eq.${e}&ot=in.(${lista(t)})&select=ot,sku,nombre,cantidad`, 100000));
+  for (const n of filas) {
+    const id = idDe.get(String(n.ot));
+    if (!id) continue;
+    if (!necesidades.has(id)) necesidades.set(id, []);
+    necesidades.get(id).push(n);
+  }
+  const skus = [...new Set(filas.map((n) => n.sku).filter(Boolean))];
+  const ps = await enTandas(skus, 150, (t) => leer(sesion,
+    `v_precios_articulos?empresa_id=eq.${e}&sku=in.(${lista(t)})&precio_ars=not.is.null&select=sku,fecha,precio_ars&order=sku.asc,fecha.asc`, 100000));
+  for (const p of ps) {
+    if (!precios.has(p.sku)) precios.set(p.sku, []);
+    precios.get(p.sku).push(p);
+  }
+  return { necesidades, precios };
+}
+
+/**
+ * 04/12: necesidades y precios de las OT con entregas de Gypi en las
+ * operaciones (y las otras OT que se pasen: las del Plan y las estimadas).
+ */
+export async function necesidadesDeEntregas(sesion, ops = [], cuentas = [], otrasIds = [], proyectos = []) {
+  const ent = new Set(cuentas.filter((c) => /^ING_ENT/i.test(String(c.linea_eerr || ""))).map((c) => c.codigo));
+  const ids = new Set([...ops.filter((o) => o.proyecto_id && o.origen === "entrega_ot" && (ent.has(o.cuenta_haber) || ent.has(o.cuenta_debe))).map((o) => Number(o.proyecto_id)), ...otrasIds.map(Number)]);
+  if (!ids.size) return { necesidades: new Map(), precios: new Map() };
+  return necesidadesYPrecios(sesion, proyectos.filter((p) => ids.has(Number(p.id))));
+}
