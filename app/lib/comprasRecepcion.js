@@ -8,6 +8,7 @@ import { sbGet, sbRpc } from "./sbHelpers";
 import { broadcastRefresh } from "./broadcast";
 import { ESTADOS_OC_RECIBIBLE, ocACotizar, precioEnPesos, precioEnStock } from "./ordenesCompra";
 import { avisoIngresoRepetido, buscarIngresoRepetido } from "./stockIngresos";
+import { avisarLlegada } from "./avisoLlegadaServidor";
 
 export async function leerOrden(sesion, id) {
   const [oc] = (await sbGet(`ordenes_compra?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}&select=*&limit=1`, { sesion })) || [];
@@ -118,5 +119,7 @@ export async function recibirOrdenCompra(sesion, d) {
   broadcastRefresh(e, "ordenes_compra");
   broadcastRefresh(e, "pedidos_compra");
   if (r.ingresos) broadcastRefresh(e, "movimientos_stock");
-  return NextResponse.json({ ok: true, recepcion: r.recepcion, estado: r.estado, ingresos: r.ingresos });
+  // D3 (auditoría 04/12): aviso a quienes pidieron lo que llegó
+  const avisados = await avisarLlegada(sesion, { oc, lineas, items });
+  return NextResponse.json({ ok: true, recepcion: r.recepcion, estado: r.estado, ingresos: r.ingresos, avisados });
 }
