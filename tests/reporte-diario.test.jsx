@@ -17,7 +17,7 @@ if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_3
 before(() => {});
 afterEach(() => cleanup());
 
-const { armarReporteDiario, reporteVacio, limitesDia, fechaDelReporte } = await import("../app/lib/reporteDiario.js");
+const { armarReporteDiario, reporteVacio, limitesDia, fechaDelReporte, esFaltaConfigEmail } = await import("../app/lib/reporteDiario.js");
 const { htmlReporteDiario } = await import("../app/lib/email.js");
 const cron = await import("../app/api/cron/reporte-diario/route.js");
 const api = await import("../app/api/reportes/dia/route.js");
@@ -111,7 +111,7 @@ test("htmlReporteDiario — escapa los textos y muestra antes → después", () 
 
 // ─── Cron ───
 
-function mockBase({ emails = [], resendFalla = false, pasosHoy = true, empresas }) {
+function mockBase({ emails = [], resendFalla = false, resendSinDominio = false, pasosHoy = true, empresas }) {
   const fecha = fechaDelReporte();
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -127,6 +127,7 @@ function mockBase({ emails = [], resendFalla = false, pasosHoy = true, empresas 
       match: (u) => u.includes("api.resend.com"),
       respond: (u, o) => {
         emails.push(JSON.parse(o.body));
+        if (resendSinDominio) return { status: 403, body: { name: "validation_error", message: "The gypi.app domain is not verified. Please, add and verify your domain on https://resend.com/domains" } };
         return resendFalla ? { status: 500, body: { name: "application_error", message: "boom" } } : { status: 200, body: { id: "em_1" } };
       },
     },
@@ -170,6 +171,23 @@ test("cron/reporte-diario — F1b: sin email configurado ni celulares no es una 
     assert.deepEqual({ enviados: json.enviados, errores: json.errores, sin_canal: json.sin_canal }, { enviados: 0, errores: 0, sin_canal: 1 });
     assert.equal(emails.length, 0);
   } finally { process.env.RESEND_API_KEY = clave; }
+});
+
+test("cron/reporte-diario — A1: dominio sin verificar en Resend no es una falla (queda en Reportes)", async () => {
+  const emails = [];
+  mockBase({ emails, resendSinDominio: true, empresas: [E1] });
+  const res = await cron.GET(cronReq());
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.deepEqual({ enviados: json.enviados, errores: json.errores, sin_canal: json.sin_canal }, { enviados: 0, errores: 0, sin_canal: 1 });
+  assert.equal(emails.length, 1);
+});
+
+test("esFaltaConfigEmail — reconoce los rechazos de configuración de Resend", () => {
+  assert.equal(esFaltaConfigEmail("The gypi.app domain is not verified. Please, add and verify your domain on https://resend.com/domains"), true);
+  assert.equal(esFaltaConfigEmail("You can only send testing emails to your own email address (x@y.com)."), true);
+  assert.equal(esFaltaConfigEmail("boom"), false);
+  assert.equal(esFaltaConfigEmail(undefined), false);
 });
 
 test("cron/reporte-diario — F1b: si falla de verdad, el error dice por qué", async () => {

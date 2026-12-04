@@ -10,7 +10,7 @@
 import { NextResponse } from "next/server";
 import { sbGetAll } from "../../../lib/sbHelpers";
 import { sendReporteDiario } from "../../../lib/email";
-import { reporteVacio, fechaDelReporte, textoPushReporte } from "../../../lib/reporteDiario";
+import { reporteVacio, fechaDelReporte, textoPushReporte, esFaltaConfigEmail } from "../../../lib/reporteDiario";
 import { enviarPushGerencia } from "../../../lib/pushGerencia";
 import { reporteDiarioDeEmpresa } from "../../../lib/reporteDiarioServidor";
 import { getModulosEmpresa } from "../../../lib/planEnforcement";
@@ -72,6 +72,13 @@ async function ejecutar(request) {
       });
       if (!envio || envio.error) {
         if (push > 0) { enviados++; logger.warn(`[reporte-diario] empresa ${empresa.id}: email no salió, el aviso sí`); continue; }
+        // A1 (auditoría 04/12): dominio sin verificar en Resend = falta configurar
+        // el correo, no una falla; el reporte queda en Reportes → Del día
+        if (esFaltaConfigEmail(envio?.error?.message)) {
+          sinCanal++;
+          logger.warn(`[reporte-diario] empresa ${empresa.id}: el correo no está configurado (${envio.error.message}); queda en Reportes → Del día`);
+          continue;
+        }
         throw new Error(envio?.error?.message || "email no configurado");
       }
       enviados++;

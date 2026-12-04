@@ -137,3 +137,16 @@ export function textoPushReporte(r) {
     r.atrasadas.length && n(r.atrasadas.length, "OT atrasada", "OT atrasadas"),
   ].filter(Boolean).join(" · ");
 }
+
+/**
+ * El email no salió por cómo está armada la cuenta de correo, no por el
+ * reporte (A1, auditoría 04/12): Resend rechaza el remitente porque el dominio
+ * no está verificado ("The gypi.app domain is not verified") o porque con el
+ * remitente de prueba solo deja mandar al dueño de la cuenta ("You can only
+ * send testing emails to your own email address"). Como sin RESEND_API_KEY,
+ * no es una falla del cron: el reporte queda en Reportes → Del día.
+ */
+export function esFaltaConfigEmail(mensaje) {
+  const m = String(mensaje ?? "").toLowerCase();
+  return /domain is not verified|verify your domain|testing emails to your own email|not authorized to send/.test(m);
+}
