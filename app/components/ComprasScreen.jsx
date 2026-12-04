@@ -10,6 +10,9 @@
 // piden varios materiales de una vez pegando renglones de la hoja INVENTARIO
 // (📋 Pegar desde la planilla). Si el material no está en la planilla, los
 // dueños y administradores lo cargan como artículo nuevo (124).
+// D1 (auditoría 04/12): 🛒 Pedir material es un carrito (varios artículos en
+// una pantalla) y 📦 Falta para una OT arma la lista sola (PedirVarios.jsx).
+// Lo que no está en la lista se sigue pidiendo escrito a mano.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import { leerCantidadMovimiento } from "../lib/movimientosStock";
@@ -27,6 +30,7 @@ import LinkProducto from "./ui/LinkProducto";
 import { useOts } from "../hooks/useOts";
 import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
+import { CarritoPedido, FaltaOt } from "./PedirVarios";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import { ESTADOS_OC_RECIBIDA, faltaFacturaOc } from "../lib/ordenesCompra";
 import dynamic from "next/dynamic";
@@ -88,9 +92,9 @@ async function leerPortapapeles() {
 }
 
 /** Pedir material o, con `pedido`, corregir uno pendiente. */
-function PedirMaterial({ articulos, ots, onListo, onCancelar, pedido = null, onCorregido, puedeCrearArticulo = false, onArticuloNuevo }) {
+function PedirMaterial({ articulos, ots, onListo, onCancelar, pedido = null, onCorregido, puedeCrearArticulo = false, onArticuloNuevo, textoInicial = "" }) {
   const porOt = useOts();
-  const [form, setForm] = useState(() => (pedido ? formDePedido(pedido, articulos) : { ...VACIO }));
+  const [form, setForm] = useState(() => (pedido ? formDePedido(pedido, articulos) : { ...VACIO, texto: textoInicial }));
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState(null);
   const [enviando, setEnviando] = useState(false);
@@ -375,6 +379,9 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
   const [articulos, setArticulos] = useState([]);
   const [ots, setOts] = useState([]);
   const [pidiendo, setPidiendo] = useState(false);
+  // D1: "carrito" (varios artículos), "falta" (lo que falta para una OT) o un texto escrito a mano
+  const [armando, setArmando] = useState(null);
+  const [aMano, setAMano] = useState("");
   const [pegando, setPegando] = useState(false);
   const [editando, setEditando] = useState(null);
   const [historial, setHistorial] = useState(null);
@@ -457,14 +464,17 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
   // Catálogo y OT para el formulario, cada vez que se abre: así aparecen los
   // artículos que trajo una sincronización hecha con Compras abierto
   useEffect(() => {
-    if (!pidiendo && !pegando && !editando) return;
-    sbGetAll("articulos_stock?activo=eq.true&select=sku,nombre,unidad,division&order=sku.asc", { maxFilas: 20000 })
+    if (!pidiendo && !pegando && !editando && !armando) return;
+    // La foto del artículo (211) se ve en el carrito; sin la migración, sin foto
+    const cols = "sku,nombre,unidad,division";
+    sbGetAll(`articulos_stock?activo=eq.true&select=${cols},foto_url&order=sku.asc`, { maxFilas: 20000 })
+      .catch(() => sbGetAll(`articulos_stock?activo=eq.true&select=${cols}&order=sku.asc`, { maxFilas: 20000 }))
       .then(({ data }) => setArticulos(data || []))
       .catch(() => {});
     sb.get("proyectos?select=ot&estado=eq.activo&order=id.desc&limit=300")
       .then((rows) => setOts([...new Set((rows || []).map((p) => p.ot).filter(Boolean))]))
       .catch(() => {});
-  }, [pidiendo, pegando, editando]);
+  }, [pidiendo, pegando, editando, armando]);
 
   const visibles = useMemo(() => filtrarPedidos(pedidos, { texto, estado }), [pedidos, texto, estado]);
 
@@ -559,15 +569,21 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
                 setAviso(data.cambios?.length ? `Pedido corregido: ${textoPedido(data.pedido, porOt)}.` : "No había nada para cambiar.");
                 await cargar();
               }} />
-          ) : permisos.puede_pedir && (pidiendo ? (
-            <PedirMaterial articulos={articulos} ots={ots} onListo={cargar} onCancelar={() => setPidiendo(false)}
+          ) : permisos.puede_pedir && (armando === "carrito" ? (
+            <CarritoPedido articulos={articulos} ots={ots} onListo={cargar} onCancelar={() => setArmando(null)}
+              onAlgoQueNoEsta={(t) => { setArmando(null); setAMano(t); setPidiendo(true); }} />
+          ) : armando === "falta" ? (
+            <FaltaOt ots={ots} onListo={cargar} onCancelar={() => setArmando(null)} />
+          ) : pidiendo ? (
+            <PedirMaterial key={aMano} textoInicial={aMano} articulos={articulos} ots={ots} onListo={cargar} onCancelar={() => { setPidiendo(false); setAMano(""); }}
               puedeCrearArticulo={usuario?.rol === "gerencial" || usuario?.rol === "administrativo"}
               onArticuloNuevo={(a) => setArticulos((prev) => [...prev.filter((x) => x.sku !== a.sku), a])} />
           ) : pegando ? (
             <PegarPedido articulos={articulos} ots={ots} onListo={cargar} onCancelar={() => setPegando(false)} />
           ) : (
-            <div className="flex gap-2 mb-3">
-              <button onClick={() => { setPidiendo(true); setError(null); }} className="g-btn g-btn-primary flex-1">🛒 Pedir material</button>
+            <div className="flex flex-wrap gap-2 mb-3">
+              <button onClick={() => { setArmando("carrito"); setError(null); setAviso(null); }} className="g-btn g-btn-primary flex-1">🛒 Pedir material</button>
+              <button onClick={() => { setArmando("falta"); setError(null); setAviso(null); }} className="g-btn g-btn-secondary flex-1">📦 Falta para una OT</button>
               <button onClick={() => { setPegando(true); setError(null); setAviso(null); }} className="g-btn g-btn-secondary flex-1">📋 Pegar desde la planilla</button>
             </div>
           ))}

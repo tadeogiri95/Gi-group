@@ -399,30 +399,30 @@ function mockPantalla({ comprador = false, puedePedir: pide = true, pedidos = []
 
 const JEFE = { id: EMP, rol: "administrativo", empresa_id: E };
 
-test("🛒 pedir material — busca la placa, pone cantidad y OT; el jefe ve solo sus pedidos", async () => {
+test("🛒 pedir material — carrito: busca la placa, pone cantidad y OT; el jefe ve solo sus pedidos (D1)", async () => {
   const { enviados, leidos } = mockPantalla();
   render(<ComprasScreen empresaId={E} usuario={JEFE} />);
   fireEvent.click(await screen.findByText("🛒 Pedir material"));
   await waitFor(() => assert.ok(leidos.some((p) => p.startsWith("articulos_stock"))));
   assert.ok(leidos.some((p) => p.startsWith("pedidos_compra") && p.includes(`empleado_id=eq.${EMP}`)), "el jefe ve lo suyo");
   assert.equal(screen.queryByText("🏭 Proveedores"), null, "el jefe no maneja proveedores");
-  fireEvent.change(screen.getByLabelText("Material"), { target: { value: "melamina" } });
+  fireEvent.change(screen.getByLabelText("Sumar material"), { target: { value: "melamina" } });
   fireEvent.click(await screen.findByText(PLACA.nombre));
-  fireEvent.change(screen.getByLabelText("Cantidad (placas)"), { target: { value: "4" } });
+  fireEvent.change(screen.getByLabelText(`Cantidad de ${PLACA.nombre}`), { target: { value: "4" } });
   fireEvent.change(screen.getByLabelText("OT (opcional)"), { target: { value: "M-7495" } });
   fireEvent.change(screen.getByLabelText("Para cuándo"), { target: { value: "2026-10-20" } });
-  fireEvent.click(screen.getByText("Pedir"));
-  await waitFor(() => assert.ok(screen.getByText(/Pedido cargado/)));
-  assert.deepEqual(enviados[0], { accion: "pedido_crear", sku: PLACA.sku, descripcion: null, unidad: null, cantidad: 4, ot: "M-7495", para_fecha: "2026-10-20", notas: null, link: null });
-  fireEvent.click(screen.getByText("Pedir otro"));
-  assert.equal(screen.getByLabelText("OT (opcional)").value, "M-7495", "pedir otro mantiene la OT");
+  fireEvent.click(screen.getByText("Pedir 1 material"));
+  await waitFor(() => assert.ok(screen.getByText(/Cargué 1 pedido/)));
+  assert.deepEqual(enviados[0], { accion: "pedidos_crear", items: [{ sku: PLACA.sku, cantidad: 4 }], ot: "M-7495", para_fecha: "2026-10-20", notas: null });
 });
 
 test("🛒 pedir material — algo que no está en el catálogo, con unidad", async () => {
   const { enviados } = mockPantalla();
   render(<ComprasScreen empresaId={E} usuario={JEFE} />);
   fireEvent.click(await screen.findByText("🛒 Pedir material"));
-  fireEvent.change(screen.getByLabelText("Material"), { target: { value: "Tornillos 4x40" } });
+  fireEvent.change(screen.getByLabelText("Sumar material"), { target: { value: "Tornillos 4x40" } });
+  fireEvent.click(screen.getByText("✏️ No está en la lista: pedir “Tornillos 4x40” escrito a mano"));
+  assert.equal(screen.getByLabelText("Material").value, "Tornillos 4x40", "lo escrito pasa al pedido a mano");
   fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "2" } });
   fireEvent.change(screen.getByLabelText("Unidad"), { target: { value: "cajas" } });
   fireEvent.click(screen.getByText("Pedir"));
@@ -700,6 +700,7 @@ test("🛒 pedir material — pegar el link del producto y verlo en la lista", a
   assert.equal(ver.getAttribute("target"), "_blank");
   assert.match(ver.getAttribute("rel"), /noopener/);
   fireEvent.click(screen.getByText("🛒 Pedir material"));
+  fireEvent.click(screen.getByText("✏️ Pedir uno solo, escrito a mano o con el link del producto"));
   fireEvent.change(screen.getByLabelText("Material"), { target: { value: "Tornillos 4x40" } });
   fireEvent.change(screen.getByLabelText("Cantidad"), { target: { value: "2" } });
   fireEvent.change(screen.getByLabelText("Link del producto (opcional)"), { target: { value: " https://x.com/tornillo " } });
