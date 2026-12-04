@@ -360,3 +360,58 @@ test("bip — suena una vez por código, aunque la cámara lo lea varias veces",
   const escaner = (await import("node:fs")).readFileSync(new URL("../app/components/EscanerCodigo.jsx", import.meta.url), "utf8");
   assert.match(escaner, /bip\(\)/);
 });
+
+// ─── E1 (auditoría 04/12): lo cargado a mano que repite lo de Gypi ───
+
+test("script — GYPI REPETIDOS lista lo cargado a mano que repite lo de Gypi (antes o después) y lo manda a Gypi", () => {
+  const script = scriptPlanilla({ url: "https://gypi.test/api/stock/planilla", clave: "gyp_x" });
+  const dia = new Date(2026, 11, 3);
+  const cons = new Hoja([
+    ["id_registro"],
+    ["GY-20", "", "1.2.3", 200, 12, dia, "MDF", 2, "X", "CONSUMO FÁBRICA", "M-7495", "GYPI · Retiro"],
+    ["", "", "1.2.3", 213, 12, dia, "MDF", 2, "GIRI TADEO", "CONSUMO FÁBRICA", "m-7495", ""],
+    ["", "", "1.2.3", 213, 12, dia, "MDF", 2, "GIRI TADEO", "CONSUMO FÁBRICA", "M-7495", ""],
+    ["", "", "9.9", 213, 12, dia, "OTRO", 1, "GIRI TADEO", "", "", ""],
+  ], 12);
+  cons.getSheetId = () => 77;
+  const ing = new Hoja([["ID_INGRESO"], ["GY-21", "1.1", "", dia, "MELAMINA", "MASISA", "", dia, 10, 100], ["", "1.1", "", dia, "MELAMINA", "MASISA", "R-1", dia, 10, 100]], 13);
+  const creadas = {};
+  const nueva = () => { const h = new Hoja(Array.from({ length: 6 }, () => []), 9); h.clearContents = () => { h.f = h.f.map(() => Array(9).fill("")); }; return h; };
+  const extra = { planilla: { insertSheet: (n) => (creadas[n] = nueva()) } };
+  const hojas = { fact_consumos_stock: cons, fact_ingresos_stock: ing };
+  const { props } = correrScript(script, { hojas, extra, props: { GYPI_DESDE: "21" }, respuestas: [{ movimientos: [], anulados: [], hasta: 21, hayMas: false }] });
+  assert.equal(props.GYPI_REPETIDOS, "2", "uno de consumos (solo una vez, aunque haya dos iguales a mano) y uno de ingresos");
+  const rep = creadas["GYPI REPETIDOS"];
+  assert.ok(rep, "crea la hoja si hay repetidos");
+  assert.equal(rep.f[0][1], "Fila cargada a mano");
+  assert.deepEqual(rep.f[1].slice(0, 6), ["fact_consumos_stock", 3, 2, "GY-20", "1.2.3", "m-7495"], "la OT se compara sin mayúsculas");
+  assert.equal(rep.f[1][8], '=HYPERLINK("#gid=77&range=A3","Ver")');
+  assert.deepEqual(rep.f[2].slice(0, 4), ["fact_ingresos_stock", 3, 2, "GY-21"]);
+  assert.equal(rep.f[3][0], "");
+  assert.equal(cons.amarillas.length, 0, "no pinta nada");
+
+  // La vuelta siguiente le avisa a Gypi cuántos hay
+  hojas["GYPI REPETIDOS"] = rep;
+  const { pedidos } = correrScript(script, { hojas, extra, props, respuestas: [{ movimientos: [], anulados: [], hasta: 21, hayMas: false }] });
+  assert.equal(pedidos[0].url, "https://gypi.test/api/stock/planilla?desde=21&ordenes=1&cerrados=1&repetidos=2");
+});
+
+test("/api/stock/planilla GET — guarda cuántos repetidos contó el script", async () => {
+  _resetBuckets();
+  const { clave, hash } = generarClave(E);
+  const { escrito } = mockRuta({ hash });
+  const pedir = new Request(`http://localhost/api/stock/planilla?desde=5&ordenes=1&repetidos=3`, { headers: { Authorization: `Bearer ${clave}` } });
+  assert.equal((await api.GET(pedir)).status, 200);
+  await waitFor(() => assert.ok(escrito.some((w) => w.metodo === "PATCH" && w.body.valor.repetidos === 3 && w.body.valor.repetidos_at)));
+});
+
+test("salud del MRP — avisa los repetidos con qué hacer; sin dato (script viejo) no dice nada", async () => {
+  const { chequeoRepetidos } = await import("../app/lib/saludPlanillaMrp.js");
+  assert.equal(chequeoRepetidos({}), null);
+  assert.equal(chequeoRepetidos({ repetidos: 0 }).estado, "ok");
+  const c = chequeoRepetidos({ repetidos: 4 });
+  assert.equal(c.estado, "aviso");
+  assert.match(c.texto, /^4 renglones cargados a mano/);
+  assert.match(c.detalle, /GYPI REPETIDOS/);
+  assert.match(chequeoRepetidos({ repetidos: 1 }).texto, /^1 renglón cargado a mano en la planilla repite/);
+});
