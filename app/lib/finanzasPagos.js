@@ -33,6 +33,14 @@
 //     Es solo informativo, no carga el plazo fijo (entra con la planilla del
 //     banco). Para el CFO: "A rescatar del FCI" = transferencias + plazos
 //     fijos a constituir (sumasPagos), en la orden y en el resumen.
+//   - 04/12 (Tadeo): "Lo paga un cliente". Un cliente cancela lo que nos debe
+//     pagándole directo al proveedor. Al pagar la orden se asienta
+//     Proveedores al debe contra Deudores por Ventas al haber, con el cliente
+//     y el proveedor en la misma operación (tipo CLIENTE PAGA A PROVEEDOR):
+//     baja la cuenta corriente de los dos y no pasa por caja ni bancos (el
+//     flujo de caja no la cuenta; la muestra aparte como operación sin
+//     movimiento de fondos). No se une con el extracto ni entra en "A
+//     rescatar del FCI".
 import { BANCO_ECHEQ, cuentaBancoDe, cuentasCheques } from "./finanzasCheques";
 import { plata } from "./finanzasOperaciones";
 import { fechaDebito } from "./finanzasDiasHabiles";
@@ -40,11 +48,14 @@ import { fechaDebito } from "./finanzasDiasHabiles";
 export const ORIGEN_ORDEN_PAGO = "orden_pago";
 /** El tipo de los pagos (la forma sale de la caja o el banco). */
 export const TIPO_PAGO_PROVEEDOR = "PAGO A PROVEEDORES";
+/** 04/12: el cliente le paga directo al proveedor (sin caja ni banco). */
+export const TIPO_PAGO_POR_CLIENTE = "CLIENTE PAGA A PROVEEDOR";
 export const FORMAS_PAGO = {
   efectivo: "Efectivo",
   transferencia: "Transferencia",
   echeq: `E-cheq ${BANCO_ECHEQ}`,
   cheque_tercero: "Cheque de terceros",
+  cliente: "Lo paga un cliente",
 };
 export const ESTADOS_ORDEN = {
   borrador: { nombre: "Borrador", icono: "📝" },
@@ -77,7 +88,7 @@ export function cuentasParaPagar(tesoreria = []) {
  * @param {{ proveedores: object[], tesoreria: object[], cheques: object[] }} ctx
  * @returns {{ orden?: object, errores: string[] }}
  */
-export function validarOrden(f = {}, { proveedores = [], tesoreria = [], cheques = [], feriados = [] } = {}) {
+export function validarOrden(f = {}, { proveedores = [], tesoreria = [], cheques = [], feriados = [], clientes = [] } = {}) {
   const sinBancos = new Set(feriados || []);
   const errores = [];
   const proveedor = proveedores.find((p) => Number(p.id) === Number(f.proveedor_id));
@@ -111,6 +122,12 @@ export function validarOrden(f = {}, { proveedores = [], tesoreria = [], cheques
     }
     const importe = centavos(x.importe);
     if (!(importe > 0) || importe >= 1e13) { errores.push(`${n}: revisá el importe`); continue; }
+    if (forma === "cliente") {
+      const cli = clientes.find((c) => Number(c.id) === Number(x.cliente_id) && c.activo !== false);
+      if (!cli) { errores.push(`${n}: elegí el cliente que paga`); continue; }
+      formas.push({ forma, importe, cliente_id: Number(cli.id), cliente_nombre: txt(cli.nombre, 120) || "Cliente" });
+      continue;
+    }
     if (forma === "echeq") {
       if (!FECHA.test(String(x.fecha_pago || ""))) { errores.push(`${n}: falta la fecha de pago del e-cheq`); continue; }
       const pf = plazoDeForma(x.plazo_fijo);
@@ -187,7 +204,7 @@ export const textoPlazo = (x, desde = null) => {
  * aparte: no salen del FCI.
  */
 export function sumasPagos(ordenes = []) {
-  const s = { transferencia: 0, efectivo: 0, cheques: 0, plazos: 0, cantidadPlazos: 0 };
+  const s = { transferencia: 0, efectivo: 0, cheques: 0, cliente: 0, plazos: 0, cantidadPlazos: 0 };
   for (const o of ordenes) {
     if (!o || o.estado === "anulada") continue;
     for (const x of o.formas || []) {
@@ -195,6 +212,7 @@ export function sumasPagos(ordenes = []) {
       if (x.forma === "transferencia") s.transferencia = centavos(s.transferencia + imp);
       else if (x.forma === "efectivo") s.efectivo = centavos(s.efectivo + imp);
       else if (x.forma === "echeq" || x.forma === "cheque_tercero") s.cheques = centavos(s.cheques + imp);
+      else if (x.forma === "cliente") s.cliente = centavos(s.cliente + imp);
       if (x.forma === "echeq" && x.plazo_fijo && centavos(x.plazo_fijo.importe) > 0) {
         s.plazos = centavos(s.plazos + centavos(x.plazo_fijo.importe));
         s.cantidadPlazos += 1;
@@ -236,6 +254,7 @@ export const CSS_RESCATE = `.rescate { margin-top: 5mm; margin-left: auto; width
 export function textoForma(x) {
   if (x.forma === "efectivo" || x.forma === "transferencia") return `${FORMAS_PAGO[x.forma]}${x.cuenta_nombre ? ` · ${x.cuenta_nombre}` : ""}`;
   if (x.forma === "echeq") return `${FORMAS_PAGO.echeq}${x.numero ? ` N° ${x.numero}` : ""} · vence el ${fechaCorta(x.fecha_pago)}`;
+  if (x.forma === "cliente") return `Lo paga el cliente ${x.cliente_nombre || ""}`.trim();
   return [`Cheque${x.banco ? ` ${x.banco}` : " de terceros"}${x.numero ? ` N° ${x.numero}` : ""}`, x.fecha_pago ? `vence el ${fechaCorta(x.fecha_pago)}` : null, x.librador].filter(Boolean).join(" · ");
 }
 
@@ -272,8 +291,10 @@ export const mandadaAlCfo = (o) => Boolean(o?.enviada_at) || ["para_aprobar", "a
 
 /**
  * Lo que genera pagar la orden.
- * @returns {{ error?: string, operaciones?: object[], emitir?: object[], entregar?: { cheque_id: number }[] }}
+ * @returns {{ error?: string, operaciones?: object[], porCliente?: object[], emitir?: object[], entregar?: { cheque_id: number }[] }}
  *   operaciones: las de efectivo y transferencia, listas para guardar.
+ *   porCliente: las de "Lo paga un cliente" (04/12), listas para guardar;
+ *     no se unen con el extracto (no salen de una caja ni de un banco).
  *   emitir: los e-cheq nuevos (fin_cheques); su operación sale de operacionAlta.
  *   entregar: los cheques de terceros que pasan a entregado (cambioDeEstado).
  */
@@ -282,6 +303,7 @@ export function generarPago(orden, { cuentas = [], tesoreria = [] } = {}, fecha)
   const c = cuentasCheques(cuentas);
   if (!c.proveedores) return { error: "Falta la cuenta \"Proveedores\" en el plan de cuentas" };
   const operaciones = [];
+  const porCliente = [];
   const emitir = [];
   const entregar = [];
   const ref = `OP ${orden.numero}`;
@@ -309,9 +331,20 @@ export function generarPago(orden, { cuentas = [], tesoreria = [] } = {}, fecha)
     } else if (x.forma === "cheque_tercero") {
       if (!orden.proveedor_id) return { error: "Para entregar cheques de terceros el proveedor tiene que estar en la lista" };
       entregar.push({ cheque_id: Number(x.cheque_id) });
+    } else if (x.forma === "cliente") {
+      if (!c.deudores) return { error: "Falta la cuenta \"Deudores por Ventas\" en el plan de cuentas" };
+      if (!(Number(x.cliente_id) > 0)) return { error: "Falta el cliente que paga" };
+      porCliente.push({
+        fecha, tipo: TIPO_PAGO_POR_CLIENTE,
+        proveedor_id: orden.proveedor_id || null, cliente_id: Number(x.cliente_id), entidad: orden.proveedor_id ? null : txt(orden.proveedor_nombre, 120),
+        neto: x.importe, iva: 0, otros_impuestos: 0, total: x.importe, moneda: "ARS", tipo_cambio: null, total_ars: x.importe,
+        cuenta_debe: c.proveedores, cuenta_haber: c.deudores,
+        descripcion: txt(`Orden de pago N° ${orden.numero} · ${x.cliente_nombre || "El cliente"} le paga directo a ${orden.proveedor_nombre}`, 500),
+        referencia: ref, origen: ORIGEN_ORDEN_PAGO, origen_id: `${orden.id}:${i}`, estado: "confirmada",
+      });
     }
   }
-  return { operaciones, emitir, entregar };
+  return { operaciones, porCliente, emitir, entregar };
 }
 
 /** Lo que ve el CFO en la página (nada de cuentas ni datos internos de más). */

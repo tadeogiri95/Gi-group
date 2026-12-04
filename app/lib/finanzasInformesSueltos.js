@@ -120,12 +120,33 @@ export function informeFlujo(d, moneda = "ARS", { empresa = "", cerradas, conDet
     titulo: `${titulo} - ${deMes(meses)}`,
     apaisado: true,
     paginaPorBloque: ".pagina",
-    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<style>.flujo th:first-child,.flujo td:first-child{min-width:240px}.flujo td.rojo{color:#c62828}.flujo td.verde{color:#15803d}</style><section class="pagina flujo">${tablaFlujo(t)}${nota}${cuadre?.hay ? htmlCuadre(cuadre, d.cuadre.hoy) : ""}</section>${htmlInd}` }),
+    html: () => hojaInforme({ titulo, subtitulo, empresa, cuerpo: `<style>.flujo th:first-child,.flujo td:first-child{min-width:240px}.flujo td.rojo{color:#c62828}.flujo td.verde{color:#15803d}</style><section class="pagina flujo">${tablaFlujo(t)}${nota}${cuadre?.hay ? htmlCuadre(cuadre, d.cuadre.hoy) : ""}${htmlSinFondos(d.sin_fondos)}</section>${htmlInd}` }),
     hojas: () => [
       hojaFlujo("Flujo de caja", titulo, subtitulo, t),
       ...(cuadre?.hay ? [hojaCuadre(cuadre, d.cuadre.hoy)] : []),
+      ...(d.sin_fondos?.filas?.length ? [hojaSinFondos(d.sin_fondos)] : []),
       ...(pte ? [hojaFlujo("Gestión vs libro", "Del resultado de gestión al del libro", deMes(meses), { ...pte, leyenda: NOTA_PUENTE })] : []),
       ...(ind ? [{ ...hojaFlujo("Del resultado a la caja", "Del resultado a la caja (todo en pesos)", `${deMes(meses)} · ${textoIndirecto(d.indirecto.control)}`, { ...ind, leyenda: NOTA_INDIRECTO }) }] : []),
+    ],
+  };
+}
+
+/** 04/12: operaciones sin movimiento de fondos (cliente que paga al proveedor, compensaciones). */
+export const NOTA_SIN_FONDOS = "No pasaron por caja ni bancos, así que no están en el flujo: bajan a la vez lo que nos deben los clientes y lo que les debemos a los proveedores.";
+function htmlSinFondos(sf) {
+  if (!sf?.filas?.length) return "";
+  const filas = sf.filas.map((f) => `<tr><td>${esc(dma(f.fecha))}</td><td>${esc(f.tipo)}</td><td>${esc(f.descripcion)}</td><td class="n">${esc(miles(f.importe))}</td></tr>`).join("");
+  return `<h3>Operaciones sin movimiento de fondos</h3><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th class="n">Importe</th></tr></thead><tbody>${filas}<tr class="tot"><td colspan="3">Total</td><td class="n">${esc(miles(sf.total))}</td></tr></tbody></table><p class="dim">${esc(NOTA_SIN_FONDOS)}</p>`;
+}
+function hojaSinFondos(sf) {
+  return {
+    nombre: "Sin movimiento de fondos",
+    anchos: [12, 28, 60, 18],
+    filas: [
+      [T("Operaciones sin movimiento de fondos")], [NOTA_SIN_FONDOS], [],
+      [B("Fecha"), B("Tipo"), B("Detalle"), B("Importe")],
+      ...sf.filas.map((f) => [dma(f.fecha), f.tipo, f.descripcion, N(f.importe)]),
+      [B("Total"), "", "", NB(sf.total)],
     ],
   };
 }

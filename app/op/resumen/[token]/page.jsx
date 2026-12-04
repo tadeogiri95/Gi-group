@@ -8,6 +8,7 @@
 import { datosResumenCfo } from "../../../lib/resumenPagoCfo";
 import { ESTADOS_ORDEN, fechaCorta } from "../../../lib/finanzasPagos";
 import { plata } from "../../../lib/finanzasOperaciones";
+import { iconoClase } from "../../../lib/finanzasResumenPago";
 import VistoCfo from "../../../components/VistoCfo";
 import RescateFci from "../../../components/RescateFci";
 
@@ -57,6 +58,12 @@ export default async function PaginaResumenPago({ params }) {
             <span className="flex-1">🧾 Cheques (e-cheq y de terceros)</span>
             <span className="font-mono font-bold">{plata(totales.cheques, "ARS")}</span>
           </div>
+          {totales.cliente > 0 && (
+            <div className="flex items-baseline gap-2 text-[15px]">
+              <span className="flex-1">🤝 Lo pagan clientes directo al proveedor</span>
+              <span className="font-mono font-bold">{plata(totales.cliente, "ARS")}</span>
+            </div>
+          )}
           <div className="flex items-baseline gap-2 border-t border-gypi-border pt-2">
             <span className="flex-1 text-[16px] font-bold">Total · {totales.ordenes} {totales.ordenes === 1 ? "orden" : "órdenes"}</span>
             <span className="text-[22px] font-bold font-mono">{plata(totales.total, "ARS")}</span>
@@ -85,7 +92,7 @@ export default async function PaginaResumenPago({ params }) {
                   {o.formas.map((f, i) => (
                     <li key={i} className="flex flex-col text-[13px]">
                       <div className="flex items-baseline gap-2">
-                        <span className="flex-1 min-w-0">{f.clase === "cheque" ? "🧾" : "⚡"} {f.texto}</span>
+                        <span className="flex-1 min-w-0">{iconoClase(f.clase)} {f.texto}</span>
                         <span className="font-mono">{plata(f.importe, "ARS")}</span>
                       </div>
                       {f.plazo && (

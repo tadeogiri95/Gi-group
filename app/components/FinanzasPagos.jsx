@@ -16,6 +16,8 @@
 // WhatsApp (/op/resumen/<token>, solo para mirar) o se exporta en PDF.
 // 20/11: cada e-cheq puede llevar el plazo fijo nuevo que lo calza (🏦); la
 // orden y el resumen muestran "A rescatar del FCI" (transferencias + plazos).
+// 04/12: 🤝 "Lo paga un cliente": un cliente le paga directo al proveedor;
+// baja lo que nos debe y lo que le debemos, sin caja ni banco.
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -29,7 +31,7 @@ import { useToast } from "./ui/Toast";
 import ElegirProveedor from "./FinanzasElegirProveedor";
 import { saldosPorOc } from "../lib/finanzasProveedores";
 import {
-  ESTADOS_RESUMEN, imprimirResumenPago, puedeEntrar, renglonesResumen, textoWhatsappResumen, totalesResumen,
+  ESTADOS_RESUMEN, iconoClase, imprimirResumenPago, puedeEntrar, renglonesResumen, textoWhatsappResumen, totalesResumen,
 } from "../lib/finanzasResumenPago";
 import { fotoBase64, subirImagen } from "../lib/foto";
 import Comprobantes from "./FinanzasComprobantes";
@@ -91,7 +93,21 @@ function campo(label, input) {
 
 /* ─── Nueva orden ────────────────────────────────────────────────────── */
 
-const FORMA_VACIA = { efectivo: { cuenta: "", importe: "" }, transferencia: { cuenta: "", importe: "" }, echeq: { importe: "", fecha_pago: "", numero: "", pf: false, pf_importe: "", pf_vence: "" }, cheque_tercero: { cheque_id: "" } };
+/** 04/12: qué pasa con la cuenta del cliente que paga (y aviso si paga más de lo que debe). */
+function AvisoCliente({ cliente, importe }) {
+  if (!cliente) return null;
+  const saldo = cliente.saldo;
+  const pasa = saldo != null && importe > 0 && importe - saldo >= 0.01;
+  return (
+    <p className={`order-last w-full m-0 text-[12px] ${pasa ? "text-gypi-amber-ink" : "text-gypi-dim"}`} data-testid="aviso-cliente">
+      {pasa
+        ? `⚠ ${cliente.nombre} debe ${plata(Math.max(0, saldo), "ARS")}: pagaría ${plata(importe - Math.max(0, saldo), "ARS")} de más, que quedan a su favor.`
+        : "Baja lo que nos debe el cliente y lo que le debemos al proveedor. No pasa por la caja ni el banco."}
+    </p>
+  );
+}
+
+const FORMA_VACIA = { efectivo: { cuenta: "", importe: "" }, transferencia: { cuenta: "", importe: "" }, echeq: { importe: "", fecha_pago: "", numero: "", pf: false, pf_importe: "", pf_vence: "" }, cheque_tercero: { cheque_id: "" }, cliente: { cliente_id: "", importe: "" } };
 
 /**
  * @param {{ datos: object, proveedorId?: number, pendientes?: { op: object, falta: number }[], onCerrar: Function, onGuardada: Function }} props
@@ -100,6 +116,7 @@ const FORMA_VACIA = { efectivo: { cuenta: "", importe: "" }, transferencia: { cu
 export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerrar, onGuardada }) {
   const toast = useToast();
   const { cajas, bancos } = useMemo(() => cuentasParaPagar(datos.tesoreria), [datos.tesoreria]);
+  const clientes = datos.clientes || [];
   const [proveedor, setProveedor] = useState(proveedorId ? String(proveedorId) : "");
   const [fecha, setFecha] = useState(hoyAr());
   const [elegidas, setElegidas] = useState(() => new Set());
@@ -236,6 +253,15 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
                   )}
                 </div>
               )}
+              {f.forma === "cliente" && (
+                <>
+                  <SelectBuscable className="g-input flex-1 min-w-[200px]" aria-label="Cliente que paga" value={f.cliente_id} onChange={cambiar(i, "cliente_id")}>
+                    <option value="">Elegí el cliente que paga</option>
+                    {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.saldo != null ? ` · debe ${plata(c.saldo, "ARS")}` : ""}</option>)}
+                  </SelectBuscable>
+                  <AvisoCliente cliente={clientes.find((c) => String(c.id) === String(f.cliente_id))} importe={numero(f.importe) || 0} />
+                </>
+              )}
               {f.forma === "cheque_tercero" ? (
                 <SelectBuscable className="g-input flex-1 min-w-[220px]" aria-label="Cheque de la cartera" value={f.cheque_id} onChange={cambiar(i, "cheque_id")}>
                   <option value="">Elegí un cheque en cartera</option>
@@ -254,6 +280,7 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
             <button type="button" className="g-btn g-btn-secondary" disabled={!bancos.length} onClick={() => agregar("transferencia")}>+ Transferencia</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => agregar("echeq")}>+ E-cheq Credicoop</button>
             <button type="button" className="g-btn g-btn-secondary" disabled={!datos.cheques.length} onClick={() => agregar("cheque_tercero")}>+ Cheque de la cartera</button>
+            <button type="button" className="g-btn g-btn-secondary" disabled={!clientes.length} title="Un cliente que nos debe le paga directo al proveedor" onClick={() => agregar("cliente")}>+ Lo paga un cliente</button>
           </div>
         </div>
 
@@ -469,6 +496,7 @@ function Totales({ ordenes }) {
     <div className="flex flex-col gap-1 p-3 rounded-lg border border-gypi-border bg-gypi-surface text-[14px]" aria-label="Totales del resumen">
       <div className="flex items-baseline gap-2"><span className="flex-1">⚡ Transferencia, efectivo o inmediato</span><b className="font-mono">{plata(t.inmediato, "ARS")}</b></div>
       <div className="flex items-baseline gap-2"><span className="flex-1">🧾 Cheques (e-cheq y de terceros)</span><b className="font-mono">{plata(t.cheques, "ARS")}</b></div>
+      {t.cliente > 0 && <div className="flex items-baseline gap-2"><span className="flex-1">🤝 Lo pagan clientes directo al proveedor</span><b className="font-mono">{plata(t.cliente, "ARS")}</b></div>}
       <div className="flex items-baseline gap-2 border-t border-gypi-border pt-1 text-[16px]"><span className="flex-1 font-bold">Total · {t.ordenes} {t.ordenes === 1 ? "orden" : "órdenes"}</span><b className="font-mono">{plata(t.total, "ARS")}</b></div>
       <RescateFci compacto transferencia={t.porForma.transferencia} plazos={t.plazos} cantidadPlazos={t.cantidadPlazos} rescatar={t.rescatar} />
     </div>
@@ -495,7 +523,7 @@ function TablaResumen({ ordenes }) {
             <tr key={`${r.orden_id}-${i}`} className="border-t border-gypi-border align-top">
               <td className="py-1 px-1.5 font-mono whitespace-nowrap">{fechaCorta(r.fecha)}</td>
               <td className="py-1 px-1.5">{r.proveedor} <span className="block text-[12px] text-gypi-dim">OP N° {r.numero}</span></td>
-              <td className="py-1 px-1.5">{r.clase === "cheque" ? "🧾" : "⚡"} {r.medio}{r.plazo && <span className="block text-[12px] text-gypi-dim">{r.plazo.texto} · {plata(r.plazo.importe, "ARS")}</span>}</td>
+              <td className="py-1 px-1.5">{iconoClase(r.clase)} {r.medio}{r.plazo && <span className="block text-[12px] text-gypi-dim">{r.plazo.texto} · {plata(r.plazo.importe, "ARS")}</span>}</td>
               <td className="py-1 px-1.5 text-right font-mono whitespace-nowrap">{plata(r.importe, "ARS")}</td>
               <td className="py-1 px-1.5">{r.comprobante ? <a className="font-semibold text-gypi-amber-ink" href={r.comprobante} target="_blank" rel="noopener noreferrer">📎 Ver</a> : ""}</td>
             </tr>

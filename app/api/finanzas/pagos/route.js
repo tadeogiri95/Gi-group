@@ -37,6 +37,11 @@
 // orden.adjuntos = [{ url, nombre }] (PDF o foto, hasta 10) y
 //   POST { accion: "adjuntos", id, lista } cambia la lista de una orden (no anulada).
 //
+// 04/12 (Tadeo): forma "Lo paga un cliente" (el cliente le paga directo al
+// proveedor). GET trae los clientes con lo que debe cada uno; pagar asienta
+// Proveedores contra Deudores por Ventas (sin caja ni banco, no se une con el
+// extracto) y anular la deshace como las demás operaciones de la orden.
+//
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige). El
 // dato del CFO va en config_sistema.
 import crypto from "node:crypto";
@@ -53,6 +58,7 @@ import { comprobanteValido } from "../../../lib/finanzasMiCaja";
 import { validarComprobantes } from "../../../lib/finanzasAdjuntos";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
+import { cuentasDeudores, saldosClientes } from "../../../lib/finanzasClientes";
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const FALTA_175 = "Para las órdenes de pago falta correr la migración 175 en Supabase.";
@@ -80,15 +86,31 @@ async function nombreEmpleado(sesion) {
 
 async function contexto(sesion) {
   const e = sesion.empresa_id;
-  const [cuentas, tesoreria, proveedores, cheques, planificacion] = await Promise.all([
+  const [cuentas, tesoreria, proveedores, cheques, planificacion, clientes] = await Promise.all([
     leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa&order=codigo.asc`),
     leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa&order=nombre.asc`),
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,activo,whatsapp&order=nombre.asc,id.asc`),
     leer(sesion, `fin_cheques?empresa_id=eq.${e}&clase=eq.tercero&estado=eq.en_cartera&select=*&order=fecha_pago.asc,id.asc`, 20000),
     // 27/11: los días sin bancos, para saber qué día se debita cada e-cheq
     sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => r?.[0]?.valor || null).catch(() => null),
+    // 04/12: para "Lo paga un cliente" (sin la 177 no hay clientes y la forma no se ofrece)
+    leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=*&order=nombre.asc,id.asc`, 20000).catch(() => []),
   ]);
-  return { cuentas, tesoreria, proveedores, cheques, feriados: [...feriadosFinanzas(planificacion)].sort() };
+  return { cuentas, tesoreria, proveedores, cheques, clientes: clientes || [], feriados: [...feriadosFinanzas(planificacion)].sort() };
+}
+
+/**
+ * 04/12: los clientes activos con lo que debe cada uno (para elegir quién
+ * paga y avisar si el importe pasa su deuda). Si algo falla, sin saldos.
+ */
+async function clientesConSaldo(sesion, { cuentas, clientes }) {
+  const activos = clientes.filter((c) => c.activo !== false && !c.unido_a);
+  const deu = [...cuentasDeudores(cuentas)];
+  if (!activos.length || !deu.length) return activos.map((c) => ({ id: c.id, nombre: c.nombre, saldo: null }));
+  const lista = deu.map((c) => `"${c}"`).join(",");
+  const ops = await leer(sesion, `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&anulada_at=is.null&or=(cuenta_debe.in.(${encodeURIComponent(lista)}),cuenta_haber.in.(${encodeURIComponent(lista)}))&select=id,fecha,total_ars,cuenta_debe,cuenta_haber,cliente_id,entidad,anulada_at&order=fecha.asc,id.asc`, 60000).catch(() => null);
+  const saldo = ops ? new Map(saldosClientes(ops, new Set(deu), clientes).filter((s) => s.cliente_id).map((s) => [Number(s.cliente_id), s.saldo])) : new Map();
+  return activos.map((c) => ({ id: c.id, nombre: c.nombre, saldo: ops ? saldo.get(Number(c.id)) ?? 0 : null }));
 }
 
 async function leerOrden(sesion, id) {
@@ -119,11 +141,12 @@ export async function GET(request) {
       // Sin la 186 (o si falla esta lectura) la pantalla sigue andando, solo sin resúmenes
       leer(sesion, `fin_resumenes_pago?empresa_id=eq.${e}&estado=neq.anulado&select=*&order=numero.desc`, 2000).catch((err) => (falta186(err) ? null : [])),
     ]);
-    const { cuentas: _c, ...resto } = ctx;
+    const { cuentas: _c, clientes: _cl, ...resto } = ctx;
+    const clientes = await clientesConSaldo(sesion, ctx).catch(() => []);
     // 22/11: los PDF de las facturas que paga cada orden (para la pantalla y el PDF)
     const conComp = await ponerComprobantesFacturas(ordenes || [], e, (path) => leer(sesion, path));
     return NextResponse.json({
-      ...resto, ordenes: conComp,
+      ...resto, clientes, ordenes: conComp,
       empresa: empresas?.[0] || {},
       cfo: { nombre: cfg?.[0]?.valor?.nombre || "", telefono: cfg?.[0]?.valor?.telefono || "" },
       links: Object.fromEntries((ordenes || []).filter((o) => o.token && o.estado !== "anulada").map((o) => [o.id, linkCfo(request, o.token)])),
@@ -236,6 +259,12 @@ async function pagar(sesion, d) {
     const nuevas = plan.operaciones.filter((_, i) => !unir.has(i));
     if (nuevas.length) {
       const ops = (await sbPost("fin_operaciones", nuevas.map((op) => ({ ...op, ...extra })), { sesion })) || [];
+      generado.operaciones.push(...ops.map((x) => x.id));
+    }
+    // 04/12: lo que paga un cliente directo al proveedor (Proveedores contra Deudores por Ventas)
+    if (plan.porCliente?.length) {
+      const ops = (await sbPost("fin_operaciones", plan.porCliente.map((op) => ({ ...op, ...extra })), { sesion })) || [];
+      if (ops.length !== plan.porCliente.length) throw new Error("no se pudo guardar lo que paga el cliente");
       generado.operaciones.push(...ops.map((x) => x.id));
     }
     for (const [i, existente] of unir) {
