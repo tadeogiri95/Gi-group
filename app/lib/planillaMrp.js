@@ -147,6 +147,9 @@ export function scriptPlanilla({ url, clave }) {
 // "CERRADO POR ETAPA (GYPI)" (la crea al final si no está): "SÍ · Corte" o
 // "SÍ · Canto" en los renglones de las OT que ya pasaron esa etapa; el resto
 // queda vacío. La fórmula del pendiente tiene que contar 0 cuando dice SÍ.
+// Repetidos (04/12): en la hoja GYPI REPETIDOS lista lo cargado a mano que
+// repite algo que ya mandó Gypi (mismo artículo, OT, día y cantidad), con un
+// link a cada fila. Borrá el renglón a mano: lo de Gypi ya cuenta.
 // instalarGypi también rehace los renglones de Gypi (los "GY-…"): los borra y
 // los vuelve a escribir, así quedan bien aunque una versión vieja los haya
 // dejado a medias.
@@ -159,6 +162,7 @@ var GYPI_HOJA_PERSONAL = "PERSONAL";
 var GYPI_HOJA_ORDENES = "fact_ordenes_compra";
 var GYPI_HOJA_ARTICULOS = "ARTICULOS";
 var GYPI_HOJA_NECESIDADES = "fact_necesidades_stock";
+var GYPI_HOJA_REPETIDOS = "GYPI REPETIDOS";
 var GYPI_COL_CERRADO = "CERRADO POR ETAPA (GYPI)";
 var GYPI_TZ = null;
 
@@ -211,7 +215,7 @@ function traerMovimientosGypi() {
     var cerrados = null;
     var nuevoSku = {};
     for (var vuelta = 0; vuelta < 20; vuelta++) {
-      var r = gypiPedir_(desde, vuelta === 0);
+      var r = gypiPedir_(desde, vuelta === 0, props.getProperty("GYPI_REPETIDOS"));
       if (vuelta === 0) {
         // Un artículo nuevo que la planilla rechaza no puede frenar los movimientos
         try {
@@ -257,13 +261,20 @@ function traerMovimientosGypi() {
       gypiOrdenes_(ss.getSheetByName(GYPI_HOJA_ORDENES), ordenes);
     }
     if (cerrados) gypiCerrados_(ss.getSheetByName(GYPI_HOJA_NECESIDADES), cerrados);
+    // Lo cargado a mano que repite algo de Gypi: a la hoja GYPI REPETIDOS (y Gypi lo avisa)
+    try {
+      props.setProperty("GYPI_REPETIDOS", String(gypiRepetidos_(ss, cons, ing)));
+    } catch (err) {
+      console.error("Repetidos de Gypi: " + err);
+    }
   } finally {
     lock.releaseLock();
   }
 }
 
-function gypiPedir_(desde, conOrdenes) {
-  var res = UrlFetchApp.fetch(GYPI_URL + "?desde=" + desde + (conOrdenes ? "&ordenes=1&cerrados=1" : ""), {
+function gypiPedir_(desde, conOrdenes, repetidos) {
+  var extra = conOrdenes ? "&ordenes=1&cerrados=1" + (repetidos !== null && repetidos !== undefined && repetidos !== "" ? "&repetidos=" + Number(repetidos) : "") : "";
+  var res = UrlFetchApp.fetch(GYPI_URL + "?desde=" + desde + extra, {
     headers: { Authorization: "Bearer " + GYPI_CLAVE },
     muteHttpExceptions: true,
   });
@@ -416,6 +427,48 @@ function gypiClaves_(hoja, colSku, colOt, colFecha, colCantidad) {
   return hoja.getRange(2, 1, n - 1, ancho).getValues()
     .filter(function (f) { return String(f[0]).indexOf("GY-") !== 0 && f[colFecha - 1] !== "" && f[colFecha - 1] !== null; })
     .map(function (f) { return gypiClave_(f[colSku - 1], colOt ? f[colOt - 1] : "", f[colFecha - 1], f[colCantidad - 1]); });
+}
+
+// Renglones cargados a mano que repiten uno que mandó Gypi (mismo artículo,
+// OT, día y cantidad), los haya cargado antes o después. No se borra ni se
+// pinta nada: se listan en la hoja GYPI REPETIDOS, con un link a cada fila,
+// para que la oficina borre el renglón a mano (lo de Gypi ya cuenta).
+// Devuelve cuántos hay.
+function gypiRepetidos_(ss, cons, ing) {
+  var lista = [];
+  [[cons, GYPI_HOJA_CONSUMOS, 3, 11, 6, 8], [ing, GYPI_HOJA_INGRESOS, 2, 0, 8, 9]].forEach(function (d) {
+    var hoja = d[0];
+    if (!hoja) return;
+    var n = hoja.getLastRow();
+    if (n < 2) return;
+    var valores = hoja.getRange(2, 1, n - 1, Math.max(d[2], d[3], d[4], d[5])).getValues();
+    var clave = function (f) { return gypiClave_(f[d[2] - 1], d[3] ? f[d[3] - 1] : "", f[d[4] - 1], f[d[5] - 1]); };
+    var deGypi = {};
+    valores.forEach(function (f, i) {
+      if (String(f[0]).indexOf("GY-") !== 0) return;
+      var k = clave(f);
+      (deGypi[k] = deGypi[k] || []).push({ fila: i + 2, id: String(f[0]) });
+    });
+    valores.forEach(function (f, i) {
+      var fecha = f[d[4] - 1];
+      if (String(f[0]).indexOf("GY-") === 0 || fecha === "" || fecha === null || !String(f[d[2] - 1]).trim()) return;
+      var pares = deGypi[clave(f)];
+      if (!pares || !pares.length) return;
+      var par = pares.shift();
+      var gid = hoja.getSheetId ? hoja.getSheetId() : "";
+      lista.push([d[1], i + 2, par.fila, par.id, f[d[2] - 1], d[3] ? f[d[3] - 1] : "", fecha, f[d[5] - 1],
+        '=HYPERLINK("#gid=' + gid + '&range=A' + (i + 2) + '","Ver")']);
+    });
+  });
+  var hoja = ss.getSheetByName(GYPI_HOJA_REPETIDOS);
+  if (!hoja && lista.length && ss.insertSheet) hoja = ss.insertSheet(GYPI_HOJA_REPETIDOS);
+  if (hoja) {
+    hoja.clearContents();
+    var filas = [["Hoja", "Fila cargada a mano", "Fila de Gypi", "ID Gypi", "SKU", "OT", "Fecha", "Cantidad", "Ir a la fila a mano"]].concat(lista);
+    if (!lista.length) filas.push(["Sin repetidos: nada de lo cargado a mano coincide con lo que mandó Gypi.", "", "", "", "", "", "", "", ""]);
+    hoja.getRange(1, 1, filas.length, 9).setValues(filas);
+  }
+  return lista.length;
 }
 
 function gypiAgregar_(hoja, filas, columnaGuia, conTotales, dudas) {

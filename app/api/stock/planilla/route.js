@@ -127,6 +127,8 @@ export async function GET(request) {
       ? (await sbGet(`movimientos_stock?empresa_id=eq.${e}&anulado=eq.true&id=lte.${desde}&anulado_at=gte.${hace}&select=id&order=id.asc&limit=2000`)) || []
       : [];
 
+    const repTxt = params.get("repetidos");
+    const repetidos = repTxt !== null && /^\d{1,6}$/.test(repTxt) ? Number(repTxt) : null;
     const ordenes = params.get("ordenes") === "1" ? await ordenesAbiertas(e, empresa?.timezone) : null;
     const articulos = await articulosPendientes(e);
     const cerrados = params.get("cerrados") === "1" ? await cerradosPlanilla(e) : null;
@@ -135,7 +137,11 @@ export async function GET(request) {
     // `desde` la planilla ya los tiene; sirve para el stock en vivo
     const ahora = new Date().toISOString();
     sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANILLA_MRP}`, {
-      valor: { ...cfg.valor, ultima_lectura: ahora, lecturas: sumarLectura(cfg.valor?.lecturas, desde, ahora) },
+      valor: {
+        ...cfg.valor, ultima_lectura: ahora, lecturas: sumarLectura(cfg.valor?.lecturas, desde, ahora),
+        // E1 (auditoría 04/12): renglones a mano que repiten lo de Gypi, según el script
+        ...(repetidos !== null ? { repetidos, repetidos_at: ahora } : {}),
+      },
     }, { silent: true }).catch(() => {});
 
     return NextResponse.json({

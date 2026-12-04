@@ -134,11 +134,31 @@ export function chequeosVinculo({ planilla, pendientes = 0, consumosMes = [], in
     }
   }
 
-  // 6. La hoja de necesidades por OT (lo que muestra el Tablero de producción)
+  // 6. E1 (auditoría 04/12): lo cargado a mano que repite lo que mandó Gypi
+  const rep = chequeoRepetidos(planilla);
+  if (rep) res.push(rep);
+
+  // 7. La hoja de necesidades por OT (lo que muestra el Tablero de producción)
   const nec = chequeoNecesidades(necesidades, ahora);
   if (nec) res.push(nec);
 
   return res;
+}
+
+/**
+ * Renglones del libro MRP cargados a mano que repiten uno de Gypi (mismo
+ * artículo, OT, día y cantidad). Lo cuenta el script de la planilla en cada
+ * vuelta; null si el script todavía es uno viejo que no lo cuenta.
+ */
+export function chequeoRepetidos(planilla) {
+  const n = planilla?.repetidos;
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return null;
+  if (!Number(n)) return { id: "repetidos", estado: "ok", texto: "Nada de lo cargado a mano en la planilla repite lo que manda Gypi." };
+  return {
+    id: "repetidos", estado: "aviso",
+    texto: `${plural(Number(n), "renglón cargado a mano en la planilla repite", "renglones cargados a mano en la planilla repiten")} lo que ya mandó Gypi: el stock lo cuenta dos veces.`,
+    detalle: "Están en la hoja GYPI REPETIDOS de la planilla, con un link a cada fila: borrá el renglón cargado a mano (lo de Gypi ya cuenta). Para que no vuelva a pasar: retiros, devoluciones, placas, recepciones de OC y facturas se cargan solo en Gypi; a mano, solo lo que Gypi no maneja.",
+  };
 }
 
 /** El chequeo de la hoja de necesidades; null si no hay link o todavía no se leyó con este control. */
