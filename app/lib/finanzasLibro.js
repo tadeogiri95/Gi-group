@@ -27,6 +27,9 @@
 //     Gypi en orden de fecha con las fórmulas del libro y borra los renglones
 //     de antes;
 //   - el Histórico del libro ya no se vuelve a pasar (pisaría lo de Gypi).
+//   - E2 (auditoría 04/12): T-OPERACIONES y R-CHEQUES quedan protegidas en
+//     modo "solo advertencia" (gypiLibroSoloLectura_): a mano se puede, pero
+//     Google avisa antes. Gypi queda como único libro desde esa fecha.
 // Siempre: la entidad de un cobro es el cliente elegido (no solo el nombre
 // escrito) y las operaciones en dólares llevan su tipo de cambio.
 export { generarClave, empresaDeClave, claveValida } from "./planillaMrp";
@@ -310,6 +313,11 @@ function pasarLibroGypi() {
           gypiLibroReescribirTodo_(libro, ops, r.operaciones || [], r.espejo_completo.version, estado);
         });
       }
+      // E2 (auditoría 04/12): como copia de Gypi, T-OPERACIONES y R-CHEQUES
+      // avisan al que quiere escribir a mano (protección "solo advertencia")
+      gypiLibroIntentar_(estado, "Solo lectura", function () {
+        gypiLibroSoloLectura_(libro, ["T-OPERACIONES", "R-CHEQUES"], Boolean(r.espejo_completo), estado);
+      });
       gypiLibroIntentar_(estado, "T-OPERACIONES", function () {
         gypiLibroBorrarRepetidos_(ops, GYPI_COLS_OPS, "referencia_externa", "GY-F-", "fecha_operación", r.borrar_repetidos || [], estado);
         gypiLibroEspejo_(ops, GYPI_COLS_OPS, "referencia_externa", "GY-F-", r.operaciones || [], "fecha_operación", estado);
@@ -337,6 +345,28 @@ function pasarLibroGypi() {
     try { gypiLibroAvisar_(estado); } catch (e2) { /* Gypi no contestó: se avisa en la próxima vuelta */ }
     lock.releaseLock();
   }
+}
+
+// E2 (auditoría 04/12): con el libro como copia completa de Gypi, las hojas
+// que llena Gypi quedan protegidas en modo "solo advertencia": quien quiere
+// escribir a mano ve el aviso de Google y puede seguir (no se bloquea a nadie).
+// El script no ve el aviso. Si el libro deja de ser copia, se saca.
+var GYPI_PROTECCION = "Copia de Gypi: cargá y corregí en Gypi, no acá";
+function gypiLibroSoloLectura_(libro, nombres, activa, estado) {
+  nombres.forEach(function (n) {
+    var hoja = libro.getSheetByName(n);
+    if (!hoja || !hoja.protect || !hoja.getProtections) return;
+    var nuestras = hoja.getProtections(SpreadsheetApp.ProtectionType.SHEET).filter(function (p) {
+      return p.getDescription() === GYPI_PROTECCION;
+    });
+    if (!activa) {
+      nuestras.forEach(function (p) { p.remove(); });
+      return;
+    }
+    if (nuestras.length) return;
+    hoja.protect().setDescription(GYPI_PROTECCION).setWarningOnly(true);
+    estado.avisos.push(n + " quedó con aviso al escribir a mano: el libro es copia de Gypi.");
+  });
 }
 
 // Si una hoja falla, se anota y se sigue con la otra
