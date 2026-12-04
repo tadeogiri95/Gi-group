@@ -15,43 +15,7 @@ import ModuloBloqueado from "../ModuloBloqueado";
 import ErrorBoundary from "../ErrorBoundary";
 import Pestanas from "../ui/Pestanas";
 import { Spinner } from "../ui";
-import GerenciaActividadScreen from "../../gerencia_actividad_screen";
-import ProyectosScreen from "../../proyectos_screen.jsx";
-import StockScreen from "../StockScreen";
-import ComprasScreen from "../ComprasScreen";
-import InventarioScreen from "../InventarioScreen";
-import MovimientosScreen, { pedirCarga } from "../MovimientosScreen";
-import CantoUsado from "../CantoUsado";
-import PlacasPorAsignar from "../PlacasPorAsignar";
-import CerradosSinConsumo from "../CerradosSinConsumo";
-import FlotaScreen from "../FlotaScreen";
-import MaquinariaScreen from "../MaquinariaScreen";
-// Logística: Viajes (204) y Lugares y obras (203)
-import LogisticaScreen from "../LogisticaScreen";
-import LogisticaViajes from "../LogisticaViajes";
-import LogisticaTablero from "../LogisticaTablero";
-import PlanificacionScreen from "../PlanificacionScreen";
-import BalanceoLinea from "../BalanceoLinea";
-import MinutaPestana from "../MinutaPestana";
-import FinanzasConfig from "../FinanzasConfig";
-import FinanzasCheques from "../FinanzasCheques";
-import FinanzasTesoreria from "../FinanzasTesoreria";
-import FinanzasCuentasCorrientes from "../FinanzasCuentasCorrientes";
-import FinanzasCuentasPagarCobrar from "../FinanzasCuentasPagarCobrar";
-import FinanzasSueldos from "../FinanzasSueldos";
-import FinanzasResultados from "../FinanzasResultados";
-import FinanzasPatrimonio from "../FinanzasPatrimonio";
-import FinanzasLibroManual from "../FinanzasLibroManual";
-import FinanzasFlujo from "../FinanzasFlujo";
-import FinanzasReporte from "../FinanzasReporte";
-import FinanzasInformeTesoreria from "../FinanzasInformeTesoreria";
-import FinanzasCierre from "../FinanzasCierre";
-import FinanzasMayor from "../FinanzasMayor";
-import FinanzasDevengamiento from "../FinanzasDevengamiento";
-import FinanzasPagos from "../FinanzasPagos";
-import FinanzasPersonas from "../FinanzasPersonas";
-import FinanzasInicio from "../FinanzasInicio";
-import { InversionesPagina, VentanaComoPagina } from "../FinanzasPaginas";
+import { pedirCarga } from "../../lib/cargaPendiente";
 import { GRUPOS_FINANZAS } from "../../lib/finanzasInicio";
 
 /**
@@ -82,6 +46,49 @@ export function pestanasCelular(boton, opciones, actualId) {
   if (!grupo) return opciones.filter((o) => o.enMenu !== false);
   return opciones.filter((o) => o.id === "fin-inicio" || o.id === actualId || grupo.opciones.includes(o.id));
 }
+
+// G1 (auditoría 04/12): cada pantalla se baja recién cuando se abre (antes
+// todas venían juntas en un archivo de 730 KB al tocar cualquier botón).
+// (Next pide las opciones escritas en cada dynamic(), no en una variable)
+const Cargando = () => <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
+const GerenciaActividadScreen = dynamic(() => import("../../gerencia_actividad_screen"), { ssr: false, loading: Cargando });
+const ProyectosScreen = dynamic(() => import("../../proyectos_screen.jsx"), { ssr: false, loading: Cargando });
+const StockScreen = dynamic(() => import("../StockScreen"), { ssr: false, loading: Cargando });
+const ComprasScreen = dynamic(() => import("../ComprasScreen"), { ssr: false, loading: Cargando });
+const InventarioScreen = dynamic(() => import("../InventarioScreen"), { ssr: false, loading: Cargando });
+const MovimientosScreen = dynamic(() => import("../MovimientosScreen"), { ssr: false, loading: Cargando });
+const CantoUsado = dynamic(() => import("../CantoUsado"), { ssr: false, loading: Cargando });
+const PlacasPorAsignar = dynamic(() => import("../PlacasPorAsignar"), { ssr: false, loading: Cargando });
+const CerradosSinConsumo = dynamic(() => import("../CerradosSinConsumo"), { ssr: false, loading: Cargando });
+const FlotaScreen = dynamic(() => import("../FlotaScreen"), { ssr: false, loading: Cargando });
+const MaquinariaScreen = dynamic(() => import("../MaquinariaScreen"), { ssr: false, loading: Cargando });
+// Logística: Viajes (204) y Lugares y obras (203)
+const LogisticaScreen = dynamic(() => import("../LogisticaScreen"), { ssr: false, loading: Cargando });
+const LogisticaViajes = dynamic(() => import("../LogisticaViajes"), { ssr: false, loading: Cargando });
+const LogisticaTablero = dynamic(() => import("../LogisticaTablero"), { ssr: false, loading: Cargando });
+const PlanificacionScreen = dynamic(() => import("../PlanificacionScreen"), { ssr: false, loading: Cargando });
+const BalanceoLinea = dynamic(() => import("../BalanceoLinea"), { ssr: false, loading: Cargando });
+const MinutaPestana = dynamic(() => import("../MinutaPestana"), { ssr: false, loading: Cargando });
+const FinanzasConfig = dynamic(() => import("../FinanzasConfig"), { ssr: false, loading: Cargando });
+const FinanzasCheques = dynamic(() => import("../FinanzasCheques"), { ssr: false, loading: Cargando });
+const FinanzasTesoreria = dynamic(() => import("../FinanzasTesoreria"), { ssr: false, loading: Cargando });
+const FinanzasCuentasCorrientes = dynamic(() => import("../FinanzasCuentasCorrientes"), { ssr: false, loading: Cargando });
+const FinanzasCuentasPagarCobrar = dynamic(() => import("../FinanzasCuentasPagarCobrar"), { ssr: false, loading: Cargando });
+const FinanzasSueldos = dynamic(() => import("../FinanzasSueldos"), { ssr: false, loading: Cargando });
+const FinanzasResultados = dynamic(() => import("../FinanzasResultados"), { ssr: false, loading: Cargando });
+const FinanzasPatrimonio = dynamic(() => import("../FinanzasPatrimonio"), { ssr: false, loading: Cargando });
+const FinanzasLibroManual = dynamic(() => import("../FinanzasLibroManual"), { ssr: false, loading: Cargando });
+const FinanzasFlujo = dynamic(() => import("../FinanzasFlujo"), { ssr: false, loading: Cargando });
+const FinanzasReporte = dynamic(() => import("../FinanzasReporte"), { ssr: false, loading: Cargando });
+const FinanzasInformeTesoreria = dynamic(() => import("../FinanzasInformeTesoreria"), { ssr: false, loading: Cargando });
+const FinanzasCierre = dynamic(() => import("../FinanzasCierre"), { ssr: false, loading: Cargando });
+const FinanzasMayor = dynamic(() => import("../FinanzasMayor"), { ssr: false, loading: Cargando });
+const FinanzasDevengamiento = dynamic(() => import("../FinanzasDevengamiento"), { ssr: false, loading: Cargando });
+const FinanzasPagos = dynamic(() => import("../FinanzasPagos"), { ssr: false, loading: Cargando });
+const FinanzasPersonas = dynamic(() => import("../FinanzasPersonas"), { ssr: false, loading: Cargando });
+const FinanzasInicio = dynamic(() => import("../FinanzasInicio"), { ssr: false, loading: Cargando });
+const InversionesPagina = dynamic(() => import("../FinanzasPaginas").then((m) => m.InversionesPagina), { ssr: false, loading: Cargando });
+const VentanaComoPagina = dynamic(() => import("../FinanzasPaginas").then((m) => m.VentanaComoPagina), { ssr: false, loading: Cargando });
 
 // Panel de control de la producción (23/11): se carga recién al abrirlo
 const PanelProduccion = dynamic(() => import("../PanelProduccion"), { ssr: false, loading: () => <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div> });

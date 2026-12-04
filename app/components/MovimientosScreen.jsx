@@ -6,16 +6,14 @@
 import { useEffect, useState } from "react";
 import { sbGetAll } from "../lib/supabase";
 import MovimientosStock from "./MovimientosStock";
+import { cargaPendiente, olvidarCarga } from "../lib/cargaPendiente";
 
-// El tipo pedido desde 📥/📤 en Stock o Inventario. Queda acá (y no en el
-// estado de la pantalla) porque al cambiar de pestaña cambia la dirección y la
-// pantalla se arma de nuevo. Se usa una sola vez.
-let tipoPendiente = null;
-export function pedirCarga(tipo) { tipoPendiente = tipo; }
+// El tipo pedido desde 📥/📤 en Stock o Inventario (app/lib/cargaPendiente.js)
+export { pedirCarga } from "../lib/cargaPendiente";
 
 export default function MovimientosScreen({ usuario = null }) {
-  const [tipoInicial] = useState(() => tipoPendiente);
-  useEffect(() => { tipoPendiente = null; }, []);
+  const [tipoInicial] = useState(() => cargaPendiente());
+  useEffect(() => { olvidarCarga(); }, []);
   const [articulos, setArticulos] = useState([]);
   useEffect(() => {
     sbGetAll("articulos_stock?activo=eq.true&order=sku.asc", { maxFilas: 20000 }).then((r) => setArticulos(r.data || [])).catch(() => {});
