@@ -278,7 +278,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
       {verCaja && <MiCaja datos={miCaja} onClose={() => setVerCaja(false)} onCambio={miCaja.cargar} />}
       {verMant && <MiMantenimiento items={mant.items} empresaNombre={empresa?.nombre || ""} onClose={() => setVerMant(false)} onCambio={mant.cargar} />}
       {checklist && <ChecklistVehiculo vehiculos={misVehiculos} empresaNombre={empresa?.nombre || ""} onClose={() => setChecklist(false)} />}
-      {placas && <PlacasCortadas empresaId={usuario.empresa_id || empresa?.id} onClose={() => setPlacas(false)} />}
+      {placas && <PlacasCortadas empresaId={usuario.empresa_id || empresa?.id} usuario={usuario} onClose={() => setPlacas(false)} />}
       {retirar && <RetirarMaterial empresaId={usuario.empresa_id || empresa?.id} usuario={usuario} onClose={() => setRetirar(false)} />}
       {elegirCarga && (
         <ElegirOtCarga empresaId={usuario.empresa_id || empresa?.id} onClose={() => setElegirCarga(false)}

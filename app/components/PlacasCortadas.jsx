@@ -15,6 +15,7 @@ import { leerCantidadMovimiento, hoyMovimiento, fechaCorta, MOTIVO_PLACAS_POR_AS
 import { claseMaterialMrp } from "../lib/materialMrp";
 import { notaCortePorAsignar } from "../lib/placasPorAsignar";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import { enviarOEncolar } from "../lib/colaOffline";
 
 const MAX_VISIBLES = 30;
 const CAMPOS = "sku,nombre,unidad,division,familia,activo";
@@ -22,7 +23,7 @@ const esPlaca = (a) => ["placa", "fondo"].includes(claseMaterialMrp(a));
 const aDecima = (t) => { const n = leerCantidadMovimiento(t); return n ? Math.round(n * 10) / 10 : null; };
 const nombrePlaca = (a) => a?.nombre || a?.sku || "";
 
-export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) {
+export default function PlacasCortadas({ empresaId, usuario = null, onClose, onVolver = null }) {
   const [paso, setPaso] = useState("placas"); // placas | hecho
   const [fecha, setFecha] = useState(""); // vacío = hoy
   const [placas, setPlacas] = useState([]); // [{ art, total }] en el orden en que se cargaron
@@ -77,20 +78,29 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
     setError(null);
     const datos = placas.map((p) => ({ art: p.art, total: aDecima(p.total) }));
     try {
-      const res = await apiFetch("/api/stock/movimientos", {
-        method: "POST",
-        body: JSON.stringify(conOpId("placas", {
-          accion: "registrar_varios", tipo: "consumo",
-          renglones: datos.map((p) => ({ sku: p.art.sku, cantidad: p.total })),
-          motivo_sin_ot: MOTIVO_PLACAS_POR_ASIGNAR,
-          notas: notaCortePorAsignar(datos),
-          ...(fecha ? { fecha } : {}),
-        })),
+      const body = conOpId("placas", {
+        accion: "registrar_varios", tipo: "consumo",
+        renglones: datos.map((p) => ({ sku: p.art.sku, cantidad: p.total })),
+        motivo_sin_ot: MOTIVO_PLACAS_POR_ASIGNAR,
+        notas: notaCortePorAsignar(datos),
+        ...(fecha ? { fecha } : {}),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo registrar");
+      let data;
+      // E3 (auditoría 04/12): sin señal quedan guardadas en el celular y se mandan solas
+      if (usuario?.id) {
+        const r = await enviarOEncolar({
+          empleadoId: usuario.id, tipo: "placas", url: "/api/stock/movimientos", body,
+          paraCola: (b) => ({ ...b, fecha: b.fecha || hoyMovimiento() }),
+        });
+        data = r.encolado ? { ok: true, sinEnviar: true } : { ...(r.data || {}), ok: r.status < 400 && r.data?.ok };
+      } else {
+        const res = await apiFetch("/api/stock/movimientos", { method: "POST", body: JSON.stringify(body) });
+        data = await res.json().catch(() => ({}));
+        if (!res.ok) data.ok = false;
+      }
+      if (!data.ok) throw new Error(data.error || "No se pudo registrar");
       olvidarOp("placas");
-      setHecho({ fecha: fecha || hoyMovimiento(), placas: datos });
+      setHecho({ fecha: fecha || hoyMovimiento(), placas: datos, sinEnviar: Boolean(data.sinEnviar) });
       setPaso("hecho");
     } catch (e) {
       setError(e.message);
@@ -178,7 +188,8 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
         {paso === "hecho" && hecho && (
           <>
             <div role="status" className="p-3 rounded-xl mb-3 text-[15px] font-semibold bg-gypi-green/10 text-gypi-green">
-              ✅ Registrado el corte del {fechaCorta(hecho.fecha)}
+              {hecho.sinEnviar ? "📴 Guardado sin señal el corte del" : "✅ Registrado el corte del"} {fechaCorta(hecho.fecha)}
+              {hecho.sinEnviar && <div className="text-[13px] font-normal mt-1">Se manda solo cuando vuelva la conexión.</div>}
             </div>
             <ul className="list-none p-0 m-0 flex flex-col gap-1 mb-3 text-[14px]">
               {hecho.placas.map((p) => (

@@ -116,7 +116,9 @@ export async function sincronizar(empleadoId, enviar = enviarPorDefecto) {
  * @returns {Promise<{ encolado: true, op: object } | { encolado: false, status: number, data: object }>}
  */
 export async function enviarOEncolar({ empleadoId, tipo, url, body, enviar = enviarPorDefecto, paraCola = (b) => b }) {
-  const op = { op_id: nuevoOpId(), empleado_id: empleadoId, tipo, url, creado_en: new Date().toISOString() };
+  // E3 (auditoría 04/12): si el pedido ya trae su número de operación
+  // (operacionUnica.js), se usa ese: el servidor lo reconoce aunque llegue dos veces
+  const op = { op_id: body?.op_id || nuevoOpId(), empleado_id: empleadoId, tipo, url, creado_en: new Date().toISOString() };
   const guardar = () => {
     const o = { ...op, body: { ...paraCola(body), op_id: op.op_id, momento: op.creado_en } };
     encolar(o);

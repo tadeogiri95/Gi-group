@@ -14,13 +14,14 @@ import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
 import { confirmar } from "./ui/Confirmador";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import { enviarOEncolar } from "../lib/colaOffline";
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import ElegirOtCarga from "./ElegirOtCarga";
 import PlacasCortadas from "./PlacasCortadas";
 import ConsumoOt from "./ConsumoOt";
 import { Semaforo } from "./FichaArticulo";
 import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku } from "../lib/stock";
-import { leerCantidadMovimiento, puedeAnular, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT } from "../lib/movimientosStock";
+import { leerCantidadMovimiento, puedeAnular, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT, hoyMovimiento } from "../lib/movimientosStock";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 
@@ -109,10 +110,30 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
     setEnviando(true);
     setError(null);
     try {
-      const res = await apiFetch("/api/stock/movimientos", {
-        method: "POST",
-        body: JSON.stringify(conOpId("retiro", { accion: "registrar", tipo, sku: articulo.sku, cantidad: n, ot: ot || null, ...(!ot && motivo ? { motivo_sin_ot: motivo } : {}) })),
-      });
+      const body = conOpId("retiro", { accion: "registrar", tipo, sku: articulo.sku, cantidad: n, ot: ot || null, ...(!ot && motivo ? { motivo_sin_ot: motivo } : {}) });
+      // E3 (auditoría 04/12): sin señal queda guardado en el celular y se manda
+      // solo cuando vuelve (con el día en que se retiró)
+      if (usuario?.id) {
+        const r = await enviarOEncolar({
+          empleadoId: usuario.id, tipo: "retiro", url: "/api/stock/movimientos", body,
+          paraCola: (b) => ({ ...b, fecha: hoyMovimiento() }),
+        });
+        if (r.encolado) {
+          olvidarOp("retiro");
+          setHecho({ tipo, sku: articulo.sku, nombre: articulo.nombre, unidad: articulo.unidad, cantidad: n, ot: ot || null, sinEnviar: true });
+          setPaso("hecho");
+          setEnviando(false);
+          return;
+        }
+        if (r.status >= 400 || !r.data?.ok) throw new Error(r.data?.error || "No se pudo registrar");
+        olvidarOp("retiro");
+        setHecho(r.data.movimiento);
+        setPaso("hecho");
+        cargarMios();
+        setEnviando(false);
+        return;
+      }
+      const res = await apiFetch("/api/stock/movimientos", { method: "POST", body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo registrar");
       olvidarOp("retiro");
@@ -150,7 +171,7 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   };
 
   if (paso === "placas") {
-    return <PlacasCortadas empresaId={empresaId} onClose={onClose} onVolver={() => setPaso("articulo")} />;
+    return <PlacasCortadas empresaId={empresaId} usuario={usuario} onClose={onClose} onVolver={() => setPaso("articulo")} />;
   }
 
   if (deUnaOt) {
@@ -270,7 +291,8 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
         {paso === "hecho" && hecho && (
           <>
             <div role="status" className={`p-3 rounded-xl mb-3 text-[15px] font-semibold ${hecho.anulado ? "bg-gypi-surf-hi text-gypi-dim" : "bg-gypi-green/10 text-gypi-green"}`}>
-              {hecho.anulado ? "Anulado." : "✅ Registrado:"} {textoMovimiento(hecho, porOt)} — {hecho.nombre || hecho.sku}
+              {hecho.anulado ? "Anulado." : hecho.sinEnviar ? "📴 Guardado sin señal:" : "✅ Registrado:"} {textoMovimiento(hecho, porOt)} — {hecho.nombre || hecho.sku}
+              {hecho.sinEnviar && <div className="text-[13px] font-normal mt-1">Se manda solo cuando vuelva la conexión.</div>}
             </div>
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
             <button onClick={otroArticulo} className="g-btn g-btn-primary w-full mb-2">{ot ? `Retirar otro para la OT ${ot}` : "Retirar otro"}</button>
