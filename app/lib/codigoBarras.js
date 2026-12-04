@@ -164,7 +164,8 @@ export function elegirOt(leida, encontradas = []) {
  * Planillas de antes, con "-" entre madre e hija ("M7498-36-GB2P-11"): dos
  * lecturas, primero la que deja un Panel (módulo-pieza) con la OT hija
  * M-7498-36, después la OT M-7498 con la pieza "36-GB2P-11"; el servidor se
- * queda con la que existe. Null si no es un código de pieza: sin "_" la
+ * queda con la que existe. Lo mismo con la pieza solo número: "7408-234-32"
+ * = OT 7408-234, pieza "32" (o la OT 7408 con la pieza "234-32"). Null si no es un código de pieza: sin "_" la
  * pieza no puede ser solo un número, así "M-7498-36" (el código de la OT)
  * sigue siendo la OT.
  */
@@ -184,6 +185,11 @@ export function leerBarrasPieza(texto) {
   const lecturas = [];
   const sub = resto.match(/^(\d{1,3})-(.*\D.*)$/);
   if (sub) lecturas.push({ ot: `${ot}-${sub[1]}`, nombre: sub[2] });
+  // Planilla vieja con OT hija y pieza que es solo un número (04/12, etiqueta
+  // "7408-234-32"): OT M-7408-234, pieza "32". Va primero; si esa OT no la
+  // tiene, el servidor prueba la OT madre con la pieza "234-32".
+  const subNumero = resto.match(/^(\d{1,3})-(\d{1,6})$/);
+  if (subNumero) lecturas.push({ ot: `${ot}-${subNumero[1]}`, nombre: subNumero[2] });
   lecturas.push({ ot, nombre: resto });
   return lecturas;
 }
