@@ -23,10 +23,17 @@
 //     entrega, las facturas de proveedores sin orden de pago (con los días de
 //     su condición de pago) y las órdenes de compra abiertas sin factura
 //     (finanzasFlujoAdelante.js).
+//   - 04/12 (Tadeo): lo que un cliente le paga directo a un proveedor (orden
+//     de pago "Lo paga un cliente") y las compensaciones no pasan por caja ni
+//     bancos: no entran en el flujo. Van aparte, en "Operaciones sin
+//     movimiento de fondos" (operacionesSinFondos), como pide la NIC 7. En lo
+//     que viene, la orden sin pagar cuenta solo lo que sale de la plata.
 import { LINEAS_RENOMBRADAS, MAPA_TIPOS, NOMBRE_FORMA, claveTipo, formaDePago, lineaDeLista } from "./finanzasTipos";
 import { fechaDebito } from "./finanzasDiasHabiles";
 import { sigueInvertido } from "./finanzasPlazosFijos";
 import { contextoInversiones } from "./finanzasInversiones";
+import { cuentasDeudores } from "./finanzasClientes";
+import { cuentasProveedores } from "./finanzasProveedores";
 
 export const CLAVE_FLUJO = "finanzas_flujo";
 export const DESARROLLISMO = "INVERSIONES DESARROLLISMO";
@@ -461,7 +468,9 @@ export function flujoPrevisto({ hoy, saldoHoy = 0, cheques = [], ordenes = [], s
     if (ch.clase === "propio" && ch.estado === "pendiente") poner("cheques_propios", mueve < hoy ? hoy : mueve, ch.importe, `${ch.beneficiario || "E-cheq"}${ch.numero ? ` N° ${ch.numero}` : ""}${vence}`);
   }
   for (const o of ordenes) {
-    if (["borrador", "para_aprobar", "aprobada", "rechazada"].includes(o.estado)) poner("ordenes", o.fecha < hoy ? hoy : o.fecha, o.total, `OP N° ${o.numero} · ${o.proveedor_nombre}`);
+    if (!["borrador", "para_aprobar", "aprobada", "rechazada"].includes(o.estado)) continue;
+    const plata = ordenEnPlata(o);
+    if (plata > 0) poner("ordenes", o.fecha < hoy ? hoy : o.fecha, plata, `OP N° ${o.numero} · ${o.proveedor_nombre}`);
   }
   for (const s of sueldos) if (s.importe > 0) poner("sueldos", s.fecha < hoy ? hoy : s.fecha, s.importe, s.detalle);
   // El interés y lo depositado entran el día que vence el plazo fijo (3/12: el plazo fijo no es caja)
@@ -486,4 +495,47 @@ export function flujoPrevisto({ hoy, saldoHoy = 0, cheques = [], ordenes = [], s
 export function saldoCajas(ops = [], tesoreria = [], moneda = "ARS") {
   const cajas = cajasPorMoneda(tesoreria);
   return centavos(ops.reduce((s, op) => (op.anulada_at || op.estado === "para_revisar" ? s : s + deltaCaja(op, cajas)[moneda]), 0));
+}
+
+/**
+ * 04/12: lo que una orden de pago saca de la plata: el total menos lo que
+ * paga un cliente directo al proveedor (sin formas guardadas, el total).
+ */
+export function ordenEnPlata(o) {
+  const cliente = (Array.isArray(o?.formas) ? o.formas : []).filter((x) => x?.forma === "cliente").reduce((s, x) => s + (Number(x.importe) || 0), 0);
+  return centavos((Number(o?.total) || 0) - cliente);
+}
+
+/**
+ * 04/12: las operaciones sin movimiento de fondos de los meses (NIC 7): lo que
+ * un cliente le pagó directo a un proveedor y las compensaciones entre
+ * cliente y proveedor. Son las que van de Proveedores a Deudores por Ventas
+ * (una cuenta de cada lado), en pesos.
+ * @returns {{ filas: { id, fecha, tipo, descripcion, importe }[], total: number, porTipo: { tipo: string, importe: number, cantidad: number }[] }}
+ */
+export function operacionesSinFondos({ ops = [], cuentas = [], meses = [] }) {
+  const vacio = { filas: [], total: 0, porTipo: [] };
+  if (!meses.length) return vacio;
+  const deu = cuentasDeudores(cuentas);
+  const prov = cuentasProveedores(cuentas);
+  if (!deu.size || !prov.size) return vacio;
+  const desde = `${meses[0]}-01`;
+  const hasta = `${meses[meses.length - 1]}-31`;
+  const filas = [];
+  const por = new Map();
+  for (const op of ops) {
+    if (op.anulada_at || op.estado === "para_revisar" || !op.fecha || op.fecha < desde || op.fecha > hasta) continue;
+    const cruza = (prov.has(op.cuenta_debe) && deu.has(op.cuenta_haber)) || (deu.has(op.cuenta_debe) && prov.has(op.cuenta_haber));
+    if (!cruza) continue;
+    const importe = centavos(op.total_ars ?? op.total);
+    if (!importe) continue;
+    const tipo = txt(op.tipo, 80) || "Sin tipo";
+    filas.push({ id: op.id, fecha: op.fecha, tipo, descripcion: txt(op.descripcion || op.entidad, 200), importe });
+    const t = por.get(tipo) || { tipo, importe: 0, cantidad: 0 };
+    t.importe = centavos(t.importe + importe);
+    t.cantidad += 1;
+    por.set(tipo, t);
+  }
+  filas.sort((a, b) => (a.fecha === b.fecha ? Number(a.id) - Number(b.id) : a.fecha < b.fecha ? -1 : 1));
+  return { filas, total: centavos(filas.reduce((s, f) => s + f.importe, 0)), porTipo: [...por.values()].sort((a, b) => b.importe - a.importe) };
 }

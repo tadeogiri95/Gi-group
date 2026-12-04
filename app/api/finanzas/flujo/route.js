@@ -22,7 +22,7 @@ import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { mesesEntre } from "../../../lib/finanzasResultados";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
-import { CLAVE_FLUJO, conciliacionTesoreria, flujoPrevisto, flujoReal, saldoCajas, validarLineasFlujo } from "../../../lib/finanzasFlujo";
+import { CLAVE_FLUJO, conciliacionTesoreria, flujoPrevisto, flujoReal, operacionesSinFondos, saldoCajas, validarLineasFlujo } from "../../../lib/finanzasFlujo";
 import { cobrosDeOts, pagosAProveedores, pagosDeOcAbiertas } from "../../../lib/finanzasFlujoAdelante";
 import { CLAVE_PLAZOS_FIJOS, capitalPorVolver, interesesPorCobrar, leerGuardados, leerOpsPlazos, listaPlazos } from "../../../lib/finanzasPlazosFijos";
 import { CLAVE_TITULOS, leerTitulos } from "../../../lib/finanzasInversiones";
@@ -81,7 +81,7 @@ export async function GET(request) {
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa,rubro,linea_eerr`).catch(() => leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`)),
       config(sesion, CLAVE_FLUJO),
       leer(sesion, `fin_cheques?empresa_id=eq.${e}&estado=in.(pendiente,en_cartera)&select=id,clase,estado,fecha_pago,importe,banco,numero,librador,beneficiario`, 20000).catch(() => []),
-      leer(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,numero,proveedor_id,proveedor_nombre,fecha,estado,total`).catch(() => []),
+      leer(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,numero,proveedor_id,proveedor_nombre,fecha,estado,total,formas`).catch(() => []),
       config(sesion, CLAVE_PLANIFICACION),
       // 3/12: la cuenta de títulos es una inversión, no caja
       config(sesion, CLAVE_TITULOS),
@@ -94,6 +94,8 @@ export async function GET(request) {
     // 3/12, parte 2: del resultado a la caja (método indirecto), todo en pesos
     const ind = flujoIndirecto({ ops, tesoreria, cuentas, tipos, meses, cuentaTitulos });
     const indirecto = { ...ind, control: controlIndirecto(ind, real.monedas.TOTAL) };
+    // 04/12: lo que un cliente le pagó directo a un proveedor y las compensaciones (sin caja ni bancos)
+    const sin_fondos = operacionesSinFondos({ ops, cuentas, meses });
     const [sueldos, plazos, plazos_sin_interes] = await Promise.all([
       sueldosPorPagar(sesion, ops, cuentas),
       plazosConSituacion(sesion, tesoreria, hoy).catch(() => []),
@@ -109,7 +111,7 @@ export async function GET(request) {
       ...flujoPrevisto({ hoy, saldoHoy: saldoCajas(ops, tesoreria, "ARS"), cheques, ordenes, sueldos, intereses, capitalPlazos, ...adelante, feriados: feriadosFinanzas(planificacion) }),
       avisos: adelante.avisos,
     };
-    return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, indirecto, previsto, cuadre, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
+    return NextResponse.json({ hasta, desde: meses[0], hoy, ...real, indirecto, sin_fondos, previsto, cuadre, plazos_sin_interes, lineas_cargadas: Object.keys(lin.tipos).length });
   } catch (err) {
     return errorFinanzas(err, "flujo GET");
   }

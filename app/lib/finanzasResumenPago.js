@@ -34,7 +34,9 @@ const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const txt = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 /** "inmediato" o "cheque" según la forma de pago. */
-export const claseForma = (forma) => (FORMAS_CHEQUE.includes(forma) ? "cheque" : "inmediato");
+export const claseForma = (forma) => (FORMAS_CHEQUE.includes(forma) ? "cheque" : forma === "cliente" ? "cliente" : "inmediato");
+/** El ícono de cada clase: ⚡ inmediato, 🧾 cheque, 🤝 lo paga un cliente (04/12). */
+export const iconoClase = (clase) => (clase === "cheque" ? "🧾" : clase === "cliente" ? "🤝" : "⚡");
 
 /** Una orden puede entrar en un resumen nuevo: estado vivo y en ningún otro resumen. */
 export const puedeEntrar = (o) => ENTRAN_EN_RESUMEN.includes(o?.estado) && !o?.resumen_id;
@@ -90,9 +92,11 @@ export function totalesResumen(ordenes = []) {
   for (const r of renglonesResumen(ordenes)) if (r.forma in porForma) porForma[r.forma] = centavos(porForma[r.forma] + r.importe);
   const inmediato = centavos(FORMAS_INMEDIATAS.reduce((s, k) => s + porForma[k], 0));
   const cheques = centavos(FORMAS_CHEQUE.reduce((s, k) => s + porForma[k], 0));
+  // 04/12: lo que paga un cliente directo al proveedor (no sale del banco)
+  const cliente = centavos(porForma.cliente || 0);
   const vivas = ordenes.filter((o) => o && o.estado !== "anulada");
   const { plazos, cantidadPlazos, rescatar } = sumasPagos(vivas);
-  return { inmediato, cheques, total: centavos(inmediato + cheques), porForma, plazos, cantidadPlazos, rescatar, ordenes: vivas.length, vistas: vivas.filter(vistaPorCfo).length, pagadas: vivas.filter((o) => o.estado === "pagada").length };
+  return { inmediato, cheques, cliente, total: centavos(inmediato + cheques + cliente), porForma, plazos, cantidadPlazos, rescatar, ordenes: vivas.length, vistas: vivas.filter(vistaPorCfo).length, pagadas: vivas.filter((o) => o.estado === "pagada").length };
 }
 
 /** Lo que ve el CFO en la página del resumen (nada de cuentas contables de más). */
@@ -123,6 +127,7 @@ export function textoWhatsappResumen(resumen, ordenes, url, { empresa = "", cfo 
     `${cfo ? `Hola ${cfo}, ` : ""}te paso el resumen de órdenes de pago N° ${resumen.numero}${empresa ? ` de ${empresa}` : ""} (${t.ordenes} ${t.ordenes === 1 ? "orden" : "órdenes"}).`,
     `Transferencia, efectivo o inmediato: ${plata(t.inmediato, "ARS")}`,
     `Cheques: ${plata(t.cheques, "ARS")}`,
+    ...(t.cliente > 0 ? [`Lo pagan clientes directo al proveedor (no sale del banco): ${plata(t.cliente, "ARS")}`] : []),
     `Total: ${plata(t.total, "ARS")}`,
     ...(t.rescatar > 0 ? ["", ...lineasRescate(ordenes)] : []),
     "",
@@ -181,6 +186,7 @@ export function htmlResumenPago({ empresa = {}, resumen, ordenes = [] }) {
   <table class="sumas"><tbody>
     <tr><td>Transferencia, efectivo o inmediato</td><td class="n">${esc(plata(t.inmediato))}</td></tr>
     <tr><td>Cheques (e-cheq y de terceros)</td><td class="n">${esc(plata(t.cheques))}</td></tr>
+    ${t.cliente > 0 ? `<tr><td>Lo pagan clientes directo al proveedor</td><td class="n">${esc(plata(t.cliente))}</td></tr>` : ""}
     <tr class="tot"><td>Total</td><td class="n">${esc(plata(t.total))}</td></tr>
   </tbody></table>
   ${htmlRescate(ordenes)}

@@ -19,7 +19,7 @@ import { nombreMes, mesesHasta, mesesEntre, MESES_MAX } from "../lib/finanzasRes
 import { NOMBRES_CUADRE, efectoFlujo, esNeutroFlujo, filasVisiblesFlujo, importeFlujo } from "../lib/finanzasFlujo";
 import { Chip, Modal, Spinner } from "./ui";
 import BotonesExportar from "./FinanzasExportar";
-import { informeFlujo } from "../lib/finanzasInformesSueltos";
+import { NOTA_SIN_FONDOS, informeFlujo } from "../lib/finanzasInformesSueltos";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import DelResultadoALaCaja from "./FinanzasFlujoIndirecto";
 import { puenteResultados } from "../lib/finanzasFlujoIndirecto";
@@ -144,6 +144,41 @@ function Cuadre({ c, hoy, moneda }) {
         {c.cuadra ? "✓ Cuadra: la caja y bancos de hoy del flujo es igual a la posición de fondos del Reporte de Tesorería." : "⚠ No cuadra todavía: arriba está qué explica la diferencia y qué hacer."}
       </p>
       {Math.abs(c.para_revisar || 0) >= 0.5 && <p className="m-0 mt-1 text-[13px] text-gypi-dim">ℹ Hay {miles(c.para_revisar)} en operaciones para revisar que todavía no cuentan en ninguno de los dos. Confirmalas en Movimientos.</p>}
+    </section>
+  );
+}
+
+/**
+ * 04/12: lo que un cliente le pagó directo a un proveedor y las
+ * compensaciones: no pasan por caja ni bancos, van aparte (NIC 7).
+ */
+function SinFondos({ sf }) {
+  const [abierto, setAbierto] = useState(false);
+  if (!sf?.filas?.length) return null;
+  return (
+    <section aria-label="Operaciones sin movimiento de fondos" className="mt-3 p-3 rounded-lg border border-gypi-border bg-gypi-surface text-[13px] text-gypi-text">
+      <button type="button" className="bg-transparent border-none p-0 font-bold text-[14px] text-gypi-text cursor-pointer text-left min-h-[44px]" aria-expanded={abierto} onClick={() => setAbierto((x) => !x)}>
+        {abierto ? "▾ " : "▸ "}🤝 Operaciones sin movimiento de fondos · {miles(sf.total)}
+      </button>
+      <p className="m-0 mb-1 text-gypi-dim">{NOTA_SIN_FONDOS}</p>
+      <ul className="list-none m-0 p-0 flex flex-col gap-0.5">
+        {sf.porTipo.map((t) => (
+          <li key={t.tipo} className="flex items-baseline gap-2"><span className="flex-1">{t.tipo} ({t.cantidad})</span><b className="font-mono">{miles(t.importe)}</b></li>
+        ))}
+      </ul>
+      {abierto && (
+        <table className="w-full border-collapse mt-2" aria-label="Detalle de operaciones sin movimiento de fondos">
+          <tbody>
+            {sf.filas.map((f) => (
+              <tr key={f.id} className="border-t border-gypi-border">
+                <td className="py-1 pr-2 font-mono text-gypi-dim whitespace-nowrap">{fechaCorta(f.fecha)}</td>
+                <td className="py-1 pr-2">{f.descripcion || f.tipo}</td>
+                <td className="py-1 text-right font-mono whitespace-nowrap">{miles(f.importe)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }
@@ -278,6 +313,7 @@ export default function FinanzasFlujo() {
           </div>
         )}
         <Cuadre c={datos.cuadre?.monedas?.[moneda]} hoy={datos.cuadre?.hoy || datos.hoy} moneda={moneda} />
+        {moneda !== "USD" && <SinFondos sf={datos.sin_fondos} />}
         <DelResultadoALaCaja ind={datos.indirecto} puente={puente} conDetalle={conDetalle} cerradas={cerradasInd} abrirCerrar={(id) => setCerradasInd((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
       </section>
     </div>
