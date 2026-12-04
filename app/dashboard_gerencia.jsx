@@ -113,7 +113,7 @@ function TarjetaMiCaja() {
 /* ═══════════════════════════════════════════════════════
    COMPONENTE PRINCIPAL: DashboardGerencia
    ═══════════════════════════════════════════════════════ */
-export default function DashboardGerencia({ goto, ctx, reload, empresa, isDemo = false }) {
+export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa, isDemo = false }) {
   const { divisiones: divisionesCtx, etapas: etapasCtx, usuario } = useAuth();
   // El supervisor de división no paga ni pone en marcha la empresa: sin el
   // cartel de la prueba ni los primeros pasos del dueño (auditoría 01/11)
@@ -221,6 +221,11 @@ export default function DashboardGerencia({ goto, ctx, reload, empresa, isDemo =
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {onBuscar && (
+              <button type="button" onClick={onBuscar} aria-label="Buscar en Gypi" className="solo-cel w-11 h-11 rounded-xl bg-gypi-surface text-gypi-dim border border-gypi-border flex items-center justify-center cursor-pointer shadow-sm">
+                <span aria-hidden="true">🔍</span>
+              </button>
+            )}
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border ${TONO.bien.fondo} ${TONO.bien.borde}`}>
               <PulseDot />
               <span className={`text-[12px] font-bold ${TONO.bien.txt}`}>En vivo</span>

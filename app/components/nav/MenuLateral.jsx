@@ -83,7 +83,7 @@ export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
   return grupos;
 }
 
-export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccion, onIr }) {
+export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccion, onIr, onBuscar }) {
   const grupos = gruposMenu(empresa, usuario, pend, screen);
   const activo = (it) => {
     if (!it.opcion) return screen === it.pantalla;
@@ -99,6 +99,15 @@ export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccio
           : <span aria-hidden="true" className="w-8 h-8 rounded-lg bg-gypi-amber shrink-0" />}
         <span className="font-heading text-[16px] font-bold text-gypi-text leading-tight line-clamp-2">{empresa?.nombre || 'Gypi'}</span>
       </div>
+      {/* Buscador general (auditoría 04/12, C2): también con Ctrl+K */}
+      {onBuscar && (
+        <button type="button" onClick={onBuscar} aria-label="Buscar en Gypi (Ctrl+K)"
+          className="w-full min-h-[44px] mb-3 flex items-center gap-2 px-2.5 rounded-lg border border-gypi-border bg-gypi-surface cursor-pointer text-left text-[13px] text-gypi-dim">
+          <span aria-hidden="true">🔍</span>
+          <span className="flex-1">Buscar…</span>
+          <kbd className="text-[12px] font-mono text-gypi-dim">Ctrl K</kbd>
+        </button>
+      )}
       <nav aria-label="Navegación principal en la computadora">
         {grupos.map((g) => (
           <div key={g.id} className="mb-3">
