@@ -5,6 +5,10 @@ import { horaDeOp } from "../lib/colaOffline";
 function describir(op) {
   const b = op.body || {};
   if (op.tipo === "fichar") return b.accion === "egreso" ? "Salida" : "Entrada";
+  // E3 (auditoría 04/12): retiros y placas cortadas sin señal
+  if (op.tipo === "retiro") return b.tipo === "devolucion" ? "Devolución" : "Retiro";
+  if (op.tipo === "placas") return "Placas cortadas";
+  if (op.tipo === "paso_pieza") return "Pieza escaneada";
   if (b.accion === "finalizar") return "Fin de tarea";
   return b.etapa === 0 ? "Espera" : `Tarea${b.codigo_proyecto ? ` OT ${b.codigo_proyecto}` : ""}`;
 }
