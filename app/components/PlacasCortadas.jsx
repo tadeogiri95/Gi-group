@@ -14,6 +14,7 @@ import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku }
 import { leerCantidadMovimiento, hoyMovimiento, fechaCorta, MOTIVO_PLACAS_POR_ASIGNAR } from "../lib/movimientosStock";
 import { claseMaterialMrp } from "../lib/materialMrp";
 import { notaCortePorAsignar } from "../lib/placasPorAsignar";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const MAX_VISIBLES = 30;
 const CAMPOS = "sku,nombre,unidad,division,familia,activo";
@@ -78,16 +79,17 @@ export default function PlacasCortadas({ empresaId, onClose, onVolver = null }) 
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
-        body: JSON.stringify({
+        body: JSON.stringify(conOpId("placas", {
           accion: "registrar_varios", tipo: "consumo",
           renglones: datos.map((p) => ({ sku: p.art.sku, cantidad: p.total })),
           motivo_sin_ot: MOTIVO_PLACAS_POR_ASIGNAR,
           notas: notaCortePorAsignar(datos),
           ...(fecha ? { fecha } : {}),
-        }),
+        })),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo registrar");
+      olvidarOp("placas");
       setHecho({ fecha: fecha || hoyMovimiento(), placas: datos });
       setPaso("hecho");
     } catch (e) {

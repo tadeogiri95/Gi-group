@@ -19,6 +19,7 @@ import MovimientoCorregir, { HistorialMovimiento, historialMovimiento } from "./
 import ConsumoOt from "./ConsumoOt";
 import { renglonTanda, heredado, leerTandaPegada, renglonesParaGuardar, leerBorrador, guardarBorrador, borrarBorrador, MAX_TANDA } from "../lib/tandaMovimientos";
 import { confirmar } from "./ui/Confirmador";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const CUANTOS = 100;
 const VACIO = { tipo: "ingreso", texto: "", articulo: null, cantidad: "", ot: "", proveedor: "", comprobante: "", precio: "", notas: "", fecha: "", renglones: [], otTodos: "", motivoSinOt: "" };
@@ -190,7 +191,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
-        body: JSON.stringify({ accion: "registrar_varios", tipo: form.tipo, renglones, notas: form.notas || null, fecha: form.fecha || null, ...(form.tipo === "consumo" && form.motivoSinOt ? { motivo_sin_ot: form.motivoSinOt } : {}), ...(forzar ? { forzar: true } : {}) }),
+        body: JSON.stringify(conOpId("tanda", { accion: "registrar_varios", tipo: form.tipo, renglones, notas: form.notas || null, fecha: form.fecha || null, ...(form.tipo === "consumo" && form.motivoSinOt ? { motivo_sin_ot: form.motivoSinOt } : {}), ...(forzar ? { forzar: true } : {}) })),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.repetido) {
@@ -200,6 +201,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
         return;
       }
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo guardar");
+      olvidarOp("tanda");
       setGuardados({ cuantos: data.cargados || renglones.length, tipo: form.tipo, fecha: form.fecha || hoyMovimiento() });
       cerrar();
       await cargar();
@@ -221,7 +223,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
-        body: JSON.stringify({
+        body: JSON.stringify(conOpId("movimiento", {
           accion: "registrar", tipo: form.tipo, sku: form.articulo.sku, cantidad,
           ot: form.ot.trim() || null,
           proveedor: form.tipo === "ingreso" ? form.proveedor : null,
@@ -230,7 +232,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
           notas: form.notas || null,
           fecha: form.fecha || null,
           ...(forzar ? { forzar: true } : {}),
-        }),
+        })),
       });
       const data = await res.json().catch(() => ({}));
       // El comprobante ya entró (una recepción de OC, una factura u otro ingreso): se confirma antes de repetirlo
@@ -241,6 +243,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
         return;
       }
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo guardar");
+      olvidarOp("movimiento");
       setForm(null);
       await cargar();
     } catch (e) {

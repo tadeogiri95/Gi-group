@@ -201,7 +201,10 @@ function mockPantalla({ articulos = [TABLILLA], movs = [] } = {}) {
   global.fetch = async (url, opts = {}) => {
     const body = opts.body ? JSON.parse(opts.body) : null;
     if (String(url).includes("/api/stock/movimientos")) {
-      enviados.push(body);
+      // B3 (04/12): el número de operación cambia en cada prueba; va aparte
+      const { op_id: opId, ...sinOp } = body;
+      if (body.accion?.startsWith("registrar")) assert.match(opId || "", /^[0-9a-f-]{36}$/);
+      enviados.push(sinOp);
       const mov = { id: 9, ...body, nombre: TABLILLA.nombre, unidad: "MT", created_at: new Date().toISOString(), empleado_id: EMP };
       return new Response(JSON.stringify({ ok: true, movimiento: mov }), { status: 200 });
     }

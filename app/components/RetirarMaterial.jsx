@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
 import { confirmar } from "./ui/Confirmador";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import ElegirOtCarga from "./ElegirOtCarga";
 import PlacasCortadas from "./PlacasCortadas";
@@ -110,10 +111,11 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
-        body: JSON.stringify({ accion: "registrar", tipo, sku: articulo.sku, cantidad: n, ot: ot || null, ...(!ot && motivo ? { motivo_sin_ot: motivo } : {}) }),
+        body: JSON.stringify(conOpId("retiro", { accion: "registrar", tipo, sku: articulo.sku, cantidad: n, ot: ot || null, ...(!ot && motivo ? { motivo_sin_ot: motivo } : {}) })),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo registrar");
+      olvidarOp("retiro");
       setHecho(data.movimiento);
       setPaso("hecho");
       cargarMios();

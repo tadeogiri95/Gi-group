@@ -29,6 +29,10 @@
 //               El movimiento queda anulado y se carga uno nuevo con lo
 //               corregido (así la planilla MRP borra el renglón viejo y escribe
 //               el nuevo); los dos guardan en su historial qué cambió y quién.
+// B3 (auditoría 04/12, migración 227): registrar y registrar_varios aceptan
+// op_id, el número de operación que arma el celular y repite en los
+// reintentos. Si ya hay movimientos con ese número, no se graba otra vez y
+// se responde lo mismo con ya: true (señal cortada, doble toque).
 // Con RLS_RUTAS=on todo va con el pase del usuario ({ sesion }).
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
@@ -51,6 +55,26 @@ function faltaMigracion(err) {
 /** Sin la migración 197 no está la columna fecha: se carga como antes (con la de hoy). */
 const faltaColumnaFecha = (err) => /fecha/.test(String(err?.message)) && /42703|does not exist|PGRST204|schema cache/.test(String(err?.message));
 
+const enLista = (vals) => `in.(${[...new Set(vals)].map((v) => `"${String(v).replace(/["\\]/g, "")}"`).join(",")})`;
+
+/** Sin la migración 227 no está la columna op_id: se graba como antes. */
+const faltaColumnaOpId = (err) => /op_id/.test(String(err?.message)) && /42703|does not exist|PGRST204|schema cache/.test(String(err?.message));
+
+/** Otro pedido con el mismo número de operación ganó la carrera (índice único de la 227). */
+const esOpRepetida = (err) => /23505|duplicate key/.test(String(err?.message)) && /op_id/.test(String(err?.message));
+
+/**
+ * Los movimientos ya grabados con esos números de operación (B3, 227). Sin la
+ * columna todavía, ninguno.
+ */
+async function yaGrabados(e, opIds, opts) {
+  if (!opIds.length) return [];
+  return (await sbGet(`movimientos_stock?empresa_id=eq.${e}&op_id=${encodeURIComponent(enLista(opIds))}&select=*&order=id.asc`, { ...opts, silent: true, fallback: [] })) || [];
+}
+
+/** El número de operación de cada renglón de una tanda: "<op_id>-1", "<op_id>-2"… */
+const opIdsTanda = (opId, n) => (opId ? Array.from({ length: n }, (_, i) => `${opId}-${i + 1}`) : []);
+
 /**
  * Guarda los movimientos. Si falta la columna proveedor_id (192) o fecha
  * (197), los guarda sin ella, como antes.
@@ -63,6 +87,7 @@ async function insertarMovimientos(filas, opts) {
     } catch (err) {
       if (intento >= 3) throw err;
       const campo = faltaColumna192(err) && lista.some((f) => "proveedor_id" in f) ? "proveedor_id"
+        : faltaColumnaOpId(err) && lista.some((f) => "op_id" in f) ? "op_id"
         : faltaColumnaFecha(err) && lista.some((f) => "fecha" in f) ? "fecha"
           : falta199(err) && lista.some((f) => "historial" in f) ? "historial" : null;
       if (!campo) throw err;
@@ -95,6 +120,12 @@ async function registrar(sesion, datos) {
 
   const dia = fechaDelMovimiento(datos.fecha);
   if (dia.error) return NextResponse.json({ error: dia.error }, { status: 400 });
+
+  // B3: el mismo pedido que llega otra vez (reintento, doble toque) no se graba dos veces
+  if (datos.op_id) {
+    const [ya] = await yaGrabados(e, [datos.op_id], opts);
+    if (ya) return NextResponse.json({ ok: true, ya: true, movimiento: ya });
+  }
 
   const esIngreso = datos.tipo === "ingreso";
   // Etapa 2 (14/11, migración 192): el proveedor del ingreso es uno de la lista
@@ -131,12 +162,19 @@ async function registrar(sesion, datos) {
     fecha: dia.fecha,
   };
   if (prov) fila.proveedor_id = Number(prov.id);
-  const [creado] = (await insertarMovimientos(fila, opts)) || [];
+  if (datos.op_id) fila.op_id = datos.op_id;
+  let creado;
+  try {
+    [creado] = (await insertarMovimientos(fila, opts)) || [];
+  } catch (err) {
+    if (!datos.op_id || !esOpRepetida(err)) throw err;
+    const [ya] = await yaGrabados(e, [datos.op_id], opts);
+    return NextResponse.json({ ok: true, ya: true, movimiento: ya || fila });
+  }
   broadcastRefresh(e, "movimientos_stock");
   return NextResponse.json({ ok: true, movimiento: creado || fila });
 }
 
-const enLista = (vals) => `in.(${[...new Set(vals)].map((v) => `"${String(v).replace(/["\\]/g, "")}"`).join(",")})`;
 
 async function registrarVarios(sesion, datos) {
   const e = sesion.empresa_id;
@@ -144,6 +182,11 @@ async function registrarVarios(sesion, datos) {
   if (!puedeCargar(datos.tipo, sesion.rol)) return NextResponse.json({ error: "Ese movimiento lo carga la oficina" }, { status: 403 });
   const dia = fechaDelMovimiento(datos.fecha);
   if (dia.error) return NextResponse.json({ error: dia.error }, { status: 400 });
+  // B3: la misma tanda que llega otra vez no se graba dos veces
+  const opIds = opIdsTanda(datos.op_id, datos.renglones.length);
+  if (opIds.length && (await yaGrabados(e, opIds, opts)).length) {
+    return NextResponse.json({ ok: true, ya: true, cargados: datos.renglones.length });
+  }
   const skus = datos.renglones.map((r) => r.sku);
   // El ingreso no lleva OT (22/11: los ingresos también van por tanda)
   const ots = datos.tipo === "ingreso" ? [] : datos.renglones.map((r) => r.ot).filter(Boolean);
@@ -196,7 +239,7 @@ async function registrarVarios(sesion, datos) {
     legajo: Number.isInteger(sesion.legajo) ? sesion.legajo : null,
     empleado_nombre: empleados?.[0]?.nombre ? String(empleados[0].nombre).slice(0, 120) : null,
   };
-  const filas = datos.renglones.map((r) => {
+  const filas = datos.renglones.map((r, i) => {
     const a = porSku.get(r.sku);
     const p = esIngreso ? provDe.get(r.proveedor) : null;
     const fila = {
@@ -210,9 +253,16 @@ async function registrarVarios(sesion, datos) {
     };
     // Todas las filas con las mismas columnas (la base las guarda juntas)
     if (esIngreso) fila.proveedor_id = p ? Number(p.id) : null;
+    if (opIds.length) fila.op_id = opIds[i];
     return fila;
   });
-  await insertarMovimientos(filas, opts);
+  try {
+    await insertarMovimientos(filas, opts);
+  } catch (err) {
+    // Otro pedido con la misma tanda llegó primero: la base guardó todo o nada
+    if (!opIds.length || !esOpRepetida(err)) throw err;
+    return NextResponse.json({ ok: true, ya: true, cargados: filas.length });
+  }
   broadcastRefresh(e, "movimientos_stock");
   return NextResponse.json({ ok: true, cargados: filas.length });
 }
