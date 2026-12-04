@@ -423,6 +423,8 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
     forzar: z.boolean().optional(),
     // 19/11 (197): el día en que pasó; sin fecha, hoy (la revisa fechaDelMovimiento)
     fecha: fechaMovimiento,
+    // B3 (auditoría 04/12, 227): número de operación del celular; si llega dos veces, se graba una
+    op_id: z.string().uuid().optional(),
   }).strict().refine((m) => m.tipo === "ajuste" || m.cantidad > 0, { message: "La cantidad tiene que ser mayor a cero", path: ["cantidad"] }),
   z.object({ accion: z.literal("anular"), id: z.number().int().positive() }).strict(),
   // 19/11 (punto 12, 199): corregir la fecha, la cantidad, la OT, las notas o el
@@ -458,6 +460,8 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
     fecha: fechaMovimiento,
     // Cargar igual los ingresos cuyo comprobante ya entró
     forzar: z.boolean().optional(),
+    // B3 (auditoría 04/12, 227): número de operación del celular; si llega dos veces, se graba una
+    op_id: z.string().uuid().optional(),
   }).strict(),
   // 27/11 (213): consumir en tanda los herrajes y accesorios de una OT y, si
   // hace falta, cambiar su necesidad (queda quién y cuándo)
