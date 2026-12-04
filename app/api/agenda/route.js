@@ -14,9 +14,10 @@
 // Pueden dar de alta proveedores el Dueño, administración (compras) y quien
 // tiene una caja a cargo (Mi caja). Clientes, el Dueño (Finanzas) y quien
 // tiene una caja a cargo (el cobro de Mi caja, 19/11).
-// La agenda tiene datos personales (hoja PERSONAS) que solo ve el Dueño, por
-// eso va con la clave del servidor y filtro de empresa explícito, y a la
+// La agenda tiene datos personales (hoja PERSONAS) que solo ve el Dueño: a la
 // pantalla vuelve solo el nombre, el CUIT y los ids.
+// B4 (auditoría 04/12): lee y escribe con el pase del usuario (RLS por
+// empresa) y no con la llave maestra; el filtro de empresa sigue explícito.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../lib/sbHelpers";
@@ -31,7 +32,7 @@ import { armarAgenda } from "../../lib/finanzasPersonas";
 import { buscarEnAgenda, cuitConGuiones, personaElegible, textoParecido, tieneRol, validarAlta } from "../../lib/altaPersona";
 
 const sinTabla = (err) => /does not exist|42P01|42703|PGRST20[045]|schema cache/.test(String(err?.message));
-const leer = (path) => sbGetAll(path, { maxFilas: 10000 }).then((r) => r.data || []).catch((err) => {
+const leer = (sesion, path) => sbGetAll(path, { sesion, maxFilas: 10000 }).then((r) => r.data || []).catch((err) => {
   if (sinTabla(err)) return [];
   throw err;
 });
@@ -39,7 +40,7 @@ const leer = (path) => sbGetAll(path, { maxFilas: 10000 }).then((r) => r.data ||
 /** ¿Tiene una caja a cargo (Mi caja)? */
 async function tieneCaja(sesion) {
   if (!sesion.empleado_id) return false;
-  const cajas = await sbGet(`fin_tesoreria?empresa_id=eq.${sesion.empresa_id}&responsable_id=eq.${sesion.empleado_id}&activa=eq.true&select=cuenta&limit=1`, { silent: true, fallback: [] });
+  const cajas = await sbGet(`fin_tesoreria?empresa_id=eq.${sesion.empresa_id}&responsable_id=eq.${sesion.empleado_id}&activa=eq.true&select=cuenta&limit=1`, { sesion, silent: true, fallback: [] });
   return !!cajas?.length;
 }
 
@@ -49,12 +50,13 @@ async function puedeDarAlta(sesion) {
   return tieneCaja(sesion);
 }
 
-async function cargarAgenda(e) {
+async function cargarAgenda(sesion) {
+  const e = sesion.empresa_id;
   const [personas, proveedores, clientes, pares] = await Promise.all([
-    leer(`fin_personas?empresa_id=eq.${e}&select=id,nombre,alias,cuit,proveedor_id,cliente_id,activo,unido_a&order=nombre.asc,id.asc`),
-    leer(`proveedores?empresa_id=eq.${e}&select=id,nombre,cuit,activo&order=nombre.asc`),
-    leer(`fin_clientes?empresa_id=eq.${e}&select=id,nombre,cuit,alias,activo,unido_a&order=nombre.asc`),
-    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_UNIFICADOS}&select=valor&limit=1`, { silent: true, fallback: [] }).then((r) => leerPares(r?.[0]?.valor)),
+    leer(sesion, `fin_personas?empresa_id=eq.${e}&select=id,nombre,alias,cuit,proveedor_id,cliente_id,activo,unido_a&order=nombre.asc,id.asc`),
+    leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,cuit,activo&order=nombre.asc`),
+    leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,cuit,alias,activo,unido_a&order=nombre.asc`),
+    sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_UNIFICADOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => leerPares(r?.[0]?.valor)),
   ]);
   return armarAgenda({ personas, proveedores, clientes, pares });
 }
@@ -62,47 +64,50 @@ async function cargarAgenda(e) {
 const sinComodines = (s) => encodeURIComponent(String(s).replace(/[%_*,()]/g, ""));
 
 /** El proveedor con ese nombre (la base no deja repetirlo) o uno nuevo. */
-async function proveedorPara(e, nombre, cuit) {
-  const [igual] = (await sbGet(`proveedores?empresa_id=eq.${e}&nombre=ilike.${sinComodines(nombre)}&select=id&limit=1`, { silent: true, fallback: [] })) || [];
+async function proveedorPara(sesion, nombre, cuit) {
+  const e = sesion.empresa_id;
+  const [igual] = (await sbGet(`proveedores?empresa_id=eq.${e}&nombre=ilike.${sinComodines(nombre)}&select=id&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   if (igual?.id) return Number(igual.id);
   const ahora = new Date().toISOString();
-  const [fila] = (await sbPost("proveedores", { empresa_id: e, nombre: nombre.slice(0, 120), cuit: cuitConGuiones(cuit), activo: true, created_at: ahora, updated_at: ahora })) || [];
+  const [fila] = (await sbPost("proveedores", { empresa_id: e, nombre: nombre.slice(0, 120), cuit: cuitConGuiones(cuit), activo: true, created_at: ahora, updated_at: ahora }, { sesion })) || [];
   return fila?.id ? Number(fila.id) : null;
 }
 
 /** El cliente con ese nombre o uno nuevo. */
-async function clientePara(e, nombre, cuit) {
-  const [igual] = (await sbGet(`fin_clientes?empresa_id=eq.${e}&nombre=ilike.${sinComodines(nombre)}&activo=eq.true&select=id&limit=1`, { silent: true, fallback: [] })) || [];
+async function clientePara(sesion, nombre, cuit) {
+  const e = sesion.empresa_id;
+  const [igual] = (await sbGet(`fin_clientes?empresa_id=eq.${e}&nombre=ilike.${sinComodines(nombre)}&activo=eq.true&select=id&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   if (igual?.id) return Number(igual.id);
   const ahora = new Date().toISOString();
-  const [fila] = (await sbPost("fin_clientes", { empresa_id: e, nombre: nombre.slice(0, 120), cuit: cuitConGuiones(cuit), created_at: ahora, updated_at: ahora })) || [];
+  const [fila] = (await sbPost("fin_clientes", { empresa_id: e, nombre: nombre.slice(0, 120), cuit: cuitConGuiones(cuit), created_at: ahora, updated_at: ahora }, { sesion })) || [];
   return fila?.id ? Number(fila.id) : null;
 }
 
 /** Deja anotado en la agenda (hoja PERSONAS) que esa persona ahora es proveedor o cliente. */
-async function anotarEnPersona(e, entrada, cambios) {
+async function anotarEnPersona(sesion, entrada, cambios) {
+  const e = sesion.empresa_id;
   try {
     const ahora = new Date().toISOString();
     if (entrada.persona_id) {
-      await sbPatch(`fin_personas?id=eq.${entrada.persona_id}&empresa_id=eq.${e}`, { ...cambios, updated_at: ahora });
+      await sbPatch(`fin_personas?id=eq.${entrada.persona_id}&empresa_id=eq.${e}`, { ...cambios, updated_at: ahora }, { sesion });
       return;
     }
     // Era solo proveedor o solo cliente: se crea su renglón para que queden juntos
     const ambos = { proveedor_id: entrada.proveedor_id || null, cliente_id: entrada.cliente_id || null, ...cambios };
     if (!ambos.proveedor_id || !ambos.cliente_id) return;
-    await sbPost("fin_personas", { empresa_id: e, nombre: entrada.nombre, alias: [], cuit: entrada.cuit || null, ...ambos, created_at: ahora, updated_at: ahora });
+    await sbPost("fin_personas", { empresa_id: e, nombre: entrada.nombre, alias: [], cuit: entrada.cuit || null, ...ambos, created_at: ahora, updated_at: ahora }, { sesion });
   } catch (err) {
     if (!sinTabla(err)) throw err; // sin la migración 180 no hay agenda de personas: no pasa nada
   }
 }
 
 /** Le da el rol a alguien que ya está en la agenda. */
-async function darRol(e, entrada, rol, cuit) {
+async function darRol(sesion, entrada, rol, cuit) {
   if (tieneRol(entrada, rol)) return entrada;
-  const id = rol === "cliente" ? await clientePara(e, entrada.nombre, entrada.cuit || cuit) : await proveedorPara(e, entrada.nombre, entrada.cuit || cuit);
+  const id = rol === "cliente" ? await clientePara(sesion, entrada.nombre, entrada.cuit || cuit) : await proveedorPara(sesion, entrada.nombre, entrada.cuit || cuit);
   if (!id) throw new Error(`No se pudo dar de alta el ${rol}`);
   const cambios = rol === "cliente" ? { cliente_id: id } : { proveedor_id: id };
-  await anotarEnPersona(e, entrada, cambios);
+  await anotarEnPersona(sesion, entrada, cambios);
   return { ...entrada, ...cambios };
 }
 
@@ -121,21 +126,21 @@ export async function POST(request) {
     if (!(await puedeDarAlta(sesion))) return NextResponse.json({ error: "No tenés permiso para dar de alta proveedores" }, { status: 403 });
 
     const e = sesion.empresa_id;
-    const agenda = await cargarAgenda(e);
+    const agenda = await cargarAgenda(sesion);
     const elegida = d.clave ? agenda.find((x) => x.clave === String(d.clave)) : null;
     if (d.clave && !elegida) return NextResponse.json({ error: "Esa persona ya no está en la agenda: volvé a buscar" }, { status: 404 });
     const { igual, parecidos } = elegida ? { igual: elegida, parecidos: [] } : buscarEnAgenda(alta, agenda);
 
     if (igual) {
       const ya = tieneRol(igual, alta.rol);
-      const persona = await darRol(e, igual, alta.rol, alta.cuit);
+      const persona = await darRol(sesion, igual, alta.rol, alta.cuit);
       if (!ya) broadcastRefresh(e, alta.rol === "cliente" ? "finanzas" : "proveedores");
       return NextResponse.json({ ok: true, persona: personaElegible(persona), ya_estaba: ya, era_de_agenda: !ya });
     }
     if (parecidos.length && !d.es_otro) {
       return NextResponse.json({ ok: true, preguntar: true, parecidos: parecidos.map((p) => ({ ...personaElegible(p), texto: textoParecido(p) })) });
     }
-    const id = alta.rol === "cliente" ? await clientePara(e, alta.nombre, alta.cuit) : await proveedorPara(e, alta.nombre, alta.cuit);
+    const id = alta.rol === "cliente" ? await clientePara(sesion, alta.nombre, alta.cuit) : await proveedorPara(sesion, alta.nombre, alta.cuit);
     if (!id) return NextResponse.json({ error: `No se pudo dar de alta el ${alta.rol}` }, { status: 500 });
     broadcastRefresh(e, alta.rol === "cliente" ? "finanzas" : "proveedores");
     const nueva = { clave: alta.rol === "cliente" ? `c${id}` : `p${id}`, nombre: alta.nombre, cuit: alta.cuit, proveedor_id: alta.rol === "proveedor" ? id : null, cliente_id: alta.rol === "cliente" ? id : null };
