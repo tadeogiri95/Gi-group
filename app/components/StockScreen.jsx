@@ -18,6 +18,8 @@ import {
   AVISO_DEMORA_GOOGLE, CLAVE_STOCK_CSV, MAX_ETIQUETAS_ARTICULO, cantidadTexto, divisionesDe, filtrarArticulos, imprimirEtiquetasArticulos, syncAtrasada,
 } from "../lib/stock";
 import FichaArticulo, { Semaforo, guardarFotoArticulo } from "./FichaArticulo";
+import { puedePedir } from "../lib/compras";
+import { cantidadParaPedir } from "../lib/carritoCompras";
 import { cambiosEnVivo, conStockEnVivo } from "../lib/stockVivo";
 import { subirImagen } from "../lib/foto";
 import RecortarFoto from "./RecortarFoto";
@@ -93,6 +95,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
   const [ficha, setFicha] = useState(null);
   // Último precio con fecha de cada artículo (solo Dueño, Supervisor y Administración)
   const conPrecios = veePrecios(usuario);
+  const pide = puedePedir(usuario?.rol);
   const [precios, setPrecios] = useState([]);
 
   const cargar = useCallback(async () => {
@@ -358,6 +361,13 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
                   <div className="text-[14px] font-bold">{cantidadTexto(a.disponible ?? a.stock)} <span className="text-[12px] font-semibold text-gypi-dim">{a.unidad || ""}</span></div>
                   {a.en_vivo ? <div className="text-[12px] text-gypi-dim" title="Cargado en Gypi después de la última sincronización con la planilla">📡 {a.en_vivo > 0 ? "+" : ""}{cantidadTexto(a.en_vivo)} en vivo</div> : null}
                   <Semaforo texto={a.semaforo} />
+                  {/* D2 (auditoría 04/12): pedir desde donde se ve el faltante */}
+                  {pide && cantidadParaPedir(a) > 0 && (
+                    <button onClick={() => setFicha({ ...a, pedir: true })} aria-label={`Pedir ${a.nombre || a.sku}`}
+                      className="block ml-auto mt-1 min-h-[44px] px-2 bg-transparent border border-gypi-border rounded-lg text-[12px] font-semibold text-gypi-amber-ink cursor-pointer">
+                      🛒 Pedir
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
@@ -369,7 +379,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
           )}
         </>
       )}
-      {ficha && <FichaArticulo sku={ficha.sku} articulo={ficha} usuario={usuario} empresaId={empresaId} onClose={() => setFicha(null)}
+      {ficha && <FichaArticulo sku={ficha.sku} articulo={ficha} usuario={usuario} empresaId={empresaId} onClose={() => setFicha(null)} pedirAlAbrir={!!ficha.pedir}
         onFoto={ponerFoto} />}
     </div>
   );

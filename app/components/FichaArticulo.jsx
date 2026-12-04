@@ -7,6 +7,8 @@
 // ven además el último precio y el historial de precios con fecha (costo de
 // OT, parte A; 164). También ponen la foto del artículo (211), la que sale en
 // el rótulo con QR que se imprime desde la lista de Stock.
+// D2 (auditoría 04/12): los que piden compras (Dueño y Administración) tienen
+// 🛒 Pedir acá mismo, con lo que falta ya puesto y descontando lo ya pedido.
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { sb, apiFetch } from "../lib/supabase";
@@ -16,9 +18,12 @@ import { Button } from "./ui";
 import { subirImagen } from "../lib/foto";
 import { cantidadTexto, nivelSemaforo, buscarArticuloPorSku } from "../lib/stock";
 import { useEscape } from "../hooks/useEscape";
+import { puedePedir } from "../lib/compras";
+import { cantidadParaPedir } from "../lib/carritoCompras";
 import { ORIGENES_PRECIO, historialPrecios, textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
 
 const RetirarMaterial = dynamic(() => import("./RetirarMaterial"), { ssr: false });
+const PedirLista = dynamic(() => import("./PedirVarios").then((m) => m.PedirLista), { ssr: false });
 
 const COLOR_NIVEL = {
   rojo: "bg-gypi-red/10 text-gypi-red",
@@ -149,9 +154,10 @@ export function FotoArticulo({ sku, nombre, foto, puedeEditar, onCambio }) {
   );
 }
 
-export default function FichaArticulo({ sku, articulo: dado = null, usuario = null, empresaId = null, onClose, onFoto = null }) {
+export default function FichaArticulo({ sku, articulo: dado = null, usuario = null, empresaId = null, onClose, onFoto = null, pedirAlAbrir = false }) {
   const [articulo, setArticulo] = useState(dado);
   const [retirando, setRetirando] = useState(false);
+  const [pidiendo, setPidiendo] = useState(pedirAlAbrir);
   const [estado, setEstado] = useState(dado ? "listo" : "cargando");
   // Retirando: la pantalla de retiro maneja su propio Escape
   useEscape(onClose, !retirando);
@@ -222,6 +228,14 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
             {usuario && a.activo !== false && (
               <button onClick={() => setRetirando(true)} className="g-btn g-btn-primary w-full mb-3">📦 Retirar o devolver</button>
             )}
+            {puedePedir(usuario?.rol) && a.activo !== false && (pidiendo ? (
+              <PedirLista titulo={`🛒 Pedir ${a.nombre || sku}`} onCancelar={() => setPidiendo(false)}
+                renglones={[{ sku: a.sku || sku, nombre: a.nombre || sku, unidad: a.unidad || null, foto_url: a.foto_url || null, falta: cantidadParaPedir(a) }]} />
+            ) : (
+              <button onClick={() => setPidiendo(true)} className="g-btn g-btn-secondary w-full mb-3">
+                🛒 Pedir{cantidadParaPedir(a) > 0 ? ` (faltan ${cantidadTexto(cantidadParaPedir(a))}${u ? ` ${u}` : ""})` : ""}
+              </button>
+            ))}
             <div className="text-[12px] text-gypi-dim">
               Datos de la planilla MRP{a.sincronizado_at ? `, copiados el ${new Date(a.sincronizado_at).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}` : ""}.
             </div>

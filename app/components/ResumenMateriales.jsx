@@ -5,7 +5,10 @@
 // necesario y lo que falta, separado en Faplac, Egger, Herrajes y Cantos
 // (más "Otros" si hay algo que no entra), cada uno para bajar en PDF o Excel
 // y pasárselo al proveedor. Las cuentas están en app/lib/resumenMateriales.js.
+// D2 (auditoría 04/12): quien pide compras tiene "🛒 Pedir lo que falta" de
+// la pestaña que está mirando (descuenta lo que ya está pedido).
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Chip } from "./ui";
 import { fechaCorta } from "../lib/ot";
 import { cantidadTexto } from "../lib/stock";
@@ -16,6 +19,8 @@ import {
   armarResumenes, semanasDelPlan, semanaQueViene, textoPeriodo,
   resumenesXlsx, descargarPdfResumenes, nombreArchivo,
 } from "../lib/resumenMateriales";
+
+const PedirLista = dynamic(() => import("./PedirVarios").then((m) => m.PedirLista), { ssr: false });
 
 const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -35,7 +40,8 @@ function Renglon({ f, porOt }) {
   );
 }
 
-export default function ResumenMateriales({ dias, hoy, datos, porOt, modo, empresa = "" }) {
+export default function ResumenMateriales({ dias, hoy, datos, porOt, modo, empresa = "", pide = false }) {
+  const [pidiendo, setPidiendo] = useState(null);
   const semanas = useMemo(() => semanasDelPlan(dias.map((d) => d.fecha), hoy, modo), [dias, hoy, modo]);
   const proxima = semanaQueViene(hoy, modo);
   const [elegidos, setElegidos] = useState(() => new Set(dias.map((d) => d.fecha).filter((f) => f >= proxima.desde && f <= proxima.hasta)));
@@ -127,6 +133,16 @@ export default function ResumenMateriales({ dias, hoy, datos, porOt, modo, empre
                   {g.filas.map((f) => <Renglon key={f.sku} f={f} porOt={porOt} />)}
                 </ul>
               </div>
+            ))}
+            {pide && actual.filas.some((f) => f.faltan > 0) && (pidiendo === actual.id ? (
+              <div className="mt-2">
+                <PedirLista titulo={`🛒 Pedir lo que falta de ${actual.nombre}`} onCancelar={() => setPidiendo(null)}
+                  renglones={actual.filas.filter((f) => f.faltan > 0).map((f) => ({ sku: f.sku, nombre: f.nombre, unidad: f.unidad, falta: f.faltan }))} />
+              </div>
+            ) : (
+              <button type="button" className="g-btn g-btn-primary w-full mt-2" onClick={() => setPidiendo(actual.id)}>
+                🛒 Pedir lo que falta de {actual.nombre} ({actual.filas.filter((f) => f.faltan > 0).length})
+              </button>
             ))}
             <div className="flex flex-wrap gap-2 mt-2">
               <button type="button" className="g-btn g-btn-secondary flex-1" onClick={() => bajarPdf([actual])}>📄 PDF de {actual.nombre}</button>
