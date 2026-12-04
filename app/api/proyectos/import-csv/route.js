@@ -4,12 +4,15 @@
 // Headers esperados (case-insensitive, busca substring): ot, cliente, obra, proyecto, division
 // Columna obligatoria: ot
 // Solo accesible para roles: gerencial, administrativo
+// Auditoría B4 (04/12): lee y escribe con el pase del usuario ({ sesion }), así
+// la base misma limita a su empresa. Las OT existentes se leen todas (antes
+// cortaba en 1000 y podía repetir una OT ya cargada).
 import { NextResponse } from "next/server";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { validarToken } from "../../../lib/auth";
 import { parseCsv } from "../../../lib/csv";
 import { PLANES } from "../../../lib/plans";
-import { sbGet, sbPost } from "../../../lib/sbHelpers";
+import { sbGet, sbGetAll, sbPost } from "../../../lib/sbHelpers";
 import { safeErrorMessage } from "../../../lib/validate";
 import { logger } from "../../../lib/logger";
 
@@ -59,10 +62,10 @@ export async function POST(req) {
   const colProyecto = headers.find((h) => h.includes("proyecto"));
   const colDivision = headers.find((h) => h.includes("divis"));
 
-  const existentes = await sbGet(`proyectos?empresa_id=eq.${empresaId}&select=ot`);
+  const { data: existentes } = await sbGetAll(`proyectos?empresa_id=eq.${empresaId}&select=ot&order=id.asc`, { sesion });
   const otsExistentes = new Set((existentes || []).map((p) => String(p.ot)));
 
-  const empresaData = await sbGet(`empresa?id=eq.${empresaId}&select=plan_activo`);
+  const empresaData = await sbGet(`empresa?id=eq.${empresaId}&select=plan_activo`, { sesion });
   const planActivo = empresaData?.[0]?.plan_activo || "free";
   const maxProyectos = (PLANES[planActivo] ?? PLANES.free).max_proyectos;
   const actuales = otsExistentes.size;
@@ -117,7 +120,7 @@ export async function POST(req) {
     }));
 
     try {
-      const created = await sbPost("proyectos", payloads);
+      const created = await sbPost("proyectos", payloads, { sesion });
       if (Array.isArray(created)) {
         results.created += created.length;
       } else {
