@@ -31,6 +31,44 @@ const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString
 const dma = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const pct = (n) => (n == null ? "" : `${String(n).replace(".", ",")} %`);
 
+/**
+ * 04/12 (materiales por necesidades): los artículos sin precio, con las OT
+ * que los usan, y las OT entregadas sin necesidades en el MRP (van con el %).
+ */
+function FaltantesNecesidades({ articulos, ots, pctMateriales }) {
+  if (!articulos.length && !ots.length) return <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Materiales: necesidades de las OT entregadas en cada mes, a precio sin IVA del mes más cercano. No faltan precios.</p>;
+  return (
+    <div className="mt-2 flex flex-col gap-2 text-[13px] text-gypi-text">
+      <p className="m-0 text-[12px] text-gypi-dim">* Materiales: necesidades de las OT entregadas en cada mes, a precio sin IVA del mes más cercano (el más caro si hay varios en ese mes).</p>
+      {articulos.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-semibold">⚠ {articulos.length === 1 ? "1 artículo sin precio" : `${articulos.length} artículos sin precio`} (no suman al costo)</summary>
+          <p className="m-0 my-1 text-[12px] text-gypi-dim">Cargá su precio (ingreso en la planilla MRP o factura de una orden de compra) para que entren.</p>
+          <ul className="list-none m-0 p-0 flex flex-col gap-1">
+            {articulos.map((a) => (
+              <li key={a.sku} className="flex flex-wrap gap-x-2">
+                <span className="font-mono text-[12px] text-gypi-dim">{a.sku}</span>
+                <span className="flex-1 min-w-[160px] break-words">{a.nombre || "—"}</span>
+                <span className="text-[12px] text-gypi-dim break-words">OT {a.ots.join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {ots.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-semibold">⚠ {ots.length === 1 ? "1 OT entregada" : `${ots.length} OT entregadas`} sin necesidades en el MRP (van con el {pct(pctMateriales)})</summary>
+          <ul className="list-none m-0 p-0 flex flex-col gap-0.5">
+            {ots.map((o) => (
+              <li key={o.ot} className="flex gap-2"><span className="flex-1">OT {o.ot}</span><span className="font-mono">{miles(o.entregas)}</span></li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function ConfigPonderador({ divisiones, valor, onCerrar, onGuardado }) {
   const toast = useToast();
   const [v, setV] = useState(() => Object.fromEntries(divisiones.map((d) => [d, valor?.[d] != null ? String(valor[d]).replace(".", ",") : ""])));
@@ -264,7 +302,7 @@ export default function FinanzasResultados() {
           <input type="month" className="g-input" aria-label="Hasta el mes" value={hasta} min={desde} onChange={(e) => e.target.value && setHasta(e.target.value)} />
         </label>
         <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. Tocá una sección para abrirla o cerrarla.</p>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_metodo === "necesidades" ? "necesidades de las OT" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
         <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos)} />
         {cargando && <Spinner size={16} />}
@@ -325,7 +363,8 @@ export default function FinanzasResultados() {
         </table>
       </div>
       {datos.materiales_metodo === "compras" && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Materiales: lo comprado en Materias Primas + Insumos en el período ($ {miles(datos.compras_materiales)}) dividido por {datos.meses?.length || 0} {datos.meses?.length === 1 ? "mes" : "meses"}.</p>}
-      {datos.materiales_estimados && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Estimado: no hay costo real de materiales cargado.</p>}
+      {datos.materiales_metodo === "necesidades" && <FaltantesNecesidades articulos={datos.materiales_sin_precio || []} ots={datos.materiales_sin_necesidades || []} pctMateriales={datos.config?.materiales_pct} />}
+      {datos.materiales_estimados && datos.materiales_metodo !== "necesidades" && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Estimado: no hay costo real de materiales cargado.</p>}
       {datos.entregas_estimadas > 0 && <EntregasEstimadas ots={datos.estimadas_ot || []} pctMateriales={datos.config?.materiales_pct} />}
       {(datos.no_estimadas_ot || []).length > 0 && <NoEstimadas ots={datos.no_estimadas_ot} />}
 

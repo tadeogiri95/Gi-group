@@ -598,3 +598,76 @@ test("01/12: materiales como promedio de compras de Materias Primas + Insumos de
   assert.equal(configResultados({ materiales_metodo: "compras" }).materiales_metodo, "compras");
   assert.equal(configResultados({ materiales_metodo: "otro" }).materiales_metodo, undefined);
 });
+
+test("04/12: precio del mes más cercano (el más caro en ese mes; empate, el de antes)", async () => {
+  const { precioDelMes } = await import("../app/lib/finanzasMaterialesNecesidades.js");
+  const ps = [
+    { fecha: "2026-08-03", precio_ars: 100 },
+    { fecha: "2026-10-02", precio_ars: 120 },
+    { fecha: "2026-10-20", precio_ars: 150 },
+    { fecha: "2026-12-10", precio_ars: 200 },
+    { fecha: "2026-10-25", precio_ars: null },
+  ];
+  assert.equal(precioDelMes(ps, "2026-10"), 150); // dos en octubre: el más caro
+  assert.equal(precioDelMes(ps, "2026-09"), 100); // agosto y octubre a un mes: el de antes
+  assert.equal(precioDelMes(ps, "2026-11"), 150); // octubre y diciembre a un mes: el de antes
+  assert.equal(precioDelMes(ps, "2027-03"), 200);
+  assert.equal(precioDelMes(ps, "2026-01"), 100);
+  assert.equal(precioDelMes([], "2026-10"), null);
+});
+
+test("04/12: materiales por necesidades de las OT entregadas en el mes; sin necesidades, el %", () => {
+  const ops = [
+    // OT 1 (con necesidades) entregada en octubre por 1.000.000; OT 2 (sin necesidades) por 200.000 en septiembre
+    op("2026-10-05", "01.01.02.001.001", "04.01.01.001.002", 1000000, { proyecto_id: 1, origen: "entrega_ot" }),
+    op("2026-09-15", "01.01.02.001.001", "04.01.01.001.002", 200000, { proyecto_id: 2, origen: "entrega_ot" }),
+    // El asiento de consumo no cuenta con este método
+    op("2026-10-25", "05.01.01.001.001", "01.01.04.001.002", 999, { origen: "consumo_ot", proyecto_id: 1 }),
+  ];
+  const proyectos = [{ id: 1, ot: "M-10", division: "MUEBLES" }, { id: 2, ot: "A-20", division: "ALUMINIO" }];
+  const necesidadesOt = {
+    necesidades: new Map([[1, [
+      { sku: "PLACA", nombre: "Placa blanca 18", cantidad: 10 },
+      { sku: "BISAGRA", nombre: "Bisagra", cantidad: 4 },
+      { sku: "TIRADOR", nombre: "Tirador negro", cantidad: 2 },
+    ]]]),
+    precios: new Map([
+      ["PLACA", [{ fecha: "2026-10-01", precio_ars: 20000 }, { fecha: "2026-10-28", precio_ars: 25000 }, { fecha: "2026-09-01", precio_ars: 1 }]],
+      ["BISAGRA", [{ fecha: "2026-11-05", precio_ars: 500 }]],
+    ]),
+  };
+  const r = estadoResultados({ ops, cuentas: CUENTAS, proyectos, desde: "2026-09", hasta: "2026-10", materialesMetodo: "necesidades", necesidadesOt });
+  const nec = r.filas.find((f) => f.tipo === "linea" && /necesidades de las OT entregadas/.test(f.nombre));
+  // 10 × 25.000 (el más caro de octubre) + 4 × 500 (noviembre, el más cercano)
+  assert.deepEqual(nec.valores, [0, 252000]);
+  const pctL = r.filas.find((f) => f.tipo === "linea" && /OT sin necesidades/.test(f.nombre));
+  assert.deepEqual(pctL.valores, [60000, 0]);
+  assert.equal(r.materiales_metodo, "necesidades");
+  assert.deepEqual(r.materiales_sin_precio, [{ sku: "TIRADOR", nombre: "Tirador negro", ots: ["M-10"] }]);
+  assert.deepEqual(r.materiales_sin_necesidades, [{ ot: "A-20", entregas: 200000 }]);
+  assert.ok(!r.filas.some((f) => /asiento de consumo/.test(f.nombre)));
+  assert.equal(configResultados({ materiales_metodo: "necesidades" }).materiales_metodo, "necesidades");
+  // Sin datos de necesidades (falló la lectura): todo con el %
+  const sin = estadoResultados({ ops, cuentas: CUENTAS, proyectos, desde: "2026-09", hasta: "2026-10", materialesMetodo: "necesidades", necesidadesOt: null });
+  assert.deepEqual(sin.filas.find((f) => /OT sin necesidades/.test(f.nombre)).valores, [60000, 300000]);
+});
+
+test("04/12: Resultados — lista los artículos sin precio y las OT sin necesidades; la config acepta el método", async () => {
+  const datos = { hasta: "2026-10", config: { materiales_pct: 30, materiales_metodo: "necesidades" }, ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos: PROYECTOS, hasta: "2026-10" }),
+    materiales_metodo: "necesidades",
+    materiales_sin_precio: [{ sku: "TIRADOR", nombre: "Tirador negro", ots: ["M-10", "M-11"] }],
+    materiales_sin_necesidades: [{ ot: "A-20", entregas: 200000 }] };
+  global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
+  render(<FinanzasResultados />);
+  assert.ok(await screen.findByText(/1 artículo sin precio/));
+  assert.ok(screen.getByText("Tirador negro"));
+  assert.ok(screen.getByText("OT M-10, M-11"));
+  assert.ok(screen.getByText(/1 OT entregada sin necesidades en el MRP \(van con el 30 %\)/));
+  assert.ok(screen.getByRole("button", { name: /Materiales \(necesidades de las OT\)/ }));
+  cleanup();
+  const { escrito } = mockApi();
+  const post = async (body) => api.POST(new Request("http://localhost/api/finanzas/resultados", { method: "POST", headers: { Authorization: `Bearer ${await token("gerencial")}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  assert.equal((await post({ accion: "config", materiales_metodo: "necesidades" })).status, 200);
+  assert.equal(escrito[0].valor.materiales_metodo, "necesidades");
+  assert.equal((await post({ accion: "config", materiales_metodo: "otro" })).status, 400);
+});

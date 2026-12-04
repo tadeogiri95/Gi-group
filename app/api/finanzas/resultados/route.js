@@ -13,7 +13,10 @@
 //       materiales_real?: true usa el costo real de materiales de cada OT
 //       entregada (auditoría 12/11, parte 4); las demás entregas, el %.
 //       materiales_metodo?: "compras" (01/12) = promedio de las compras de
-//       Materias Primas + Insumos del lapso; "pct" = % de las entregas.
+//       Materias Primas + Insumos del lapso; "pct" = % de las entregas;
+//       "necesidades" (04/12) = necesidades del MRP de las OT entregadas en
+//       el mes × precio del mes (trae materiales_sin_precio y
+//       materiales_sin_necesidades para listar lo que falta).
 //
 // Entregas con valor estimado (13/11): las OT terminadas sin PRECIO en el
 // Plan valen materiales de sus necesidades ÷ el % de materiales, como en la cuenta corriente
@@ -46,7 +49,8 @@ import { materialesRealesDeOts } from "../../../lib/costoRealServidor";
 import { entregasEstimadas, MOTIVOS_NO_ESTIMADA } from "../../../lib/finanzasEntregasEstimadas";
 import { entregasDelPlan, detalleEntregas } from "../../../lib/finanzasEntregasPlan";
 import { plazosSinInteres } from "../../../lib/finanzasPlazosFijosServidor";
-import { CLAVE_RESULTADOS, METODO_COMPRAS, METODO_PCT, configResultados, estadoResultados, finDeMes, mesesEntre, resumenDivisiones, validarPonderador } from "../../../lib/finanzasResultados";
+import { necesidadesDeEntregas } from "../../../lib/finanzasMaterialesOt";
+import { CLAVE_RESULTADOS, METODO_NECESIDADES, METODOS_MATERIALES, configResultados, estadoResultados, finDeMes, mesesEntre, resumenDivisiones, validarPonderador } from "../../../lib/finanzasResultados";
 
 export const maxDuration = 60;
 
@@ -120,8 +124,14 @@ export async function GET(request) {
       entregasDelPlan(sesion, `${meses[0]}-01`, finDeMes(hasta)),
     ]);
     // Costo real de materiales de cada OT entregada (auditoría 12/11, parte 4), si el Dueño lo eligió
-    const materialesOt = config.materiales_real && config.materiales_metodo !== METODO_COMPRAS ? await materialesDeEntregas(sesion, ops || [], cuentas || [], [...estimadas, ...plan.entregas].map((x) => x.proyecto_id)) : null;
-    const base = { ops: ops || [], cuentas: cuentas || [], proyectos: proyectos || [], centros: centros || [], hasta, desde, materialesPct: config.materiales_pct, materialesMetodo: config.materiales_metodo, ponderador: config.ponderador, materialesOt, entregasEstimadas: estimadas, entregasPlan: plan.entregas };
+    const materialesOt = config.materiales_real && !config.materiales_metodo ? await materialesDeEntregas(sesion, ops || [], cuentas || [], [...estimadas, ...plan.entregas].map((x) => x.proyecto_id)) : null;
+    const otrasIds = [...estimadas, ...plan.entregas].map((x) => x.proyecto_id);
+    const necesidadesOt = config.materiales_metodo === METODO_NECESIDADES ? await necesidadesDeEntregas(sesion, ops || [], cuentas || [], otrasIds, proyectos || []).catch((err) => {
+      // Sin las necesidades, todas las entregas van con el %
+      logger.warn(`[finanzas] resultados: necesidades de las OT ${err?.message}`);
+      return null;
+    }) : null;
+    const base = { ops: ops || [], cuentas: cuentas || [], proyectos: proyectos || [], centros: centros || [], hasta, desde, materialesPct: config.materiales_pct, materialesMetodo: config.materiales_metodo, ponderador: config.ponderador, materialesOt, necesidadesOt, entregasEstimadas: estimadas, entregasPlan: plan.entregas };
     const pedida = q.get("division") || "";
     const division = Object.keys(config.ponderador).includes(pedida) ? pedida : "";
     const estado = estadoResultados({ ...base, division });
@@ -159,7 +169,7 @@ export async function POST(request) {
   }
   if ("materiales_real" in d) cambios.materiales_real = d.materiales_real === true;
   if ("materiales_metodo" in d) {
-    if (![METODO_PCT, METODO_COMPRAS].includes(d.materiales_metodo)) return NextResponse.json({ error: "El cálculo de materiales no vino bien" }, { status: 400 });
+    if (!METODOS_MATERIALES.includes(d.materiales_metodo)) return NextResponse.json({ error: "El cálculo de materiales no vino bien" }, { status: 400 });
     cambios.materiales_metodo = d.materiales_metodo;
   }
   if ("ponderador" in d) {
@@ -172,7 +182,7 @@ export async function POST(request) {
     // Lo que no vino queda como estaba
     const valor = { ...(await leerConfig(sesion)), ...cambios };
     if (!valor.materiales_real) delete valor.materiales_real;
-    if (valor.materiales_metodo !== METODO_COMPRAS) delete valor.materiales_metodo;
+    if (!METODOS_MATERIALES.includes(valor.materiales_metodo) || valor.materiales_metodo === METODOS_MATERIALES[0]) delete valor.materiales_metodo;
     const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
     if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}`, { valor }, { sesion });
     else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_RESULTADOS, valor }, { sesion });
