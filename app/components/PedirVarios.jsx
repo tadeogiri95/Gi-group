@@ -7,11 +7,14 @@
 //   📦 Lo que falta para una OT: se elige la OT y Gypi arma la lista con lo
 //      que pide la planilla, menos lo retirado y lo ya pedido, sin pasarse de
 //      lo que no alcanza el stock. Se tilda, se corrige y se pide.
-// Los dos mandan pedidos_crear (un pedido por artículo), como Pegar desde la planilla.
-import { useState } from "react";
+//   🛒 Pedir desde donde se ve el faltante (D2): PedirLista, para un artículo
+//      (ficha, rótulo escaneado, lista de Stock) o varios (Resumen de
+//      materiales del Tablero), descontando lo que ya está pedido.
+// Todos mandan pedidos_crear (un pedido por artículo), como Pegar desde la planilla.
+import { useEffect, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import { leerCantidadMovimiento } from "../lib/movimientosStock";
-import { agregarAlCarrito, faltanteDeOt, motivoSinSugerido } from "../lib/carritoCompras";
+import { agregarAlCarrito, armarParaPedir, faltanteDeOt, motivoSinSugerido } from "../lib/carritoCompras";
 import { useOts } from "../hooks/useOts";
 import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
@@ -286,6 +289,101 @@ export function FaltaOt({ ots, onListo, onCancelar }) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Pedidos vivos (pendientes o en OC) de esos artículos, de cualquier OT. */
+async function leerPedidosVivos(skus) {
+  const out = [];
+  for (let i = 0; i < skus.length; i += LOTE) {
+    const lista = skus.slice(i, i + LOTE).map((s) => `%22${encodeURIComponent(s)}%22`).join(",");
+    const filas = await sb.get(`pedidos_compra?sku=in.(${lista})&estado=in.(pendiente,en_oc)&select=sku,cantidad,estado`).catch(() => []);
+    out.push(...(filas || []));
+  }
+  return out;
+}
+
+/**
+ * 🛒 Pedir lo que falta, desde donde se ve (D2). `renglones`: { sku, nombre,
+ * unidad, falta, foto_url? }. Descuenta lo ya pedido y deja corregir.
+ */
+export function PedirLista({ renglones, titulo = "🛒 Pedir", ot = "", ots = [], onCancelar, onListo }) {
+  const [filas, setFilas] = useState(null);
+  const [comun, setComun] = useState({ ot: ot || "", para_fecha: "", notas: "" });
+  const [error, setError] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  const [hecho, setHecho] = useState(null);
+  const clave = (renglones || []).map((r) => `${r.sku}:${r.falta}`).join("|");
+
+  useEffect(() => {
+    let vivo = true;
+    const lista = renglones || [];
+    leerPedidosVivos([...new Set(lista.map((r) => r.sku).filter(Boolean))])
+      .then((pedidos) => { if (vivo) setFilas(armarParaPedir(lista, pedidos)); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- se recalcula cuando cambian los renglones
+  }, [clave]);
+
+  const elegidos = (filas || []).filter((f) => f.tildado).map((f) => ({ ...f, cantidad: leerCantidadMovimiento(f.texto) }));
+  const malCantidad = elegidos.filter((f) => !f.cantidad);
+  const pedir = async () => {
+    if (!elegidos.length) { setError("Tildá al menos un material"); return; }
+    if (malCantidad.length) { setError(`Poné la cantidad de ${malCantidad[0].nombre}`); return; }
+    setEnviando(true);
+    setError(null);
+    try {
+      setHecho(await enviarPedidos(elegidos, comun));
+      onListo?.();
+    } catch (e) {
+      setError(e.message);
+    }
+    setEnviando(false);
+  };
+
+  if (hecho) return <Hecho cuantos={hecho} onCancelar={onCancelar} />;
+  const cambiar = (i, cambio) => setFilas((l) => l.map((x, j) => (j === i ? { ...x, ...cambio } : x)));
+  const uno = (filas || []).length === 1;
+
+  return (
+    <div className="p-3 mb-3 rounded-[10px] border border-gypi-border bg-gypi-surface" data-pedir-lista>
+      <div className="text-[15px] font-bold mb-2">{titulo}</div>
+      {!filas ? (
+        <div role="status" className="text-[13px] text-gypi-dim mb-2">Mirando qué ya está pedido…</div>
+      ) : !filas.length ? (
+        <div className="text-[13px] text-gypi-dim mb-2">No hay nada para pedir.</div>
+      ) : (
+        <ul aria-label="Materiales a pedir" className="list-none p-0 m-0 mb-2 flex flex-col gap-1">
+          {filas.map((f, i) => (
+            <li key={f.sku} className={`flex items-center gap-2 bg-gypi-bg rounded-lg px-2 py-1 border border-gypi-border ${f.tildado ? "" : "opacity-70"}`}>
+              {!uno && <input type="checkbox" className="w-5 h-5 shrink-0" checked={f.tildado} onChange={(e) => cambiar(i, { tildado: e.target.checked })} aria-label={`Pedir ${f.nombre}`} />}
+              <Foto url={f.foto_url} nombre={f.nombre} />
+              <div className="flex-1 min-w-0 text-[13px]">
+                <div className="font-semibold truncate">{f.nombre}</div>
+                <div className="text-gypi-dim">
+                  {f.falta > 0 ? `Falta ${numTexto(f.falta)}${f.unidad ? ` ${f.unidad}` : ""}` : f.sku}
+                  {f.pedido > 0 ? ` · ya pedido ${numTexto(f.pedido)}` : ""}
+                </div>
+              </div>
+              <div className="w-[90px] shrink-0">
+                <input aria-label={`Cantidad de ${f.nombre}`} className="g-input text-right" inputMode="decimal" value={f.texto} placeholder="Cant."
+                  onChange={(e) => cambiar(i, { texto: e.target.value, tildado: true })} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {uno && filas[0].pedido > 0 && (
+        <div className="text-[13px] text-gypi-amber-ink mb-2">Ojo: ya hay {numTexto(filas[0].pedido)} pedido sin llegar. Pedí solo si hace falta más.</div>
+      )}
+      <DatosComunes comun={comun} setComun={setComun} ots={ots} prefijo="pedir-lista" />
+      {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+      <div className="flex gap-2">
+        <button onClick={onCancelar} className="g-btn g-btn-secondary flex-1">Cancelar</button>
+        <button onClick={pedir} disabled={enviando || !filas || !elegidos.length} className="g-btn g-btn-primary flex-1">
+          {enviando ? "Guardando…" : elegidos.length === 1 ? "Pedir 1 material" : `Pedir ${elegidos.length} materiales`}
+        </button>
+      </div>
     </div>
   );
 }

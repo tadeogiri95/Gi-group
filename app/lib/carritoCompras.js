@@ -71,3 +71,38 @@ export function motivoSinSugerido(r) {
   if (r.pedido >= r.falta) return "ya está pedido";
   return "alcanza el stock";
 }
+
+/**
+ * D2 (auditoría 04/12): cuánto conviene pedir de un artículo de Stock, para
+ * el botón 🛒 Pedir. Lo que sugiere la planilla MRP; si no sugiere nada y el
+ * disponible está en negativo, lo que no alcanza. Si no falta nada, 0.
+ */
+export function cantidadParaPedir(articulo) {
+  if (!articulo) return 0;
+  const sugerido = num(articulo.sugerido);
+  if (sugerido > 0) return r3(sugerido);
+  const disponible = num(articulo.disponible);
+  return disponible < 0 ? r3(-disponible) : 0;
+}
+
+/**
+ * Arma la lista para pedir (botón 🛒 Pedir de la ficha, de Stock y del
+ * Resumen de materiales del Tablero): a lo que falta de cada renglón le
+ * descuenta lo que ya está pedido (pendiente o en OC, de cualquier OT), así
+ * no se pide dos veces. Si es un solo artículo, va tildado igual (lo eligió
+ * la persona); si son varios, se tildan los que todavía hacen falta.
+ */
+export function armarParaPedir(renglones = [], pedidos = []) {
+  const pedido = new Map();
+  for (const p of pedidos || []) {
+    if (!p?.sku || !ESTADOS_VIVOS.has(p.estado || "pendiente")) continue;
+    pedido.set(p.sku, r3((pedido.get(p.sku) || 0) + num(p.cantidad)));
+  }
+  const solo = (renglones || []).length === 1;
+  return (renglones || []).filter((r) => r?.sku).map((r) => {
+    const falta = Math.max(0, r3(num(r.falta)));
+    const ya = pedido.get(r.sku) || 0;
+    const sugerido = Math.max(0, r3(falta - ya));
+    return { ...r, falta, pedido: ya, sugerido, tildado: solo || sugerido > 0, texto: sugerido > 0 ? String(sugerido).replace(".", ",") : "" };
+  });
+}

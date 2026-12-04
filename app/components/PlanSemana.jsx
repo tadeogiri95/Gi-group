@@ -21,6 +21,7 @@ import { CLAVE_STOCK_CSV, cantidadTexto } from "../lib/stock";
 import { faltaPorOt, materialDelDia } from "../lib/materialDia";
 import { CLAVE_FECHA_OBJETIVO, normalizarModo } from "../lib/semanaObjetivo";
 import ResumenMateriales from "./ResumenMateriales";
+import { puedePedir } from "../lib/compras";
 import NombreOt from "./NombreOt";
 import { mapaOts, otCompleta, textoOt } from "../lib/nombreOt";
 
@@ -201,6 +202,7 @@ export default function PlanSemana({ divisiones, divisionUsuario = null, proyect
       </ul>
       {stock && vienen.length > 0 && (
         <ResumenMateriales dias={vienen} hoy={hoy} porOt={porOt} modo={stock.modo} empresa={auth?.empresa?.nombre_corto || auth?.empresa?.nombre || ""}
+          pide={puedePedir(auth?.usuario?.rol)}
           datos={{ falta: stock.falta, articulos: stock.articulos, pendiente }} />
       )}
       {dias.length > mostrar.length && (
