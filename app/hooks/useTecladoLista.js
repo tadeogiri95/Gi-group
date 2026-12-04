@@ -4,7 +4,7 @@
 // buscador, ↓ y ↑ marcan un renglón, Enter lo elige y Escape borra lo
 // escrito. El primero queda marcado solo, así que buscar y apretar Enter ya
 // elige el primero. En el celular no cambia nada (no hay flechas).
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 /** La clase del renglón marcado con el teclado. */
 export const CLASE_MARCADA = "ring-2 ring-gypi-amber bg-gypi-surface";
@@ -17,14 +17,16 @@ export const CLASE_MARCADA = "ring-2 ring-gypi-amber bg-gypi-surface";
  * props(i) en cada renglón (marca el activo y lo sigue con el mouse).
  */
 export function useTecladoLista(items, onElegir, onBorrar) {
-  const [activa, setActiva] = useState(0);
   const lista = items || [];
   const n = lista.length;
   const clave = lista.map((x) => x?.sku ?? x?.id ?? x?.value ?? "").join("|");
   const refs = useRef([]);
-
-  // Cambió lo que se ve (se escribió otra cosa): vuelve al primero
-  useEffect(() => { setActiva(0); }, [clave]);
+  // Cambió lo que se ve (se escribió otra cosa): vuelve al primero. Se
+  // calcula al dibujar y no en un efecto: así una flecha apretada justo
+  // cuando llega la lista no se pierde (04/12, buscador general)
+  const [marca, setMarca] = useState({ clave, i: 0 });
+  const activa = marca.clave === clave ? marca.i : 0;
+  const setActiva = (i) => setMarca({ clave, i });
 
   const mover = (paso) => {
     if (!n) return;
