@@ -212,7 +212,14 @@ function traerMovimientosGypi() {
     var nuevoSku = {};
     for (var vuelta = 0; vuelta < 20; vuelta++) {
       var r = gypiPedir_(desde, vuelta === 0);
-      if (vuelta === 0) nuevoSku = gypiArticulos_(ss.getSheetByName(GYPI_HOJA_ARTICULOS), r.articulos || [], props);
+      if (vuelta === 0) {
+        // Un artículo nuevo que la planilla rechaza no puede frenar los movimientos
+        try {
+          nuevoSku = gypiArticulos_(ss.getSheetByName(GYPI_HOJA_ARTICULOS), r.articulos || [], props);
+        } catch (err) {
+          console.error("Artículos nuevos de Gypi: " + err);
+        }
+      }
       if (anulados === null) anulados = r.anulados || [];
       if (vuelta === 0 && r.ordenes) ordenes = r.ordenes;
       if (vuelta === 0 && r.cerrados) cerrados = r.cerrados;
@@ -296,17 +303,25 @@ function gypiArticulos_(hoja, articulos, props) {
       return v === undefined || v === null ? "" : v;
     });
     if (fila > hoja.getMaxRows()) hoja.insertRowsAfter(hoja.getMaxRows(), 1);
-    hoja.getRange(fila, 1, 1, ancho).setValues([valores]);
-    titulos.forEach(function (_, c) {
-      if (modelo[c]) hoja.getRange(fila, c + 1).setFormulaR1C1(modelo[c]);
-    });
-    SpreadsheetApp.flush();
-    var sku = String(hoja.getRange(fila, colSku).getValue() || "").trim();
+    // Lista desplegable que no tiene el dato: entra igual (con el triangulito rojo)
+    var sku = "";
+    try {
+      gypiEscribir_(hoja.getRange(fila, 1, 1, ancho), [valores]);
+      titulos.forEach(function (_, c) {
+        if (modelo[c]) hoja.getRange(fila, c + 1).setFormulaR1C1(modelo[c]);
+      });
+      SpreadsheetApp.flush();
+      sku = String(hoja.getRange(fila, colSku).getValue() || "").trim();
+    } catch (err) {
+      console.error("No se pudo anotar el artículo " + a.alta + " en ARTICULOS: " + err);
+    }
     if (!sku || sku.charAt(0) === "#") {
       sku = "";
       hoja.getRange(fila, 1, 1, ancho).setBackground("yellow");
     }
+    // Se anota enseguida: si algo falla después, esta fila no se vuelve a escribir
     hechos[a.alta] = sku;
+    props.setProperty("GYPI_ARTICULOS", JSON.stringify(hechos));
     fila++;
   });
   var ids = Object.keys(hechos).sort(function (x, y) { return Number(y) - Number(x); });
