@@ -138,3 +138,45 @@ test("/api/piezas/paso — si la hija no tiene la pieza, prueba la madre", async
   assert.equal(res.status, 200, JSON.stringify(data));
   assert.equal(data.pieza.ot, "M-7749");
 });
+
+// A4 (auditoría 04/12): buscarOtReal (app/lib/otReal.js) con la etiqueta
+// vieja de OT hija y pieza solo número que no se leía (7408-234-32).
+const { buscarOtReal } = await import("../app/lib/otReal.js");
+
+test("buscarOtReal — exacta, por número (sin letra, con ceros) y desde las piezas", async () => {
+  const opts = {};
+  // Exacta: la base la tiene tal cual
+  global.fetch = createFetchMock([{ match: (u) => u.includes("/rest/v1/proyectos?") && !u.includes("or="), respond: () => ({ status: 200, body: [{ ot: "M-7408-234" }] }) }]);
+  assert.equal(await buscarOtReal(E, "M-7408-234", opts), "M-7408-234");
+  // Por número: "7408-4" → "M-7408-004" (y no "M-17408-004")
+  mock({ otsGypi: ["M-17408-004", "M-7408-004"] });
+  assert.equal(await buscarOtReal(E, "7408-4", opts), "M-7408-004");
+  // No está en proyectos pero sí en las piezas pegadas
+  global.fetch = createFetchMock([
+    { match: (u) => u.includes("/rest/v1/proyectos?"), respond: () => ({ status: 200, body: [] }) },
+    { match: (u) => u.includes("/rest/v1/piezas_ot?"), respond: () => ({ status: 200, body: [{ ot: "M-7408_234" }] }) },
+  ]);
+  assert.equal(await buscarOtReal(E, "7408-234", opts), "M-7408_234");
+  // Vacío o sin forma de OT
+  assert.equal(await buscarOtReal(E, "", opts), null);
+  global.fetch = createFetchMock([{ match: () => true, respond: () => ({ status: 200, body: [] }) }]);
+  assert.equal(await buscarOtReal(E, "GB2P", opts), null);
+});
+
+test("/api/piezas/paso — '7408-234-32' anota la pieza 32 de la OT hija M-7408-234", async () => {
+  const { pedidos } = mock({ otsGypi: ["M-7408", "M-7408-234"], piezasOt: [{ ...PIEZA, id: 77, ot: "M-7408-234", nombre: "32", modulo: null }] });
+  const res = await api.POST(req({ accion: "escanear", codigo: "7408-234-32", etapa: 1 }, await token()));
+  const data = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(data));
+  assert.equal(data.pieza.ot, "M-7408-234");
+  assert.equal(data.pieza.nombre, "32");
+  assert.ok(!pedidos.some((u) => u.includes("nombre=eq.234-32")));
+});
+
+test("/api/piezas/paso — '7408-234-32' en la madre si la hija no tiene la pieza", async () => {
+  mock({ otsGypi: ["M-7408"], piezasOt: [{ ...PIEZA, id: 78, ot: "M-7408", nombre: "234-32", modulo: null }] });
+  const res = await api.POST(req({ accion: "escanear", codigo: "7408-234-32", etapa: 1 }, await token()));
+  const data = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(data));
+  assert.equal(data.pieza.ot, "M-7408");
+});
