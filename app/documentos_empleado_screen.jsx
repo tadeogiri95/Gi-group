@@ -47,7 +47,7 @@ function ModalTipo({ initial, onClose, onSave, saving }) {
 
         <div className="mb-3">
           <label className="g-label">Nombre *</label>
-          <input value={form.nombre} onChange={(e) => set("nombre", e.target.value)} className="g-input" placeholder="Ej: DNI - Anverso" />
+          <input aria-label="Nombre" value={form.nombre} onChange={(e) => set("nombre", e.target.value)} className="g-input" placeholder="Ej: DNI - Anverso" />
         </div>
 
         <div className="mb-3">
@@ -313,7 +313,7 @@ export default function DocumentosEmpleadoScreen({ empresaId }) {
         <>
           <div className="bg-gypi-surface rounded-2xl p-4 mb-3.5" style={{ border: `1px solid ${CYAN}30` }}>
             <div className="text-xs font-bold uppercase tracking-[0.08em] mb-3" style={{ color: CYAN }}>① Elegí el documento</div>
-            <select value={tipoAsignar} onChange={(e) => setTipoAsignar(e.target.value)} className="g-input cursor-pointer">
+            <select aria-label="Documento a asignar" value={tipoAsignar} onChange={(e) => setTipoAsignar(e.target.value)} className="g-input cursor-pointer">
               <option value="">Seleccionar tipo de documento...</option>
               {tiposActivos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
             </select>

@@ -37,7 +37,7 @@ export default function LoginForm() {
         <div style={{ fontSize: 28, fontWeight: 800, color: "#F5F0E8", marginBottom: 6, letterSpacing: "-0.02em" }}>Gypi Admin</div>
         <div style={{ fontSize: 13, color: "#6B6560", marginBottom: 28 }}>Panel de superadministración</div>
         {error && <div style={{ background: "rgba(220,38,38,0.12)", color: "#EF4444", fontSize: 13, padding: "10px 14px", borderRadius: 8, marginBottom: 16 }}>{error}</div>}
-        <input
+        <input aria-label="Clave de superadmin"
           type="password"
           value={key}
           onChange={(e) => setKey(e.target.value)}

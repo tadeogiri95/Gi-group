@@ -48,13 +48,13 @@ function ColorRow({ label, value, onChange }) {
     <div className="mb-3.5">
       <div className="g-label mb-1.5">{label}</div>
       <div className="flex items-center gap-2.5">
-        <input
+        <input aria-label={label}
           type="color"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="w-10 h-10 rounded-[10px] border border-gypi-border cursor-pointer bg-transparent p-0"
         />
-        <input
+        <input aria-label={`${label} (código)`}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="g-input flex-1 font-mono"
@@ -325,15 +325,15 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
         return <>
           <div className="g-card mb-3.5">
             <div className="g-label mb-1.5">Nombre de la empresa</div>
-            <input className="g-input" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej: Mi Empresa S.A." />
+            <input aria-label="Nombre de la empresa" className="g-input" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej: Mi Empresa S.A." />
           </div>
           <div className="g-card mb-3.5">
             <div className="g-label mb-1.5">Nombre corto</div>
-            <input className="g-input" value={nombreCorto} onChange={(e) => setNombreCorto(e.target.value)} placeholder="Ej: MIEMPRESA" />
+            <input aria-label="Nombre corto" className="g-input" value={nombreCorto} onChange={(e) => setNombreCorto(e.target.value)} placeholder="Ej: MIEMPRESA" />
           </div>
           <div className="g-card mb-3.5">
             <div className="g-label mb-1.5">Rubro</div>
-            <input className="g-input" value={rubro} onChange={(e) => setRubro(e.target.value)} placeholder="Ej: Tecnología, Construcción..." />
+            <input aria-label="Rubro" className="g-input" value={rubro} onChange={(e) => setRubro(e.target.value)} placeholder="Ej: Tecnología, Construcción..." />
           </div>
           <button className={`g-btn g-btn-primary w-full ${saving ? 'opacity-50' : ''}`} onClick={handleSave} disabled={saving}>{saving ? "Guardando..." : "Guardar cambios"}</button>
           <ResumenSemanalSwitch empresa={empresa} onUpdate={onUpdate} />
@@ -476,13 +476,13 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
               ))}
             </div>
             <div className="g-label mb-1.5">Nombre</div>
-            <input className="g-input mb-2.5" value={divForm.label} onChange={(e) => setDivForm((f) => ({ ...f, label: e.target.value }))} placeholder="Ej: Producción" />
+            <input aria-label="Nombre" className="g-input mb-2.5" value={divForm.label} onChange={(e) => setDivForm((f) => ({ ...f, label: e.target.value }))} placeholder="Ej: Producción" />
             <div className="g-label mb-1.5">Clave</div>
-            <input className="g-input mb-2.5" value={divForm.clave} onChange={(e) => setDivForm((f) => ({ ...f, clave: e.target.value.toUpperCase() }))} placeholder="Ej: PROD" maxLength={6} />
+            <input aria-label="Clave" className="g-input mb-2.5" value={divForm.clave} onChange={(e) => setDivForm((f) => ({ ...f, clave: e.target.value.toUpperCase() }))} placeholder="Ej: PROD" maxLength={6} />
             <div className="g-label mb-1.5">Color</div>
             <div className="flex gap-2.5 mb-3.5">
-              <input type="color" value={divForm.color} onChange={(e) => setDivForm((f) => ({ ...f, color: e.target.value }))} className="w-10 h-10 rounded-[10px] border border-gypi-border cursor-pointer bg-transparent p-0" />
-              <input className="g-input" value={divForm.color} onChange={(e) => setDivForm((f) => ({ ...f, color: e.target.value }))} />
+              <input aria-label="Color" type="color" value={divForm.color} onChange={(e) => setDivForm((f) => ({ ...f, color: e.target.value }))} className="w-10 h-10 rounded-[10px] border border-gypi-border cursor-pointer bg-transparent p-0" />
+              <input aria-label="Color" className="g-input" value={divForm.color} onChange={(e) => setDivForm((f) => ({ ...f, color: e.target.value }))} />
             </div>
             <div className="flex gap-2.5">
               <button onClick={handleAddDivision} className="g-btn g-btn-primary flex-1">{editDivId !== null ? "Actualizar" : "Agregar"}</button>
@@ -519,14 +519,14 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
               ))}
             </div>
             <div className="g-label mb-1.5">Código</div>
-            <input type="number" min="1" max="999" className="g-input mb-2.5" value={etapaForm.codigo} onChange={(e) => setEtapaForm((f) => ({ ...f, codigo: parseInt(e.target.value) || 1 }))} placeholder="Ej: 1" />
+            <input aria-label="Código" type="number" min="1" max="999" className="g-input mb-2.5" value={etapaForm.codigo} onChange={(e) => setEtapaForm((f) => ({ ...f, codigo: parseInt(e.target.value) || 1 }))} placeholder="Ej: 1" />
             <div className="g-label mb-1.5">Nombre</div>
-            <input className="g-input mb-2.5" value={etapaForm.nombre} onChange={(e) => setEtapaForm((f) => ({ ...f, nombre: e.target.value }))} placeholder="Ej: Planificación" />
+            <input aria-label="Nombre" className="g-input mb-2.5" value={etapaForm.nombre} onChange={(e) => setEtapaForm((f) => ({ ...f, nombre: e.target.value }))} placeholder="Ej: Planificación" />
             <div className="g-label mb-1.5">Unidad (opcional)</div>
-            <input className="g-input mb-1" maxLength={20} value={etapaForm.unidad} onChange={(e) => setEtapaForm((f) => ({ ...f, unidad: e.target.value }))} placeholder="Ej: placas, metros, piezas, módulos" />
+            <input aria-label="Unidad (opcional)" className="g-input mb-1" maxLength={20} value={etapaForm.unidad} onChange={(e) => setEtapaForm((f) => ({ ...f, unidad: e.target.value }))} placeholder="Ej: placas, metros, piezas, módulos" />
             <div className="text-xs text-gypi-dim mb-2.5">En qué se mide lo hecho en esta etapa. Si la cargás, el operario puede anotar la cantidad de cada tarea.</div>
             <div className="g-label mb-1.5">Condición para firmar el cierre (opcional)</div>
-            <input className="g-input mb-1" maxLength={300} value={etapaForm.condicion_cierre} onChange={(e) => setEtapaForm((f) => ({ ...f, condicion_cierre: e.target.value }))} placeholder="Ej: Todas las piezas cortadas y con sticker" />
+            <input aria-label="Condición para firmar el cierre (opcional)" className="g-input mb-1" maxLength={300} value={etapaForm.condicion_cierre} onChange={(e) => setEtapaForm((f) => ({ ...f, condicion_cierre: e.target.value }))} placeholder="Ej: Todas las piezas cortadas y con sticker" />
             <div className="text-xs text-gypi-dim mb-2.5">El responsable la ve en el tablero al firmar la etapa de una OT.</div>
             <label className="flex items-center gap-2 mb-1 text-[13px] font-bold cursor-pointer min-h-[44px]">
               <input type="checkbox" checked={etapaForm.por_pieza} onChange={(e) => setEtapaForm((f) => ({ ...f, por_pieza: e.target.checked }))} className="w-5 h-5" />
@@ -540,8 +540,8 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
             <div className="text-xs text-gypi-dim mb-2.5">Las etapas que se escanean por pieza aparecen en 🧩 Escanear piezas. Cuando pasan todas las piezas de una OT, la etapa queda terminada.</div>
             <div className="g-label mb-1.5">Color</div>
             <div className="flex gap-2.5 mb-3.5">
-              <input type="color" value={etapaForm.color} onChange={(e) => setEtapaForm((f) => ({ ...f, color: e.target.value }))} className="w-10 h-10 rounded-[10px] border border-gypi-border cursor-pointer bg-transparent p-0" />
-              <input className="g-input" value={etapaForm.color} onChange={(e) => setEtapaForm((f) => ({ ...f, color: e.target.value }))} />
+              <input aria-label="Color" type="color" value={etapaForm.color} onChange={(e) => setEtapaForm((f) => ({ ...f, color: e.target.value }))} className="w-10 h-10 rounded-[10px] border border-gypi-border cursor-pointer bg-transparent p-0" />
+              <input aria-label="Color" className="g-input" value={etapaForm.color} onChange={(e) => setEtapaForm((f) => ({ ...f, color: e.target.value }))} />
             </div>
             <div className="flex gap-2.5">
               <button onClick={handleAddEtapa} className="g-btn g-btn-primary flex-1">{editEtapaId !== null ? "Actualizar" : "Agregar"}</button>

@@ -520,7 +520,7 @@ export default function ActividadScreen({
                 )}
 
                 <div className="text-xs text-gypi-dim mb-2">Buscá por OT, cliente u obra</div>
-                <input
+                <input aria-label="Buscá por OT, cliente u obra"
                   ref={inputRef}
                   type="text"
                   inputMode="search"
@@ -583,7 +583,7 @@ export default function ActividadScreen({
               {/* Modo manual */}
               {modoManual && (<>
                 <div className="text-xs text-gypi-dim mb-2">Ingresá el número de OT manualmente</div>
-                <input
+                <input aria-label="Ingresá el número de OT manualmente"
                   ref={manualInputRef}
                   type="number"
                   inputMode="numeric"

@@ -39,8 +39,8 @@ const Toggle = ({ on, onClick, label }) => (
 );
 
 // Fuera del componente: definida adentro se volvía a crear en cada tecla y el campo perdía el foco
-const TimeInput = ({ value, onChange, className = "" }) => (
-  <input type="time" value={value} onChange={onChange} className={`bg-gypi-surf-hi border border-gypi-border rounded-lg py-1.5 px-1.5 min-h-11 text-gypi-text text-[15px] font-mono font-semibold outline-none w-[92px] ${className}`} />
+const TimeInput = ({ value, onChange, className = "", label = "Hora" }) => (
+  <input aria-label={label} type="time" value={value} onChange={onChange} className={`bg-gypi-surf-hi border border-gypi-border rounded-lg py-1.5 px-1.5 min-h-11 text-gypi-text text-[15px] font-mono font-semibold outline-none w-[92px] ${className}`} />
 );
 
 export default function GrillaHorarioScreen({ empresaId }) {
@@ -153,9 +153,9 @@ export default function GrillaHorarioScreen({ empresaId }) {
                     <span className={`w-[34px] text-[13px] font-bold font-heading ${activo ? "text-gypi-text" : "text-gypi-mute"}`}>{DIAS_L[d]}</span>
                     {activo ? (
                       <div className="flex items-center gap-1.5 flex-1">
-                        <TimeInput value={horarioMasivo[d].in} onChange={e => setHorarioMasivoField(d, "in", e.target.value)} />
+                        <TimeInput label={`${d}: entrada`} value={horarioMasivo[d].in} onChange={e => setHorarioMasivoField(d, "in", e.target.value)} />
                         <span className="text-gypi-dim text-xs">→</span>
-                        <TimeInput value={horarioMasivo[d].out} onChange={e => setHorarioMasivoField(d, "out", e.target.value)} />
+                        <TimeInput label={`${d}: salida`} value={horarioMasivo[d].out} onChange={e => setHorarioMasivoField(d, "out", e.target.value)} />
                       </div>
                     ) : (
                       <span className="text-[13px] text-gypi-mute font-semibold">Franco</span>
@@ -243,9 +243,9 @@ export default function GrillaHorarioScreen({ empresaId }) {
                               <Toggle on={activo} onClick={() => toggleFranco(emp.id, d)} label={`${DIAS_L[d]}: ${activo ? "trabaja (tocá para franco)" : "franco (tocá para que trabaje)"}`} />
                               {activo ? (
                                 <div className="flex items-center gap-1 flex-1">
-                                  <TimeInput value={row[d].in} onChange={e => setHorario(emp.id, d, "in", e.target.value)} />
+                                  <TimeInput label={`${emp.nombre || ""} ${d}: entrada`} value={row[d].in} onChange={e => setHorario(emp.id, d, "in", e.target.value)} />
                                   <span className="text-gypi-dim text-xs">→</span>
-                                  <TimeInput value={row[d].out} onChange={e => setHorario(emp.id, d, "out", e.target.value)} />
+                                  <TimeInput label={`${emp.nombre || ""} ${d}: salida`} value={row[d].out} onChange={e => setHorario(emp.id, d, "out", e.target.value)} />
                                 </div>
                               ) : <span className="text-[13px] text-gypi-mute">Franco</span>}
                             </div>

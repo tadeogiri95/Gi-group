@@ -51,7 +51,7 @@ export default function ReglasScreen({ ctx, reload }) {
       {/* Add rule */}
       <h3 className="m-0 text-sm font-bold text-gypi-text font-heading mb-3">Agregar regla</h3>
       <div className="flex gap-2">
-        <input
+        <input aria-label="Regla nueva"
           value={nr}
           onChange={e => setNr(e.target.value)}
           onKeyDown={e => e.key === "Enter" && add()}
