@@ -290,3 +290,62 @@ export function repartoEntrega(filas = [], sinOt = 0) {
     a_favor: libre,
   };
 }
+
+/**
+ * 05/12 (pedido de Tadeo): "lo que hace a la cuenta corriente del cliente es
+ * lo que pidió menos lo que pagó". Lo pedido y lo pagado de un cliente al día
+ * `hasta` (vacío = todo): cada OT con su IVA en su fecha (la de entrega o la
+ * de carga; sin fecha cuenta siempre) y cada cobro en la suya. Sin `hasta` da
+ * el mismo saldo que resumirCliente.
+ * @returns {{ movs: { fecha: string, efecto: number }[], vendido: number, cobrado: number, saldo: number, ultimo: string }}
+ */
+export function cuentaOtAl(c, hasta = "") {
+  const movs = [];
+  let vendido = 0;
+  let cobrado = 0;
+  for (const o of c?.ots || []) {
+    const fecha = o.fecha || o.carga || "";
+    if (hasta && fecha && fecha > hasta) continue;
+    const v = centavos(centavos(o.valor) * factorIva(o));
+    vendido += v;
+    if (v) movs.push({ fecha, efecto: v });
+  }
+  for (const x of c?.cobros || []) {
+    if (hasta && x.fecha > hasta) continue;
+    cobrado += x.importe;
+    movs.push({ fecha: x.fecha, efecto: -x.importe });
+  }
+  const ultimo = movs.map((m) => m.fecha).filter(Boolean).sort().pop() || "";
+  return { movs, vendido: centavos(vendido), cobrado: centavos(cobrado), saldo: centavos(vendido - cobrado), ultimo };
+}
+
+/**
+ * Los saldos de clientes de la contabilidad (saldosClientes) pasados a "según
+ * sus OT" (05/12): el cliente con OT lleva lo pedido menos lo pagado; el que
+ * no tiene OT, el saldo del libro. Los clientes que solo aparecen en las OT
+ * (sin movimientos en el libro) se suman. Cada renglón guarda `libro` (el
+ * saldo contable, para la ficha, el ajuste y la compensación), `porOt` y
+ * `movs` (para la antigüedad). Sin otClientes (todavía no se leyeron) quedan
+ * los del libro.
+ * @param {object[]} libro saldosClientes(...)
+ * @param {object[]|null} otClientes cuentasPorOt(...) (o /api/finanzas/ot-clientes → clientes)
+ */
+export function saldosClientesSegunOt(libro = [], otClientes = null, { hasta = "" } = {}) {
+  if (!otClientes) return libro.map((s) => ({ ...s, libro: s, porOt: false }));
+  const porClave = new Map(otClientes.map((c) => [c.clave, c]));
+  const out = libro.map((s) => {
+    const c = porClave.get(s.clave);
+    if (!c) return { ...s, libro: s, porOt: false };
+    const r = cuentaOtAl(c, hasta);
+    return { ...s, libro: s, porOt: true, vendido: r.vendido, cobrado: r.cobrado, saldo: r.saldo, movs: r.movs, ultimo: [s.ultimo, r.ultimo].filter(Boolean).sort().pop() || "" };
+  });
+  const ya = new Set(libro.map((s) => s.clave));
+  for (const c of otClientes) {
+    if (ya.has(c.clave)) continue;
+    const base = { clave: c.clave, cliente_id: c.cliente_id ?? null, nombre: c.nombre || "", vendido: 0, cobrado: 0, saldo: 0, ultimo: "" };
+    const r = cuentaOtAl(c, hasta);
+    if (!r.movs.length) continue;
+    out.push({ ...base, libro: base, porOt: true, vendido: r.vendido, cobrado: r.cobrado, saldo: r.saldo, movs: r.movs, ultimo: r.ultimo });
+  }
+  return out.sort((a, b) => b.saldo - a.saldo || String(a.nombre).localeCompare(String(b.nombre)));
+}

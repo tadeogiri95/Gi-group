@@ -12,6 +12,7 @@ import { hoyAr, plata } from "../lib/finanzasOperaciones";
 import { TRAMOS, cuentasPagarCobrar, informeCuentas, pctTramos } from "../lib/finanzasCuentasPagarCobrar";
 import { Chip, Spinner } from "./ui";
 import BotonesExportar from "./FinanzasExportar";
+import { useOtClientes } from "./FinanzasOtClientes";
 
 async function leer(url, error) {
   const res = await apiFetch(url);
@@ -66,14 +67,17 @@ export default function FinanzasCuentasPagarCobrar() {
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
 
+  // 05/12 (pedido de Tadeo): los clientes con OT deben lo pedido menos lo pagado
+  const [otDatos, , otError] = useOtClientes();
   const r = useMemo(() => {
-    if (!cli || !prov) return null;
+    if (!cli || !prov || (!otDatos && !otError)) return null;
     return cuentasPagarCobrar({
+      otClientes: otDatos?.clientes || null,
       opsClientes: cli.operaciones || [], opsProveedores: prov.operaciones || [],
       cuentasDeu: new Set(cli.cuentas_deudores || []), cuentasProv: new Set(prov.cuentas_proveedores || []),
       clientes: cli.clientes || [], proveedores: prov.proveedores || [], hasta,
     });
-  }, [cli, prov, hasta]);
+  }, [cli, prov, hasta, otDatos, otError]);
 
   if (error) return <p role="alert" className="m-[18px] text-[14px] text-gypi-red">⚠ {error}</p>;
   if (!r) return <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
@@ -136,7 +140,7 @@ export default function FinanzasCuentasPagarCobrar() {
         ) : (
           <p className="m-0 text-[13px] text-gypi-dim">{ladoId === "cobrar" ? "Ningún cliente debe nada a esa fecha." : "No se le debe nada a ningún proveedor a esa fecha."}</p>
         )}
-        <p className="m-0 text-[12px] text-gypi-dim">Los cobros y los pagos se aplican a lo más viejo primero, como en la ficha de cada uno. Los días se cuentan desde la fecha de la venta o la compra.</p>
+        <p className="m-0 text-[12px] text-gypi-dim">Los cobros y los pagos se aplican a lo más viejo primero, como en la ficha de cada uno. Los días se cuentan desde la fecha de la venta o la compra.{ladoId === "cobrar" && (otError ? ` ⚠ No se pudieron leer las OT (${otError}): va el saldo de la contabilidad.` : " El cliente con OT debe lo pedido (sus OT, desde su fecha de entrega o de carga) menos lo que pagó.")}</p>
       </section>
     </div>
   );

@@ -17,7 +17,7 @@
 // Las operaciones anuladas y las "para revisar" no cuentan (se avisa cuántas
 // hay en el período).
 import { estadoResultados } from "./finanzasResultados";
-import { textoPctEstimado } from "./finanzasOtClientes";
+import { saldosClientesSegunOt, textoPctEstimado } from "./finanzasOtClientes";
 import { flujoReal, cajasPorMoneda, deltaCaja, esFondo, lunesDe } from "./finanzasFlujo";
 import { saldosTesoreria, totalesTesoreria, NOMBRE_GRUPO, ORDEN_TIPOS } from "./finanzasTesoreria";
 import { saldosClientes, cuentasDeudores } from "./finanzasClientes";
@@ -135,6 +135,7 @@ export function serieFlujo({ ops = [], cajas, desde, hasta, tramo, apertura = 0 
 export function reporteFinanciero({
   tipo, fecha, hasta: hastaRango, ops = [], cuentas = [], tesoreria = [], proyectos = [], centros = [], lineas = {},
   materialesPct, materialesMetodo, necesidadesOt = null, cheques = [], clientes = [], proveedores = [], hoy = "", entregasEstimadas = [], entregasPlan = [],
+  otClientes = null,
 }) {
   const periodo = periodoReporte(tipo, fecha, hastaRango);
   if (!periodo) return null;
@@ -213,7 +214,8 @@ export function reporteFinanciero({
   const valores = { a_cobrar: lista("tercero"), a_pagar: lista("propio") };
 
   // 5. Cuentas a cobrar y a pagar al último día
-  const cli = saldosClientes(hastaFin, cuentasDeudores(cuentas), clientes);
+  // 05/12 (pedido de Tadeo): el cliente con OT debe lo pedido (sus OT) menos lo pagado, al último día
+  const cli = saldosClientesSegunOt(saldosClientes(hastaFin, cuentasDeudores(cuentas), clientes), otClientes, { hasta });
   const prov = saldosProveedores(hastaFin, cuentasProveedores(cuentas), proveedores);
   const resumen = (xs, campo) => {
     const deben = xs.filter((x) => x[campo] >= 0.01);

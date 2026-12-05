@@ -31,6 +31,7 @@ import FinanzasUnificados, { LineaUnificada } from "./FinanzasUnificados";
 import FinanzasOtClientes, { ComposicionOt, resumenOtDe, textoIva, useOtClientes } from "./FinanzasOtClientes";
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
+import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -50,10 +51,8 @@ export function textoSaldoCliente(saldo) {
  * `porOt` (true si el saldo salió de sus OT).
  */
 export function saldosSegunOt(saldos, otDatos) {
-  return saldos.map((s) => {
-    const t = saldoDelTitulo(s, resumenOtDe(otDatos, s.clave));
-    return { ...s, libro: s, saldo: t.saldo, porOt: t.porOt, difiere: t.difiere };
-  });
+  return saldosClientesSegunOt(saldos, otDatos?.clientes || null)
+    .map((s) => ({ ...s, difiere: s.porOt && Math.abs(s.saldo - s.libro.saldo) >= 0.01 }));
 }
 
 /**
@@ -645,7 +644,7 @@ export default function FinanzasClientes() {
   const nosDeben = saldos.reduce((s, x) => s + Math.max(0, x.saldo), 0);
   const aFavor = saldos.reduce((s, x) => s + Math.max(0, -x.saldo), 0);
   const cuantos = (f) => saldos.filter((s) => (f === "deben" ? s.saldo >= 0.01 : s.saldo <= -0.01)).length;
-  const fichaActual = ficha ? libro.find((s) => s.clave === ficha) : null;
+  const fichaActual = ficha ? saldos.find((s) => s.clave === ficha)?.libro || null : null;
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">

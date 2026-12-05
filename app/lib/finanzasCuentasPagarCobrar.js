@@ -9,6 +9,7 @@
 import { efectoCliente, indiceClientes, claveCliente, saldosClientes } from "./finanzasClientes";
 import { claveDe, efectoDeuda, saldosProveedores } from "./finanzasProveedores";
 import { $, B, N, NB, T, dma, esc, hojaInforme } from "./finanzasInformes";
+import { saldosClientesSegunOt } from "./finanzasOtClientes";
 
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const DIA = 86400000;
@@ -68,9 +69,10 @@ function lado(saldos, campo, movsPorClave, hasta) {
 /**
  * Cuentas a cobrar (clientes) y a pagar (proveedores) al día `hasta`.
  * opsClientes y opsProveedores pueden ser la misma lista (el reporte manda todas).
+ * otClientes (cuentasPorOt, 05/12): con eso los clientes con OT van por lo pedido menos lo pagado.
  * @returns {{ hasta: string, a_cobrar: object, a_pagar: object }}
  */
-export function cuentasPagarCobrar({ opsClientes = [], opsProveedores = [], cuentasDeu, cuentasProv, clientes = [], proveedores = [], hasta, soloConfirmadas = false }) {
+export function cuentasPagarCobrar({ opsClientes = [], opsProveedores = [], cuentasDeu, cuentasProv, clientes = [], proveedores = [], hasta, soloConfirmadas = false, otClientes = null }) {
   // Como en las fichas, entran también las "para revisar"; el reporte financiero pide solo las confirmadas
   const hastaFin = (ops) => ops.filter((o) => !o.anulada_at && (!soloConfirmadas || o.estado !== "para_revisar") && String(o.fecha) <= hasta);
   const oc = hastaFin(opsClientes);
@@ -92,9 +94,13 @@ export function cuentasPagarCobrar({ opsClientes = [], opsProveedores = [], cuen
     if (!movsProv.has(k)) movsProv.set(k, []);
     movsProv.get(k).push({ fecha: o.fecha, efecto: ef });
   }
+  // 05/12 (pedido de Tadeo): el cliente con OT debe lo pedido (sus OT) menos lo pagado, al día `hasta`;
+  // la antigüedad sale de la fecha de cada OT
+  const saldosCli = saldosClientesSegunOt(saldosClientes(oc, cuentasDeu, clientes), otClientes, { hasta });
+  for (const s of saldosCli) if (s.porOt) movsCli.set(s.clave, s.movs);
   return {
     hasta,
-    a_cobrar: lado(saldosClientes(oc, cuentasDeu, clientes), "saldo", movsCli, hasta),
+    a_cobrar: lado(saldosCli, "saldo", movsCli, hasta),
     a_pagar: lado(saldosProveedores(op, cuentasProv, proveedores), "deuda", movsProv, hasta),
   };
 }
