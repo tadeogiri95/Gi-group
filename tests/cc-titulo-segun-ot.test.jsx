@@ -51,3 +51,52 @@ test("ficha del cliente — el título dice lo que falta según sus OT y avisa q
   // La composición usa los mismos datos (una sola lectura)
   assert.ok(screen.getByText(/Según sus OT falta cobrar/).textContent.includes("0,16"));
 });
+
+// ─── 05/12, segunda parte: la lista de clientes con el saldo según sus OT ───
+
+test("lista de clientes — saldosSegunOt: con OT manda el saldo por OT y guarda el del libro; sin OT, el libro", async () => {
+  const { saldosSegunOt } = await import("../app/components/FinanzasClientes.jsx");
+  const cs = cuentasPorOt({
+    proyectos: PROYECTOS, precios: new Map([["M-7920", 900], ["M-7921", 600]]), materiales: new Map(),
+    ops: OPS, cuentasDeu: new Set([DEU]), clientes: CLIENTES,
+  });
+  const libro = [
+    { clave: "c1", cliente_id: 1, nombre: "Paola Naranjo", vendido: 0, cobrado: 1499.84, saldo: -1499.84 },
+    { clave: "c2", cliente_id: 2, nombre: "Sin OT", vendido: 100, cobrado: 0, saldo: 100 },
+  ];
+  const [paola, sinOt] = saldosSegunOt(libro, { clientes: cs });
+  assert.equal(paola.saldo, 0.16);
+  assert.equal(paola.porOt, true);
+  assert.equal(paola.libro.saldo, -1499.84);
+  assert.equal(sinOt.saldo, 100);
+  assert.equal(sinOt.porOt, false);
+  assert.deepEqual(saldosSegunOt(libro, null).map((s) => s.saldo), [-1499.84, 100], "mientras se leen las OT, el libro");
+});
+
+test("lista de clientes — el cliente con OT sin venta anotada aparece en 'Nos deben' con lo que falta según sus OT", async () => {
+  const { default: FinanzasClientes } = await import("../app/components/FinanzasClientes.jsx");
+  const cs = cuentasPorOt({
+    proyectos: PROYECTOS, precios: new Map([["M-7920", 900], ["M-7921", 600]]), materiales: new Map(),
+    ops: OPS, cuentasDeu: new Set([DEU]), clientes: CLIENTES,
+  });
+  const pedidos = [];
+  global.fetch = async (url) => {
+    const u = String(url);
+    pedidos.push(u);
+    if (u.includes("/api/finanzas/ot-clientes")) return new Response(JSON.stringify({ clientes: cs, materiales_pct: 30 }), { status: 200 });
+    if (u.includes("/api/finanzas/clientes")) {
+      return new Response(JSON.stringify({ clientes: CLIENTES, operaciones: OPS, proyectos: PROYECTOS, cuentas_deudores: [DEU], tesoreria: [], cuentas: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 200 });
+  };
+  render(<FinanzasClientes />);
+  const lista = await screen.findByRole("list", { name: "Clientes" });
+  await waitFor(() => assert.match(lista.textContent, /Paola Naranjo.*Nos debe \$\s?0,16/));
+  assert.match(lista.textContent, /Según sus OT/);
+  assert.ok(screen.getByText(/Los saldos salen de las OT/));
+  // Al abrir la ficha no vuelve a leer las OT
+  const antes = pedidos.filter((u) => u.includes("ot-clientes")).length;
+  (await screen.findByRole("button", { name: /Paola Naranjo/ })).click();
+  await waitFor(() => assert.ok(screen.getByText(/Según sus OT falta cobrar/)));
+  assert.equal(pedidos.filter((u) => u.includes("ot-clientes")).length, antes);
+});

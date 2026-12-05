@@ -45,6 +45,18 @@ export function textoSaldoCliente(saldo) {
 }
 
 /**
+ * 05/12: la lista de clientes con el mismo saldo que el título de la ficha.
+ * Cada fila lleva `libro` (el saldo de la contabilidad, el que usa la ficha) y
+ * `porOt` (true si el saldo salió de sus OT).
+ */
+export function saldosSegunOt(saldos, otDatos) {
+  return saldos.map((s) => {
+    const t = saldoDelTitulo(s, resumenOtDe(otDatos, s.clave));
+    return { ...s, libro: s, saldo: t.saldo, porOt: t.porOt, difiere: t.difiere };
+  });
+}
+
+/**
  * 05/12 (pedido de Tadeo): el saldo grande de la ficha sale de sus OT (el
  * PRECIO del Plan menos lo cobrado), igual que "OT que componen la deuda".
  * El del libro solo cuenta las ventas anotadas, y las OT cargadas antes de la
@@ -309,7 +321,7 @@ export function VentasOt({ config, onCerrar, onHecho }) {
 
 /* ─── Ficha ──────────────────────────────────────────────────────────── */
 
-export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
+export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes: otDePadre }) {
   const toast = useToast();
   const [vista, setVista] = useState("deuda");
   const [modal, setModal] = useState(null);
@@ -319,7 +331,9 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
   const porOt = useMemo(() => saldoPorOt(movimientos), [movimientos]);
   const ots = useMemo(() => new Map(datos.proyectos.map((p) => [Number(p.id), p])), [datos.proyectos]);
   const ctxMedio = useMemo(() => ({ tesoreria: datos.tesoreria || [], cuentas: datos.cuentas || [] }), [datos.tesoreria, datos.cuentas]);
-  const otClientes = useOtClientes();
+  // La lista ya leyó la cuenta por OT y la pasa (05/12); sola, la lee la ficha
+  const otPropio = useOtClientes(!otDePadre);
+  const otClientes = otDePadre || otPropio;
   const otDatos = otClientes[0];
   const resumenOt = useMemo(() => resumenOtDe(otDatos, saldo.clave), [otDatos, saldo.clave]);
   const titulo = saldoDelTitulo(saldo, resumenOt);
@@ -599,7 +613,13 @@ export default function FinanzasClientes() {
   useEffect(() => { cargar(); }, [cargar]);
 
   const cuentasDeu = useMemo(() => new Set(datos?.cuentas_deudores || []), [datos]);
-  const saldos = useMemo(() => (datos ? saldosClientes(datos.operaciones, cuentasDeu, datos.clientes) : []), [datos, cuentasDeu]);
+  const libro = useMemo(() => (datos ? saldosClientes(datos.operaciones, cuentasDeu, datos.clientes) : []), [datos, cuentasDeu]);
+  // 05/12 (pedido de Tadeo): el saldo de cada cliente sale de sus OT, como el título de la ficha
+  const [versionOt, setVersionOt] = useState(0);
+  const otClientes = useOtClientes(true, versionOt);
+  const otDatos = otClientes[0];
+  const saldos = useMemo(() => saldosSegunOt(libro, otDatos), [libro, otDatos]);
+  const recargar = useCallback(() => { cargar(); setVersionOt((v) => v + 1); }, [cargar]);
   const lista = useMemo(() => {
     const b = normal(buscar);
     return saldos.filter((s) => (filtro === "deben" ? s.saldo >= 0.01 : filtro === "favor" ? s.saldo <= -0.01 : true) && (!b || normal(s.nombre).includes(b)));
@@ -610,7 +630,7 @@ export default function FinanzasClientes() {
     try {
       const d = await postClientes({ accion: "traer_de_ot" });
       toast.success(d.agregados ? `Se sumaron ${d.agregados} clientes de las OT` : "Ya estaban todos los clientes de las OT");
-      cargar();
+      recargar();
     } catch (e) {
       toast.error(e.message);
     }
@@ -625,7 +645,7 @@ export default function FinanzasClientes() {
   const nosDeben = saldos.reduce((s, x) => s + Math.max(0, x.saldo), 0);
   const aFavor = saldos.reduce((s, x) => s + Math.max(0, -x.saldo), 0);
   const cuantos = (f) => saldos.filter((s) => (f === "deben" ? s.saldo >= 0.01 : s.saldo <= -0.01)).length;
-  const fichaActual = ficha ? saldos.find((s) => s.clave === ficha) : null;
+  const fichaActual = ficha ? libro.find((s) => s.clave === ficha) : null;
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
@@ -640,6 +660,9 @@ export default function FinanzasClientes() {
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("por_ot")}>📋 Cuenta por OT</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("unificados")}>🔗 Cliente y proveedor</button>
       </div>
+      <p className="m-0 mb-1 text-[13px] text-gypi-dim">
+        {otDatos ? "Los saldos salen de las OT de cada cliente (PRECIO del Plan menos lo cobrado); los clientes sin OT, de la contabilidad." : "Leyendo las OT de cada cliente…"}
+      </p>
       <p className="m-0 mb-2 text-[13px] text-gypi-dim">
         {datos.ventas_ot?.activo
           ? `🧾 Las ventas y entregas de las OT se anotan solas (OT cargadas desde ${fechaCorta(datos.ventas_ot.desde)}).`
@@ -662,7 +685,7 @@ export default function FinanzasClientes() {
                   <span className={`font-mono font-semibold ${t.clase}`}>{t.texto}</span>
                 </span>
                 <span className="block text-[12px] text-gypi-dim">
-                  {s.ultimo ? `Último movimiento ${fechaCorta(s.ultimo)}` : "Sin movimientos"}{!s.cliente_id && " · No está en la lista de clientes"}
+                  {s.porOt ? "Según sus OT · " : ""}{s.ultimo ? `Último movimiento ${fechaCorta(s.ultimo)}` : "Sin movimientos"}{!s.cliente_id && " · No está en la lista de clientes"}
                 </span>
               </button>
             </li>
@@ -676,12 +699,12 @@ export default function FinanzasClientes() {
         </p>
       )}
 
-      {fichaActual && <Ficha saldo={fichaActual} datos={datos} cuentasDeu={cuentasDeu} onCerrar={() => setFicha(null)} onCambio={cargar} />}
-      {modal === "nuevo" && <DatosCliente cliente={null} onCerrar={() => setModal(null)} onGuardado={() => { setModal(null); cargar(); }} />}
+      {fichaActual && <Ficha saldo={fichaActual} datos={datos} cuentasDeu={cuentasDeu} otClientes={otClientes} onCerrar={() => setFicha(null)} onCambio={recargar} />}
+      {modal === "nuevo" && <DatosCliente cliente={null} onCerrar={() => setModal(null)} onGuardado={() => { setModal(null); recargar(); }} />}
       {modal === "por_ot" && <FinanzasOtClientes onCerrar={() => setModal(null)} />}
-      {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={cargar} />}
-      {modal === "ventas" && <VentasOt config={datos.ventas_ot} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); cargar(); }} />}
-      {modal === "iniciales" && <SaldosIniciales datos={datos} cuentasDeu={cuentasDeu} onCerrar={() => setModal(null)} onCargados={() => { setModal(null); cargar(); }} />}
+      {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={recargar} />}
+      {modal === "ventas" && <VentasOt config={datos.ventas_ot} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); recargar(); }} />}
+      {modal === "iniciales" && <SaldosIniciales datos={datos} cuentasDeu={cuentasDeu} onCerrar={() => setModal(null)} onCargados={() => { setModal(null); recargar(); }} />}
     </div>
   );
 }

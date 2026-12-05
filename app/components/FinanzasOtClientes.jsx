@@ -140,10 +140,11 @@ export function textoReparto(r) {
  */
 /**
  * Lee la cuenta por OT de todos los clientes (/api/finanzas/ot-clientes).
- * Con leer=false no pide nada (la ficha ya la leyó y la pasa por props).
+ * Con leer=false no pide nada (ya la leyó quien la pasa por props); al cambiar
+ * `version` la vuelve a leer (por ejemplo, después de cargar un cobro).
  * @returns {[object|null, Function, string|null]} [datos, setDatos, error]
  */
-export function useOtClientes(leer = true) {
+export function useOtClientes(leer = true, version = 0) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -155,7 +156,7 @@ export function useOtClientes(leer = true) {
         setD(x);
       })
       .catch((e) => setError(e.message));
-  }, [leer]);
+  }, [leer, version]);
   return [d, setD, error];
 }
 
