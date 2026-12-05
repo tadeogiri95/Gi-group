@@ -7,6 +7,8 @@
 // sueldos sin transcribir nada a mano.
 // Solo accesible para roles: gerencial, administrativo. Requiere módulo
 // de plan "reportes" (mismo gate que reportes_obra en planEnforcement.js).
+// Auditoría B4 (04/12): lee con el pase del usuario ({ sesion }), así la base
+// misma limita a su empresa (no usa la llave maestra).
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
@@ -63,11 +65,11 @@ export async function GET(request) {
     // Todas las páginas: Supabase corta cada respuesta en 1000 filas sin avisar
     // y 50 empleados × 22 días ya son 1100 fichadas (auditoría F1-04).
     const [emps, fichs, sols] = await Promise.all([
-      sbGetAll(`empleados?empresa_id=eq.${empresaId}&activo=eq.true&select=legajo,nombre&order=legajo.asc`),
-      sbGetAll(`fichadas?empresa_id=eq.${empresaId}&fecha=gte.${desde}&fecha=lte.${hasta}&select=legajo,horas_trabajadas,llegada_tarde,minutos_tarde,horas_extra&order=fecha.asc,id.asc`),
+      sbGetAll(`empleados?empresa_id=eq.${empresaId}&activo=eq.true&select=legajo,nombre&order=legajo.asc`, { sesion }),
+      sbGetAll(`fichadas?empresa_id=eq.${empresaId}&fecha=gte.${desde}&fecha=lte.${hasta}&select=legajo,horas_trabajadas,llegada_tarde,minutos_tarde,horas_extra&order=fecha.asc,id.asc`, { sesion }),
       // Solicitudes de varios días (F1-21) que tocan el período: empiezan antes del
       // fin y terminan (fecha_hasta, o fecha si es de un día) después del inicio
-      sbGetAll(`solicitudes?empresa_id=eq.${empresaId}&estado=eq.aprobado&fecha=lte.${hasta}&or=(fecha_hasta.gte.${desde},and(fecha_hasta.is.null,fecha.gte.${desde}))&tipo=in.(${TIPOS_AUSENCIA.join(",")})&select=legajo,fecha,fecha_hasta&order=id.asc`),
+      sbGetAll(`solicitudes?empresa_id=eq.${empresaId}&estado=eq.aprobado&fecha=lte.${hasta}&or=(fecha_hasta.gte.${desde},and(fecha_hasta.is.null,fecha.gte.${desde}))&tipo=in.(${TIPOS_AUSENCIA.join(",")})&select=legajo,fecha,fecha_hasta&order=id.asc`, { sesion }),
     ]);
     const empleados = emps.data;
     const fichadas = fichs.data;
