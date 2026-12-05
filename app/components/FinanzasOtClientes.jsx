@@ -12,6 +12,8 @@
 // 01/12: las entregadas, agrupadas por obra con el subtotal de cada obra.
 // 22/11: las OT se separan en pendientes de entrega y entregadas (terminadas
 // en el Plan), con su subtotal y cuánto del saldo es de cada grupo.
+// 05/12: ComposicionOt puede recibir los datos ya leídos (useOtClientes) para
+// que el título de la ficha del cliente muestre el saldo según sus OT.
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
@@ -24,7 +26,7 @@ const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const MAX = 200;
 
 /** Lo que el cliente debe con o sin IVA: "(sin IVA)", "(con IVA)" o "(2 OT con IVA)". */
-function textoIva(r) {
+export function textoIva(r) {
   if (!r.con_iva) return " (sin IVA)";
   if (r.con_iva === r.ots.length) return " (con IVA)";
   return ` (${r.con_iva} OT con IVA, las demás sin IVA)`;
@@ -136,10 +138,16 @@ export function textoReparto(r) {
  * En la ficha de un cliente: las OT que componen lo que falta cobrar (valor,
  * cobrado y saldo de cada una), cada OT con su IVA.
  */
-export function ComposicionOt({ clave }) {
+/**
+ * Lee la cuenta por OT de todos los clientes (/api/finanzas/ot-clientes).
+ * Con leer=false no pide nada (la ficha ya la leyó y la pasa por props).
+ * @returns {[object|null, Function, string|null]} [datos, setDatos, error]
+ */
+export function useOtClientes(leer = true) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
+    if (!leer) return;
     apiFetch("/api/finanzas/ot-clientes")
       .then(async (res) => {
         const x = await res.json().catch(() => ({}));
@@ -147,12 +155,29 @@ export function ComposicionOt({ clave }) {
         setD(x);
       })
       .catch((e) => setError(e.message));
-  }, []);
-  const c = useMemo(() => (d?.clientes || []).find((x) => x.clave === clave) || null, [d, clave]);
-  const r = useMemo(() => (c ? resumirCliente(c) : null), [c]);
+  }, [leer]);
+  return [d, setD, error];
+}
+
+/** El resumen por OT de un cliente (o null si no está o no tiene OT). */
+export function resumenOtDe(d, clave) {
+  const c = (d?.clientes || []).find((x) => x.clave === clave);
+  const r = c ? resumirCliente(c) : null;
+  return r && r.ots.length ? r : null;
+}
+
+/**
+ * ComposicionOt: las OT que componen la deuda del cliente. La ficha le pasa
+ * `datos` = [d, setD, error] de useOtClientes para leer una sola vez (05/12:
+ * el título de la ficha usa el mismo cálculo); sin `datos`, lee solo.
+ */
+export function ComposicionOt({ clave, datos }) {
+  const propio = useOtClientes(!datos);
+  const [d, setD, error] = datos || propio;
+  const r = useMemo(() => resumenOtDe(d, clave), [d, clave]);
   if (error) return <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>;
   if (!d) return <Spinner size={18} />;
-  if (!r || !r.ots.length) return <p className="m-0 text-[13px] text-gypi-dim">Este cliente no tiene OT en el Plan de trabajo.</p>;
+  if (!r) return <p className="m-0 text-[13px] text-gypi-dim">Este cliente no tiene OT en el Plan de trabajo.</p>;
   return (
     <div className="flex flex-col gap-2" aria-label="OT que componen la deuda">
       <div className="flex flex-wrap items-center gap-3">

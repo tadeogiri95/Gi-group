@@ -28,7 +28,7 @@ import { useToast } from "./ui/Toast";
 import AjusteSaldo, { anularAjuste } from "./FinanzasAjusteSaldo";
 import { ORIGEN_AJUSTE_SALDO } from "../lib/finanzasAjusteSaldo";
 import FinanzasUnificados, { LineaUnificada } from "./FinanzasUnificados";
-import FinanzasOtClientes, { ComposicionOt } from "./FinanzasOtClientes";
+import FinanzasOtClientes, { ComposicionOt, resumenOtDe, textoIva, useOtClientes } from "./FinanzasOtClientes";
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
 
@@ -42,6 +42,21 @@ export function textoSaldoCliente(saldo) {
   if (saldo >= 0.01) return { texto: `Nos debe ${plata(saldo, "ARS")}`, clase: "text-gypi-text" };
   if (saldo <= -0.01) return { texto: `A favor ${plata(-saldo, "ARS")}`, clase: "text-gypi-green" };
   return { texto: "Al día", clase: "text-gypi-dim" };
+}
+
+/**
+ * 05/12 (pedido de Tadeo): el saldo grande de la ficha sale de sus OT (el
+ * PRECIO del Plan menos lo cobrado), igual que "OT que componen la deuda".
+ * El del libro solo cuenta las ventas anotadas, y las OT cargadas antes de la
+ * fecha "desde" de 🧾 Ventas de las OT no tienen venta: el cliente quedaba
+ * "a favor" por todo lo cobrado. El saldo del libro queda abajo, con aviso si
+ * no coincide. Sin OT (o mientras se leen) manda el libro, como antes.
+ * @param {{ saldo: number, vendido: number, cobrado: number }} libro
+ * @param {{ saldo: number, valor: number, cobrado: number } | null} r resumen por OT (resumirCliente)
+ */
+export function saldoDelTitulo(libro, r) {
+  if (!r) return { porOt: false, saldo: libro.saldo, vendido: libro.vendido, cobrado: libro.cobrado, difiere: false };
+  return { porOt: true, saldo: r.saldo, vendido: r.valor, cobrado: r.cobrado, difiere: Math.abs(r.saldo - libro.saldo) >= 0.01 };
 }
 
 async function postClientes(body) {
@@ -304,7 +319,11 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
   const porOt = useMemo(() => saldoPorOt(movimientos), [movimientos]);
   const ots = useMemo(() => new Map(datos.proyectos.map((p) => [Number(p.id), p])), [datos.proyectos]);
   const ctxMedio = useMemo(() => ({ tesoreria: datos.tesoreria || [], cuentas: datos.cuentas || [] }), [datos.tesoreria, datos.cuentas]);
-  const s = textoSaldoCliente(saldo.saldo);
+  const otClientes = useOtClientes();
+  const otDatos = otClientes[0];
+  const resumenOt = useMemo(() => resumenOtDe(otDatos, saldo.clave), [otDatos, saldo.clave]);
+  const titulo = saldoDelTitulo(saldo, resumenOt);
+  const s = textoSaldoCliente(titulo.saldo);
   // 01/12 (pedido de Tadeo): filtros en los movimientos; el saldo de cada renglón sigue siendo el real
   const [filtros, setFiltros] = useState(() => ({ ...FILTROS_VACIOS }));
   const filtrando = cuantosFiltros(filtros, []) > 0;
@@ -344,7 +363,14 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
     <Modal open onClose={onCerrar} title={saldo.nombre || "Cliente"} maxWidth={1080}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <p className={`m-0 text-[18px] font-bold ${s.clase}`}>{s.texto}</p>
-        <p className="m-0 text-[13px] text-gypi-dim">Vendido {plata(saldo.vendido, "ARS")} · Cobrado {plata(saldo.cobrado, "ARS")}{cliente?.telefono ? ` · Tel. ${cliente.telefono}` : ""}</p>
+        <p className="m-0 text-[13px] text-gypi-dim">
+          {titulo.porOt ? `Según sus OT${textoIva(resumenOt)}: ` : ""}Vendido {plata(titulo.vendido, "ARS")} · Cobrado {plata(titulo.cobrado, "ARS")}{cliente?.telefono ? ` · Tel. ${cliente.telefono}` : ""}
+        </p>
+        {titulo.difiere && (
+          <p role="note" className="m-0 text-[12px] text-gypi-dim">
+            En la contabilidad: {textoSaldoCliente(saldo.saldo).texto} (ventas anotadas {plata(saldo.vendido, "ARS")} · cobrado {plata(saldo.cobrado, "ARS")}). No coincide porque a alguna OT le falta la venta anotada (las cargadas antes de la fecha de 🧾 Ventas de las OT) o hay ajustes y saldos iniciales.
+          </p>
+        )}
         {cliente ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("cobrar")}>💵 Cobrar</button>
@@ -366,7 +392,7 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio }) {
           <Chip active={vista === "movimientos"} onClick={() => setVista("movimientos")}>Movimientos ({movimientos.length})</Chip>
           <Chip active={vista === "ot"} onClick={() => setVista("ot")}>Ventas anotadas por OT ({porOt.length})</Chip>
         </div>
-        {vista === "deuda" ? <ComposicionOt clave={saldo.clave} /> : vista === "ot" ? (
+        {vista === "deuda" ? <ComposicionOt clave={saldo.clave} datos={otClientes} /> : vista === "ot" ? (
           porOt.length ? (
             <table className="w-full text-[13px] border-collapse" aria-label="Por OT">
               <thead>
