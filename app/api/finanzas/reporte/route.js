@@ -19,6 +19,7 @@ import { CLAVE_FLUJO, validarLineasFlujo } from "../../../lib/finanzasFlujo";
 import { errorPeriodo, periodoReporte, reporteFinanciero } from "../../../lib/finanzasReporte";
 import { entregasEstimadas } from "../../../lib/finanzasEntregasEstimadas";
 import { entregasDelPlan } from "../../../lib/finanzasEntregasPlan";
+import { leerCuentasOtClientes } from "../../../lib/finanzasOtClientesServidor";
 
 const COLUMNAS = "id,fecha,tipo,proveedor_id,cliente_id,entidad,proyecto_id,centro_costo,neto,total,total_ars,moneda,cuenta_debe,cuenta_haber,estado,origen,origen_id,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
@@ -59,7 +60,10 @@ export async function GET(request) {
     const necesidadesOt = cfgMat.materiales_metodo === METODO_NECESIDADES
       ? await necesidadesDeEntregas(sesion, enPeriodo, cuentas || [], [...estimadas, ...plan.entregas].map((x) => x.proyecto_id), proyectos || []).catch(() => null)
       : null;
+    // 05/12: cuentas a cobrar = lo pedido (OT) menos lo pagado; si no se pueden leer las OT, el libro
+    const otClientes = await leerCuentasOtClientes(sesion, e).then((r) => r.clientes).catch(() => null);
     const reporte = reporteFinanciero({
+      otClientes,
       tipo, fecha, hasta, ops, cuentas, tesoreria, proyectos, centros, lineas: validarLineasFlujo(cfgFlujo || {}),
       materialesPct: cfgMat.materiales_pct, materialesMetodo: cfgMat.materiales_metodo, necesidadesOt, cheques, clientes, proveedores, hoy, entregasEstimadas: estimadas, entregasPlan: plan.entregas,
     });

@@ -26,7 +26,8 @@ import {
   CuentasDeProveedores, Ficha as FichaProveedor, SaldosIniciales as SaldosInicialesProveedores, aprendidasDe, textoSaldo,
 } from "./FinanzasProveedores";
 import FinanzasUnificados, { Compensar, textoNeto } from "./FinanzasUnificados";
-import FinanzasOtClientes from "./FinanzasOtClientes";
+import FinanzasOtClientes, { useOtClientes } from "./FinanzasOtClientes";
+import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
 import FinanzasSos from "./FinanzasSos";
 
 const MAX_LISTA = 300;
@@ -51,10 +52,12 @@ export function textoRenglonCc(r) {
 /** El que es cliente y proveedor: los dos saldos, el neto, compensar y abrir cada ficha. */
 function FichaAmbos({ r, onCliente, onProveedor, onCerrar, onCambio }) {
   const [compensar, setCompensar] = useState(false);
-  const compensable = Math.max(0, Math.min(r.nos_debe, r.le_debemos));
+  // Compensar es un asiento: va con lo que nos debe en la contabilidad (05/12)
+  const nosDebeLibro = r.cliente.libro ? r.cliente.libro.saldo : r.nos_debe;
+  const compensable = Math.max(0, Math.min(nosDebeLibro, r.le_debemos));
   const cuenta = {
     cliente_id: r.cliente.cliente_id, proveedor_id: r.proveedor.proveedor_id, cliente: r.cliente.nombre, proveedor: r.proveedor.nombre,
-    nos_debe: r.nos_debe, le_debemos: r.le_debemos, neto: r.neto, compensable: Math.round(compensable * 100) / 100,
+    nos_debe: nosDebeLibro, le_debemos: r.le_debemos, neto: r.neto, compensable: Math.round(compensable * 100) / 100,
   };
   return (
     <Modal open onClose={onCerrar} title={r.nombre || "Cuenta corriente"} maxWidth={520}>
@@ -122,17 +125,22 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
 
+  // 05/12 (pedido de Tadeo): el saldo de cada cliente es lo pedido (todas sus OT) menos lo pagado
+  const [versionOt, setVersionOt] = useState(0);
+  const otClientes = useOtClientes(true, versionOt);
+  const [otDatos, , otError] = otClientes;
+  const recargar = useCallback(() => { cargar(); setVersionOt((v) => v + 1); }, [cargar]);
   const cuentasDeu = useMemo(() => new Set(cli?.cuentas_deudores || []), [cli]);
   const cuentasProv = useMemo(() => new Set(prov?.cuentas_proveedores || []), [prov]);
   const aprendidas = useMemo(() => (prov ? aprendidasDe(prov, cuentasProv) : new Map()), [prov, cuentasProv]);
   const renglones = useMemo(() => {
     if (!cli || !prov) return [];
     return cuentasCorrientes({
-      clientes: cuentasDeu.size ? saldosClientes(cli.operaciones, cuentasDeu, cli.clientes) : [],
+      clientes: cuentasDeu.size ? saldosClientesSegunOt(saldosClientes(cli.operaciones, cuentasDeu, cli.clientes), otDatos?.clientes || null) : [],
       proveedores: cuentasProv.size ? saldosProveedores(prov.operaciones, cuentasProv, prov.proveedores) : [],
       pares,
     });
-  }, [cli, prov, pares, cuentasDeu, cuentasProv]);
+  }, [cli, prov, pares, cuentasDeu, cuentasProv, otDatos]);
   const lista = useMemo(() => {
     const b = normal(buscar);
     return renglones.filter((r) => entraEnFiltro(r, filtro) && (!b || normal(r.nombre).includes(b) || normal(r.cliente?.nombre).includes(b) || normal(r.proveedor?.nombre).includes(b)));
@@ -145,17 +153,17 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "No se pudieron traer los clientes");
       toast.success(d.agregados ? `Se sumaron ${d.agregados} clientes de las OT` : "Ya estaban todos los clientes de las OT");
-      cargar();
+      recargar();
     } catch (e) {
       toast.error(e.message);
     }
     setTrayendo(false);
   }
   const herramienta = (id) => (id === "traer" ? traer() : setModal(id));
-  const cerrarYcargar = () => { setModal(null); cargar(); };
+  const cerrarYcargar = () => { setModal(null); recargar(); };
 
   if (error) return <p role="alert" className="m-[18px] text-[14px] text-gypi-red">⚠ {error}</p>;
-  if (!cli || !prov) return <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
+  if (!cli || !prov || (!otDatos && !otError)) return <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
   if (!cuentasDeu.size && !cuentasProv.size) {
     return <p className="m-[18px] text-[14px] text-gypi-text">Primero copiá el libro en Finanzas → 🧾 Configuración: faltan las cuentas &quot;Deudores por Ventas&quot; y &quot;Proveedores&quot; en el plan de cuentas.</p>;
   }
@@ -185,6 +193,11 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
           </ul>
         </details>
       </div>
+      <p className="m-0 mb-1 text-[13px] text-gypi-dim">
+        {otError
+          ? `⚠ No se pudieron leer las OT (${otError}): los clientes muestran el saldo de la contabilidad.`
+          : "El saldo de cada cliente es lo pedido (todas sus OT) menos lo que pagó; el de cada proveedor, lo comprado (facturas) menos lo pagado."}
+      </p>
       <p className="m-0 mb-2 text-[13px] text-gypi-dim">
         {cli.ventas_ot?.activo
           ? `🧾 Las ventas y entregas de las OT se anotan solas (OT cargadas desde ${fechaCorta(cli.ventas_ot.desde)}).`
@@ -227,11 +240,11 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
       )}
 
       {actual && abierta.lado === "ambos" && (
-        <FichaAmbos r={actual} onCerrar={() => setAbierta(null)} onCambio={cargar}
+        <FichaAmbos r={actual} onCerrar={() => setAbierta(null)} onCambio={recargar}
           onCliente={() => setAbierta({ clave: actual.clave, lado: "cliente" })} onProveedor={() => setAbierta({ clave: actual.clave, lado: "proveedor" })} />
       )}
       {actual?.cliente && abierta.lado === "cliente" && (
-        <FichaCliente saldo={actual.cliente} datos={cli} cuentasDeu={cuentasDeu} onCerrar={() => setAbierta(null)} onCambio={cargar} />
+        <FichaCliente saldo={actual.cliente.libro || actual.cliente} datos={cli} cuentasDeu={cuentasDeu} otClientes={otDatos ? otClientes : undefined} onCerrar={() => setAbierta(null)} onCambio={recargar} />
       )}
       {actual?.proveedor && abierta.lado === "proveedor" && (
         <FichaProveedor saldo={actual.proveedor} datos={prov} cuentasProv={cuentasProv} aprendidas={aprendidas} onCerrar={() => setAbierta(null)} onCargada={() => { setAbierta(null); cargar(); }} />
@@ -241,7 +254,7 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
       {modal === "iniciales_prov" && <SaldosInicialesProveedores datos={prov} cuentasProv={cuentasProv} onCerrar={() => setModal(null)} onCargados={cerrarYcargar} />}
       {modal === "ventas" && <VentasOt config={cli.ventas_ot} onCerrar={() => setModal(null)} onHecho={cerrarYcargar} />}
       {modal === "por_ot" && <FinanzasOtClientes onCerrar={() => setModal(null)} />}
-      {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={cargar} />}
+      {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={recargar} />}
       {modal === "cuentas_prov" && <CuentasDeProveedores datos={prov} cuentasProv={cuentasProv} aprendidas={aprendidas} onCerrar={() => setModal(null)} onGuardadas={cerrarYcargar} />}
       {modal === "sos" && <FinanzasSos onCerrar={() => setModal(null)} onImportado={cerrarYcargar} />}
     </div>

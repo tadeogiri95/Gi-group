@@ -64,13 +64,15 @@ test("lista de clientes — saldosSegunOt: con OT manda el saldo por OT y guarda
     { clave: "c1", cliente_id: 1, nombre: "Paola Naranjo", vendido: 0, cobrado: 1499.84, saldo: -1499.84 },
     { clave: "c2", cliente_id: 2, nombre: "Sin OT", vendido: 100, cobrado: 0, saldo: 100 },
   ];
-  const [paola, sinOt] = saldosSegunOt(libro, { clientes: cs });
+  const filas = saldosSegunOt(libro, { clientes: cs });
+  const paola = filas.find((s) => s.clave === "c1");
+  const sinOt = filas.find((s) => s.clave === "c2");
   assert.equal(paola.saldo, 0.16);
   assert.equal(paola.porOt, true);
   assert.equal(paola.libro.saldo, -1499.84);
   assert.equal(sinOt.saldo, 100);
   assert.equal(sinOt.porOt, false);
-  assert.deepEqual(saldosSegunOt(libro, null).map((s) => s.saldo), [-1499.84, 100], "mientras se leen las OT, el libro");
+  assert.deepEqual(saldosSegunOt(libro, null).map((s) => s.saldo).sort((a, b) => a - b), [-1499.84, 100], "mientras se leen las OT, el libro");
 });
 
 test("lista de clientes — el cliente con OT sin venta anotada aparece en 'Nos deben' con lo que falta según sus OT", async () => {
