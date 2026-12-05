@@ -20,7 +20,7 @@ import { medioDePago } from "../lib/finanzasTipos";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import {
-  CLASES_COMPRA, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentaDeProveedor, cuentasAprendidas, emparejarProveedor, movimientosProveedor, pendientesProveedor, saldosDelLibro, saldosProveedores,
+  CLASES_COMPRA, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentaDeProveedor, cuentasAprendidas, emparejarProveedor, movimientosProveedor, nombresParaJuntar, pendientesProveedor, saldosDelLibro, saldosProveedores,
 } from "../lib/finanzasProveedores";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import BotonEstadoCuenta from "./FinanzasEstadoCuenta";
@@ -433,7 +433,7 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            <p className="m-0 text-[12px] text-gypi-dim">Para pagarle con una orden de pago, primero sumalo a la lista de proveedores.</p>
+            <JuntarConProveedor saldo={saldo} proveedores={datos.proveedores} onHecho={onCargada} />
             <div><button type="button" className="g-btn g-btn-secondary" onClick={() => setAjuste(true)}>⚖ Ajustar saldo</button></div>
           </div>
         )}
@@ -528,6 +528,80 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
 
 /* ─── Pantalla ───────────────────────────────────────────────────────── */
 
+/* ─── 05/12: cuentas del libro que son de un proveedor de la lista ─────── */
+
+async function juntar(clave, proveedorId) {
+  const res = await apiFetch("/api/finanzas/proveedores", { method: "POST", body: JSON.stringify({ accion: "juntar_nombre", clave, ...(proveedorId ? { proveedor_id: Number(proveedorId) } : {}) }) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || "No se pudo juntar");
+  return d;
+}
+
+/** Aviso arriba de la lista: el mismo proveedor en dos cuentas (la del libro y la de la lista). */
+function Repetidas({ lista, onHecho }) {
+  const toast = useToast();
+  const [ocupado, setOcupado] = useState(null);
+  if (!lista.length) return null;
+  async function uno(x) {
+    setOcupado(x.clave);
+    try {
+      const d = await juntar(x.clave, x.proveedor_id);
+      toast.success(`${d.movidos} movimiento${d.movidos === 1 ? "" : "s"} del libro pasaron a ${x.proveedor}`);
+      onHecho();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setOcupado(null);
+    }
+  }
+  return (
+    <div className="mb-3 p-3 rounded-lg border border-gypi-amber bg-gypi-amber/10 text-[13px] text-gypi-text" role="status" aria-label="Proveedores repetidos">
+      <p className="m-0 mb-1 font-semibold">⚠ {lista.length === 1 ? "Este proveedor está" : `Estos ${lista.length} proveedores están`} dos veces: una con lo que vino del libro y otra en la lista de proveedores.</p>
+      <p className="m-0 mb-2 text-gypi-dim">Juntalos para que las compras y los pagos queden en una sola cuenta.</p>
+      <ul className="list-none m-0 p-0 flex flex-col gap-1">
+        {lista.map((x) => (
+          <li key={x.clave} className="flex flex-wrap items-center gap-2">
+            <span className="flex-1 min-w-[200px]"><b>{x.nombre}</b> del libro ({x.cantidad} mov.) → <b>{x.proveedor}</b></span>
+            <button type="button" className="g-btn g-btn-primary" disabled={ocupado === x.clave} onClick={() => uno(x)}>{ocupado === x.clave ? "Juntando…" : "🔗 Juntar"}</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** En la ficha de una cuenta que vino del libro: juntarla con un proveedor de la lista o sumarla como nuevo. */
+function JuntarConProveedor({ saldo, proveedores = [], onHecho }) {
+  const toast = useToast();
+  const sugerido = emparejarProveedor(saldo.nombre, proveedores.filter((p) => p.activo !== false));
+  const [elegido, setElegido] = useState(sugerido ? String(sugerido.id) : "");
+  const [ocupado, setOcupado] = useState(false);
+  async function hacer(proveedorId) {
+    setOcupado(true);
+    try {
+      const d = await juntar(saldo.clave, proveedorId);
+      toast.success(proveedorId ? `Listo: ${d.movidos} movimiento${d.movidos === 1 ? "" : "s"} pasaron al proveedor elegido` : `${saldo.nombre} quedó en la lista de proveedores`);
+      onHecho();
+    } catch (e) {
+      toast.error(e.message);
+      setOcupado(false);
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 p-2 rounded-lg border border-gypi-border bg-gypi-surface">
+      <p className="m-0 text-[13px]">Esta cuenta vino del libro solo con el nombre: todavía no está en la lista de proveedores. Para pagarle con una orden de pago, juntala con su proveedor o sumala a la lista.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <SelectBuscable className="g-input flex-1 min-w-[200px]" aria-label="Proveedor de la lista" value={elegido} onChange={(e) => setElegido(e.target.value)}>
+          <option value="">Elegí el proveedor de la lista</option>
+          {proveedores.filter((p) => p.activo !== false).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+        </SelectBuscable>
+        <button type="button" className="g-btn g-btn-primary" disabled={!elegido || ocupado} onClick={() => hacer(elegido)}>🔗 Es este: juntar</button>
+        <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={() => hacer(null)}>＋ Sumarlo como proveedor nuevo</button>
+      </div>
+    </div>
+  );
+}
+
 export default function FinanzasProveedores() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -555,6 +629,8 @@ export default function FinanzasProveedores() {
   const cuentasProv = useMemo(() => new Set(datos?.cuentas_proveedores || []), [datos]);
   const aprendidas = useMemo(() => (datos ? aprendidasDe(datos, cuentasProv) : new Map()), [datos, cuentasProv]);
   const saldos = useMemo(() => (datos ? saldosProveedores(datos.operaciones, cuentasProv, datos.proveedores) : []), [datos, cuentasProv]);
+  // 05/12: cuentas del libro con el mismo nombre que un proveedor de la lista (quedan repetidas)
+  const paraJuntar = useMemo(() => (datos ? nombresParaJuntar(datos.operaciones, cuentasProv, datos.proveedores) : []), [datos, cuentasProv]);
   const lista = useMemo(() => {
     const b = normal(buscar);
     return saldos.filter((s) => (filtro === "deuda" ? s.deuda >= 0.01 : filtro === "favor" ? s.deuda <= -0.01 : true) && (!b || normal(s.nombre).includes(b)));
@@ -581,6 +657,7 @@ export default function FinanzasProveedores() {
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setUnificados(true)}>🔗 Cliente y proveedor</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setIniciales(true)}>📥 Cargar saldos iniciales</button>
       </div>
+      <Repetidas lista={paraJuntar} onHecho={cargar} />
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <Chip active={filtro === "deuda"} onClick={() => setFiltro("deuda")}>Les debemos ({cuantos("deuda")})</Chip>
         <Chip active={filtro === "favor"} onClick={() => setFiltro("favor")}>A favor ({cuantos("favor")})</Chip>

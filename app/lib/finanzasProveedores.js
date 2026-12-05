@@ -309,3 +309,34 @@ export function operacionCompraManual(d, { cuentaProveedores, codigos, proveedor
     },
   };
 }
+
+/**
+ * 05/12 (Tadeo: Nestor Jara quedó repetido): las cuentas que vienen del libro
+ * solo con el nombre escrito (sin proveedor de la lista) y que tienen un
+ * proveedor de la lista con el mismo nombre. Para juntarlas con un clic.
+ * @returns {{ clave: string, nombre: string, proveedor_id: number, proveedor: string, cantidad: number }[]}
+ */
+export function nombresParaJuntar(ops = [], cuentasProv, proveedores = []) {
+  const vivos = proveedores.filter((p) => p.activo !== false);
+  const por = new Map();
+  for (const op of ops) {
+    if (op.proveedor_id || op.anulada_at || !efectoDeuda(op, cuentasProv)) continue;
+    const clave = claveDe(op);
+    if (!clave) continue;
+    const x = por.get(clave) || { clave, nombre: String(op.entidad || "").trim(), cantidad: 0 };
+    x.cantidad += 1;
+    por.set(clave, x);
+  }
+  const out = [];
+  for (const x of por.values()) {
+    const p = emparejarProveedor(x.nombre, vivos);
+    if (p) out.push({ ...x, proveedor_id: Number(p.id), proveedor: p.nombre });
+  }
+  return out.sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+/** Los id de las operaciones de una cuenta escrita a nombre ("e…") que tocan Proveedores. */
+export function opsDeNombre(ops = [], clave, cuentasProv) {
+  if (!String(clave || "").startsWith("e")) return [];
+  return ops.filter((op) => !op.proveedor_id && !op.anulada_at && claveDe(op) === clave && efectoDeuda(op, cuentasProv)).map((op) => Number(op.id)).filter(Boolean);
+}

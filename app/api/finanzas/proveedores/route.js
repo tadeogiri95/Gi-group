@@ -15,6 +15,10 @@
 //   POST { accion: "ajuste_saldo", clave, saldo_nuevo, fecha, motivo } → deja la
 //       deuda con el proveedor en ese importe contra "Ajuste de resultados de
 //       ejercicios anteriores" (punto 15 del 19/11; finanzasAjusteSaldo.js).
+//   POST { accion: "juntar_nombre", clave: "e…", proveedor_id? } → 05/12: las
+//       operaciones del libro escritas solo con ese nombre pasan al proveedor
+//       de la lista (si no viene proveedor_id, se da de alta uno con ese nombre).
+//       Así no queda la misma cuenta repetida (pedido de Tadeo, Nestor Jara).
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -26,7 +30,7 @@ import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
 import { FECHA, IVA_CREDITO } from "../../../lib/finanzasOperaciones";
 import {
-  CLAVE_CUENTAS_PROV, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentasProveedores, leerCuentasProveedores, operacionCompraManual, operacionSaldoInicial,
+  CLAVE_CUENTAS_PROV, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentasProveedores, emparejarProveedor, leerCuentasProveedores, operacionCompraManual, operacionSaldoInicial, opsDeNombre,
 } from "../../../lib/finanzasProveedores";
 
 const MAX_SALDOS = 2000;
@@ -114,6 +118,38 @@ export async function GET(request) {
   }
 }
 
+/** 05/12: la cuenta escrita a nombre (del libro) pasa a un proveedor de la lista. */
+async function juntarNombre(sesion, d) {
+  const e = sesion.empresa_id;
+  const clave = String(d.clave || "");
+  if (!/^e[A-Z0-9]+$/.test(clave)) return NextResponse.json({ error: "Elegí la cuenta que viene del libro" }, { status: 400 });
+  const [cuentas = [], proveedores = []] = (await Promise.all([
+    leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`),
+    leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre,activo&order=nombre.asc,id.asc`),
+  ])).map((x) => x || []);
+  const prov = [...cuentasProveedores(cuentas)];
+  if (!prov.length) return NextResponse.json({ error: "Falta la cuenta \"Proveedores\" en el plan de cuentas" }, { status: 400 });
+  const ops = (await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&proveedor_id=is.null&or=(cuenta_debe.in.(${prov.join(",")}),cuenta_haber.in.(${prov.join(",")}))&select=id,entidad,proveedor_id,cuenta_debe,cuenta_haber,total_ars,anulada_at`, 50000)) || [];
+  const ids = opsDeNombre(ops, clave, new Set(prov));
+  if (!ids.length) return NextResponse.json({ error: "Esa cuenta ya no tiene movimientos para juntar. Actualizá la pantalla." }, { status: 404 });
+  const ahora = new Date().toISOString();
+  let proveedorId = Number(d.proveedor_id) || null;
+  if (proveedorId && !proveedores.some((p) => Number(p.id) === proveedorId && p.activo !== false)) return NextResponse.json({ error: "No encontré ese proveedor" }, { status: 404 });
+  if (!proveedorId) {
+    // Proveedor nuevo con el nombre del libro (si ya hay uno con ese nombre, ese)
+    const nombre = String(ops.find((o) => Number(o.id) === ids[0])?.entidad || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const igual = emparejarProveedor(nombre, proveedores.filter((p) => p.activo !== false));
+    proveedorId = igual ? Number(igual.id) : Number(((await sbPost("proveedores", { empresa_id: e, nombre, activo: true, created_at: ahora, updated_at: ahora }, { sesion })) || [])[0]?.id) || null;
+    if (!proveedorId) return NextResponse.json({ error: "No se pudo dar de alta el proveedor" }, { status: 500 });
+    broadcastRefresh(e, "proveedores");
+  }
+  for (let i = 0; i < ids.length; i += 200) {
+    await sbPatch(`fin_operaciones?empresa_id=eq.${e}&proveedor_id=is.null&id=in.(${ids.slice(i, i + 200).join(",")})`, { proveedor_id: proveedorId, updated_at: ahora }, { sesion });
+  }
+  broadcastRefresh(e, "fin_operaciones");
+  return NextResponse.json({ ok: true, proveedor_id: proveedorId, movidos: ids.length });
+}
+
 export async function POST(request) {
   const { sesion, response } = await sesionDueno(request);
   if (response) return response;
@@ -124,6 +160,7 @@ export async function POST(request) {
     if (d?.accion === "cuentas") return await guardarCuentas(sesion, d);
     if (d?.accion === "compra") return await cargarCompra(sesion, d);
     if (d?.accion === "ajuste_saldo") return await ajustarSaldo(sesion, d, "proveedor");
+    if (d?.accion === "juntar_nombre") return await juntarNombre(sesion, d);
   } catch (err) {
     return errorFinanzas(err, `proveedores ${d.accion}`);
   }
