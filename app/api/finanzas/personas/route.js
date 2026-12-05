@@ -28,6 +28,7 @@ import {
   CAMPOS_PERSONA, armarAgenda, leerPersonasPegadas, paraLigar, planImportarPersonas, posiblesRepetidos, validarPersona,
 } from "../../../lib/finanzasPersonas";
 import { logger } from "../../../lib/logger";
+import { claveNombre, cuentasProveedores, opsDeNombre } from "../../../lib/finanzasProveedores";
 import { unirClientesEnBase, unirProveedoresEnBase } from "../../../lib/unirServidor";
 
 const COLS_PERSONA = "id,nombre,alias,cuit,telefono,email,direccion,contacto,notas,id_planilla,proveedor_id,cliente_id,activo,unido_a";
@@ -237,8 +238,27 @@ async function hacerProveedor(sesion, d, agenda) {
   if (!proveedorId) return NextResponse.json({ error: "No se pudo dar de alta el proveedor" }, { status: 500 });
   const id = await asegurarPersona(sesion, { ...entrada, proveedor_id: proveedorId });
   await sbPatch(`fin_personas?id=eq.${id}&empresa_id=eq.${e}`, { proveedor_id: proveedorId, updated_at: ahora }, { sesion });
+  // 05/12 (Nestor Jara): lo del libro escrito con el mismo nombre pasa a este proveedor, así no queda repetido
+  const movidos = await juntarDelLibro(sesion, entrada.nombre, proveedorId).catch((err) => { logger.warn("[personas] juntar libro", { error: err?.message }); return 0; });
   broadcastRefresh(e, "finanzas");
-  return NextResponse.json({ ok: true, proveedor_id: proveedorId });
+  return NextResponse.json({ ok: true, proveedor_id: proveedorId, movidos });
+}
+
+/** Las operaciones del libro escritas solo con ese nombre exacto (contra Proveedores) pasan al proveedor. */
+async function juntarDelLibro(sesion, nombre, proveedorId) {
+  const e = sesion.empresa_id;
+  const k = claveNombre(nombre);
+  if (!k) return 0;
+  const prov = [...cuentasProveedores(await leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa`))];
+  if (!prov.length) return 0;
+  const ops = await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&proveedor_id=is.null&or=(cuenta_debe.in.(${prov.join(",")}),cuenta_haber.in.(${prov.join(",")}))&select=id,entidad,proveedor_id,cuenta_debe,cuenta_haber,total_ars,anulada_at`, 50000);
+  const ids = opsDeNombre(ops, `e${k}`, new Set(prov));
+  const ahora = new Date().toISOString();
+  for (let i = 0; i < ids.length; i += 200) {
+    await sbPatch(`fin_operaciones?empresa_id=eq.${e}&proveedor_id=is.null&id=in.(${ids.slice(i, i + 200).join(",")})`, { proveedor_id: proveedorId, updated_at: ahora }, { sesion });
+  }
+  if (ids.length) broadcastRefresh(e, "fin_operaciones");
+  return ids.length;
 }
 
 export async function POST(request) {
