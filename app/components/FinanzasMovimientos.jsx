@@ -31,6 +31,8 @@ import { COLUMNAS_IMPUTAR } from "../lib/finanzasImputar";
 import CorregirOperacion from "./FinanzasCorregir";
 import { CorregirOrdenPago } from "./FinanzasPagos";
 import { CorregirCobro } from "./FinanzasClientes";
+import { CorregirFacturaSuelta } from "./FacturasSueltas";
+import { CorregirFacturaOc } from "./OrdenesCompra";
 import DescargarExtracto from "./FinanzasDescargarExtracto";
 import { errorFiltros } from "../lib/filtrosFinanzas";
 import Comprobantes from "./FinanzasComprobantes";
@@ -141,6 +143,15 @@ function ComprobantesGuardados({ op, onCambio }) {
   return <Comprobantes lista={lista} onCambio={cambiar} disabled={guardando || !!op.anulada_at} />;
 }
 
+// 06/12: lo que dice y el botón para corregir en el lugar lo que salió de otra pantalla
+const TEXTO_ORIGEN = {
+  orden_pago: { texto: "Salió de una orden de pago: se corrige la orden, y sus movimientos se rehacen solos.", boton: "✏ Corregir la orden de pago" },
+  cobro: { texto: "Salió de un cobro: se corrige el cobro entero, y sus movimientos se rehacen solos.", boton: "✏ Corregir el cobro" },
+  factura_suelta: { texto: "Salió de una factura de Compras: se corrige la factura, y esta compra se corrige sola.", boton: "✏ Corregir la factura" },
+  factura_oc: { texto: "Salió de la factura de una orden de compra: se corrige ahí, y esta compra se corrige sola.", boton: "✏ Corregir la factura" },
+  factura_oc_otra: { texto: "Salió de una factura de una orden de compra: se corrige ahí, y esta compra se corrige sola.", boton: "✏ Corregir la factura" },
+};
+
 export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada, onAdjuntos = null }) {
   const toast = useToast();
   const [confirmar, setConfirmar] = useState(false);
@@ -220,8 +231,8 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
         {(compra || deMantenimiento) && !op.anulada_at && <CambiarTipo op={op} datos={datos} onCambiado={onAnulada} />}
         {enOrigen && (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <span className="flex-1 min-w-[200px] text-[12px] text-gypi-dim">{enOrigen.tipo === "orden_pago" ? "Salió de una orden de pago: se corrige la orden, y sus movimientos se rehacen solos." : "Salió de un cobro: se corrige el cobro entero, y sus movimientos se rehacen solos."}</span>
-            <button type="button" className="g-btn g-btn-secondary" onClick={() => setCorrigiendoOrigen(true)}>{enOrigen.tipo === "orden_pago" ? "✏ Corregir la orden de pago" : "✏ Corregir el cobro"}</button>
+            <span className="flex-1 min-w-[200px] text-[12px] text-gypi-dim">{TEXTO_ORIGEN[enOrigen.tipo].texto}</span>
+            <button type="button" className="g-btn g-btn-secondary" onClick={() => setCorrigiendoOrigen(true)}>{TEXTO_ORIGEN[enOrigen.tipo].boton}</button>
           </div>
         )}
         {automatica && !compra && !op.anulada_at && !enOrigen && <p className="m-0 text-[12px] text-gypi-dim">Se cambia o se anula desde {dondeSeCambia(op, { espejo })}.</p>}
@@ -235,9 +246,13 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
             maquina_id: (v) => nombreMaquina((datos?.maquinas || []).find((x) => Number(x.id) === Number(v))) || `#${v}`,
           }} />
         {corrigiendoOrigen && enOrigen?.tipo === "orden_pago" && <CorregirOrdenPago ordenId={enOrigen.id} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
+        {corrigiendoOrigen && enOrigen?.tipo === "factura_suelta" && <CorregirFacturaSuelta id={enOrigen.id} onCerrar={() => setCorrigiendoOrigen(false)} onHecho={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
+        {corrigiendoOrigen && (enOrigen?.tipo === "factura_oc" || enOrigen?.tipo === "factura_oc_otra") && (
+          <CorregirFacturaOc ocId={enOrigen.tipo === "factura_oc" ? enOrigen.id : null} facturaId={enOrigen.tipo === "factura_oc_otra" ? enOrigen.id : null} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} />
+        )}
         {corrigiendoOrigen && enOrigen?.tipo === "cobro" && <CorregirCobro grupo={enOrigen.grupo} onCerrar={() => setCorrigiendoOrigen(false)} onHecho={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
         {corrigiendo && <CorregirOperacion op={op} cuentas={datos.cuentas || []} espejo={espejo} onCancelar={() => setCorrigiendo(false)} onCorregida={onAnulada} />}
-        {compra && !op.anulada_at && <p className="m-0 text-[12px] text-gypi-dim">Los importes vienen de la factura: si la corregís o la anulás en Compras, esta compra se corrige o se anula sola.</p>}
+        {compra && !op.anulada_at && !enOrigen && <p className="m-0 text-[12px] text-gypi-dim">Los importes vienen de la factura: si la corregís o la anulás en Compras, esta compra se corrige o se anula sola.</p>}
         {!op.anulada_at && !automatica && !corrigiendo && (
           <div className="flex flex-wrap justify-end gap-2 mt-2">
             {!confirmar && corregible && <button type="button" className="g-btn g-btn-secondary" onClick={() => setCorrigiendo(true)}>✏ Corregir</button>}
