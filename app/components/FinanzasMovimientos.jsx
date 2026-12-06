@@ -23,12 +23,14 @@ import { nombreTipo } from "../lib/finanzasTipos";
 import { CostosMantenimiento } from "./FinanzasIntegracion";
 import { ORIGEN_GASTO, tiposDeGasto } from "../lib/finanzasGastos";
 import { esDeMantenimiento } from "../lib/finanzasIntegracion";
-import { CAMPOS_CORREGIBLES, MARCA_CORREGIDA, dondeSeCambia, puedeAnular, puedeConfirmar, puedeCorregir } from "../lib/finanzasCorregir";
+import { CAMPOS_CORREGIBLES, MARCA_CORREGIDA, corregirEnOrigen, dondeSeCambia, puedeAnular, puedeConfirmar, puedeCorregir } from "../lib/finanzasCorregir";
 import { historialDe } from "../lib/historialCambios";
 import HistorialCambios from "./HistorialCambios";
 import BarraImputar, { nombreMaquina, nombreVehiculo } from "./FinanzasImputar";
 import { COLUMNAS_IMPUTAR } from "../lib/finanzasImputar";
 import CorregirOperacion from "./FinanzasCorregir";
+import { CorregirOrdenPago } from "./FinanzasPagos";
+import { CorregirCobro } from "./FinanzasClientes";
 import DescargarExtracto from "./FinanzasDescargarExtracto";
 import { errorFiltros } from "../lib/filtrosFinanzas";
 import Comprobantes from "./FinanzasComprobantes";
@@ -144,6 +146,9 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
   const [confirmar, setConfirmar] = useState(false);
   const [anulando, setAnulando] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(false);
+  // 06/12: lo que salió de una orden de pago o un cobro se corrige acá mismo
+  const enOrigen = corregirEnOrigen(op);
+  const [corrigiendoOrigen, setCorrigiendoOrigen] = useState(false);
   const gasto = op.origen === ORIGEN_GASTO;
   // Con el libro como copia completa de Gypi, lo del libro también se corrige acá (19/11)
   const espejo = !!datos?.espejo_completo;
@@ -213,7 +218,13 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
         <div className="mt-1"><Asiento op={op} datos={datos} /></div>
         {(!op.anulada_at || comprobantesDe(op).length > 0) && <ComprobantesGuardados op={op} onCambio={onAdjuntos} />}
         {(compra || deMantenimiento) && !op.anulada_at && <CambiarTipo op={op} datos={datos} onCambiado={onAnulada} />}
-        {automatica && !compra && !op.anulada_at && <p className="m-0 text-[12px] text-gypi-dim">Se cambia o se anula desde {dondeSeCambia(op, { espejo })}.</p>}
+        {enOrigen && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="flex-1 min-w-[200px] text-[12px] text-gypi-dim">{enOrigen.tipo === "orden_pago" ? "Salió de una orden de pago: se corrige la orden, y sus movimientos se rehacen solos." : "Salió de un cobro: se corrige el cobro entero, y sus movimientos se rehacen solos."}</span>
+            <button type="button" className="g-btn g-btn-secondary" onClick={() => setCorrigiendoOrigen(true)}>{enOrigen.tipo === "orden_pago" ? "✏ Corregir la orden de pago" : "✏ Corregir el cobro"}</button>
+          </div>
+        )}
+        {automatica && !compra && !op.anulada_at && !enOrigen && <p className="m-0 text-[12px] text-gypi-dim">Se cambia o se anula desde {dondeSeCambia(op, { espejo })}.</p>}
         <HistorialCambios entradas={historial} etiquetas={{ ...COLUMNAS_IMPUTAR, ...CAMPOS_CORREGIBLES }}
           formato={{
             cuenta_debe: nombreCuenta, cuenta_haber: nombreCuenta, total: (v) => plata(v, op.moneda),
@@ -223,6 +234,8 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
             vehiculo_id: (v) => nombreVehiculo((datos?.vehiculos || []).find((x) => Number(x.id) === Number(v))) || `#${v}`,
             maquina_id: (v) => nombreMaquina((datos?.maquinas || []).find((x) => Number(x.id) === Number(v))) || `#${v}`,
           }} />
+        {corrigiendoOrigen && enOrigen?.tipo === "orden_pago" && <CorregirOrdenPago ordenId={enOrigen.id} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
+        {corrigiendoOrigen && enOrigen?.tipo === "cobro" && <CorregirCobro grupo={enOrigen.grupo} onCerrar={() => setCorrigiendoOrigen(false)} onHecho={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
         {corrigiendo && <CorregirOperacion op={op} cuentas={datos.cuentas || []} espejo={espejo} onCancelar={() => setCorrigiendo(false)} onCorregida={onAnulada} />}
         {compra && !op.anulada_at && <p className="m-0 text-[12px] text-gypi-dim">Los importes vienen de la factura: si la corregís o la anulás en Compras, esta compra se corrige o se anula sola.</p>}
         {!op.anulada_at && !automatica && !corrigiendo && (

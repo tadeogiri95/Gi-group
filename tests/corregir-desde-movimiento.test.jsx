@@ -1,0 +1,65 @@
+// tests/corregir-desde-movimiento.test.jsx — 06/12 (pedido de Tadeo): el
+// movimiento que salió de una orden de pago o de un cobro se corrige desde
+// donde se vea (Cajas y bancos, Movimientos, Mayor, Tesorería), sin ir a la
+// pantalla de origen.
+import "./helpers/domSetup.js";
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { corregirEnOrigen } from "../app/lib/finanzasCorregir.js";
+
+const { Detalle } = await import("../app/components/FinanzasMovimientos.jsx");
+afterEach(() => cleanup());
+
+const BANCO = "01.01.01.003.002";
+const CAJA = "01.01.01.001.001.01";
+const DEU = "01.01.02.001.001";
+const PROV = "02.01.02.001.001";
+const CUENTAS = [
+  { codigo: BANCO, nombre: "Banco Credicoop", activa: true }, { codigo: CAJA, nombre: "Caja Principal", activa: true },
+  { codigo: DEU, nombre: "Deudores por ventas", activa: true }, { codigo: PROV, nombre: "Proveedores", activa: true },
+];
+const TESORERIA = [{ cuenta: CAJA, nombre: "Caja Principal", tipo: "caja", moneda: "ARS", activa: true }, { cuenta: BANCO, nombre: "Banco Credicoop", tipo: "banco", moneda: "ARS", activa: true }];
+const DATOS = { cuentas: CUENTAS, tesoreria: TESORERIA, tipos: [] };
+const PAGO = { id: 70, fecha: "2026-11-10", tipo: "PAGO A PROVEEDORES", total: 1000, total_ars: 1000, moneda: "ARS", cuenta_debe: PROV, cuenta_haber: BANCO, origen: "orden_pago", origen_id: "9:0", descripcion: "Orden de pago N° 4" };
+const COBRO = { id: 8, fecha: "2026-10-10", tipo: "COBRO A CLIENTES", total: 3000, total_ars: 3000, moneda: "ARS", cuenta_debe: CAJA, cuenta_haber: DEU, origen: "cobro", origen_id: "cb0123456789ab:0", descripcion: "Cobro a BCG" };
+
+test("qué corrector se abre según de dónde salió", () => {
+  assert.deepEqual(corregirEnOrigen(PAGO), { tipo: "orden_pago", id: 9 });
+  assert.deepEqual(corregirEnOrigen(COBRO), { tipo: "cobro", grupo: "cb0123456789ab" });
+  assert.equal(corregirEnOrigen({ ...PAGO, anulada_at: "x" }), null, "la anulada no");
+  assert.equal(corregirEnOrigen({ ...COBRO, origen_id: "raro" }), null);
+  assert.equal(corregirEnOrigen({ origen: "manual" }), null);
+});
+
+test("Cajas y bancos — un pago de orden: ✏ Corregir la orden de pago abre la corrección ahí mismo", async () => {
+  const orden = { id: 9, numero: 4, proveedor_id: 5, proveedor_nombre: "EGGER ARGENTINA", fecha: "2026-11-09", total: 1000, estado: "pagada", pagada_fecha: "2026-11-10", generado: { operaciones: [70] }, facturas: [], formas: [{ forma: "transferencia", cuenta: BANCO, importe: 1000, cuenta_nombre: "Banco Credicoop" }] };
+  const pedidos = [];
+  global.fetch = async (url) => {
+    pedidos.push(String(url));
+    return Response.json({ ordenes: [orden], tesoreria: TESORERIA, proveedores: [{ id: 5, nombre: "EGGER ARGENTINA", activo: true }], cheques: [], empresa: { nombre: "Gi" }, cfo: {}, links: {} });
+  };
+  render(<Detalle op={PAGO} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
+  assert.equal(screen.queryByText(/Se cambia o se anula desde/), null, "ya no manda a otra pantalla");
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir la orden de pago" }));
+  assert.ok(await screen.findByText("✏ Corregir la orden N° 4"));
+  assert.match(pedidos[0], /\/api\/finanzas\/pagos$/);
+  assert.equal(screen.getByLabelText("Importe en Transferencia").value, "1000");
+});
+
+test("Cajas y bancos — un cobro: ✏ Corregir el cobro abre el cobro con lo cargado", async () => {
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    if (o.method === "POST") {
+      const b = JSON.parse(o.body);
+      enviados.push(b);
+      return Response.json({ ok: true, grupo: b.grupo, cobro: { cliente_id: 2, fecha: "2026-10-10", proyecto_id: null, notas: "", formas: [{ forma: "efectivo", importe: "3000", cuenta: CAJA }] } });
+    }
+    return Response.json({ cuentas: CUENTAS, clientes: [{ id: 2, nombre: "BCG" }], tesoreria: TESORERIA, proyectos: [], operaciones: [], cuentas_deudores: [DEU] });
+  };
+  render(<Detalle op={COBRO} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir el cobro" }));
+  assert.ok(await screen.findByText(/Corregir el cobro a BCG/));
+  assert.deepEqual([enviados[0].accion, enviados[0].grupo], ["ver_cobro", "cb0123456789ab"]);
+  assert.equal(screen.getByLabelText("Importe 1").value, "3000");
+});
