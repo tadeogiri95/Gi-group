@@ -63,7 +63,7 @@ function filaIngreso(sesion, { oc, item, articulo, comprobante, empleadoNombre }
  * recepción, ingresos de stock, renglones y estados, todo junto en la base.
  * Los permisos los chequea quien llama: /api/compras (jefes y oficina) y
  * Logística (el chofer que retiró la OC en su viaje; parte 5, 207).
- * d = { orden_id, remito, foto_url, notas, items: [{ item_id, cantidad }], forzar }
+ * d = { orden_id, remito, foto_url, notas, items: [{ item_id, cantidad }], forzar, sinAviso }
  */
 export async function recibirOrdenCompra(sesion, d) {
   const e = sesion.empresa_id;
@@ -120,6 +120,7 @@ export async function recibirOrdenCompra(sesion, d) {
   broadcastRefresh(e, "pedidos_compra");
   if (r.ingresos) broadcastRefresh(e, "movimientos_stock");
   // D3 (auditoría 04/12): aviso a quienes pidieron lo que llegó
-  const avisados = await avisarLlegada(sesion, { oc, lineas, items });
+  // Al corregir una recepción no se vuelve a avisar lo que ya se avisó
+  const avisados = d.sinAviso ? 0 : await avisarLlegada(sesion, { oc, lineas, items });
   return NextResponse.json({ ok: true, recepcion: r.recepcion, estado: r.estado, ingresos: r.ingresos, avisados });
 }

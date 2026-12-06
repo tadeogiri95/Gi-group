@@ -117,6 +117,15 @@ function RecibirOrden({ oc, comprador, onVolver, onCambio }) {
     }
   };
 
+  // Corregir una recepción (06/12): se anula y se vuelve a cargar con lo que llegó de verdad
+  const [corrigiendo, setCorrigiendo] = useState(null);
+  const corregida = async (data, r) => {
+    setCorrigiendo(null);
+    setAviso(`Recepción del remito ${r.remito} corregida${data.ingresos ? `: ${data.ingresos} ingreso${data.ingresos === 1 ? "" : "s"} de stock con las cantidades nuevas` : ""}.`);
+    await onCambio();
+    await cargar();
+  };
+
   const est = ESTADOS_OC[oc.estado] || ESTADOS_OC.enviada;
   return (
     <div>
@@ -187,18 +196,98 @@ function RecibirOrden({ oc, comprador, onVolver, onCambio }) {
                       </div>
                     </div>
                     {comprador && !r.anulada && (
+                      <button onClick={() => setCorrigiendo(corrigiendo?.id === r.id ? null : r)} aria-label={`Corregir recepción del remito ${r.remito}`}
+                        className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold text-gypi-cyan cursor-pointer">✏ Corregir</button>
+                    )}
+                    {comprador && !r.anulada && (
                       <button onClick={() => anular(r)} aria-label={`Anular recepción del remito ${r.remito}`}
                         className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold text-gypi-red cursor-pointer">Anular</button>
                     )}
                   </li>
                 ))}
               </ul>
+              {corrigiendo && (
+                <CorregirRecepcion recepcion={corrigiendo} items={items} onCancelar={() => setCorrigiendo(null)}
+                  onHecho={(data) => corregida(data, corrigiendo)} />
+              )}
             </>
           )}
         </>
       )}
       {aviso && <div role="status" className="text-[13px] mt-2">✅ {aviso}</div>}
       {error && <div role="alert" className="text-[13px] text-gypi-red mt-2">{error}</div>}
+    </div>
+  );
+}
+
+/** Corregir lo que se cargó en una recepción: cantidades, remito y notas. */
+export function CorregirRecepcion({ recepcion, items, onCancelar, onHecho }) {
+  const [cantidades, setCantidades] = useState(null);
+  const [remito, setRemito] = useState(recepcion.remito || "");
+  const [notas, setNotas] = useState(recepcion.notas || "");
+  const [error, setError] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    sb.get(`recepciones_compra_items?recepcion_id=eq.${recepcion.id}&select=item_id,cantidad`)
+      .then((ls) => {
+        if (!vivo) return;
+        const por = {};
+        for (const l of ls || []) por[l.item_id] = (por[l.item_id] || 0) + Number(l.cantidad);
+        setCantidades(Object.fromEntries(items.map((it) => [it.id, por[it.id] ? numTexto(por[it.id]) : ""])));
+      })
+      .catch(() => { if (vivo) { setCantidades({}); setError("No se pudo leer lo que se cargó en esa recepción"); } });
+    return () => { vivo = false; };
+  }, [recepcion.id, items]);
+
+  const guardar = async () => {
+    setError(null);
+    if (!remito.trim()) { setError("Poné el N° de remito"); return; }
+    const lineas = [];
+    for (const it of items) {
+      const t = String(cantidades?.[it.id] ?? "").trim();
+      if (!t) continue;
+      const cantidad = leerCantidadMovimiento(t);
+      if (!cantidad) { setError(`Revisá la cantidad de ${it.descripcion}`); return; }
+      lineas.push({ item_id: it.id, cantidad });
+    }
+    if (!lineas.length) { setError("Poné cuánto llegó de al menos un renglón (si no llegó nada, usá Anular)"); return; }
+    setEnviando(true);
+    try {
+      onHecho(await postCompras({ accion: "recepcion_corregir", id: recepcion.id, remito: remito.trim(), notas: notas.trim() || null, items: lineas }));
+    } catch (e) {
+      setError(e.message);
+    }
+    setEnviando(false);
+  };
+
+  return (
+    <div className="p-3 mt-2 rounded-[10px] border border-gypi-cyan bg-gypi-surface" role="group" aria-label={`Corregir recepción del remito ${recepcion.remito}`}>
+      <div className="text-[14px] font-bold mb-1">✏ Corregir la recepción del remito {recepcion.remito}</div>
+      <div className="text-[12px] text-gypi-dim mb-2">Poné lo que llegó de verdad en esa entrega. Gypi anula la recepción vieja con sus ingresos de stock y la vuelve a cargar con estas cantidades.</div>
+      {cantidades === null ? (
+        <div className="text-[13px] text-gypi-dim" role="status">Cargando…</div>
+      ) : (
+        <>
+          {items.map((it) => (
+            <div key={it.id} className="flex items-center gap-2 mb-1.5">
+              <label className="text-[13px] flex-1 min-w-0" htmlFor={`corr-${it.id}`}>{it.descripcion}</label>
+              <input id={`corr-${it.id}`} className="g-input w-[100px]" inputMode="decimal" placeholder="0"
+                value={cantidades[it.id] ?? ""} onChange={(e) => setCantidades((c) => ({ ...c, [it.id]: e.target.value }))} />
+              <span className="text-[13px] text-gypi-dim w-10">{it.unidad || ""}</span>
+            </div>
+          ))}
+          <label className="g-label" htmlFor="corr-remito">N° de remito</label>
+          <input id="corr-remito" className="g-input w-full mb-2" value={remito} onChange={(e) => setRemito(e.target.value)} maxLength={60} />
+          <label className="g-label" htmlFor="corr-notas">Notas (opcional)</label>
+          <input id="corr-notas" className="g-input w-full mb-2" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={300} />
+          {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+          <div className="flex gap-2">
+            <button type="button" onClick={onCancelar} className="g-btn flex-1">Cancelar</button>
+            <button type="button" onClick={guardar} disabled={enviando} className="g-btn g-btn-primary flex-1">{enviando ? "Guardando…" : "Guardar corrección"}</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
