@@ -352,7 +352,7 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
 
 /* ─── Detalle de una orden ───────────────────────────────────────────── */
 
-function Detalle({ orden, datos, url, onCerrar, onCambio }) {
+function Detalle({ orden, datos, url, onCerrar, onCambio, corregirAlAbrir = false }) {
   const resumen = orden.resumen_id ? (datos.resumenes || []).find((r) => r.id === orden.resumen_id) : null;
   const toast = useToast();
   const [fecha, setFecha] = useState(hoyAr());
@@ -366,7 +366,7 @@ function Detalle({ orden, datos, url, onCerrar, onCambio }) {
   const acciones = accionesOrden(orden.estado, orden);
   const marcada = sinRegistrar(orden);
   // ✏ Corregir (06/12): si estaba pagada, al guardar se vuelve a pagar con la misma fecha
-  const [corrigiendo, setCorrigiendo] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState(corregirAlAbrir);
   async function corregida(_o, d) {
     setCorrigiendo(false);
     onCambio();
@@ -846,6 +846,34 @@ export function SaldoPorOc({ buscar = "" }) {
       )}
     </div>
   );
+}
+
+/**
+ * ✏ Corregir un pago desde cualquier movimiento (06/12, pedido de Tadeo: que
+ * no haga falta ir hasta Órdenes de pago). Abre la orden con el formulario de
+ * corrección ya abierto; al cerrar queda la orden, con sus demás botones.
+ */
+export function CorregirOrdenPago({ ordenId, onCerrar, onCambio }) {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState(null);
+  const cargar = useCallback(async () => {
+    try {
+      setDatos(await leerDatosPagos(false));
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => { cargar(); }, [cargar]);
+  const orden = datos ? (datos.ordenes || []).find((o) => Number(o.id) === Number(ordenId)) : null;
+  if (error || (datos && !orden)) {
+    return (
+      <Modal open onClose={onCerrar} title="Orden de pago" maxWidth={480}>
+        <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error || "No encontré la orden de pago de este movimiento (¿está anulada?)."}</p>
+      </Modal>
+    );
+  }
+  if (!datos) return <Modal open onClose={onCerrar} title="Orden de pago" maxWidth={480}><div className="flex justify-center py-6"><Spinner /></div></Modal>;
+  return <Detalle orden={orden} datos={datos} url={datos.links?.[orden.id]} corregirAlAbrir onCerrar={onCerrar} onCambio={() => { cargar(); onCambio?.(); }} />;
 }
 
 const FILTROS = {

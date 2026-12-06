@@ -192,6 +192,41 @@ export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", corr
 
 /* ─── Datos de un cliente ────────────────────────────────────────────── */
 
+/**
+ * ✏ Corregir un cobro desde cualquier movimiento (06/12, pedido de Tadeo: que
+ * no haga falta ir hasta la ficha del cliente). grupo = "cb…" del origen_id.
+ */
+export function CorregirCobro({ grupo, onCerrar, onHecho }) {
+  const [listo, setListo] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      try {
+        const res = await apiFetch("/api/finanzas/clientes");
+        const datos = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(datos.error || "No se pudieron cargar los clientes");
+        const d = await postClientes({ accion: "ver_cobro", grupo });
+        if (d.cheque_usado) throw new Error(`El cheque${d.cheque_usado === true ? "" : ` N° ${d.cheque_usado}`} de este cobro ya se depositó o se entregó: primero deshacé eso en Cheques`);
+        const cliente = (datos.clientes || []).find((c) => Number(c.id) === Number(d.cobro?.cliente_id));
+        if (!cliente) throw new Error("No encontré el cliente de este cobro");
+        if (vivo) setListo({ datos, cliente, corregir: { grupo, cobro: d.cobro } });
+      } catch (e) {
+        if (vivo) setError(e.message);
+      }
+    })();
+    return () => { vivo = false; };
+  }, [grupo]);
+  if (error || !listo) {
+    return (
+      <Modal open onClose={onCerrar} title="✏ Corregir el cobro" maxWidth={480}>
+        {error ? <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error}</p> : <div className="flex justify-center py-6"><Spinner /></div>}
+      </Modal>
+    );
+  }
+  return <Cobrar datos={listo.datos} cliente={listo.cliente} corregir={listo.corregir} onCerrar={onCerrar} onHecho={onHecho} />;
+}
+
 export function DatosCliente({ cliente, onCerrar, onGuardado }) {
   const nuevo = !cliente?.id;
   const [f, setF] = useState({ nombre: cliente?.nombre || "", cuit: cliente?.cuit || "", telefono: cliente?.telefono || "", email: cliente?.email || "", notas: cliente?.notas || "", alias: (cliente?.alias || []).join("\n") });

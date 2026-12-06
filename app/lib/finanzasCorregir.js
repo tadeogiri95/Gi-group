@@ -81,6 +81,27 @@ export function dondeSeCambia(op, { espejo = false } = {}) {
 }
 
 /**
+ * ✏ Corregir desde cualquier movimiento (06/12, pedido de Tadeo): lo que salió
+ * de otra pantalla se corrige con el corrector de esa pantalla, abierto en el
+ * lugar. Devuelve qué abrir, o null si no tiene uno.
+ *   { tipo: "orden_pago", id }  origen_id "<orden>:<forma>"
+ *   { tipo: "cobro", grupo }    origen_id "cb…:<forma>"
+ */
+export function corregirEnOrigen(op) {
+  if (!op || op.anulada_at) return null;
+  const oid = String(op.origen_id || "");
+  if (op.origen === "orden_pago") {
+    const id = Number(oid.split(":")[0]);
+    return Number.isInteger(id) && id > 0 ? { tipo: "orden_pago", id } : null;
+  }
+  if (op.origen === "cobro") {
+    const grupo = oid.split(":")[0];
+    return /^cb[0-9a-f]{12}$/.test(grupo) ? { tipo: "cobro", grupo } : null;
+  }
+  return null;
+}
+
+/**
  * La operación corregida a partir de la original y lo que cambió.
  * Cambia fecha, importe, cuentas, descripción y referencia; el resto queda.
  * Con IVA, el importe nuevo se reparte en la misma proporción.
