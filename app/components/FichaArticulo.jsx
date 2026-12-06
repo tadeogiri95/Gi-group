@@ -22,6 +22,8 @@ import { puedePedir } from "../lib/compras";
 import { cantidadParaPedir } from "../lib/carritoCompras";
 import { ORIGENES_PRECIO, historialPrecios, textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
 
+import CorregirArticulo from "./CorregirArticulo";
+import { NOMBRE_CAMPO } from "../lib/otCorregida";
 const RetirarMaterial = dynamic(() => import("./RetirarMaterial"), { ssr: false });
 const PedirLista = dynamic(() => import("./PedirVarios").then((m) => m.PedirLista), { ssr: false });
 
@@ -159,6 +161,9 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
   const [retirando, setRetirando] = useState(false);
   const [pidiendo, setPidiendo] = useState(pedirAlAbrir);
   const [estado, setEstado] = useState(dado ? "listo" : "cargando");
+  // Corregir los datos que vienen de la planilla MRP (229, 06/12)
+  const [corrigiendo, setCorrigiendo] = useState(false);
+  const [aviso, setAviso] = useState("");
   // Retirando: la pantalla de retiro maneja su propio Escape
   useEscape(onClose, !retirando);
 
@@ -224,6 +229,20 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
             <FotoArticulo sku={sku} nombre={a.nombre} foto={a.foto_url || null} puedeEditar={veePrecios(usuario)}
               onCambio={(foto_url) => { setArticulo((x) => ({ ...x, foto_url })); onFoto?.(sku, foto_url); }} />
             {(a.marca || a.color) && <div className="text-[13px] text-gypi-dim mb-3">{[a.marca, a.color].filter(Boolean).join(" · ")}</div>}
+            {a.correcciones_app && Object.keys(a.correcciones_app).length > 0 && !corrigiendo && (
+              <div className="text-[13px] text-gypi-cyan mb-2">✏ Corregido en Gypi: {Object.keys(a.correcciones_app).map((c) => NOMBRE_CAMPO[c] || c).join(", ")}</div>
+            )}
+            {aviso && <div role="status" className="text-[13px] text-gypi-amber-ink mb-2">{aviso}</div>}
+            {veePrecios(usuario) && (corrigiendo ? (
+              <CorregirArticulo articulo={a} onCancelar={() => setCorrigiendo(false)}
+                onGuardado={(nuevo, av) => {
+                  setArticulo((x) => ({ ...x, ...nuevo }));
+                  setCorrigiendo(false);
+                  setAviso(av === "falta_migracion" ? "Se guardó, pero falta correr la migración 229: la planilla lo puede volver a cambiar." : "");
+                }} />
+            ) : (
+              <button type="button" onClick={() => setCorrigiendo(true)} className="g-btn w-full mb-3 min-h-[44px]">✏ Corregir los datos del artículo</button>
+            ))}
             {veePrecios(usuario) && <PreciosArticulo sku={sku} ultimoPlanilla={a.ultimo_precio ?? null} />}
             {usuario && a.activo !== false && (
               <button onClick={() => setRetirando(true)} className="g-btn g-btn-primary w-full mb-3">📦 Retirar o devolver</button>

@@ -16,6 +16,7 @@
 // fecha de cada artículo (164, costo de materiales por OT): lo que deja de
 // estar en la hoja se borra de precios_articulos.
 
+import { resolverCorrecciones } from "./otCorregida";
 import { logger } from "./logger";
 import { safeErrorMessage } from "./validate";
 import { sbHeaders } from "./sbHelpers";
@@ -102,8 +103,20 @@ export async function syncStockEmpresa(empresaId, { sesion } = {}) {
 
   const ahora = new Date().toISOString();
   const errores = [];
+  // Datos del artículo corregidos en Gypi (229): quedan mientras la planilla
+  // no cambie ese dato (otCorregida.js). Sin la migración, manda la planilla.
+  const corregidos = await sbFetch(`articulos_stock?empresa_id=eq.${empresaId}&correcciones_app=not.is.null&select=sku,correcciones_app`, {}, sesion).catch(() => null);
+  const conCorrecciones = Array.isArray(corregidos);
+  const corrPorSku = new Map((corregidos || []).map((a) => [String(a.sku), a.correcciones_app]));
+  const conCorreccion = (f) => {
+    if (!conCorrecciones) return f;
+    const c = corrPorSku.get(String(f.sku));
+    if (!c) return { ...f, correcciones_app: null };
+    const rc = resolverCorrecciones(c, f);
+    return { ...f, ...rc.valores, correcciones_app: rc.correcciones };
+  };
   for (let i = 0; i < filas.length; i += BATCH) {
-    const lote = filas.slice(i, i + BATCH).map((f) => ({ empresa_id: empresaId, ...f, activo: true, origen: "planilla", sincronizado_at: ahora }));
+    const lote = filas.slice(i, i + BATCH).map((f) => ({ empresa_id: empresaId, ...conCorreccion(f), activo: true, origen: "planilla", sincronizado_at: ahora }));
     try {
       await sbFetch("articulos_stock?on_conflict=empresa_id,sku", {
         method: "POST",
