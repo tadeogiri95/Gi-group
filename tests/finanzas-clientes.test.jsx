@@ -10,7 +10,7 @@ import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/re
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   cuentasDeudores, indiceClientes, claveCliente, saldosClientes, movimientosCliente, saldoPorOt, emparejarCliente, saldosClientesDelLibro,
-  operacionSaldoInicialCliente, clientesNuevosDeOt, validarCliente, unirClientes, armarCobro,
+  operacionSaldoInicialCliente, clientesNuevosDeOt, validarCliente, unirClientes, armarCobro, cobroParaCorregir,
 } from "../app/lib/finanzasClientes.js";
 
 before(() => {
@@ -165,6 +165,31 @@ test("migración 177 — fin_clientes con RLS solo Dueño y cliente_id en las op
 async function token(rol) {
   return (await signAccessToken({ empleadoId: EMP, empresaId: E, legajo: 7, rol })).token;
 }
+test("✏ Corregir un cobro (06/12) — lo cargado se vuelve a armar desde sus operaciones y sus cheques", () => {
+  const cargado = { fecha: "2026-11-09", proyecto_id: 10, notas: "seña · resto en diciembre", formas: [
+    { forma: "efectivo", importe: 1000, cuenta: CAJA.cuenta },
+    { forma: "dolares", importe: 100, tipo_cambio: 1500, cuenta: DOLAR.cuenta },
+    { forma: "cheque", importe: 5000, tipo_cheque: "echeq_diferido", banco: "Galicia", numero: "77", fecha_pago: "2026-12-09" },
+    { forma: "transferencia", importe: 2500.5, cuenta: BANCO.cuenta },
+  ] };
+  const r = armarCobro(cargado, CTX);
+  let id = 1;
+  const ops = [...r.ops, ...r.cheques.map((c) => ({ ...c.op, cuenta_debe: "01.01.01.022.001", cuenta_haber: DEU, total: 5000, total_ars: 5000 }))].map((o) => ({ ...o, id: id++ }));
+  const opCheque = ops.find((o) => o.origen_id.endsWith(":2"));
+  const cheques = [{ op_alta_id: opCheque.id, tipo: "echeq_diferido", banco: "Galicia", numero: "77", fecha_pago: "2026-12-09", importe: 5000 }];
+  const c = cobroParaCorregir(ops, { cheques, tesoreria: TESORERIA });
+  assert.deepEqual([c.cliente_id, c.fecha, c.proyecto_id, c.notas], [2, "2026-11-09", 10, "seña · resto en diciembre"]);
+  assert.deepEqual(c.formas.map((x) => [x.forma, x.importe, x.cuenta, x.tipo_cambio, x.banco]), [
+    ["efectivo", "1000", CAJA.cuenta, "", ""],
+    ["dolares", "100", DOLAR.cuenta, "1500", ""],
+    ["cheque", "5000", "", "", "Galicia"],
+    ["transferencia", "2500.5", BANCO.cuenta, "", ""],
+  ]);
+  // Lo armado se puede volver a cargar tal cual
+  assert.deepEqual(armarCobro({ ...c, formas: c.formas.map((x) => ({ ...x, importe: Number(x.importe), tipo_cambio: Number(x.tipo_cambio) || null })) }, CTX).total, r.total);
+  assert.equal(cobroParaCorregir([{ ...ops[0], anulada_at: "x" }]), null, "anulado no");
+});
+
 const pedir = async (rol, metodo, body) => api[metodo](new Request("http://localhost/api/finanzas/clientes", {
   method: metodo, headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token(rol)}` }, ...(body ? { body: JSON.stringify(body) } : {}),
 }));
@@ -289,6 +314,36 @@ test("/api/finanzas/clientes — anular un cobro: no si el cheque ya se usó", a
   assert.equal((await pedir("gerencial", "POST", { accion: "anular_cobro", grupo: "x;drop" })).status, 400);
 });
 
+test("/api/finanzas/clientes — corregir un cobro (06/12): anula el de antes y carga el nuevo; con error no toca nada", async () => {
+  let { escrito } = mockApi({ cheques: [] });
+  const nuevo = { grupo: "cb0123456789ab", cliente_id: 2, fecha: "2026-11-10", formas: [{ forma: "efectivo", importe: 1200, cuenta: CAJA.cuenta }] };
+  let r = await pedir("gerencial", "POST", { accion: "corregir_cobro", ...nuevo });
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.total, 1200);
+  assert.equal(d.corregido, "cb0123456789ab");
+  assert.match(escrito[0].url, /id=in\.\(71,72\)/);
+  assert.ok(escrito[0].body.anulada_at, "primero se anula el de antes");
+  assert.deepEqual([escrito[1].metodo, escrito[1].body[0].total, escrito[1].body[0].fecha], ["POST", 1200, "2026-11-10"]);
+  assert.notEqual(d.grupo, "cb0123456789ab", "el corregido es otro cobro");
+  // Con un error en lo nuevo no se anula nada
+  ({ escrito } = mockApi());
+  r = await pedir("gerencial", "POST", { accion: "corregir_cobro", ...nuevo, formas: [{ forma: "efectivo", importe: 0, cuenta: CAJA.cuenta }] });
+  assert.equal(r.status, 400);
+  assert.equal(escrito.length, 0);
+  // Con un cheque ya depositado, tampoco
+  ({ escrito } = mockApi({ cheques: [{ id: 50, estado: "depositado", numero: "9" }] }));
+  r = await pedir("gerencial", "POST", { accion: "corregir_cobro", ...nuevo });
+  assert.equal(r.status, 409);
+  assert.equal(escrito.length, 0);
+  // ver_cobro trae lo cargado
+  mockApi();
+  r = await pedir("gerencial", "POST", { accion: "ver_cobro", grupo: "cb0123456789ab" });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).grupo, "cb0123456789ab");
+  assert.equal((await pedir("administrativo", "POST", { accion: "corregir_cobro", ...nuevo })).status, 403);
+});
+
 test("/api/finanzas/clientes — saldos iniciales: crea los que faltan y junta dos nombres del mismo", async () => {
   const { escrito } = mockApi();
   const r = await pedir("gerencial", "POST", { accion: "saldos_iniciales", fecha: "2026-10-31", filas: [
@@ -349,4 +404,32 @@ test("Clientes — saldos, ficha y cobrar en efectivo", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Cargar el cobro" }));
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.deepEqual([enviados[0].accion, enviados[0].cliente_id, enviados[0].proyecto_id, enviados[0].formas[0].forma, enviados[0].formas[0].importe, enviados[0].formas[0].cuenta], ["cobrar", 2, 10, "efectivo", 1000, CAJA.cuenta]);
+});
+
+test("Clientes — ✏ Corregir el cobro abre el formulario con lo cargado y guarda con corregir_cobro (06/12)", async () => {
+  const cobro = { id: 8, fecha: "2026-10-10", tipo: "COBRO A CLIENTES", cliente_id: 2, total_ars: 3000, total: 3000, cuenta_debe: CAJA.cuenta, cuenta_haber: DEU, origen: "cobro", origen_id: "cb0123456789ab:0", descripcion: "Cobro a BCG · Efectivo a Caja Principal" };
+  const datos = { cuentas: CUENTAS, clientes: CLIENTES, tesoreria: TESORERIA, proyectos: PROYECTOS, operaciones: [...OPS.filter((o) => !o.anulada_at), cobro], cuentas_deudores: [DEU] };
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    if (o.method === "POST") {
+      const b = JSON.parse(o.body);
+      enviados.push(b);
+      if (b.accion === "ver_cobro") return Response.json({ ok: true, grupo: b.grupo, cobro: { cliente_id: 2, fecha: "2026-10-10", proyecto_id: null, notas: "", formas: [{ forma: "efectivo", importe: "3000", cuenta: CAJA.cuenta }] } });
+      return Response.json({ ok: true, total: 3500 });
+    }
+    return Response.json(datos);
+  };
+  render(<FinanzasClientes />);
+  await waitFor(() => assert.ok(screen.getByText("BCG")));
+  fireEvent.click(screen.getByText("BCG"));
+  await waitFor(() => screen.getByText(/^Movimientos \(/));
+  fireEvent.click(screen.getByText(/^Movimientos \(/));
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir el cobro" }));
+  await waitFor(() => screen.getByText(/Corregir el cobro a BCG/));
+  assert.equal(screen.getByLabelText("Importe 1").value, "3000");
+  assert.equal(screen.getByLabelText("Fecha del cobro").value, "2026-10-10");
+  fireEvent.change(screen.getByLabelText("Importe 1"), { target: { value: "3500" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar corrección" }));
+  await waitFor(() => assert.equal(enviados.length, 2));
+  assert.deepEqual([enviados[1].accion, enviados[1].grupo, enviados[1].formas[0].importe], ["corregir_cobro", "cb0123456789ab", 3500]);
 });

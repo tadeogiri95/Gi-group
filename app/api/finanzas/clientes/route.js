@@ -12,6 +12,9 @@
 //       → las operaciones del cobro y los cheques recibidos (a la cartera).
 //   POST { accion: "anular_cobro", grupo } → anula todo el cobro (no se borra);
 //       no se puede si un cheque del cobro ya se depositó o entregó.
+//   POST { accion: "ver_cobro", grupo } → lo cargado en ese cobro, para ✏ Corregir (06/12).
+//   POST { accion: "corregir_cobro", grupo, ...como cobrar } → anula el de antes y
+//       carga el corregido en un paso (si falla, el de antes queda como estaba).
 //   POST { accion: "saldos_iniciales", fecha, filas: [{ cliente_id?, nombre, saldo }] }
 //       → el saldo de cada cliente a la fecha de corte contra Ajuste De Capital
 //       (los que no están en la lista se crean). Reemplaza el anterior.
@@ -37,7 +40,7 @@ import { FECHA } from "../../../lib/finanzasOperaciones";
 import { CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL } from "../../../lib/finanzasProveedores";
 import { operacionAlta } from "../../../lib/finanzasCheques";
 import {
-  ORIGEN_COBRO, armarCobro, clientesNuevosDeOt, cuentasDeudores, emparejarCliente, operacionSaldoInicialCliente, validarCliente,
+  ORIGEN_COBRO, armarCobro, clientesNuevosDeOt, cobroParaCorregir, cuentasDeudores, emparejarCliente, operacionSaldoInicialCliente, validarCliente,
 } from "../../../lib/finanzasClientes";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
 import { CLAVE_VENTAS_OT, configVentas, cuentasVentas, sincronizarVentasOt } from "../../../lib/finanzasVentas";
@@ -159,25 +162,76 @@ async function cobrar(sesion, d) {
   return NextResponse.json({ ok: true, grupo, total });
 }
 
-async function anularCobro(sesion, d) {
+/** Anula las operaciones y los cheques de un cobro. Devuelve lo anulado (para deshacerlo) o el error. */
+async function anularGrupoCobro(sesion, grupo) {
   const e = sesion.empresa_id;
-  const grupo = String(d.grupo || "");
-  if (!/^cb[0-9a-f]{12}$/.test(grupo)) return NextResponse.json({ error: "Falta el cobro" }, { status: 400 });
+  if (!/^cb[0-9a-f]{12}$/.test(grupo)) return { response: NextResponse.json({ error: "Falta el cobro" }, { status: 400 }) };
   const ops = await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_COBRO}&anulada_at=is.null&origen_id=like.${grupo}:*&select=id`);
-  if (!ops.length) return NextResponse.json({ error: "No encontré ese cobro o ya estaba anulado" }, { status: 404 });
+  if (!ops.length) return { response: NextResponse.json({ error: "No encontré ese cobro o ya estaba anulado" }, { status: 404 }) };
   const ids = ops.map((o) => o.id).join(",");
   const cheques = await leer(sesion, `fin_cheques?empresa_id=eq.${e}&op_alta_id=in.(${ids})&select=id,estado,numero`);
   const usado = cheques.find((c) => c.estado !== "en_cartera" && c.estado !== "anulado");
-  if (usado) return NextResponse.json({ error: `El cheque${usado.numero ? ` N° ${usado.numero}` : ""} de este cobro ya se depositó o se entregó: primero deshacé eso en Cheques` }, { status: 409 });
+  if (usado) return { response: NextResponse.json({ error: `El cheque${usado.numero ? ` N° ${usado.numero}` : ""} de este cobro ya se depositó o se entregó: primero deshacé eso en Cheques` }, { status: 409 }) };
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
   await sbPatch(`fin_operaciones?empresa_id=eq.${e}&id=in.(${ids})&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: quien, updated_at: ahora }, { sesion });
-  if (cheques.length) {
-    await sbPatch(`fin_cheques?empresa_id=eq.${e}&id=in.(${cheques.map((c) => c.id).join(",")})&estado=eq.en_cartera`, { estado: "anulado", estado_fecha: ahora.slice(0, 10), updated_at: ahora }, { sesion });
+  const enCartera = cheques.filter((c) => c.estado === "en_cartera").map((c) => c.id);
+  if (enCartera.length) {
+    await sbPatch(`fin_cheques?empresa_id=eq.${e}&id=in.(${enCartera.join(",")})&estado=eq.en_cartera`, { estado: "anulado", estado_fecha: ahora.slice(0, 10), updated_at: ahora }, { sesion });
     broadcastRefresh(e, "fin_cheques");
   }
   broadcastRefresh(e, "fin_operaciones");
-  return NextResponse.json({ ok: true });
+  return { ids, cheques: enCartera };
+}
+
+async function anularCobro(sesion, d) {
+  const r = await anularGrupoCobro(sesion, String(d.grupo || ""));
+  return r.response || NextResponse.json({ ok: true });
+}
+
+/** ✏ Corregir un cobro (06/12): lo que se cargó, para abrir el formulario con todo puesto. */
+async function verCobro(sesion, d) {
+  const e = sesion.empresa_id;
+  const grupo = String(d.grupo || "");
+  if (!/^cb[0-9a-f]{12}$/.test(grupo)) return NextResponse.json({ error: "Falta el cobro" }, { status: 400 });
+  const ops = await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_COBRO}&anulada_at=is.null&origen_id=like.${grupo}:*&select=${COLUMNAS}&order=id.asc`);
+  if (!ops.length) return NextResponse.json({ error: "No encontré ese cobro o ya estaba anulado" }, { status: 404 });
+  const [cheques, tesoreria] = await Promise.all([
+    leer(sesion, `fin_cheques?empresa_id=eq.${e}&op_alta_id=in.(${ops.map((o) => o.id).join(",")})&select=id,op_alta_id,estado,tipo,banco,numero,fecha_pago,importe`),
+    leerTesoreria(sesion),
+  ]);
+  const usado = cheques.find((c) => c.estado !== "en_cartera" && c.estado !== "anulado");
+  return NextResponse.json({ ok: true, grupo, cobro: cobroParaCorregir(ops, { cheques, tesoreria }), cheque_usado: usado ? usado.numero || true : null });
+}
+
+/**
+ * ✏ Corregir un cobro (06/12): anula el de antes y carga el corregido en un
+ * solo paso. Primero se revisa el nuevo (si tiene un error, no se toca nada);
+ * si no se pudo cargar, el de antes vuelve a quedar como estaba.
+ */
+async function corregirCobro(sesion, d) {
+  const e = sesion.empresa_id;
+  const grupo = String(d.grupo || "");
+  const [clientes, cuentas, tesoreria, proyectos] = await Promise.all([leerClientes(sesion), leerCuentas(sesion), leerTesoreria(sesion), leerProyectos(sesion)]);
+  const cliente = clientes.find((c) => Number(c.id) === Number(d.cliente_id));
+  const prueba = armarCobro(d, { cliente, cuentas, tesoreria, proyectos, clientes, grupo: "cb000000000000" });
+  if (prueba.errores.length) return NextResponse.json({ error: prueba.errores[0], errores: prueba.errores }, { status: 400 });
+  const anulado = await anularGrupoCobro(sesion, grupo);
+  if (anulado.response) return anulado.response;
+  try {
+    const res = await cobrar(sesion, d);
+    if (res.status >= 400) throw Object.assign(new Error("no se cargó"), { res });
+    const cuerpo = await res.json();
+    return NextResponse.json({ ...cuerpo, corregido: grupo });
+  } catch (err) {
+    // El de antes vuelve a quedar vivo
+    const ahora = new Date().toISOString();
+    await sbPatch(`fin_operaciones?empresa_id=eq.${e}&id=in.(${anulado.ids})`, { anulada_at: null, anulada_por_nombre: null, updated_at: ahora }, { sesion, silent: true }).catch(() => null);
+    if (anulado.cheques.length) await sbPatch(`fin_cheques?empresa_id=eq.${e}&id=in.(${anulado.cheques.join(",")})`, { estado: "en_cartera", updated_at: ahora }, { sesion, silent: true }).catch(() => null);
+    broadcastRefresh(e, "fin_operaciones");
+    if (err?.res) return err.res;
+    throw err;
+  }
 }
 
 async function saldosIniciales(sesion, d) {
@@ -266,6 +320,8 @@ export async function POST(request) {
     if (d.accion === "unir") return await unir(sesion, d);
     if (d.accion === "cobrar") return await cobrar(sesion, d);
     if (d.accion === "anular_cobro") return await anularCobro(sesion, d);
+    if (d.accion === "ver_cobro") return await verCobro(sesion, d);
+    if (d.accion === "corregir_cobro") return await corregirCobro(sesion, d);
     if (d.accion === "saldos_iniciales") return await saldosIniciales(sesion, d);
     if (d.accion === "config_ventas") return await configurarVentas(sesion, d);
     if (d.accion === "revisar_ventas") return await revisarVentas(sesion);

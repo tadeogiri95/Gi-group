@@ -91,13 +91,16 @@ async function leerOperacionesDelLibro(file) {
 
 const formaVacia = (forma = "transferencia") => ({ forma, importe: "", cuenta: "", tipo_cheque: "echeq_diferido", banco: "", numero: "", fecha_pago: "", tipo_cambio: "" });
 
-export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", onCerrar, onHecho }) {
+export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", corregir = null, onCerrar, onHecho }) {
   const toast = useToast();
-  const [fecha, setFecha] = useState(hoyAr());
-  const [ot, setOt] = useState(proyectoId ? String(proyectoId) : "");
-  const [notas, setNotas] = useState("");
+  // ✏ Corregir (06/12): corregir = { grupo, cobro } con lo que se cargó
+  const previo = corregir?.cobro || null;
+  const [fecha, setFecha] = useState(previo?.fecha || hoyAr());
+  const [ot, setOt] = useState(previo ? (previo.proyecto_id ? String(previo.proyecto_id) : "") : proyectoId ? String(proyectoId) : "");
+  const [notas, setNotas] = useState(previo?.notas || "");
   // 14/11 (➕ Cargar desde una caja): el cobro entra a esa caja
   const [formas, setFormas] = useState(() => {
+    if (previo?.formas?.length) return previo.formas.map((x) => ({ ...formaVacia(x.forma), ...x }));
     const t = cajaInicial ? datos.tesoreria.find((x) => x.cuenta === cajaInicial) : null;
     if (!t) return [formaVacia()];
     return [{ ...formaVacia(t.moneda === "USD" ? "dolares" : t.tipo === "caja" ? "efectivo" : "transferencia"), cuenta: t.cuenta }];
@@ -119,10 +122,10 @@ export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", onCe
     setGuardando(true);
     try {
       const d = await postClientes({
-        accion: "cobrar", cliente_id: cliente.id, fecha, proyecto_id: ot ? Number(ot) : null, notas,
+        accion: corregir ? "corregir_cobro" : "cobrar", ...(corregir ? { grupo: corregir.grupo } : {}), cliente_id: cliente.id, fecha, proyecto_id: ot ? Number(ot) : null, notas,
         formas: formas.map((x) => ({ ...x, importe: numero(x.importe), tipo_cambio: x.forma === "dolares" ? numero(x.tipo_cambio) : null })),
       });
-      toast.success(`Cobro cargado: ${plata(d.total, "ARS")}`);
+      toast.success(corregir ? `Cobro corregido: ${plata(d.total, "ARS")}` : `Cobro cargado: ${plata(d.total, "ARS")}`);
       onHecho();
     } catch (e) {
       setError(e.message);
@@ -131,8 +134,9 @@ export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", onCe
   }
 
   return (
-    <Modal open onClose={onCerrar} title={`Cobrar a ${cliente.nombre}`} maxWidth={600}>
+    <Modal open onClose={onCerrar} title={corregir ? `✏ Corregir el cobro a ${cliente.nombre}` : `Cobrar a ${cliente.nombre}`} maxWidth={600}>
       <div className="flex flex-col gap-3">
+        {corregir && <p className="m-0 text-[12px] text-gypi-dim">Al guardar, el cobro de antes queda anulado y entra este en su lugar.{corregir.cheque_usado ? "" : " Si tenía cheques, vuelven a la cartera con los datos nuevos."}</p>}
         <div className="flex flex-wrap gap-2">
           {campo("Fecha", <input type="date" className="g-input" aria-label="Fecha del cobro" value={fecha} onChange={(e) => setFecha(e.target.value)} />)}
           {campo("OT (opcional)", (
@@ -179,7 +183,7 @@ export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", onCe
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
-          <button type="button" className="g-btn g-btn-primary" disabled={guardando || !(totalPesos > 0)} onClick={guardar}>{guardando ? "Guardando…" : "Cargar el cobro"}</button>
+          <button type="button" className="g-btn g-btn-primary" disabled={guardando || !(totalPesos > 0)} onClick={guardar}>{guardando ? "Guardando…" : corregir ? "Guardar corrección" : "Cargar el cobro"}</button>
         </div>
       </div>
     </Modal>
@@ -361,6 +365,18 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
     }
   }
   const grupoDe = (op) => (op.origen === ORIGEN_COBRO ? String(op.origen_id || "").split(":")[0] : null);
+  // ✏ Corregir un cobro (06/12): se abre el formulario con lo que se cargó
+  const [corrigiendo, setCorrigiendo] = useState(null);
+  async function abrirCorregir(grupo) {
+    setError(null);
+    try {
+      const d = await postClientes({ accion: "ver_cobro", grupo });
+      if (d.cheque_usado) throw new Error(`El cheque${d.cheque_usado === true ? "" : ` N° ${d.cheque_usado}`} de este cobro ya se depositó o se entregó: primero deshacé eso en Cheques`);
+      setCorrigiendo({ grupo, cobro: d.cobro });
+    } catch (e) {
+      setError(e.message);
+    }
+  }
   async function anularElAjuste(id) {
     setError(null);
     try {
@@ -456,7 +472,12 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
                       {m.op.descripcion && <span className="block text-[12px] text-gypi-dim break-words">{m.op.descripcion}</span>}
                       {m.op.proyecto_id && ots.get(Number(m.op.proyecto_id)) && <span className="block text-[12px] text-gypi-dim">OT {ots.get(Number(m.op.proyecto_id)).ot}</span>}
                       {m.cobro > 0 && medioDePago(m.op, ctxMedio) && <span className="block text-[12px] text-gypi-dim">Medio de pago: {medioDePago(m.op, ctxMedio)}</span>}
-                      {grupo && <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anular(grupo)}>Anular el cobro</button>}
+                      {grupo && (
+                        <span className="flex flex-wrap gap-3">
+                          <button type="button" className="text-[12px] text-gypi-text underline bg-transparent border-none p-0 cursor-pointer" onClick={() => abrirCorregir(grupo)}>✏ Corregir el cobro</button>
+                          <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anular(grupo)}>Anular el cobro</button>
+                        </span>
+                      )}
                       {m.op.origen === ORIGEN_AJUSTE_SALDO && <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anularElAjuste(m.op.id)}>Anular el ajuste</button>}
                     </td>
                     <td className="py-1 text-right font-mono">{m.venta ? plata(m.venta, "ARS") : ""}</td>
@@ -472,6 +493,7 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
         ) : <p className="m-0 text-[13px] text-gypi-dim">Sin movimientos todavía.</p>}
       </div>
       {modal === "cobrar" && cliente && <Cobrar datos={datos} cliente={cliente} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}
+      {corrigiendo && cliente && <Cobrar datos={datos} cliente={cliente} corregir={corrigiendo} onCerrar={() => setCorrigiendo(null)} onHecho={() => { setCorrigiendo(null); onCambio(); }} />}
       {modal === "datos" && cliente && <DatosCliente cliente={cliente} onCerrar={() => setModal(null)} onGuardado={() => { setModal(null); onCambio(); }} />}
       {modal === "ajuste" && <AjusteSaldo lado="cliente" clave={saldo.clave} nombre={saldo.nombre} saldo={saldo.saldo} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}
       {modal === "unir" && cliente && <Unir cliente={cliente} datos={datos} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}
