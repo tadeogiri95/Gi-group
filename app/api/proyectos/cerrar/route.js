@@ -20,6 +20,7 @@ import { ROLES_GESTION } from "../../../lib/dataPolicy";
 import { logAuditVarios } from "../../../lib/audit";
 import { ACCION_CAMBIO_OT } from "../../../lib/historialOt";
 import { logger } from "../../../lib/logger";
+import { anotarCorrecciones } from "../../../lib/otCorregida";
 import { MAX_OT_POR_VEZ, camposCierre, cierresPorOt, puedeCerrar } from "../../../lib/cerrarOt";
 
 const OT_VALIDA = /^[^"',()\\]{1,40}$/;
@@ -87,7 +88,7 @@ export async function POST(request) {
     if (!ids.length || ids.length > MAX_OT_POR_VEZ || !ids.every((id) => ID_VALIDO.test(id))) {
       return NextResponse.json({ error: "OT inválidas" }, { status: 400 });
     }
-    const proyectos = (await sbGet(`proyectos?empresa_id=eq.${e}&id=in.(${ids.join(",")})&estado=neq.cerrado&select=id,ot`)) || [];
+    const proyectos = (await sbGet(`proyectos?empresa_id=eq.${e}&id=in.(${ids.join(",")})&estado=neq.cerrado&select=*`)) || [];
     if (!proyectos.length) return NextResponse.json({ cerradas: 0, rechazadas: [] });
     const firmadas = await conActaFirmada(e, proyectos.map((p) => String(p.ot)));
     const dueno = await comoDueno(sesion);
@@ -99,6 +100,15 @@ export async function POST(request) {
     }
     if (cerrar.length) {
       await sbPatch(`proyectos?empresa_id=eq.${e}&id=in.(${cerrar.map((c) => c.p.id).join(",")})`, { estado: "cerrado" });
+      // La planilla dice que no está terminada: queda anotado que en Gypi sí
+      // (228), así la próxima sincronización no la vuelve a abrir
+      for (const { p } of cerrar) {
+        if (p.terminado_planilla !== false || !("correcciones_app" in p)) continue;
+        await sbPatch(`proyectos?empresa_id=eq.${e}&id=eq.${p.id}`, {
+          terminado_planilla: true,
+          correcciones_app: anotarCorrecciones(p, { terminado_planilla: true }, { por: sesion.empleado_id || null }),
+        }, { silent: true });
+      }
       logAuditVarios(cerrar.map(({ p, campos }) => ({
         empresa_id: e,
         actor_id: sesion.empleado_id || null,
