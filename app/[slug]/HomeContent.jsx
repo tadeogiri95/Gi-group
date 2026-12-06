@@ -37,6 +37,7 @@ import MisSolicitudesScreen from "../components/screens/MisSolicitudesScreen";
 import { partirDestino } from "../lib/menuGestion";
 import { esAtajoBuscar } from "../lib/buscadorGeneral";
 import { consultasInicio } from "../lib/cargaInicio";
+import { EVENTO_MES_CERRADO } from "../lib/avisoMesCerrado";
 
 // Screens — lazy-loaded: solo se descarga el código de la pantalla activa
 const CambiarPasswordScreen = dynamic(() => import("../components/screens/CambiarPasswordScreen"), { ssr: false });
@@ -65,6 +66,7 @@ const FichaArticulo = dynamic(() => import("../components/FichaArticulo"), { ssr
 const AvisarFalla = dynamic(() => import("../components/AvisarFalla"), { ssr: false });
 const QrAbierto = dynamic(() => import("../components/QrAbierto"), { ssr: false });
 const BuscadorGeneral = dynamic(() => import("../components/BuscadorGeneral"), { ssr: false });
+const ReabrirMesAviso = dynamic(() => import("../components/ReabrirMesAviso"), { ssr: false });
 const EscanearPiezas = dynamic(() => import("../components/EscanearPiezas"), { ssr: false });
 
 // Demo data — cargado dinámicamente solo cuando ?demo=true (nunca para usuarios reales)
@@ -325,6 +327,16 @@ export default function HomeContent() {
   };
   const botonBuscar = conBuscador ? () => setBuscando(true) : undefined;
 
+  // F3 (06/12): lo que choca con un mes cerrado ofrece reabrirlo ahí mismo (solo el Dueño)
+  const [mesCerrado, setMesCerrado] = useState(null);
+  const conReabrir = !!u && u.rol === "gerencial" && !isDemo;
+  useEffect(() => {
+    if (!conReabrir) return;
+    const alAvisar = (e) => setMesCerrado((ya) => ya || e.detail?.mes || null);
+    window.addEventListener(EVENTO_MES_CERRADO, alAvisar);
+    return () => window.removeEventListener(EVENTO_MES_CERRADO, alAvisar);
+  }, [conReabrir]);
+
   const pend = (ctx.solicitudes || []).filter(s => s.estado === "pendiente").length;
   // Pantallas que son de un módulo (ítem 36): sin el módulo se ve el aviso en vez de la pantalla
   const MODULO_PANTALLA = { chat: ["chat"], actividad: ["actividad", "obra"], "ger-actividad": ["actividad"] };
@@ -534,6 +546,7 @@ export default function HomeContent() {
         <CargaOt ot={otCarga} empresaId={u?.empresa_id || empresa?.id} empresa={empresa} usuario={u} checklist={checklistCarga}
           esGestion={u?.rol === "gerencial" || u?.rol === "administrativo"} onClose={cerrarCarga} onAbrirActa={abrirActa} />
       )}
+      {conReabrir && mesCerrado && <ReabrirMesAviso mes={mesCerrado} onCerrar={() => setMesCerrado(null)} />}
       {conBuscador && buscando && <BuscadorGeneral open onClose={() => setBuscando(false)} onElegir={abrirResultado} empresa={empresa} usuario={u} empleados={ctx.empleados || []} />}
       {qrAbierto && !otCarga && !otActa && !isDemo && <QrAbierto texto={qrAbierto} onAnotar={anotarQr} onCarga={cargaQr} onClose={cerrarQr} />}
       {qrAnotar && !qrAbierto && !otCarga && !otActa && !isDemo && <EscanearPiezas usuario={u} etapas={etapasEmpresa} codigoInicial={qrAnotar} onClose={cerrarQr} />}

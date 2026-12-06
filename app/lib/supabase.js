@@ -7,6 +7,8 @@
 // Si el refresh también falla, ahí sí → logout.
 // ═══════════════════════════════════════════════════════════
 
+import { revisarMesCerrado } from "./avisoMesCerrado";
+
 let _token = null;
 let _refreshToken = null;
 let _onUnauthorized = null;
@@ -230,7 +232,10 @@ export async function apiFetch(url, opts = {}) {
   if (token && !headers["Authorization"]) headers["Authorization"] = `Bearer ${token}`;
   const csrf = getCsrfToken();
   if (csrf) headers["x-csrf-token"] = csrf;
-  return fetch(url, { ...opts, headers, credentials: "include" });
+  const res = await fetch(url, { ...opts, headers, credentials: "include" });
+  // F3 (06/12): si choca con un mes cerrado, la pantalla ofrece reabrirlo
+  revisarMesCerrado(res);
+  return res;
 }
 
 // Trae todas las páginas de un GET — el proxy /api/data capea cada request
