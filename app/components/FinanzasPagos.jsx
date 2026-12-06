@@ -107,23 +107,47 @@ function AvisoCliente({ cliente, importe }) {
   );
 }
 
+/** Una forma guardada en la orden, como la muestra el formulario (✏ Corregir, 06/12). */
+export function formaParaEditar(f) {
+  const texto = (n) => (n == null || n === "" ? "" : String(n).replace(".", ","));
+  const base = { forma: f.forma, ...FORMA_VACIA[f.forma] };
+  if (f.forma === "cheque_tercero") return { ...base, cheque_id: String(f.cheque_id ?? "") };
+  if (f.forma === "cliente") return { ...base, cliente_id: String(f.cliente_id ?? ""), importe: texto(f.importe) };
+  if (f.forma === "echeq") {
+    return {
+      ...base, importe: texto(f.importe), fecha_pago: f.fecha_pago || "", numero: f.numero || "",
+      ...(f.plazo_fijo ? { pf: true, pf_importe: texto(f.plazo_fijo.importe), pf_vence: f.plazo_fijo.vencimiento || "" } : {}),
+    };
+  }
+  return { ...base, cuenta: f.cuenta || "", importe: texto(f.importe) };
+}
+
 const FORMA_VACIA = { efectivo: { cuenta: "", importe: "" }, transferencia: { cuenta: "", importe: "" }, echeq: { importe: "", fecha_pago: "", numero: "", pf: false, pf_importe: "", pf_vence: "" }, cheque_tercero: { cheque_id: "" }, cliente: { cliente_id: "", importe: "" } };
 
 /**
  * @param {{ datos: object, proveedorId?: number, pendientes?: { op: object, falta: number }[], onCerrar: Function, onGuardada: Function }} props
  *   pendientes: las compras sin pagar del proveedor (de la ficha), para elegir qué se paga.
  */
-export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerrar, onGuardada }) {
+export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = [], corregir = null, onCerrar, onGuardada }) {
   const toast = useToast();
+  // ✏ Corregir (06/12): corregir = la orden con lo que se cargó. Sus cheques
+  // de terceros (ya entregados si estaba pagada) se pueden volver a elegir.
+  const datos = useMemo(() => {
+    if (!corregir) return datosBase;
+    const ids = new Set(datosBase.cheques.map((c) => String(c.id)));
+    const propios = (corregir.formas || []).filter((f) => f.forma === "cheque_tercero" && !ids.has(String(f.cheque_id)))
+      .map((f) => ({ id: f.cheque_id, importe: f.importe, banco: f.banco, numero: f.numero, fecha_pago: f.fecha_pago }));
+    return propios.length ? { ...datosBase, cheques: [...datosBase.cheques, ...propios] } : datosBase;
+  }, [datosBase, corregir]);
   const { cajas, bancos } = useMemo(() => cuentasParaPagar(datos.tesoreria), [datos.tesoreria]);
   const clientes = datos.clientes || [];
-  const [proveedor, setProveedor] = useState(proveedorId ? String(proveedorId) : "");
-  const [fecha, setFecha] = useState(hoyAr());
+  const [proveedor, setProveedor] = useState(corregir ? String(corregir.proveedor_id) : proveedorId ? String(proveedorId) : "");
+  const [fecha, setFecha] = useState(corregir?.fecha || hoyAr());
   const [elegidas, setElegidas] = useState(() => new Set());
-  const [formas, setFormas] = useState([]);
-  const [notas, setNotas] = useState("");
+  const [formas, setFormas] = useState(() => (corregir?.formas || []).map(formaParaEditar));
+  const [notas, setNotas] = useState(corregir?.notas || "");
   // 19/11 (198): la factura o el presupuesto que se paga, en PDF o foto
-  const [adjuntos, setAdjuntos] = useState([]);
+  const [adjuntos, setAdjuntos] = useState(() => (Array.isArray(corregir?.adjuntos) ? corregir.adjuntos : []));
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
 
@@ -166,10 +190,11 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
     setGuardando(true);
     try {
       const d = await postPagos({
-        accion: "crear", mandar,
+        ...(corregir ? { accion: "corregir", id: corregir.id } : { accion: "crear", mandar }),
         orden: {
           proveedor_id: proveedor ? Number(proveedor) : null, fecha, notas,
-          facturas: pendientes.filter((p) => elegidas.has(p.op.id)).map((p) => ({ op_id: p.op.id, fecha: p.op.fecha, detalle: [p.op.tipo, p.op.descripcion].filter(Boolean).join(" · "), importe: p.falta })),
+          // Al corregir, lo que pagaba sigue igual
+          facturas: corregir ? corregir.facturas || [] : pendientes.filter((p) => elegidas.has(p.op.id)).map((p) => ({ op_id: p.op.id, fecha: p.op.fecha, detalle: [p.op.tipo, p.op.descripcion].filter(Boolean).join(" · "), importe: p.falta })),
           formas: formas.map(({ pf, pf_importe: pfImporte, pf_vence: pfVence, ...f }) => ({
             ...f, importe: f.forma === "cheque_tercero" ? undefined : numero(f.importe),
             ...(f.forma === "echeq" && pf ? { plazo_fijo: { importe: numero(pfImporte), vencimiento: pfVence } } : {}),
@@ -178,6 +203,11 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
         },
       });
       if (d.aviso) toast.info(d.aviso);
+      if (corregir) {
+        toast.success(d.pagar_de_nuevo ? `Orden N° ${d.orden.numero} corregida. Estaba pagada: se deshizo el pago y ahora se vuelve a pagar con lo corregido.` : `Orden N° ${d.orden.numero} corregida.`);
+        onGuardada(d.orden, d);
+        return;
+      }
       if (mandar && d.url) mandarWhatsapp(d.orden, d.url, datos);
       toast.success(mandar ? `Orden N° ${d.orden.numero} guardada y mandada al CFO. Ya la podés pagar.` : `Orden N° ${d.orden.numero} guardada. Ya la podés pagar.`);
       onGuardada(d.orden);
@@ -188,18 +218,26 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
   }
 
   return (
-    <Modal open onClose={onCerrar} title="Orden de pago" maxWidth={640}>
+    <Modal open onClose={onCerrar} title={corregir ? `✏ Corregir la orden N° ${corregir.numero}` : "Orden de pago"} maxWidth={640}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <div className="flex flex-wrap gap-2">
           <div className="flex-1 min-w-[200px]">
             {campo("Proveedor", (
-              <ElegirProveedor aria-label="Proveedor" vacio="Elegí…" value={proveedor} disabled={!!proveedorId} proveedores={datos.proveedores} onChange={(e) => setProveedor(e.target.value)} />
+              <ElegirProveedor aria-label="Proveedor" vacio="Elegí…" value={proveedor} disabled={!!proveedorId || (!!corregir && (corregir.facturas || []).length > 0)} proveedores={datos.proveedores} onChange={(e) => setProveedor(e.target.value)} />
             ))}
           </div>
           {campo("Fecha", <input type="date" className="g-input" aria-label="Fecha de la orden" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} />)}
         </div>
 
-        {pendientes.length > 0 && (
+        {corregir && (
+          <p className="m-0 text-[12px] text-gypi-dim">
+            {corregir.estado === "pagada" && !corregir.generado?.sin_registro
+              ? "Ya está pagada: al guardar se deshace lo que generó el pago (movimientos, e-cheq y cheques entregados) y se vuelve a pagar con lo corregido, con la misma fecha."
+              : "Se corrige esta misma orden (mismo número y link del CFO)."}
+            {(corregir.facturas || []).length > 0 && ` Sigue pagando ${(corregir.facturas || []).length === 1 ? "la misma compra" : `las mismas ${(corregir.facturas || []).length} compras`}.`}
+          </p>
+        )}
+        {!corregir && pendientes.length > 0 && (
           <fieldset className="border border-gypi-border rounded-lg p-2 m-0">
             <legend className="text-[13px] font-semibold px-1">Qué se paga</legend>
             <SeleccionarTodos etiqueta="lo que se paga" total={pendientes.length} elegidos={pendientes.filter((p) => elegidas.has(p.op.id)).length}
@@ -296,10 +334,16 @@ export function NuevaOrden({ datos, proveedorId = null, pendientes = [], onCerra
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
-          <button type="button" className="g-btn g-btn-secondary" disabled={guardando || !formas.length} onClick={() => guardar(false)}>Guardar</button>
-          <button type="button" className="g-btn g-btn-primary" disabled={guardando || !formas.length} onClick={() => guardar(true)}>
-            {guardando ? "Guardando…" : "Guardar y mandar al CFO"}
-          </button>
+          {corregir ? (
+            <button type="button" className="g-btn g-btn-primary" disabled={guardando || !formas.length} onClick={() => guardar(false)}>{guardando ? "Guardando…" : "Guardar corrección"}</button>
+          ) : (
+            <>
+              <button type="button" className="g-btn g-btn-secondary" disabled={guardando || !formas.length} onClick={() => guardar(false)}>Guardar</button>
+              <button type="button" className="g-btn g-btn-primary" disabled={guardando || !formas.length} onClick={() => guardar(true)}>
+                {guardando ? "Guardando…" : "Guardar y mandar al CFO"}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </Modal>
@@ -321,6 +365,16 @@ function Detalle({ orden, datos, url, onCerrar, onCambio }) {
   const est = ESTADOS_ORDEN[orden.estado] || { nombre: orden.estado, icono: "" };
   const acciones = accionesOrden(orden.estado, orden);
   const marcada = sinRegistrar(orden);
+  // ✏ Corregir (06/12): si estaba pagada, al guardar se vuelve a pagar con la misma fecha
+  const [corrigiendo, setCorrigiendo] = useState(false);
+  async function corregida(_o, d) {
+    setCorrigiendo(false);
+    onCambio();
+    if (d?.pagar_de_nuevo) {
+      if (d.fecha_pago) setFecha(d.fecha_pago);
+      await hacer("pagar", { fecha: d.fecha_pago });
+    }
+  }
 
   async function hacer(accion, extra = {}) {
     setError(null);
@@ -480,10 +534,12 @@ function Detalle({ orden, datos, url, onCerrar, onCambio }) {
                 {url ? "📲 Mandar el link de nuevo" : "📲 Mandar al CFO"}
               </button>
             )}
+            {acciones.includes("anular") && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={!!haciendo} onClick={() => setCorrigiendo(true)}>✏ Corregir</button>}
             {acciones.includes("anular") && <button type="button" className="g-btn g-btn-secondary flex-1" onClick={() => setConfirmarAnular(true)}>🚫 Anular</button>}
           </div>
         )}
       </div>
+      {corrigiendo && <NuevaOrden datos={datos} corregir={orden} onCerrar={() => setCorrigiendo(false)} onGuardada={corregida} />}
     </Modal>
   );
 }
