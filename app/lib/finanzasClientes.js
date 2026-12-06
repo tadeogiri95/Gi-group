@@ -322,3 +322,41 @@ export function armarCobro(f = {}, { cliente, cuentas = [], tesoreria = [], proy
   if (errores.length) return { errores };
   return { errores, ops, cheques, total: centavos(total) };
 }
+
+/**
+ * ✏ Corregir un cobro (06/12, pedido de Tadeo: corregir sin anular y volver a
+ * cargar): arma de nuevo lo que se cargó en el formulario a partir de sus
+ * operaciones (y sus cheques), para abrirlo con todo puesto.
+ * ops: las del grupo (vivas); cheques: los de la cartera con op_alta_id.
+ * @returns {{ cliente_id: number|null, fecha: string, proyecto_id: number|null, notas: string, formas: object[] } | null}
+ */
+export function cobroParaCorregir(ops = [], { cheques = [], tesoreria = [] } = {}) {
+  const vivas = ops.filter((o) => !o.anulada_at && o.origen === ORIGEN_COBRO);
+  if (!vivas.length) return null;
+  const indice = (o) => { const m = String(o.origen_id || "").match(/:(\d+)([ab]?)$/); return m ? { i: Number(m[1]), parte: m[2] } : { i: 0, parte: "" }; };
+  const porIndice = new Map();
+  for (const o of vivas) {
+    const { i, parte } = indice(o);
+    porIndice.set(i, { ...(porIndice.get(i) || {}), [parte || "op"]: o });
+  }
+  const chequeDe = new Map(cheques.map((c) => [Number(c.op_alta_id), c]));
+  const caja = (cuenta) => tesoreria.find((t) => t.cuenta === cuenta);
+  const primera = vivas.slice().sort((a, b) => indice(a).i - indice(b).i)[0];
+  // "Cobro a X · forma · nota": la nota es lo que sigue a la forma
+  const partes = String(primera.descripcion || "").split(" · ");
+  const notas = partes.length > 2 ? partes.slice(2).join(" · ") : "";
+  const formas = [...porIndice.keys()].sort((a, b) => a - b).map((i) => {
+    const x = porIndice.get(i);
+    const vacia = { forma: "transferencia", importe: "", cuenta: "", tipo_cheque: "echeq_diferido", banco: "", numero: "", fecha_pago: "", tipo_cambio: "" };
+    if (x.a) return { ...vacia, forma: "dolares", importe: String(centavos(x.a.total)), tipo_cambio: String(Number(x.a.tipo_cambio) || ""), cuenta: x.a.cuenta_debe };
+    const op = x.op || x.b;
+    const ch = op ? chequeDe.get(Number(op.id)) : null;
+    if (ch) return { ...vacia, forma: "cheque", importe: String(centavos(ch.importe ?? op.total)), tipo_cheque: ch.tipo || vacia.tipo_cheque, banco: ch.banco || "", numero: ch.numero || "", fecha_pago: ch.fecha_pago || "" };
+    const t = caja(op?.cuenta_debe);
+    return { ...vacia, forma: t?.tipo === "caja" ? "efectivo" : "transferencia", importe: String(centavos(op?.total)), cuenta: op?.cuenta_debe || "" };
+  });
+  return {
+    cliente_id: primera.cliente_id != null ? Number(primera.cliente_id) : null,
+    fecha: primera.fecha, proyecto_id: primera.proyecto_id != null ? Number(primera.proyecto_id) : null, notas, formas,
+  };
+}
