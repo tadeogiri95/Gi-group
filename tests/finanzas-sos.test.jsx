@@ -99,6 +99,14 @@ test("comparar — ya importado, ya está (libro, NC al revés, otro orden del n
   // Sin el libro: todo nuevo, menos lo importado
   const solo = compararSos(filas, { operaciones: [ops[5]], proveedores, cuentasProv: CP });
   assert.equal(solo.filter((f) => f.estado === "nueva").length, 4);
+  // 06/12: anulada o corregida en Gypi (aunque ya no toque Proveedores), el mismo CSV no la vuelve a cargar
+  const anulada = compararSos(filas, { operaciones: [{ ...ops[5], anulada_at: "2026-12-06T10:00:00Z" }], proveedores, cuentasProv: CP });
+  assert.deepEqual(anulada.find((f) => f.comprobante === "A-01340-00746569").estado, "importada");
+  const corregida = compararSos(filas, { operaciones: [{ ...ops[5], cuenta_haber: BANCO }], proveedores, cuentasProv: CP });
+  assert.deepEqual(corregida.find((f) => f.comprobante === "A-01340-00746569").estado, "importada");
+  // Si quedó anulada una y viva otra con la misma clave, vale la viva
+  const dos = compararSos(filas, { operaciones: [{ ...ops[5], id: 60 }, { ...ops[5], id: 61, anulada_at: "2026-12-06T10:00:00Z" }], proveedores, cuentasProv: CP });
+  assert.equal(dos.find((f) => f.comprobante === "A-01340-00746569").op_id, 60);
 });
 
 test("operación — factura al haber de Proveedores, nota de crédito al revés; sin cuenta del proveedor queda para revisar", () => {
@@ -130,7 +138,7 @@ const pedir = async (body, rol = "gerencial") => api.POST(new Request("http://lo
   method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token(rol)}` }, body: JSON.stringify(body),
 }));
 
-function mockApi() {
+function mockApi({ delSos = [] } = {}) {
   const escrito = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -155,6 +163,7 @@ function mockApi() {
       match: (u) => u.includes("/rest/v1/fin_operaciones"),
       respond: (u, o) => {
         if (o?.method === "POST") { escrito.push({ tabla: "fin_operaciones", body: JSON.parse(o.body) }); return { status: 201, body: [] }; }
+        if (u.includes("origen=eq.sos")) return { status: 200, body: delSos };
         return { status: 200, body: [{ id: 1, fecha: "2026-10-01", proveedor_id: 7, total_ars: 1210, cuenta_debe: MP, cuenta_haber: PROV, origen: "libro" }] };
       },
     },
@@ -191,6 +200,14 @@ test("/api/finanzas/sos — solo el Dueño; ver y cargar los elegidos, con los p
   assert.equal((await pedir({ accion: "importar", texto: CSV, claves: [] })).status, 400);
   assert.ok(d.opciones.some((c) => c.codigo === FLETES));
   assert.ok(!d.opciones.some((c) => c.codigo === PROV || c.codigo === BANCO), "ni Proveedores ni bancos");
+});
+
+test("/api/finanzas/sos — lo importado y después anulado en Gypi no se vuelve a cargar (06/12)", async () => {
+  const leida = leerCsvSos(CSV).filas.find((f) => f.comprobante === "A-01340-00746569");
+  mockApi({ delSos: [{ id: 9, fecha: "2026-10-01", entidad: "AMX", total_ars: 1, cuenta_debe: TEL, cuenta_haber: PROV, origen: "sos", origen_id: leida.clave, anulada_at: "2026-12-06T10:00:00Z" }] });
+  const d = await (await pedir({ accion: "ver", texto: CSV })).json();
+  const amx = d.filas.find((f) => f.comprobante === "A-01340-00746569");
+  assert.deepEqual([amx.estado, amx.op_id], ["importada", 9]);
 });
 
 test("/api/finanzas/sos — la cuenta corregida a mano entra confirmada y se puede recordar", async () => {

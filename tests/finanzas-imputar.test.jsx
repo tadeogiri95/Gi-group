@@ -43,7 +43,8 @@ test("qué se imputa en cada una", () => {
   assert.equal(porQueNoImputar({ ...nafta, origen: "factura_oc" }, "centro_costo"), null);
   assert.match(porQueNoImputar({ ...nafta, origen: "venta_ot" }, "ot"), /Gypi/);
   assert.equal(porQueNoImputar({ ...nafta, origen: "cheque" }, "ot"), null);
-  assert.match(porQueNoImputar(nafta, "proveedor"), /otra pantalla/, "lo del libro, solo con el libro como copia");
+  assert.equal(porQueNoImputar(nafta, "proveedor"), null, "06/12: lo del libro también sin el libro como copia");
+  assert.match(porQueNoImputar({ ...nafta, origen: "cheque" }, "proveedor"), /otra pantalla/);
   assert.equal(porQueNoImputar(nafta, "proveedor", { espejo: true }), null);
   assert.match(porQueNoImputar({ ...nafta, origen: "orden_pago" }, "cuenta", { espejo: true }), /otra pantalla/);
   assert.match(porQueNoImputar({ ...nafta, anulada_at: "2026-11-11" }, "vehiculo"), /anulada/);

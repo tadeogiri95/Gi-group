@@ -157,8 +157,13 @@ export function compararSos(filas, { operaciones = [], proveedores = [], cuentas
   const importadas = new Map();
   const libres = [];
   for (const op of operaciones) {
+    // 06/12: la compra del S.O.S ya importada cuenta aunque después se haya
+    // anulado o corregido en Gypi: el mismo CSV no la vuelve a cargar
+    if (op.origen === ORIGEN_SOS && op.origen_id) {
+      if (!op.anulada_at || !importadas.has(op.origen_id)) importadas.set(op.origen_id, op);
+      continue;
+    }
     if (op.anulada_at) continue;
-    if (op.origen === ORIGEN_SOS && op.origen_id) { importadas.set(op.origen_id, op); continue; }
     const efecto = efectoDeuda(op, cuentasProv);
     if (!efecto) continue;
     // Un pago (Proveedores contra una caja o un banco) no es una nota de crédito

@@ -223,7 +223,7 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
             vehiculo_id: (v) => nombreVehiculo((datos?.vehiculos || []).find((x) => Number(x.id) === Number(v))) || `#${v}`,
             maquina_id: (v) => nombreMaquina((datos?.maquinas || []).find((x) => Number(x.id) === Number(v))) || `#${v}`,
           }} />
-        {corrigiendo && <CorregirOperacion op={op} cuentas={datos.cuentas || []} onCancelar={() => setCorrigiendo(false)} onCorregida={onAnulada} />}
+        {corrigiendo && <CorregirOperacion op={op} cuentas={datos.cuentas || []} espejo={espejo} onCancelar={() => setCorrigiendo(false)} onCorregida={onAnulada} />}
         {compra && !op.anulada_at && <p className="m-0 text-[12px] text-gypi-dim">Los importes vienen de la factura: si la corregís o la anulás en Compras, esta compra se corrige o se anula sola.</p>}
         {!op.anulada_at && !automatica && !corrigiendo && (
           <div className="flex flex-wrap justify-end gap-2 mt-2">
@@ -235,6 +235,7 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
                   : op.origen === "libro" ? (espejo ? "¿Anular esta operación? Queda tachada y no suma. El libro borra su renglón solo."
                     : "¿Anular esta operación? Queda tachada y no suma. Sigue en tu planilla del libro, pero al pasar el histórico no vuelve.")
                     : op.origen === "saldo_inicial" ? "¿Anular este saldo inicial? Queda tachado y no suma. Si volvés a pasar el histórico, la apertura se arma de nuevo."
+                      : op.origen === "sos" ? "¿Anular esta compra del S.O.S? Queda tachada y no suma. Si volvés a importar el mismo CSV, no se carga de nuevo."
                       : "¿Anular esta operación? Queda tachada y no suma."}</span>
                 <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfirmar(false)}>No</button>
                 <button type="button" className="g-btn g-btn-primary" disabled={anulando} onClick={anular}>{anulando ? "Anulando…" : "Sí, anular"}</button>

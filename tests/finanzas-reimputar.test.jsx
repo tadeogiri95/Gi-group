@@ -51,9 +51,10 @@ test("porQueNoImputar — la cuenta de una compra se cambia aunque salga de una 
   for (const origen of ["sos", "factura_oc", "factura_oc_otra", "factura_suelta", "compra_manual", "gasto", "manual"]) {
     assert.equal(porQueNoImputar({ ...compra, origen }, "cuenta", opts), null, origen);
   }
-  assert.match(porQueNoImputar({ ...compra, origen: "libro" }, "cuenta", opts), /libro/, "lo del libro vuelve al pasar el histórico");
+  assert.equal(porQueNoImputar({ ...compra, origen: "libro" }, "cuenta", opts), null, "06/12: lo del libro también (Gypi recuerda el cambio)");
   assert.equal(porQueNoImputar({ ...compra, origen: "libro" }, "cuenta", { ...opts, espejo: true }), null);
-  assert.match(porQueNoImputar(compra, "proveedor", opts), /otra pantalla/, "el proveedor sigue cambiándose desde la factura");
+  assert.match(porQueNoImputar({ ...compra, origen: "factura_oc" }, "proveedor", opts), /otra pantalla/, "el proveedor sigue cambiándose desde la factura");
+  assert.equal(porQueNoImputar(compra, "proveedor", opts), null, "06/12: el del S.O.S se cambia acá");
   assert.match(porQueNoImputar(pago, "cuenta", opts), /otra pantalla/);
 });
 
@@ -64,7 +65,7 @@ test("imputacion — cambia solo el lado del gasto", () => {
   assert.match(imputacion(compra, "cuenta", PROV, ctx).error, /Proveedores/);
   assert.match(imputacion(compra, "cuenta", CAJA, ctx).error, /es una caja/);
   assert.match(imputacion(compra, "cuenta", MAT, ctx).error, /Ya estaba así/);
-  assert.match(imputacion(compra, "cuenta", FLETE, CTX).error, /otra pantalla/, "sin las cuentas de Proveedores, como antes");
+  assert.match(imputacion({ ...compra, origen: "factura_oc" }, "cuenta", FLETE, CTX).error, /otra pantalla/, "sin las cuentas de Proveedores, como antes");
 });
 
 test("finanzasReimputar — rango, tildadas, tandas y resumen", () => {

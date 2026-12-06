@@ -15,7 +15,15 @@
 // a pasar el histórico, Gypi lo actualiza solo. Cuando el libro ya es copia
 // completa de Gypi (espejo_completo_at, PR 11), también se corrige acá.
 
-export const SE_CORRIGEN = new Set(["manual", "plazo_fijo", "banco", "mi_caja", "fci", "titulos"]);
+// 06/12 (pedido de Tadeo: "corregir cualquier registro"): también lo copiado
+// del libro, los saldos iniciales, las compras del S.O.S y las compras o notas
+// de crédito cargadas en la ficha del proveedor, aunque el libro no sea copia
+// de Gypi. Gypi recuerda la corrección: al volver a pasar el histórico, el
+// renglón del libro que no cambió no la pisa (misma clave); si se cambia en el
+// libro, gana lo del libro. Al volver a importar el mismo CSV del S.O.S, la
+// compra corregida o anulada tampoco vuelve.
+export const SE_CORRIGEN_SIEMPRE = ["libro", "saldo_inicial", "sos", "compra_manual"];
+export const SE_CORRIGEN = new Set(["manual", "plazo_fijo", "banco", "mi_caja", "fci", "titulos", ...SE_CORRIGEN_SIEMPRE]);
 /**
  * Se anulan también los gastos (con su pago, si lo tienen) y, desde el 13/11
  * (pedido de Tadeo), lo copiado del libro y los saldos iniciales: sin tener
@@ -26,7 +34,7 @@ export const SE_CORRIGEN = new Set(["manual", "plazo_fijo", "banco", "mi_caja", 
 // quiere (anulada a mano, Gypi no la vuelve a crear)
 // 💱 La compra o venta de dólares (14/11) se anula entera (con su diferencia
 // de cotización), no se corrige: se vuelve a cargar
-export const SE_ANULAN = new Set([...SE_CORRIGEN, "gasto", "libro", "saldo_inicial", "entrega_estimada", "dolares", "ajuste_saldo"]);
+export const SE_ANULAN = new Set([...SE_CORRIGEN, "gasto", "entrega_estimada", "dolares", "ajuste_saldo"]);
 /** Para revisar que se confirman tal como están (etapa 5). */
 export const SE_CONFIRMAN = new Set(["entrega_estimada"]);
 export const puedeConfirmar = (op) => !!op && !op.anulada_at && op.estado === "para_revisar" && SE_CONFIRMAN.has(op.origen);
@@ -38,7 +46,8 @@ const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const txt = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const dias = (a, b) => Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86400000);
 
-/** Con el libro como copia completa de Gypi, también lo que vino del libro. */
+/** Con el libro como copia completa de Gypi, también lo que vino del libro
+ *  (desde el 06/12 se corrige siempre: queda por compatibilidad). */
 export const SE_CORRIGEN_ESPEJO = new Set(["libro", "saldo_inicial"]);
 /** Los campos que se corrigen, con su nombre para el historial. */
 export const CAMPOS_CORREGIBLES = {
@@ -58,7 +67,7 @@ export const puedeAnular = (op) => !!op && !op.anulada_at && SE_ANULAN.has(op.or
 /** De dónde se cambia lo que no se corrige acá. */
 export function dondeSeCambia(op, { espejo = false } = {}) {
   const o = op?.origen;
-  if (espejo && SE_CORRIGEN_ESPEJO.has(o)) return "acá (✏ Corregir)";
+  if ((espejo && SE_CORRIGEN_ESPEJO.has(o)) || SE_CORRIGEN.has(o || "manual")) return "acá (✏ Corregir)";
   if (o === "cheque") return "Finanzas → Cheques (abrí el cheque y tocá ↩ Deshacer)";
   if (o === "orden_pago" || o === "pago") return "Finanzas → Pagos (anulando la orden)";
   if (["factura_oc", "factura_oc_otra", "factura_suelta"].includes(o)) return "Compras (corrigiendo o anulando la factura)";
@@ -68,8 +77,6 @@ export function dondeSeCambia(op, { espejo = false } = {}) {
   if (o === "liquidacion" || o === "pago_sueldo") return "Finanzas → Sueldos";
   if (o === "dolares") return "➕ Cargar → 💱 Comprar o vender dólares: anulala (se anula con su diferencia de cotización) y cargala de nuevo";
   if (o === "ajuste_saldo") return "la cuenta corriente: anulalo y hacé otro ⚖ Ajustar saldo";
-  if (o === "saldo_inicial") return "Configuración → 📚 Histórico del libro (la apertura se vuelve a armar al pasarlo)";
-  if (o === "libro") return "el libro: corregila o borrala ahí y volvé a pasar el histórico (Configuración → 📚 Histórico del libro), Gypi la actualiza sola";
   return "donde salió";
 }
 
