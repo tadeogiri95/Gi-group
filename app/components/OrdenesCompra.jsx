@@ -24,6 +24,7 @@ import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { Modal } from "./ui";
 import LinkProducto from "./ui/LinkProducto";
 
 const numTexto = (n) => (n === null || n === undefined ? "" : String(n).replace(".", ","));
@@ -868,6 +869,38 @@ function DetalleOrden({ oc, empresa, onVolver, onCambio, aFactura = false }) {
       {aviso && <div role="status" className="text-[13px] mt-2">✅ {aviso}</div>}
       {error && <div role="alert" className="text-[13px] text-gypi-red mt-2">{error}</div>}
     </div>
+  );
+}
+
+/**
+ * ✏ Corregir la factura de una orden de compra desde cualquier movimiento de
+ * Finanzas (06/12, pedido de Tadeo: que no haga falta ir hasta Compras).
+ * ocId = la OC (factura_oc); facturaId = otra factura de la OC (factura_oc_otra).
+ */
+export function CorregirFacturaOc({ ocId = null, facturaId = null, onCerrar, onHecho }) {
+  const [oc, setOc] = useState(null);
+  const [error, setError] = useState(null);
+  const leer = useCallback(async () => {
+    try {
+      let id = Number(ocId) || null;
+      if (!id && facturaId) {
+        const [f] = (await sb.get(`ordenes_compra_facturas?id=eq.${Number(facturaId)}&select=orden_id&limit=1`)) || [];
+        id = Number(f?.orden_id) || null;
+      }
+      const [o] = id ? (await sb.get(`ordenes_compra?id=eq.${id}&limit=1`)) || [] : [];
+      if (!o) throw new Error("No encontré la orden de compra de esta factura");
+      setOc(o);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, [ocId, facturaId]);
+  useEffect(() => { leer(); }, [leer]);
+  return (
+    <Modal open onClose={onCerrar} title={oc ? `OC N° ${oc.numero} · ${oc.proveedor_nombre}` : "Orden de compra"} maxWidth={980}>
+      {error ? <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error}</p>
+        : !oc ? <div className="flex justify-center py-6" role="status">Cargando…</div>
+        : <DetalleOrden key={`${oc.id}-${oc.updated_at}`} oc={oc} aFactura={Boolean(ocId)} onVolver={onCerrar} onCambio={async () => { await leer(); onHecho?.(); }} />}
+    </Modal>
   );
 }
 

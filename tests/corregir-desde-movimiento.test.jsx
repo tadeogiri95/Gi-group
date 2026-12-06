@@ -30,6 +30,9 @@ test("qué corrector se abre según de dónde salió", () => {
   assert.equal(corregirEnOrigen({ ...PAGO, anulada_at: "x" }), null, "la anulada no");
   assert.equal(corregirEnOrigen({ ...COBRO, origen_id: "raro" }), null);
   assert.equal(corregirEnOrigen({ origen: "manual" }), null);
+  assert.deepEqual(corregirEnOrigen({ origen: "factura_suelta", origen_id: "31" }), { tipo: "factura_suelta", id: 31 });
+  assert.deepEqual(corregirEnOrigen({ origen: "factura_oc", origen_id: "12" }), { tipo: "factura_oc", id: 12 });
+  assert.deepEqual(corregirEnOrigen({ origen: "factura_oc_otra", origen_id: "5" }), { tipo: "factura_oc_otra", id: 5 });
 });
 
 test("Cajas y bancos — un pago de orden: ✏ Corregir la orden de pago abre la corrección ahí mismo", async () => {
@@ -62,4 +65,35 @@ test("Cajas y bancos — un cobro: ✏ Corregir el cobro abre el cobro con lo ca
   assert.ok(await screen.findByText(/Corregir el cobro a BCG/));
   assert.deepEqual([enviados[0].accion, enviados[0].grupo], ["ver_cobro", "cb0123456789ab"]);
   assert.equal(screen.getByLabelText("Importe 1").value, "3000");
+});
+
+test("Movimientos — una compra de factura suelta: ✏ Corregir la factura abre el editor con lo cargado", async () => {
+  const compra = { id: 90, fecha: "2026-11-20", tipo: "COMPRA", total: 1210, total_ars: 1210, moneda: "ARS", cuenta_debe: "05.01", cuenta_haber: PROV, origen: "factura_suelta", origen_id: "31", descripcion: "Factura de Herrajes Sur" };
+  const pedidos = [];
+  global.fetch = async (url) => {
+    const u = String(url);
+    pedidos.push(u);
+    if (u.includes("/api/facturas-sueltas?id=31")) {
+      return Response.json({ ok: true, factura: { id: 31, tipo: "factura", proveedor: "Herrajes Sur", numero: "A-0001-00000123", fecha: "2026-11-20", moneda: "ARS", iva: 210 }, renglones: [{ descripcion: "Bisagra", cantidad: 10, precio: 100 }] });
+    }
+    return Response.json({ data: [] });
+  };
+  render(<Detalle op={compra} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
+  assert.equal(screen.queryByText(/si la corregís o la anulás en Compras/), null);
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir la factura" }));
+  assert.ok(await screen.findByText(/Corregir la factura \(la compra en Finanzas se corrige sola\)/));
+  assert.ok(screen.getByDisplayValue("Bisagra"));
+  assert.ok(screen.getByRole("button", { name: "💾 Guardar corrección" }));
+});
+
+test("Movimientos — una compra de orden de compra: ✏ Corregir la factura abre la OC", async () => {
+  const compra = { id: 91, fecha: "2026-11-20", tipo: "COMPRA", total: 1210, total_ars: 1210, moneda: "ARS", cuenta_debe: "05.01", cuenta_haber: PROV, origen: "factura_oc", origen_id: "12", descripcion: "OC 12" };
+  const oc = { id: 12, numero: 12, proveedor_id: null, proveedor_nombre: "Maderas Norte", estado: "recibida", moneda: "ARS", created_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-02T10:00:00Z" };
+  global.fetch = async (url, o = {}) => {
+    const path = o.body ? JSON.parse(o.body).path || "" : "";
+    return Response.json({ data: path.startsWith("ordenes_compra?id=eq.12") ? [oc] : [] });
+  };
+  render(<Detalle op={compra} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir la factura" }));
+  assert.ok((await screen.findAllByText("OC N° 12 · Maderas Norte")).length >= 1);
 });

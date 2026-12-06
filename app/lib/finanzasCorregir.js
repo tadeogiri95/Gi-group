@@ -86,6 +86,7 @@ export function dondeSeCambia(op, { espejo = false } = {}) {
  * lugar. Devuelve qué abrir, o null si no tiene uno.
  *   { tipo: "orden_pago", id }  origen_id "<orden>:<forma>"
  *   { tipo: "cobro", grupo }    origen_id "cb…:<forma>"
+ *   { tipo: "factura_suelta" | "factura_oc" | "factura_oc_otra", id }  origen_id = la factura (o la OC)
  */
 export function corregirEnOrigen(op) {
   if (!op || op.anulada_at) return null;
@@ -93,6 +94,10 @@ export function corregirEnOrigen(op) {
   if (op.origen === "orden_pago") {
     const id = Number(oid.split(":")[0]);
     return Number.isInteger(id) && id > 0 ? { tipo: "orden_pago", id } : null;
+  }
+  if (["factura_suelta", "factura_oc", "factura_oc_otra"].includes(op.origen)) {
+    const id = Number(oid);
+    return Number.isInteger(id) && id > 0 ? { tipo: op.origen, id } : null;
   }
   if (op.origen === "cobro") {
     const grupo = oid.split(":")[0];

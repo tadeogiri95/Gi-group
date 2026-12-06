@@ -19,6 +19,7 @@ import { textoPrecio } from "../lib/preciosArticulos";
 import { COMO_ASOCIADO, MAX_ARCHIVO_B64, TIPOS_DOCUMENTO, esQuitado, netoFactura } from "../lib/facturasSueltas";
 import { detectarColumnas, letraColumna, parsearCsv, proveedorDeArchivo, renglonesDeGrilla, sacarIva, sugerirParecidos } from "../lib/listasPrecios";
 import { useToast } from "./ui/Toast";
+import { Modal } from "./ui";
 import ArticuloNuevo from "./ArticuloNuevo";
 import MemoriaProveedores from "./MemoriaProveedores";
 import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
@@ -115,6 +116,55 @@ function ColumnasPlanilla({ planilla, onCambiar }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** La factura guardada ({ factura, renglones } de ?id=) como la muestra el editor (✏ Corregir, 06/12). */
+function facturaParaEditar(d) {
+  const x = d.factura;
+  const activos = (d.renglones || []).filter((r) => !esQuitado(r));
+  const texto = (n) => (n == null || n === "" ? "" : String(n));
+  return {
+    id: x.id, tipo: "factura", carga: x.carga || "manual", proveedor: x.proveedor || "", numero: x.numero || "", fecha: x.fecha,
+    moneda: x.moneda || "ARS", tipo_cambio: texto(x.tipo_cambio), iva: Number(x.iva) ? texto(x.iva) : "", otros_impuestos: Number(x.otros_impuestos) ? texto(x.otros_impuestos) : "",
+    observacion: x.observacion || "",
+    renglones: activos.length
+      ? activos.map((r) => ({ descripcion: r.descripcion || "", codigo: r.codigo || "", detalle: r.detalle || "", cantidad: texto(r.cantidad), precio: texto(r.precio), sku: r.sku || null, manual: Boolean(r.sku) }))
+      : [renglonVacio()],
+  };
+}
+
+/**
+ * ✏ Corregir una factura suelta desde cualquier movimiento de Finanzas (06/12,
+ * pedido de Tadeo: que no haga falta ir hasta Compras).
+ */
+export function CorregirFacturaSuelta({ id, onCerrar, onHecho }) {
+  const [listo, setListo] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      try {
+        const [res, art] = await Promise.all([
+          apiFetch(`/api/facturas-sueltas?id=${Number(id)}`),
+          sbGetAll("articulos_stock?activo=eq.true&select=sku,nombre,unidad,division,familia,tipo,marca,color,pack,proveedor_principal,multiplo,plazo_dias&order=sku.asc", { maxFilas: 20000 }).catch(() => ({ data: [] })),
+        ]);
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.ok) throw new Error(d.error || "No se pudo abrir la factura");
+        if (d.factura?.anulada_at) throw new Error("Esta factura ya está anulada");
+        if (vivo) setListo({ inicial: facturaParaEditar(d), articulos: art?.data || [] });
+      } catch (e) {
+        if (vivo) setError(e.message);
+      }
+    })();
+    return () => { vivo = false; };
+  }, [id]);
+  return (
+    <Modal open onClose={onCerrar} title="✏ Corregir la factura" maxWidth={980}>
+      {error ? <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error}</p>
+        : !listo ? <div className="flex justify-center py-6" role="status">Cargando…</div>
+        : <Editor inicial={listo.inicial} articulos={listo.articulos} onGuardada={onHecho} onCancelar={onCerrar} />}
+    </Modal>
   );
 }
 
@@ -550,17 +600,7 @@ export default function FacturasSueltas({ abrir = null }) {
       const res = await apiFetch(`/api/facturas-sueltas?id=${f.id}`);
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.ok) throw new Error(d.error || "No se pudo abrir la factura");
-      const x = d.factura;
-      const activos = d.renglones.filter((r) => !esQuitado(r));
-      const texto = (n) => (n == null || n === "" ? "" : String(n));
-      setEditor({
-        id: x.id, tipo: "factura", carga: x.carga || "manual", proveedor: x.proveedor || "", numero: x.numero || "", fecha: x.fecha,
-        moneda: x.moneda || "ARS", tipo_cambio: texto(x.tipo_cambio), iva: Number(x.iva) ? texto(x.iva) : "", otros_impuestos: Number(x.otros_impuestos) ? texto(x.otros_impuestos) : "",
-        observacion: x.observacion || "",
-        renglones: activos.length
-          ? activos.map((r) => ({ descripcion: r.descripcion || "", codigo: r.codigo || "", detalle: r.detalle || "", cantidad: texto(r.cantidad), precio: texto(r.precio), sku: r.sku || null, manual: Boolean(r.sku) }))
-          : [renglonVacio()],
-      });
+      setEditor(facturaParaEditar(d));
       window.scrollTo?.({ top: 0, behavior: "smooth" });
     } catch (e) {
       toast.error(e.message);
