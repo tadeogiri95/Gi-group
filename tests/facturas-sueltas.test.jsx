@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
-  normalizarTexto, reconocerRenglon, validarFactura, filaPrecioFactura, filasAsociacion, borradorDeLectura, netoFactura, ESQUEMA_FACTURA,
+  normalizarTexto, reconocerRenglon, validarFactura, filaPrecioFactura, filasAsociacion, borradorDeLectura, netoFactura, ESQUEMA_FACTURA, esQuitado,
 } from "../app/lib/facturasSueltas.js";
 
 before(() => {
@@ -95,10 +95,11 @@ const post = async (rol, body) => api.POST(new Request("http://localhost/api/fac
   method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token(rol)}` }, body: JSON.stringify(body),
 }));
 
-function mockApi({ asociaciones = [], renglon = null, anthropic = null } = {}) {
+function mockApi({ asociaciones = [], renglon = null, anthropic = null, factura = null } = {}) {
   const escrito = [];
   let sig = 50;
   global.fetch = createFetchMock([
+    ...(factura ? [{ match: (u, o) => /\/rest\/v1\/facturas_sueltas\?id=eq\./.test(u) && (!o?.method || o.method === "GET"), respond: () => ({ status: 200, body: [factura] }) }] : []),
     ...authPassHandlers(),
     { match: (u) => u.includes("api.anthropic.com"), respond: (u, o) => { escrito.push({ metodo: "IA", body: JSON.parse(o.body) }); return anthropic; } },
     { match: (u) => u.includes("/rest/v1/empleados?"), respond: () => ({ status: 200, body: [{ nombre: "Ana" }] }) },
@@ -119,7 +120,7 @@ function mockApi({ asociaciones = [], renglon = null, anthropic = null } = {}) {
           if (u.includes("facturas_sueltas!inner(*)")) return { status: 200, body: renglon ? [renglon] : [] };
           return { status: 200, body: [{ id: 5 }, { id: 6 }] };
         }
-        if (metodo === "PATCH") return { status: 200, body: [{ id: 1, ...body }] };
+        if (metodo === "PATCH") return { status: 200, body: [{ id: Number(/[?&]id=eq\.(\d+)/.exec(u)?.[1] || 1), ...body }] };
         return { status: 200, body: [] };
       },
     },
@@ -181,6 +182,49 @@ test("/api/facturas-sueltas — anular saca sus precios de la lista", async () =
   assert.match(del.url, /precios_articulos\?empresa_id=eq\..*&origen=eq\.factura&referencia=in\.\(FS-5,FS-6\)/);
 });
 
+test("/api/facturas-sueltas — corregir (06/12): pisa la factura y sus renglones, borra los que sobran y saca su precio", async () => {
+  const escrito = mockApi({ factura: { id: 3, tipo: "factura", proveedor: "Faplac", numero: "0003-12", fecha: "2026-11-05", moneda: "ARS", carga: "manual", anulada_at: null } });
+  // Lo que no es de facturas (Finanzas, stock, el chequeo de repetidas) contesta vacío
+  const base = global.fetch;
+  global.fetch = async (u, o = {}) => {
+    const url = String(u);
+    if (/\/rest\/v1\/(ordenes_compra|fin_operaciones|movimientos_stock|empresa_modulos|empresa\?|proveedores)/.test(url)) {
+      if (o.method && o.method !== "GET") escrito.push({ metodo: o.method, tabla: /rest\/v1\/(\w+)/.exec(url)[1], url, body: o.body ? JSON.parse(o.body) : null });
+      return new Response("[]", { status: 200 });
+    }
+    return base(u, o);
+  };
+  const res = await post("gerencial", {
+    accion: "corregir", id: 3, proveedor: "Faplac", numero: "0003-13", fecha: "2026-11-06", moneda: "ARS", iva: "210",
+    renglones: [{ descripcion: "MELAMINA BLANCA 18MM", cantidad: 2, precio: 500, sku: "1.10", manual: true }],
+  });
+  assert.equal(res.status, 200);
+  const d = await res.json();
+  assert.equal(d.ok, true);
+  const cab = escrito.find((w) => w.tabla === "facturas_sueltas" && w.metodo === "PATCH");
+  assert.match(cab.url, /facturas_sueltas\?id=eq\.3&.*anulada_at=is\.null/);
+  assert.deepEqual([cab.body.numero, cab.body.fecha, cab.body.iva, cab.body.otros_impuestos], ["0003-13", "2026-11-06", 210, 0]);
+  assert.ok(!("tipo" in cab.body) && !("carga" in cab.body), "el tipo y cómo se cargó no cambian");
+  const ren = escrito.filter((w) => w.tabla === "facturas_sueltas_renglones" && w.metodo === "PATCH" && /[?&]id=eq\./.test(w.url));
+  assert.equal(ren.length, 1, "el primero se corrige en su lugar");
+  assert.match(ren[0].url, /id=eq\.5&/);
+  assert.deepEqual([ren[0].body.sku, ren[0].body.cantidad, ren[0].body.asociado_como, ren[0].body.asociado_por_nombre], ["1.10", 2, "manual", "Ana"]);
+  const quitado = escrito.find((w) => w.tabla === "facturas_sueltas_renglones" && w.metodo === "PATCH" && /factura_id=eq\.3&id=in\.\(6\)/.test(w.url));
+  assert.ok(quitado, "el que sobra no se borra: queda quitado");
+  assert.deepEqual([quitado.body.precio, quitado.body.sku, quitado.body.asociado_como], [0, null, "descartado"]);
+  assert.ok(esQuitado({ ...quitado.body }), "y se reconoce como quitado");
+  assert.ok(!escrito.some((w) => w.metodo === "DELETE" && w.tabla === "facturas_sueltas_renglones"), "nada se borra");
+  assert.ok(escrito.some((w) => w.metodo === "DELETE" && /precios_articulos\?.*referencia=in\.\(FS-6\)/.test(w.url)), "su precio sale de la lista");
+  const precios = escrito.find((w) => w.tabla === "precios_articulos" && w.metodo === "POST");
+  assert.deepEqual(precios.body.map((p) => [p.sku, p.referencia]), [["1.10", "FS-5"]]);
+  // Una lista de precios no se corrige; una anulada tampoco
+  mockApi({ factura: { id: 4, tipo: "lista", proveedor: "X", fecha: "2026-11-05", anulada_at: null } });
+  assert.equal((await post("gerencial", { accion: "corregir", id: 4, proveedor: "X", fecha: "2026-11-05", renglones: [{ descripcion: "a", cantidad: 1, precio: 1 }] })).status, 400);
+  mockApi({ factura: { id: 5, tipo: "factura", proveedor: "X", fecha: "2026-11-05", anulada_at: "2026-11-06T00:00:00Z" } });
+  assert.equal((await post("gerencial", { accion: "corregir", id: 5, proveedor: "X", fecha: "2026-11-05", renglones: [{ descripcion: "a", cantidad: 1, precio: 1 }] })).status, 404);
+  assert.equal((await post("operativo", { accion: "corregir", id: 3 })).status, 403);
+});
+
 test("/api/facturas-sueltas — leer manda el PDF a la IA con esquema y devuelve el borrador reconocido", async () => {
   process.env.ANTHROPIC_API_KEY = "test-key";
   const lectura = { proveedor: "Faplac", numero: "0003-12", fecha: "2026-11-05", moneda: "ARS", tipo_cambio: 0, precios_con_iva: false, renglones: [{ descripcion: "Melamina blanca 18mm", codigo: "", cantidad: 10, precio_unitario: 80000 }, { descripcion: "Flete", codigo: "", cantidad: 1, precio_unitario: 5000 }] };
@@ -223,4 +267,31 @@ test("pantalla — Sin asociar con buscador; al elegir, asocia", async () => {
   assert.deepEqual(pedidos[0], { accion: "asociar", renglon_id: 9, sku: "3.30" });
   const compras = readFileSync(new URL("../app/components/ComprasScreen.jsx", import.meta.url), "utf8");
   assert.match(compras, /vista === "facturas" && comprador && gestion/);
+});
+
+test("pantalla — ✏ Corregir abre la factura cargada y guarda con corregir (06/12)", async () => {
+  const pedidos = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("/api/data")) return Response.json({ data: ARTICULOS });
+    if (opts.method === "POST") { pedidos.push(JSON.parse(opts.body)); return Response.json({ ok: true, asociados: 1, sinAsociar: 0, stock_anulados: 0 }); }
+    if (u.includes("?id=3")) return Response.json({ ok: true, factura: { id: 3, tipo: "factura", proveedor: "Bulonera", numero: "B-1", fecha: "2026-11-01", moneda: "ARS", iva: 252, carga: "ia" }, renglones: [{ id: 9, descripcion: "Tornillo fix", cantidad: 100, precio: 12, sku: "3.30" }, { id: 10, descripcion: "Flete", cantidad: 1, precio: 0, sku: null, asociado_como: "descartado", detalle: "Quitado al corregir el 2026-12-06 por Ana" }] });
+    if (u.includes("vista=sin_asociar")) return Response.json({ ok: true, renglones: [] });
+    return Response.json({ ok: true, sinAsociar: 0, facturas: [
+      { id: 3, tipo: "factura", proveedor: "Bulonera", numero: "B-1", fecha: "2026-11-01", moneda: "ARS", carga: "ia", facturas_sueltas_renglones: [{ cantidad: 100, precio: 12, sku: "3.30" }] },
+      { id: 4, tipo: "lista", proveedor: "Bulonera", numero: "Lista", fecha: "2026-11-01", moneda: "ARS", facturas_sueltas_renglones: [{ cantidad: 1, precio: 12, sku: "3.30" }] },
+    ] });
+  };
+  render(<FacturasSueltas />);
+  await waitFor(() => screen.getByText(/B-1/));
+  assert.equal(screen.getAllByRole("button", { name: "✏ Corregir" }).length, 1, "la lista de precios no se corrige");
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir" }));
+  await waitFor(() => screen.getByText(/Corregir la factura/));
+  assert.equal(screen.queryByRole("radiogroup", { name: "Tipo de documento" }), null);
+  fireEvent.click(screen.getByRole("button", { name: "💾 Guardar corrección" }));
+  await waitFor(() => assert.equal(pedidos.length, 1));
+  assert.equal(pedidos[0].accion, "corregir");
+  assert.equal(pedidos[0].id, 3);
+  assert.equal(pedidos[0].numero, "B-1");
+  assert.deepEqual(pedidos[0].renglones.map((r) => [r.descripcion, r.sku]), [["Tornillo fix", "3.30"]]);
 });

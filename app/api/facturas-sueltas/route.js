@@ -52,7 +52,7 @@ import { logAudit } from "../../lib/audit";
 import { ipCliente } from "../../lib/ip";
 import {
   MAX_ARCHIVO_B64, TIPOS_ARCHIVO, borradorDeLectura, claveProveedor, filaPrecioFactura, filasAsociacion,
-  normalizarTexto, reconocerRenglon, validarFactura,
+  normalizarTexto, reconocerRenglon, validarFactura, MARCA_QUITADO,
 } from "../../lib/facturasSueltas";
 import { ErrorIa, leerFacturaIa } from "../../lib/facturaIa";
 import { requireModuloSesion } from "../../lib/accesosServidor";
@@ -331,6 +331,95 @@ async function restaurar(sesion, d) {
   return NextResponse.json({ ok: true });
 }
 
+/**
+ * ✏ Corregir una factura ya cargada (06/12, pedido de Tadeo: corregir sin
+ * anular y volver a cargar). Cambia los datos de arriba y los renglones; los
+ * renglones que siguen conservan su número (y su precio en la lista se pisa),
+ * los que sobran quedan en $0 marcados como quitados y su precio sale de la
+ * lista. La compra en
+ * Finanzas se corrige sola (sincronizarCompra) y lo que cambió queda en la
+ * auditoría. Si la factura ya estaba en el stock, esos ingresos se anulan y se
+ * avisa para mandarla de nuevo con las cantidades nuevas.
+ * Las listas de precios no: se cargan de nuevo.
+ */
+async function corregir(sesion, d) {
+  const e = sesion.empresa_id;
+  const id = Number(d?.id);
+  if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Factura inválida" }, { status: 400 });
+  const [vieja] = (await sbGet(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`, { sesion })) || [];
+  if (!vieja || vieja.anulada_at) return NextResponse.json({ error: "No encontré esa factura o está anulada" }, { status: 404 });
+  if (vieja.tipo === "lista") return NextResponse.json({ error: "Una lista de precios no se corrige: cargala de nuevo." }, { status: 400 });
+  const v = validarFactura({ ...d, tipo: "factura", carga: vieja.carga });
+  if (v.error) return NextResponse.json({ error: v.error }, { status: 400 });
+  const [articulos, nombre, previos] = await Promise.all([
+    articulosDe(sesion), nombreDe(sesion),
+    sbGetAll(`facturas_sueltas_renglones?factura_id=eq.${id}&empresa_id=eq.${e}&select=*&order=orden.asc,id.asc`, { maxFilas: 1000, sesion }).then((r) => r.data || []),
+  ]);
+  const existe = new Set(articulos.map((a) => a.sku));
+  const malo = v.renglones.find((r) => r.sku && !existe.has(r.sku));
+  if (malo) return NextResponse.json({ error: `El artículo ${malo.sku} no está en el MRP` }, { status: 400 });
+  const proveedorId = await proveedorPorNombre(sesion, v.factura.proveedor);
+  if (v.factura.numero && !d.forzar) {
+    const repetida = await buscarFacturaRepetida(e, { numero: v.factura.numero, proveedor_id: proveedorId, proveedor_nombre: v.factura.proveedor }, { suelta: id });
+    if (repetida) return NextResponse.json({ error: avisoFacturaRepetida(repetida), repetida: true }, { status: 409 });
+  }
+  const ahora = new Date().toISOString();
+  const { tipo: _tipo, carga: _carga, ...cabecera } = v.factura;
+  const cambios = { ...cabecera, iva: cabecera.iva ?? 0, otros_impuestos: cabecera.otros_impuestos ?? 0, proveedor_id: proveedorId };
+  const [factura] = (await sbPatch(`facturas_sueltas?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, cambios, { sesion })) || [];
+  if (!factura) return NextResponse.json({ error: "Alguien la anuló recién" }, { status: 409 });
+
+  // Renglones: los primeros se corrigen en su lugar, los nuevos se agregan, los que sobran se borran
+  const quedan = [];
+  for (const [i, r] of v.renglones.entries()) {
+    const previo = previos[i];
+    const base = { orden: r.orden, descripcion: r.descripcion, codigo: r.codigo, detalle: r.detalle, cantidad: r.cantidad, precio: r.precio, sku: r.sku || null };
+    if (previo) {
+      const asociado = r.sku === (previo.sku || null) ? {}
+        : r.sku ? { asociado_como: "manual", asociado_por_nombre: nombre, asociado_at: ahora }
+          : { asociado_como: previo.asociado_como === "descartado" ? "descartado" : null, asociado_por_nombre: null, asociado_at: null };
+      const [fila] = (await sbPatch(`facturas_sueltas_renglones?id=eq.${previo.id}&empresa_id=eq.${e}`, { ...base, ...asociado }, { sesion })) || [];
+      if (fila) quedan.push(fila);
+    } else {
+      const [fila] = (await sbPost("facturas_sueltas_renglones", {
+        empresa_id: e, factura_id: id, ...base,
+        asociado_como: r.sku ? "manual" : null, asociado_por_nombre: r.sku ? nombre : null, asociado_at: r.sku ? ahora : null,
+      }, { sesion })) || [];
+      if (fila) quedan.push(fila);
+    }
+  }
+  const sobran = previos.slice(v.renglones.length);
+  // Precios de la lista: salen los de renglones borrados o que se quedaron sin artículo
+  const sinPrecio = [...sobran, ...quedan.filter((r) => !r.sku)].map((r) => `FS-${r.id}`);
+  for (let i = 0; i < sinPrecio.length; i += 200) {
+    await sbDelete(`precios_articulos?empresa_id=eq.${e}&origen=eq.factura&referencia=in.(${sinPrecio.slice(i, i + 200).join(",")})`, { sesion });
+  }
+  // Los renglones que sobran no se borran (en Compras nada se borra, 216):
+  // quedan en $0, sin artículo y marcados como quitados
+  if (sobran.length) {
+    await sbPatch(`facturas_sueltas_renglones?empresa_id=eq.${e}&factura_id=eq.${id}&id=in.(${sobran.map((r) => r.id).join(",")})`, {
+      precio: 0, sku: null, asociado_como: "descartado", asociado_por_nombre: nombre, asociado_at: ahora,
+      detalle: `${MARCA_QUITADO} el ${ahora.slice(0, 10)}${nombre ? ` por ${nombre}` : ""}`,
+    }, { sesion });
+  }
+  await guardarPrecios(sesion, quedan.filter((r) => r.sku).map((r) => filaPrecioFactura(e, factura, r)));
+  await recordar(sesion, quedan.filter((r) => r.asociado_como === "manual" && r.asociado_at === ahora).flatMap((r) => filasAsociacion(e, factura.proveedor, r, r.sku, nombre)));
+
+  if ((await sincronizarCompra(e, { origen: "factura_suelta", id })).accion !== "omitida") broadcastRefresh(e, "fin_operaciones");
+  // Si estaba en el stock, esos ingresos ya no valen: se anulan y se avisa
+  const sacados = (await sbPatch(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=eq.${encodeURIComponent(marcaFacturaSuelta(id))}`,
+    { anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: ahora }, { sesion, silent: true, fallback: [] })) || [];
+  if (sacados.length) broadcastRefresh(e, "movimientos_stock");
+  logAudit({
+    empresa_id: e, actor_id: sesion.empleado_id, actor_legajo: sesion.legajo, actor_rol: sesion.rol,
+    accion: "factura_suelta.corregida", entidad: "factura_suelta", entidad_id: String(id),
+    datos_antes: { proveedor: vieja.proveedor, numero: vieja.numero, fecha: vieja.fecha, moneda: vieja.moneda, iva: vieja.iva, otros_impuestos: vieja.otros_impuestos, renglones: previos.length },
+    datos_despues: { proveedor: factura.proveedor, numero: factura.numero, fecha: factura.fecha, moneda: factura.moneda, iva: factura.iva, otros_impuestos: factura.otros_impuestos, renglones: quedan.length },
+  });
+  const asociados = quedan.filter((r) => r.sku).length;
+  return NextResponse.json({ ok: true, id, asociados, sinAsociar: quedan.length - asociados, stock_anulados: sacados.length });
+}
+
 async function anular(sesion, d) {
   const e = sesion.empresa_id;
   const id = Number(d?.id);
@@ -407,6 +496,7 @@ export async function POST(request) {
         case "restaurar": return await restaurar(sesion, d);
         case "recordar": return await recordarAMano(sesion, d);
         case "olvidar": return await olvidar(sesion, d);
+        case "corregir": return await corregir(sesion, d);
         case "anular": return await anular(sesion, d);
         case "stock": return await mandarAlStock(sesion, d);
         default: return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });

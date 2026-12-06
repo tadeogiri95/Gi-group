@@ -16,7 +16,7 @@ import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
 import { fotoBase64 } from "../lib/foto";
 import { textoPrecio } from "../lib/preciosArticulos";
-import { COMO_ASOCIADO, MAX_ARCHIVO_B64, TIPOS_DOCUMENTO, netoFactura } from "../lib/facturasSueltas";
+import { COMO_ASOCIADO, MAX_ARCHIVO_B64, TIPOS_DOCUMENTO, esQuitado, netoFactura } from "../lib/facturasSueltas";
 import { detectarColumnas, letraColumna, parsearCsv, proveedorDeArchivo, renglonesDeGrilla, sacarIva, sugerirParecidos } from "../lib/listasPrecios";
 import { useToast } from "./ui/Toast";
 import ArticuloNuevo from "./ArticuloNuevo";
@@ -125,6 +125,8 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
   const [repetida, setRepetida] = useState(null);
   const nombres = useMemo(() => new Map(articulos.map((a) => [a.sku, a.nombre])), [articulos]);
   const esLista = f.tipo === "lista";
+  // ✏ Corregir una factura ya cargada (06/12): trae su número
+  const corrigiendo = Boolean(f.id);
   const cambiar = (campo) => (e) => setF((x) => ({ ...x, [campo]: e.target.value }));
   const cambiarRenglon = (i, cambios) => setF((x) => ({ ...x, renglones: x.renglones.map((r, j) => (j === i ? { ...r, ...cambios } : r)) }));
   const neto = netoFactura(f.renglones.map((r) => ({ cantidad: esLista ? 1 : num(r.cantidad), precio: num(r.precio) })));
@@ -146,12 +148,13 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
       const datos = { ...f };
       delete datos.planilla;
       delete datos.precios_con_iva;
-      const res = await apiFetch("/api/facturas-sueltas", { method: "POST", body: JSON.stringify({ accion: "guardar", ...datos, ...(forzar ? { forzar: true } : {}) }) });
+      const res = await apiFetch("/api/facturas-sueltas", { method: "POST", body: JSON.stringify({ accion: corrigiendo ? "corregir" : "guardar", ...datos, ...(forzar ? { forzar: true } : {}) }) });
       const d = await res.json().catch(() => ({}));
       // Una factura, una sola vez (auditoría 12/11, parte 1)
       if (res.status === 409 && d.repetida) { setRepetida(d.error); setGuardando(false); return; }
       if (!res.ok || d.error) throw new Error(d.error || "No se pudo guardar");
-      const que = esLista ? "Lista guardada" : "Factura guardada";
+      const que = corrigiendo ? "Factura corregida" : esLista ? "Lista guardada" : "Factura guardada";
+      if (d.stock_anulados) toast.info(`Estaba en el stock: sacamos esos ${d.stock_anulados} ingreso(s). Tocá 📦 Mandar al stock para que entren con lo corregido.`);
       toast.success(d.sinAsociar ? `✅ ${que}: ${d.asociados} artículo(s) reconocidos y ${d.sinAsociar} en Sin asociar.` : `✅ ${que} con todos los artículos`);
       onGuardada(d);
     } catch (e) {
@@ -160,19 +163,19 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
     setGuardando(false);
   };
 
-  const titulo = f.carga === "ia" ? "🤖 Revisá lo que leyó la IA antes de guardar" : f.carga === "planilla" ? "📊 Revisá la lista antes de guardar" : esLista ? "📋 Lista de precios a mano" : "📄 Factura a mano";
+  const titulo = corrigiendo ? "✏ Corregir la factura (la compra en Finanzas se corrige sola)" : f.carga === "ia" ? "🤖 Revisá lo que leyó la IA antes de guardar" : f.carga === "planilla" ? "📊 Revisá la lista antes de guardar" : esLista ? "📋 Lista de precios a mano" : "📄 Factura a mano";
 
   return (
     <section aria-label={esLista ? "Lista de precios" : "Factura suelta"} className="bg-gypi-surface rounded-xl border border-gypi-border p-3 mb-3">
       <div className="text-[14px] font-bold mb-1">{titulo}</div>
-      <div role="radiogroup" aria-label="Tipo de documento" className="flex gap-1.5 mb-2">
+      {!corrigiendo && <div role="radiogroup" aria-label="Tipo de documento" className="flex gap-1.5 mb-2">
         {Object.entries(TIPOS_DOCUMENTO).map(([id, label]) => (
           <button key={id} type="button" role="radio" aria-checked={f.tipo === id} onClick={() => setF((x) => ({ ...x, tipo: id }))}
             className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${f.tipo === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
             {label}
           </button>
         ))}
-      </div>
+      </div>}
       {f.precios_con_iva && (
         <div role="alert" className="text-xs font-semibold text-gypi-red mb-2 flex flex-wrap items-center gap-2">
           <span className="flex-1">⚠ Los precios parecen tener IVA incluido. Tienen que quedar sin IVA.</span>
@@ -282,7 +285,7 @@ function Editor({ inicial, articulos, onGuardada, onCancelar }) {
         </>
       )}
       <div className="flex gap-2 mt-2">
-        <button type="button" onClick={() => guardar()} disabled={guardando || !f.renglones.length} className="g-btn g-btn-primary flex-1">{guardando ? "Guardando…" : esLista ? "💾 Guardar lista" : "💾 Guardar factura"}</button>
+        <button type="button" onClick={() => guardar()} disabled={guardando || !f.renglones.length} className="g-btn g-btn-primary flex-1">{guardando ? "Guardando…" : corrigiendo ? "💾 Guardar corrección" : esLista ? "💾 Guardar lista" : "💾 Guardar factura"}</button>
         <button type="button" onClick={onCancelar} className="g-btn g-btn-secondary">Cancelar</button>
       </div>
       <AvisoFacturaRepetida mensaje={repetida} enviando={guardando} onCargarIgual={() => guardar(true)}
@@ -314,7 +317,8 @@ function DetalleFactura({ id, articulos, onCambio }) {
   };
   if (!d?.ok) return <div className="text-xs text-gypi-dim mt-1">Cargando…</div>;
   const esLista = d.factura.tipo === "lista";
-  const visibles = d.renglones.slice(0, 300);
+  // Los que se quitaron al corregir (06/12) no se muestran
+  const visibles = d.renglones.filter((r) => !esQuitado(r)).slice(0, 300);
   return (
     <ul className="list-none m-0 p-0 mt-1.5 flex flex-col gap-1">
       {visibles.map((r) => (
@@ -329,7 +333,7 @@ function DetalleFactura({ id, articulos, onCambio }) {
             ) : <div className="text-gypi-red">Sin asociar</div>}
         </li>
       ))}
-      {d.renglones.length > visibles.length && <li className="text-xs text-gypi-dim">y {d.renglones.length - visibles.length} renglones más.</li>}
+      {d.renglones.filter((r) => !esQuitado(r)).length > visibles.length && <li className="text-xs text-gypi-dim">y {d.renglones.filter((r) => !esQuitado(r)).length - visibles.length} renglones más.</li>}
     </ul>
   );
 }
@@ -540,6 +544,29 @@ export default function FacturasSueltas({ abrir = null }) {
     return d;
   };
 
+  // ✏ Corregir (06/12): abre el editor con lo cargado
+  const abrirCorregir = async (f) => {
+    try {
+      const res = await apiFetch(`/api/facturas-sueltas?id=${f.id}`);
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.ok) throw new Error(d.error || "No se pudo abrir la factura");
+      const x = d.factura;
+      const activos = d.renglones.filter((r) => !esQuitado(r));
+      const texto = (n) => (n == null || n === "" ? "" : String(n));
+      setEditor({
+        id: x.id, tipo: "factura", carga: x.carga || "manual", proveedor: x.proveedor || "", numero: x.numero || "", fecha: x.fecha,
+        moneda: x.moneda || "ARS", tipo_cambio: texto(x.tipo_cambio), iva: Number(x.iva) ? texto(x.iva) : "", otros_impuestos: Number(x.otros_impuestos) ? texto(x.otros_impuestos) : "",
+        observacion: x.observacion || "",
+        renglones: activos.length
+          ? activos.map((r) => ({ descripcion: r.descripcion || "", codigo: r.codigo || "", detalle: r.detalle || "", cantidad: texto(r.cantidad), precio: texto(r.precio), sku: r.sku || null, manual: Boolean(r.sku) }))
+          : [renglonVacio()],
+      });
+      window.scrollTo?.({ top: 0, behavior: "smooth" });
+    } catch (e) {
+      toast.error(e.message);
+    }
+  };
+
   const anular = async (f) => {
     const que = f.tipo === "lista" ? "la lista" : "la factura";
     if (!(await confirmar(`¿Anular ${que} de ${f.proveedor}${f.numero ? ` N° ${f.numero}` : ""}? Sus precios salen de la lista de precios${f.en_stock ? " y sus materiales salen del stock" : ""}.`, { titulo: "Anular", boton: "Anular", peligro: true }))) return;
@@ -626,7 +653,7 @@ export default function FacturasSueltas({ abrir = null }) {
     <div>
       <div className="text-xs text-gypi-dim mb-2">Facturas que no pasaron por una orden de compra y listas de precios de proveedores (PDF, foto o Excel). Su precio entra a la lista de precios de cada artículo y la compra entra sola a Finanzas. Con 📦 Mandar al stock, los materiales de la factura entran al stock (si llegaron con una orden de compra ya entraron al recibirla).</div>
       {editor ? (
-        <Editor key={`${editor.carga}|${editor.proveedor}|${editor.planilla?.archivo || ""}`} inicial={editor} articulos={articulos}
+        <Editor key={`${editor.id || ""}|${editor.carga}|${editor.proveedor}|${editor.planilla?.archivo || ""}`} inicial={editor} articulos={articulos}
           onGuardada={() => { setEditor(null); setVista("facturas"); recargar(); }} onCancelar={() => setEditor(null)} />
       ) : (
         <div className="flex flex-wrap gap-2 mb-3">
@@ -671,6 +698,7 @@ export default function FacturasSueltas({ abrir = null }) {
                     {!f.anulada_at && !esLista && (f.en_stock
                       ? <span className="min-h-[36px] inline-flex items-center text-xs font-semibold text-gypi-green-ink">📦 En el stock</span>
                       : asociados > 0 && <button type="button" onClick={() => mandarAlStock(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs font-semibold text-gypi-amber-ink underline p-0">📦 Mandar al stock</button>)}
+                    {!f.anulada_at && !esLista && <button type="button" onClick={() => abrirCorregir(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs font-semibold text-gypi-text underline p-0">✏ Corregir</button>}
                     {!f.anulada_at && <button type="button" onClick={() => anular(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-red underline p-0">Anular</button>}
                   </div>
                   {abierta === f.id && <DetalleFactura id={f.id} articulos={articulos} onCambio={recargar} />}
