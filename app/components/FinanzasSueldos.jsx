@@ -88,6 +88,8 @@ function Editor({ datos, liquidacion, onCerrar, onCambio, onRecargar }) {
   const [error, setError] = useState(null);
   const [haciendo, setHaciendo] = useState(null);
   const [id, setId] = useState(liquidacion?.id ?? null);
+  // ✏ Corregir una confirmada (06/12): al guardar se rehace su devengado
+  const corrigiendo = Boolean(liquidacion?.id) && liquidacion?.estado === "confirmada";
 
   const tot = useMemo(() => totalesLiquidacion(numerica(renglones), conceptos), [renglones, conceptos]);
   const enLista = new Set(renglones.map((r) => String(r.empleado_id)));
@@ -112,6 +114,10 @@ function Editor({ datos, liquidacion, onCerrar, onCambio, onRecargar }) {
     try {
       const d = await postSueldos({ accion: "guardar", id, periodo, fecha, notas, renglones });
       setId(d.liquidacion.id);
+      if (corrigiendo) {
+        toast.success(`Liquidación corregida: el devengado en el libro se rehízo con lo nuevo (${d.operaciones} importes)`);
+        return onCambio(d.liquidacion.id);
+      }
       if (!confirmar) {
         toast.success("Liquidación guardada como borrador");
         return onCambio(null);
@@ -145,7 +151,7 @@ function Editor({ datos, liquidacion, onCerrar, onCambio, onRecargar }) {
   }
 
   return (
-    <Modal open onClose={onCerrar} title={id ? `Liquidación ${liquidacion.periodo}` : "Liquidación nueva"} maxWidth={1100}>
+    <Modal open onClose={onCerrar} title={corrigiendo ? `✏ Corregir la liquidación ${liquidacion.periodo}` : id ? `Liquidación ${liquidacion.periodo}` : "Liquidación nueva"} maxWidth={1100}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <div className="flex flex-wrap gap-2 items-end">
           <div className="flex-1 min-w-[180px]">{campo("Período", <input className="g-input w-full" aria-label="Período" value={periodo} maxLength={60} onChange={(e) => setPeriodo(e.target.value)} />)}</div>
@@ -202,15 +208,26 @@ function Editor({ datos, liquidacion, onCerrar, onCambio, onRecargar }) {
         </div>
 
         {campo("Notas (opcional)", <input className="g-input w-full" aria-label="Notas" value={notas} maxLength={500} onChange={(e) => setNotas(e.target.value)} />)}
+        {corrigiendo && (
+          <p className="m-0 text-[13px] text-gypi-amber-ink">
+            Ya está confirmada: al guardar se anulan sus importes en el libro y entran los nuevos. Los pagos hechos quedan; a nadie le puede quedar menos de lo que ya cobró.
+          </p>
+        )}
         <p className="m-0 text-[12px] text-gypi-dim">
           Al confirmar, cada importe pasa al libro como SUELDOS (devengado) en la cuenta de su concepto, contra Sueldos A Pagar. Las horas quedan como dato. Un importe negativo (un descuento) va al revés.
         </p>
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          {id && <button type="button" className="g-btn g-btn-secondary" disabled={!!haciendo} onClick={anular}>🚫 Anular borrador</button>}
+          {id && !corrigiendo && <button type="button" className="g-btn g-btn-secondary" disabled={!!haciendo} onClick={anular}>🚫 Anular borrador</button>}
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cerrar</button>
-          <button type="button" className="g-btn g-btn-secondary" disabled={!!haciendo} onClick={() => guardar(false)}>{haciendo === "guardar" ? "Guardando…" : "Guardar borrador"}</button>
-          <button type="button" className="g-btn g-btn-primary" disabled={!!haciendo || !renglones.length} onClick={() => guardar(true)}>{haciendo === "confirmar" ? "Confirmando…" : "✅ Confirmar"}</button>
+          {corrigiendo ? (
+            <button type="button" className="g-btn g-btn-primary" disabled={!!haciendo || !renglones.length} onClick={() => guardar(false)}>{haciendo ? "Guardando…" : "Guardar corrección"}</button>
+          ) : (
+            <>
+              <button type="button" className="g-btn g-btn-secondary" disabled={!!haciendo} onClick={() => guardar(false)}>{haciendo === "guardar" ? "Guardando…" : "Guardar borrador"}</button>
+              <button type="button" className="g-btn g-btn-primary" disabled={!!haciendo || !renglones.length} onClick={() => guardar(true)}>{haciendo === "confirmar" ? "Confirmando…" : "✅ Confirmar"}</button>
+            </>
+          )}
         </div>
       </div>
       {pegar && <Pegar conceptos={conceptos} empleados={datos.empleados} onCerrar={() => setPegar(false)} onListo={pegados} />}
@@ -220,7 +237,7 @@ function Editor({ datos, liquidacion, onCerrar, onCambio, onRecargar }) {
 
 /* ─── Liquidación confirmada: pagos ──────────────────────────────────── */
 
-function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
+function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar, onCorregir }) {
   const toast = useToast();
   const { cajas, bancos } = useMemo(() => cuentasParaPagar(datos.tesoreria), [datos.tesoreria]);
   const lugares = [...bancos, ...cajas];
@@ -243,6 +260,8 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
   const [error, setError] = useState(null);
   const [haciendo, setHaciendo] = useState(null);
   const [confirmarAnular, setConfirmarAnular] = useState(false);
+  // ✏ Corregir un pago (06/12): { id, fecha, importe, cuenta }
+  const [pagoEditado, setPagoEditado] = useState(null);
   const confirmada = liquidacion.estado === "confirmada";
   const pendientes = tot.porEmpleado.filter((e) => falta(e) > 0);
   const elegidos = pendientes.filter((e) => filas[e.empleado_id]?.elegido);
@@ -261,6 +280,7 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
     try {
       await postSueldos({ accion, ...extra });
       toast.success(ok);
+      setPagoEditado(null);
       onCambio(accion === "anular" ? null : liquidacion.id);
     } catch (e) {
       setError(e.message);
@@ -355,7 +375,30 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
                   <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(o.fecha)}</span>
                   <span className="flex-1 min-w-0 truncate">{o.entidad} · {nombreLugar(o.cuenta_haber)}</span>
                   <span className="font-mono">{plata(o.total_ars ?? o.total)}</span>
+                  {/^l\d+:[^:]+:\d+$/.test(String(o.origen_id)) && (
+                    <button type="button" className="g-btn g-btn-secondary min-h-[44px]" disabled={!!haciendo} aria-label={`Corregir el pago a ${o.entidad}`}
+                      onClick={() => setPagoEditado({ id: o.id, nombre: o.entidad, fecha: o.fecha, importe: textoNumero(o.total_ars ?? o.total), cuenta: o.cuenta_haber })}>✏</button>
+                  )}
                   <button type="button" className="g-btn g-btn-secondary min-h-[44px]" disabled={!!haciendo} aria-label={`Anular el pago a ${o.entidad}`} onClick={() => hacer("anular_pago", { op_id: o.id }, "Pago anulado")}>🚫</button>
+                  {pagoEditado?.id === o.id && (
+                    <div className="basis-full flex flex-wrap items-end gap-2 p-2 rounded-lg border border-gypi-border">
+                      {campo("Fecha", <input type="date" className="g-input" aria-label="Fecha del pago corregido" value={pagoEditado.fecha} onChange={(e) => e.target.value && setPagoEditado((x) => ({ ...x, fecha: e.target.value }))} />)}
+                      {campo("Importe", <input className="g-input w-[130px] text-right font-mono" inputMode="decimal" aria-label="Importe del pago corregido" value={pagoEditado.importe} onChange={(e) => setPagoEditado((x) => ({ ...x, importe: e.target.value }))} />)}
+                      <div className="flex-1 min-w-[170px]">
+                        {campo("Desde", (
+                          <SelectBuscable className="g-input w-full" aria-label="Caja o banco del pago corregido" value={pagoEditado.cuenta} onChange={(e) => setPagoEditado((x) => ({ ...x, cuenta: e.target.value }))}>
+                            <option value="">Elegí…</option>
+                            {lugares.map((t) => <option key={t.cuenta} value={t.cuenta}>{t.nombre}</option>)}
+                          </SelectBuscable>
+                        ))}
+                      </div>
+                      <button type="button" className="g-btn g-btn-secondary min-h-[44px]" onClick={() => setPagoEditado(null)}>Cancelar</button>
+                      <button type="button" className="g-btn g-btn-primary min-h-[44px]" disabled={!!haciendo}
+                        onClick={() => hacer("corregir_pago", { op_id: o.id, fecha: pagoEditado.fecha, importe: numeroSueldo(pagoEditado.importe) || 0, cuenta: pagoEditado.cuenta }, `Pago a ${pagoEditado.nombre} corregido`)}>
+                        {haciendo === "corregir_pago" ? "Guardando…" : "Guardar corrección"}
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -374,6 +417,7 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar }) {
         ) : (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="g-btn g-btn-secondary flex-1" onClick={() => onCopiar(liquidacion)}>📄 Copiar como nueva</button>
+            {confirmada && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={!!haciendo} onClick={() => onCorregir(liquidacion)}>✏ Corregir</button>}
             {confirmada && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={pagos.length > 0} title={pagos.length ? "Anulá primero los pagos" : undefined} onClick={() => setConfirmarAnular(true)}>🚫 Anular</button>}
           </div>
         )}
@@ -492,7 +536,7 @@ export default function FinanzasSueldos() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [anuladas, setAnuladas] = useState(false);
-  const [abierta, setAbierta] = useState(null); // id, "nueva" o { copia }
+  const [abierta, setAbierta] = useState(null); // id, "nueva", { copia } o { corregir: id }
   const [config, setConfig] = useState(false);
 
   const cargar = useCallback(async () => {
@@ -513,6 +557,7 @@ export default function FinanzasSueldos() {
 
   const liq = typeof abierta === "number" ? datos.liquidaciones.find((l) => l.id === abierta) : null;
   const copia = abierta && typeof abierta === "object" ? abierta.copia : null;
+  const aCorregir = abierta && typeof abierta === "object" && abierta.corregir ? datos.liquidaciones.find((l) => l.id === abierta.corregir) : null;
   const cambio = (id) => { setAbierta(id ?? null); cargar(); };
 
   return (
@@ -558,9 +603,13 @@ export default function FinanzasSueldos() {
       {(abierta === "nueva" || copia || liq?.estado === "borrador") && (
         <Editor datos={datos} liquidacion={copia ? { ...copia, id: null } : liq} onCerrar={() => setAbierta(null)} onCambio={cambio} onRecargar={cargar} />
       )}
+      {aCorregir && (
+        <Editor datos={datos} liquidacion={aCorregir} onCerrar={() => setAbierta(aCorregir.id)} onCambio={cambio} onRecargar={cargar} />
+      )}
       {liq && liq.estado !== "borrador" && (
         <Detalle key={`${liq.id}:${datos.pagos.filter((o) => !o.anulada_at).length}`} datos={datos} liquidacion={liq} onCerrar={() => setAbierta(null)} onCambio={cambio}
-          onCopiar={(l) => setAbierta({ copia: { periodo: l.periodo, fecha: l.fecha, renglones: l.renglones, notas: l.notas } })} />
+          onCopiar={(l) => setAbierta({ copia: { periodo: l.periodo, fecha: l.fecha, renglones: l.renglones, notas: l.notas } })}
+          onCorregir={(l) => setAbierta({ corregir: l.id })} />
       )}
       {config && <Conceptos datos={datos} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}
     </div>
