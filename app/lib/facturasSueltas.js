@@ -229,6 +229,10 @@ export function validarFactura(d) {
   };
 }
 
+/** Renglón que sobró al ✏ Corregir una factura (06/12): queda en $0, no se borra. */
+export const MARCA_QUITADO = "Quitado al corregir";
+export const esQuitado = (r) => r?.asociado_como === "descartado" && Number(r?.precio) === 0 && String(r?.detalle || "").startsWith(MARCA_QUITADO);
+
 /** Neto (sin IVA) de una factura, en su moneda. */
 export function netoFactura(renglones = []) {
   return Math.round(renglones.reduce((s, r) => s + (Number(r.cantidad) || 0) * (Number(r.precio) || 0), 0) * 100) / 100;
