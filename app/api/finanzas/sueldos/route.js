@@ -6,13 +6,16 @@
 //       anuladas, salvo ?anuladas=1) y los pagos de sueldo.
 //   POST { accion: "config", conceptos, areas } → guarda los conceptos.
 //   POST { accion: "guardar", id?, periodo, fecha, renglones, notas? } → nueva
-//       o corregida (solo en borrador).
+//       o corregida. 06/12: una confirmada también se corrige; su devengado se
+//       rehace (no puede quedar debajo de lo ya pagado a cada uno).
 //   POST { accion: "confirmar", id } → una operación SUELDOS (devengado) por importe.
 //   POST { accion: "anular", id } → anula la liquidación y su devengado; no
 //       se puede si tiene pagos vivos (se anulan antes).
 //   POST { accion: "pagar", id, pagos: [{ empleado_id, cuenta, importe, fecha }] }
 //       → una operación SUELDOS (pago) por empleado, desde la caja o el banco elegido.
 //   POST { accion: "anular_pago", op_id } → anula un pago de sueldo.
+//   POST { accion: "corregir_pago", op_id, cuenta, importe, fecha } → 06/12:
+//       anula ese pago y carga uno nuevo con lo corregido.
 //   14/11: en config van también los sueldos fijos de los dueños (fijos); el
 //   GET trae los anticipos por carga de combustible de cada uno por mes, y un
 //   pago con descontar: true descuenta los del mes de la liquidación
@@ -139,7 +142,8 @@ async function guardar(sesion, d) {
   if (d.id != null) {
     const l = await leerLiquidacion(sesion, Number(d.id));
     if (!l) return mal("No encontré esa liquidación", 404);
-    if (l.estado !== "borrador") return mal("Solo se corrige una liquidación en borrador. Anulala y cargala de nuevo.");
+    if (l.estado === "confirmada") return corregirConfirmada(sesion, l, { ...liquidacion, notas }, ctx);
+    if (l.estado !== "borrador") return mal("Esta liquidación está anulada: cargala de nuevo con “📄 Copiar como nueva”.");
     const [hecha] = (await sbPatch(`fin_liquidaciones?id=eq.${l.id}&empresa_id=eq.${e}&estado=eq.borrador`, { ...liquidacion, notas, updated_at: ahora }, { sesion })) || [];
     if (!hecha) return mal("La liquidación cambió mientras tanto. Actualizá la pantalla.", 409);
     refrescar(e, "fin_liquidaciones");
@@ -151,6 +155,56 @@ async function guardar(sesion, d) {
   if (!nueva?.id) return mal("No se pudo guardar la liquidación", 500);
   refrescar(e, "fin_liquidaciones");
   return NextResponse.json({ ok: true, liquidacion: nueva });
+}
+
+/**
+ * ✏ Corregir una liquidación ya confirmada (06/12, pedido de Tadeo: corregir
+ * sin anular y volver a cargar). La misma liquidación queda con lo nuevo y su
+ * devengado en el libro se rehace: se anulan los renglones de antes y entran
+ * los nuevos. Los pagos ya hechos quedan, pero a nadie se le puede dejar un
+ * total menor a lo que ya cobró (primero se corrige o anula ese pago).
+ */
+async function corregirConfirmada(sesion, l, cambios, ctx) {
+  const e = sesion.empresa_id;
+  const nueva = { ...l, ...cambios };
+  if (!nueva.renglones?.length) return mal("La liquidación no tiene empleados");
+  const { ops, errores } = operacionesLiquidacion(nueva, { conceptos: ctx.config.conceptos, areas: ctx.config.areas, cuentaAPagar: cuentaSueldosAPagar(ctx.cuentas) });
+  if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  if (!ops.length) return mal("La liquidación no tiene importes");
+  const pagado = pagadoPorEmpleado(l.id, (await opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO)) || []);
+  const { porEmpleado } = totalesLiquidacion(nueva, ctx.config.conceptos);
+  const nombreDe = (emp) => (l.renglones || []).find((r) => String(r.empleado_id) === emp)?.nombre || "Un empleado";
+  for (const [emp, ya] of Object.entries(pagado)) {
+    if (!(ya > 0)) continue;
+    const total = porEmpleado.find((x) => x.empleado_id === emp)?.total || 0;
+    if (total + 0.01 < ya) return mal(`${nombreDe(emp)} ya cobró $ ${ya.toLocaleString("es-AR", { minimumFractionDigits: 2 })}: corregí o anulá antes ese pago.`);
+  }
+  const antes = ((await opsDeLiquidacion(sesion, l.id, ORIGEN_LIQUIDACION)) || []).filter((o) => !o.anulada_at).map((o) => o.id);
+  const ahora = new Date().toISOString();
+  const quien = await nombreEmpleado(sesion);
+  const [hecha] = (await sbPatch(`fin_liquidaciones?id=eq.${l.id}&empresa_id=eq.${e}&estado=eq.confirmada`, { ...cambios, updated_at: ahora }, { sesion })) || [];
+  if (!hecha) return mal("La liquidación cambió mientras tanto. Actualizá la pantalla.", 409);
+  const volver = async () => {
+    const como = Object.fromEntries(Object.keys(cambios).map((k) => [k, l[k] ?? null]));
+    await sbPatch(`fin_liquidaciones?id=eq.${l.id}&empresa_id=eq.${e}`, { ...como, updated_at: new Date().toISOString() }, { sesion }).catch(() => {});
+  };
+  // Los renglones de antes se anulan primero: la base no deja dos vivos con el mismo origen
+  let anuladas = [];
+  try {
+    if (antes.length) {
+      anuladas = (await sbPatch(`fin_operaciones?empresa_id=eq.${e}&id=in.(${antes.join(",")})&anulada_at=is.null`, {
+        anulada_at: ahora, anulada_por_nombre: quien || "Gypi (liquidación corregida)", updated_at: ahora,
+      }, { sesion })) || [];
+    }
+    await sbPost("fin_operaciones", ops.map((op) => ({ ...op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora })), { sesion });
+  } catch (err) {
+    const ids = anuladas.map((o) => o.id).filter(Boolean);
+    if (ids.length) await sbPatch(`fin_operaciones?empresa_id=eq.${e}&id=in.(${ids.join(",")})`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion }).catch(() => {});
+    await volver();
+    throw err;
+  }
+  refrescar(e, "fin_liquidaciones", "fin_operaciones");
+  return NextResponse.json({ ok: true, liquidacion: hecha, corregida: true, operaciones: ops.length });
 }
 
 async function confirmar(sesion, d) {
@@ -263,6 +317,58 @@ async function pagar(sesion, d) {
   return NextResponse.json({ ok: true, pagos: ops.length });
 }
 
+/**
+ * ✏ Corregir un pago de sueldo (06/12): otra fecha, importe o caja. Se anula
+ * el pago de antes y entra uno nuevo con lo corregido; nunca más de lo que le
+ * falta cobrar al empleado contando lo que ya tenía este pago.
+ */
+async function corregirPago(sesion, d) {
+  const e = sesion.empresa_id;
+  const id = Number(d.op_id);
+  if (!Number.isInteger(id) || id <= 0) return mal("Falta el pago");
+  const [op] = (await leer(sesion, `fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&origen=eq.${ORIGEN_PAGO_SUELDO}&anulada_at=is.null&select=${COLUMNAS_OP}&limit=1`)) || [];
+  if (!op) return mal("Ese pago ya no está (¿lo anularon?)", 404);
+  const m = String(op.origen_id || "").match(/^l(\d+):([^:]+):(\d+)$/);
+  if (!m) return mal("Este renglón es un descuento de anticipos: anulalo y volvé a pagar.");
+  const l = await leerLiquidacion(sesion, Number(m[1]));
+  if (!l || l.estado !== "confirmada") return mal("La liquidación de este pago ya no está confirmada");
+  const emp = m[2];
+  const renglon = (l.renglones || []).find((r) => String(r.empleado_id) === emp);
+  if (!renglon) return mal("Ese empleado ya no está en la liquidación");
+  const ctx = await contexto(sesion);
+  const cuentaAPagar = cuentaSueldosAPagar(ctx.cuentas);
+  if (!cuentaAPagar) return mal("Falta la cuenta \"Sueldos A Pagar\" en el plan de cuentas");
+  const importe = centavos(d.importe);
+  if (!(importe > 0)) return mal("Falta el importe");
+  const fecha = FECHA.test(String(d.fecha || "")) ? d.fecha : null;
+  if (!fecha) return mal("Falta la fecha del pago");
+  const caja = ctx.tesoreria.find((t) => t.cuenta === String(d.cuenta || "") && t.activa !== false);
+  if (!caja) return mal("Elegí la caja o el banco");
+  if (caja.moneda && caja.moneda !== "ARS") return mal("Los sueldos se pagan desde una caja o banco en pesos");
+  const todos = (await opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO)) || [];
+  const pagado = pagadoPorEmpleado(l.id, todos.filter((o) => o.id !== op.id));
+  const total = totalesLiquidacion(l, ctx.config.conceptos).porEmpleado.find((x) => x.empleado_id === emp)?.total || 0;
+  const falta = centavos(total - (pagado[emp] || 0));
+  if (importe > falta + 0.01) return mal(`${renglon.nombre}: le falta cobrar $ ${falta.toLocaleString("es-AR", { minimumFractionDigits: 2 })}`);
+  const pre = `l${l.id}:${emp}:`;
+  const n = Math.max(0, ...todos.map((o) => String(o.origen_id)).filter((x) => x.startsWith(pre)).map((x) => Number(x.slice(pre.length)) || 0)) + 1;
+  const nueva = operacionPagoSueldo({ liq: l, renglon, caja, importe, fecha, n }, cuentaAPagar);
+  const ahora = new Date().toISOString();
+  const quien = await nombreEmpleado(sesion);
+  const [anulada] = (await sbPatch(`fin_operaciones?id=eq.${op.id}&empresa_id=eq.${e}&anulada_at=is.null`, {
+    anulada_at: ahora, anulada_por_nombre: quien || "Gypi (pago de sueldo corregido)", updated_at: ahora,
+  }, { sesion })) || [];
+  if (!anulada) return mal("Ese pago cambió mientras tanto. Actualizá la pantalla.", 409);
+  try {
+    await sbPost("fin_operaciones", { ...nueva, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion });
+  } catch (err) {
+    await sbPatch(`fin_operaciones?id=eq.${op.id}&empresa_id=eq.${e}`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion }).catch(() => {});
+    throw err;
+  }
+  refrescar(e, "fin_operaciones");
+  return NextResponse.json({ ok: true });
+}
+
 async function anularPago(sesion, d) {
   const e = sesion.empresa_id;
   const id = Number(d.op_id);
@@ -290,6 +396,7 @@ export async function POST(request) {
     if (d?.accion === "anular") return await anular(sesion, d);
     if (d?.accion === "pagar") return await pagar(sesion, d);
     if (d?.accion === "anular_pago") return await anularPago(sesion, d);
+    if (d?.accion === "corregir_pago") return await corregirPago(sesion, d);
     return mal("Acción desconocida");
   } catch (err) {
     return error(err, `sueldos ${d?.accion}`);

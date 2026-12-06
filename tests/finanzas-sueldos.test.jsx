@@ -134,7 +134,7 @@ const pedir = async (rol, body) => api.POST(new Request("http://localhost/api/fi
   method: "POST", headers: { Authorization: `Bearer ${await token(rol)}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
 }));
 
-function mockApi({ liquidacion = null, pagos = [] } = {}) {
+function mockApi({ liquidacion = null, pagos = [], devengado = [] } = {}) {
   const escrito = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -164,7 +164,9 @@ function mockApi({ liquidacion = null, pagos = [] } = {}) {
       respond: (u, o) => {
         if (o?.method === "POST") { escrito.push({ tabla: "fin_operaciones", metodo: "POST", body: JSON.parse(o.body) }); return { status: 201, body: [] }; }
         if (o?.method === "PATCH") { escrito.push({ tabla: "fin_operaciones", metodo: "PATCH", url: decodeURIComponent(u), body: JSON.parse(o.body) }); return { status: 200, body: [{ id: 1 }] }; }
-        return { status: 200, body: pagos };
+        if (u.includes("origen=eq.liquidacion")) return { status: 200, body: devengado };
+        const uno = u.match(/[?&]id=eq\.(\d+)/);
+        return { status: 200, body: uno ? pagos.filter((x) => String(x.id) === uno[1]) : pagos };
       },
     },
   ]);
@@ -250,4 +252,84 @@ test("Sueldos — pegar desde Excel arma la grilla y la guarda", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Guardar borrador" }));
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.deepEqual([enviados[0].accion, enviados[0].periodo, enviados[0].renglones.length, enviados[0].renglones[0].valores.basico], ["guardar", "Octubre 2026", 2, "850000"]);
+});
+
+// ─── 06/12: ✏ Corregir una liquidación confirmada y un pago ───
+
+test("/api/finanzas/sueldos — corregir una confirmada: rehace el devengado; no por debajo de lo ya pagado", async () => {
+  const conf = { ...LIQ, estado: "confirmada" };
+  const devengado = [{ id: 30, origen: "liquidacion", origen_id: "l7:e1:basico" }, { id: 31, origen: "liquidacion", origen_id: "l7:e2:basico" }, { id: 29, origen: "liquidacion", origen_id: "l7:e1:basico", anulada_at: "x" }];
+  const pagos = [{ id: 50, origen: "pago_sueldo", origen_id: "l7:e1:1", total_ars: 800000, total: 800000 }];
+  const renglones = [{ empleado_id: "e1", valores: { basico: "870.000" } }, { empleado_id: "e2", valores: { basico: "950.000" } }];
+  const escrito = mockApi({ liquidacion: conf, pagos, devengado });
+  const r = await pedir("gerencial", { accion: "guardar", id: 7, periodo: "Octubre 2026", fecha: "2026-11-05", renglones });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const d = await r.json();
+  assert.deepEqual([d.corregida, d.operaciones], [true, 2]);
+  const liq = escrito.find((x) => x.tabla === "fin_liquidaciones");
+  assert.match(liq.url, /estado=eq\.confirmada/);
+  assert.equal("estado" in liq.body, false, "sigue confirmada");
+  const anula = escrito.find((x) => x.tabla === "fin_operaciones" && x.metodo === "PATCH");
+  assert.match(anula.url, /id=in\.\(30,31\)/, "solo los vivos");
+  assert.ok(anula.body.anulada_at);
+  const nuevas = escrito.find((x) => x.tabla === "fin_operaciones" && x.metodo === "POST").body;
+  assert.deepEqual(nuevas.map((o) => [o.cuenta_debe, o.total, o.origen_id]), [[PROD, 870000, "l7:e1:basico"], [ADM, 950000, "l7:e2:basico"]]);
+  assert.ok(escrito.indexOf(anula) < escrito.findIndex((x) => x.tabla === "fin_operaciones" && x.metodo === "POST"), "primero se anula: la base no deja dos vivos iguales");
+
+  const poco = mockApi({ liquidacion: conf, pagos, devengado });
+  const mal = await pedir("gerencial", { accion: "guardar", id: 7, periodo: "Octubre 2026", fecha: "2026-11-05", renglones: [{ empleado_id: "e1", valores: { basico: "700.000" } }, renglones[1]] });
+  assert.equal(mal.status, 400);
+  assert.match((await mal.json()).error, /Juan Pérez ya cobró/);
+  assert.equal(poco.length, 0);
+});
+
+test("/api/finanzas/sueldos — corregir un pago: anula el de antes y carga uno nuevo; no más de lo que falta", async () => {
+  const conf = { ...LIQ, estado: "confirmada" };
+  const pagos = [{ id: 50, origen: "pago_sueldo", origen_id: "l7:e1:1", total_ars: 800000, total: 800000 }, { id: 51, origen: "pago_sueldo", origen_id: "l7:e1:2", total_ars: 30000, total: 30000 }];
+  const escrito = mockApi({ liquidacion: conf, pagos });
+  const r = await pedir("gerencial", { accion: "corregir_pago", op_id: 50, importe: 820000, cuenta: BANCO, fecha: "2026-11-07" });
+  assert.equal(r.status, 200, JSON.stringify(await r.clone().json()));
+  const anula = escrito.find((x) => x.tabla === "fin_operaciones" && x.metodo === "PATCH");
+  assert.match(anula.url, /id=eq\.50&/);
+  const nueva = escrito.find((x) => x.tabla === "fin_operaciones" && x.metodo === "POST").body;
+  assert.deepEqual([nueva.total, nueva.fecha, nueva.cuenta_haber, nueva.origen_id, nueva.empresa_id], [820000, "2026-11-07", BANCO, "l7:e1:3", E]);
+
+  const r2 = mockApi({ liquidacion: conf, pagos });
+  const mal = await pedir("gerencial", { accion: "corregir_pago", op_id: 50, importe: 830000, cuenta: BANCO, fecha: "2026-11-07" });
+  assert.equal(mal.status, 400, "850.000 − 30.000 del otro pago = 820.000");
+  assert.equal(r2.length, 0);
+  mockApi({ liquidacion: conf, pagos });
+  assert.equal((await pedir("gerencial", { accion: "corregir_pago", op_id: 99, importe: 1, cuenta: BANCO, fecha: "2026-11-07" })).status, 404);
+});
+
+test("Sueldos — ✏ Corregir una confirmada abre la grilla cargada y guarda la corrección; ✏ en un pago", async () => {
+  const { conceptos, areas } = leerConfigSueldos(null, CUENTAS);
+  const conf = { ...LIQ, estado: "confirmada" };
+  const pago = { id: 50, fecha: "2026-11-06", entidad: "Juan Pérez", origen: "pago_sueldo", origen_id: "l7:e1:1", total_ars: 800000, total: 800000, cuenta_haber: BANCO };
+  const tesoreria = [{ cuenta: BANCO, nombre: "Credicoop", tipo: "banco", moneda: "ARS", activa: true }];
+  const datos = { conceptos, areas, config_guardada: true, cuentas: CUENTAS, cuentas_area: cuentasDeArea(CUENTAS), cuenta_a_pagar: APAGAR, empleados: EMPLEADOS, tesoreria, liquidaciones: [conf], pagos: [pago] };
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    if (!o.method || o.method === "GET") return new Response(JSON.stringify(datos), { status: 200 });
+    const b = JSON.parse(o.body);
+    enviados.push(b);
+    return new Response(JSON.stringify({ ok: true, liquidacion: conf, corregida: true, operaciones: 2 }), { status: 200 });
+  };
+  render(<FinanzasSueldos />);
+  fireEvent.click(await screen.findByText("Octubre 2026"));
+  fireEvent.click(await screen.findByRole("button", { name: "Corregir el pago a Juan Pérez" }));
+  fireEvent.change(screen.getByLabelText("Importe del pago corregido"), { target: { value: "820.000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar corrección" }));
+  await waitFor(() => assert.equal(enviados.length, 1));
+  assert.deepEqual([enviados[0].accion, enviados[0].op_id, enviados[0].importe, enviados[0].cuenta, enviados[0].fecha], ["corregir_pago", 50, 820000, BANCO, "2026-11-06"]);
+
+  fireEvent.click(await screen.findByRole("button", { name: "✏ Corregir" }));
+  assert.ok(await screen.findByText("✏ Corregir la liquidación Octubre 2026"));
+  assert.equal(screen.queryByRole("button", { name: "✅ Confirmar" }), null);
+  const basico = screen.getByLabelText("Sueldo básico de Juan Pérez");
+  assert.equal(basico.value, "850000");
+  fireEvent.change(basico, { target: { value: "870000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar corrección" }));
+  await waitFor(() => assert.equal(enviados.length, 2));
+  assert.deepEqual([enviados[1].accion, enviados[1].id, enviados[1].renglones[0].valores.basico], ["guardar", 7, "870000"]);
 });
