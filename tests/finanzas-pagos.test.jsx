@@ -132,8 +132,10 @@ const pedir = async (rol, metodo, body, query = "") => api[metodo](new Request(`
   method: metodo, headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token(rol)}` }, ...(body ? { body: JSON.stringify(body) } : {}),
 }));
 
-function mockApi({ ordenes = [], cheques = [CARTERA], sin175 = false, enBanco = [] } = {}) {
+function mockApi({ ordenes: lista = [], cheques = [CARTERA], sin175 = false, enBanco = [] } = {}) {
   const escrito = [];
+  // Copia: lo que se escribe en una orden queda (06/12, ✏ Corregir la cambia dos veces)
+  const ordenes = lista.map((x) => ({ ...x }));
   let opId = 70;
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -151,8 +153,9 @@ function mockApi({ ordenes = [], cheques = [CARTERA], sin175 = false, enBanco = 
           escrito.push({ tabla: "fin_ordenes_pago", url: u, metodo: o.method, body });
           if (o.method === "POST") return { status: 201, body: [{ id: 9, ...body }] };
           const or = ordenes.find((x) => u.includes(`id=eq.${x.id}&`));
-          if (!or || (/estado=eq\./.test(u) && !u.includes(`estado=eq.${or.estado}`))) return { status: 200, body: [] };
-          return { status: 200, body: [{ ...or, ...body }] };
+          if (!or || (/estado=eq\./.test(u) && !u.includes(`estado=eq.${or.estado}&`) && !u.endsWith(`estado=eq.${or.estado}`))) return { status: 200, body: [] };
+          Object.assign(or, body);
+          return { status: 200, body: [{ ...or }] };
         }
         if (u.includes("token=eq.")) return { status: 200, body: ordenes.filter((x) => x.token && u.includes(`token=eq.${x.token}`)) };
         if (u.includes("order=numero.desc&limit=1")) return { status: 200, body: ordenes.slice(0, 1) };
@@ -561,4 +564,78 @@ test("/api/finanzas/pagos — cambiar los adjuntos de una orden; sin la 198 avis
   assert.equal(res.status, 200, "la orden se guarda igual");
   assert.match((await res.json()).aviso, /migración 198/);
   assert.equal("adjuntos" in escrito.at(-1).body, false);
+});
+
+// ─── 06/12: ✏ Corregir una orden de pago ───
+
+test("/api/finanzas/pagos — corregir una sin pagar: la misma orden con lo nuevo; un error no escribe nada", async () => {
+  const { escrito } = mockApi({ ordenes: [{ ...ORDEN, estado: "borrador", token: TOKEN }] });
+  const res = await pedir("gerencial", "POST", { accion: "corregir", id: 9, orden: { proveedor_id: 5, fecha: "2026-11-12", formas: [{ forma: "efectivo", cuenta: "01.01.01.001.001.01", importe: 1500 }] } });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const d = await res.json();
+  assert.equal(d.pagar_de_nuevo, undefined);
+  assert.equal(escrito.length, 1, "solo cambia la orden");
+  const [p] = escrito;
+  assert.match(p.url, /id=eq\.9&.*estado=eq\.borrador/);
+  assert.deepEqual([p.body.total, p.body.fecha, "estado" in p.body, "token" in p.body, "numero" in p.body], [1500, "2026-11-12", false, false, false]);
+
+  const r2 = mockApi({ ordenes: [{ ...ORDEN, estado: "borrador" }] });
+  const mal = await pedir("gerencial", "POST", { accion: "corregir", id: 9, orden: { proveedor_id: 5, fecha: "2026-11-12", formas: [] } });
+  assert.equal(mal.status, 400);
+  assert.equal(r2.escrito.length, 0);
+
+  mockApi({ ordenes: [{ ...ORDEN, estado: "anulada" }] });
+  assert.equal((await pedir("gerencial", "POST", { accion: "corregir", id: 9, orden: { proveedor_id: 5, fecha: "2026-11-12", formas: FORMAS } })).status, 404);
+});
+
+test("/api/finanzas/pagos — corregir una pagada: deshace el pago, queda sin pagar y pide pagar de nuevo; el cheque entregado se puede volver a usar", async () => {
+  const pagada = { ...ORDEN, estado: "pagada", pagada_fecha: "2026-11-10", generado: { operaciones: [70, 71], cheques_emitidos: [60], cheques_entregados: [11] } };
+  const cheques = [{ id: 60, clase: "propio", estado: "pendiente", op_alta_id: 72 }, { ...CARTERA, estado: "entregado", op_cierre_id: 73 }];
+  const { escrito } = mockApi({ ordenes: [pagada], cheques });
+  const res = await pedir("gerencial", "POST", { accion: "corregir", id: 9, orden: { proveedor_id: 5, fecha: "2026-11-09", formas: [{ forma: "efectivo", cuenta: "01.01.01.001.001.01", importe: 50000 }, { forma: "cheque_tercero", cheque_id: 11 }] } });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const d = await res.json();
+  assert.deepEqual([d.pagar_de_nuevo, d.fecha_pago, d.orden.estado, d.orden.total], [true, "2026-11-10", "borrador", 350000]);
+  const anuladas = escrito.filter((x) => x.tabla === "fin_operaciones" && x.metodo === "PATCH").map((x) => Number(x.url.match(/id=eq\.(\d+)/)[1]));
+  assert.deepEqual(anuladas.sort(), [70, 71, 72, 73]);
+  assert.ok(escrito.some((x) => x.tabla === "fin_cheques" && x.url.includes("id=eq.60&") && x.body.estado === "anulado"));
+  assert.ok(escrito.some((x) => x.tabla === "fin_cheques" && x.url.includes("id=eq.11&") && x.body.estado === "en_cartera"));
+  const [vuelta, cambio] = escrito.filter((x) => x.tabla === "fin_ordenes_pago");
+  assert.deepEqual([vuelta.body.estado, vuelta.body.generado], ["borrador", null]);
+  assert.match(cambio.url, /estado=eq\.borrador/);
+  assert.equal(escrito.filter((x) => x.tabla === "fin_operaciones" && x.metodo === "POST").length, 0, "no paga solo: lo hace la pantalla");
+
+  const r2 = mockApi({ ordenes: [pagada], cheques: [{ id: 60, clase: "propio", numero: "77", estado: "debitado" }, { ...CARTERA, estado: "entregado" }] });
+  const mal = await pedir("gerencial", "POST", { accion: "corregir", id: 9, orden: { proveedor_id: 5, fecha: "2026-11-09", formas: [{ forma: "efectivo", cuenta: "01.01.01.001.001.01", importe: 50000 }] } });
+  assert.equal(mal.status, 400);
+  assert.match((await mal.json()).error, /ya se debitó: la orden no se puede corregir/);
+  assert.equal(r2.escrito.length, 0);
+});
+
+test("pantalla — ✏ Corregir abre la orden cargada y manda accion corregir; si estaba pagada la vuelve a pagar", async () => {
+  const orden = { ...ORDEN, estado: "pagada", pagada_fecha: "2026-11-10", generado: { operaciones: [70] }, formas: [{ forma: "efectivo", cuenta: "01.01.01.001.001.01", importe: 1000000, cuenta_nombre: "Caja Principal" }] };
+  const datos = { tesoreria: TESORERIA, proveedores: PROVEEDORES, cheques: [], empresa: { nombre: "Gi" }, cfo: { nombre: "Juan", telefono: "" }, links: {}, ordenes: [orden] };
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    if (o.method === "POST") {
+      const b = JSON.parse(o.body);
+      enviados.push(b);
+      if (b.accion === "corregir") return new Response(JSON.stringify({ ok: true, orden: { ...orden, estado: "borrador" }, pagar_de_nuevo: true, fecha_pago: "2026-11-10" }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, orden: { ...orden } }), { status: 200 });
+    }
+    return new Response(JSON.stringify(datos), { status: 200 });
+  };
+  render(<FinanzasPagos />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Pagadas/ }));
+  fireEvent.click(await screen.findByText("EGGER ARGENTINA"));
+  fireEvent.click(await screen.findByRole("button", { name: "✏ Corregir" }));
+  assert.ok(await screen.findByText("✏ Corregir la orden N° 4"));
+  assert.ok(screen.getByText(/Ya está pagada: al guardar se deshace/));
+  const importe = screen.getByLabelText("Importe en Efectivo");
+  assert.equal(importe.value, "1000000");
+  fireEvent.change(importe, { target: { value: "900.000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar corrección" }));
+  await waitFor(() => assert.equal(enviados.length, 2));
+  assert.deepEqual([enviados[0].accion, enviados[0].id, enviados[0].orden.formas[0].importe], ["corregir", 9, 900000]);
+  assert.deepEqual([enviados[1].accion, enviados[1].id, enviados[1].fecha], ["pagar", 9, "2026-11-10"]);
 });

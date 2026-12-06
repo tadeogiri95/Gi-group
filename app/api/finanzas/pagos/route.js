@@ -21,6 +21,9 @@
 //       generado.sin_registro = true; después se puede registrar con "pagar".
 //   POST { accion: "anular", id } → anulada; si estaba pagada, deshace lo
 //       que generó (si ningún e-cheq se debitó ni un cheque volvió rechazado).
+//   POST { accion: "corregir", id, orden } → 06/12: la misma orden con lo
+//       corregido; si estaba pagada, deshace el pago y devuelve pagar_de_nuevo
+//       (la pantalla la vuelve a pagar con la misma fecha).
 //   POST { accion: "cfo", nombre, telefono } → guarda a quién se le manda.
 //
 // Resumen de órdenes de pago (12/11, migración 186; app/lib/finanzasResumenPago.js):
@@ -332,11 +335,15 @@ async function buscarParaUnir(sesion, operaciones, proveedorId, elegidas) {
   return movimientosParaUnir(operaciones, existentes, { proveedorId, elegidas: elegidas && typeof elegidas === "object" ? elegidas : {} });
 }
 
-async function anular(sesion, d) {
+/**
+ * Deshace lo que generó el pago de una orden: anula sus operaciones, devuelve
+ * a como estaba lo que se unió con el extracto, anula los e-cheq que no se
+ * debitaron y vuelve a la cartera los cheques de terceros entregados.
+ * cambios = cómo queda la orden (anulada, o de nuevo sin pagar al ✏ Corregir).
+ * Primero revisa que se pueda deshacer todo: si no, devuelve { response }.
+ */
+async function deshacerOrden(sesion, o, cambios) {
   const e = sesion.empresa_id;
-  const o = await leerOrden(sesion, Number(d.id));
-  if (!o) return NextResponse.json({ error: "No encontré esa orden" }, { status: 404 });
-  if (!accionesOrden(o.estado, o).includes("anular")) return NextResponse.json({ error: "Esta orden ya está anulada" }, { status: 400 });
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
   const g = o.generado || {};
@@ -345,20 +352,20 @@ async function anular(sesion, d) {
   const cheques = emitidos.length || entregados.length
     ? (await leer(sesion, `fin_cheques?empresa_id=eq.${e}&id=in.(${[...emitidos, ...entregados].join(",")})&select=*`)) || []
     : [];
+  const que = cambios.estado === "anulada" ? "anular" : "corregir";
   // Primero se revisa que se pueda deshacer todo
   for (const ch of cheques) {
     if (emitidos.includes(ch.id) && !["pendiente", "anulado"].includes(ch.estado)) {
-      return NextResponse.json({ error: `El e-cheq${ch.numero ? ` N° ${ch.numero}` : ""} ya se debitó: la orden no se puede anular.` }, { status: 400 });
+      return { response: NextResponse.json({ error: `El e-cheq${ch.numero ? ` N° ${ch.numero}` : ""} ya se debitó: la orden no se puede ${que}.` }, { status: 400 }) };
     }
     if (entregados.includes(ch.id) && !["entregado", "en_cartera"].includes(ch.estado)) {
-      return NextResponse.json({ error: `El cheque${ch.numero ? ` N° ${ch.numero}` : ""} volvió rechazado: la orden no se puede anular.` }, { status: 400 });
+      return { response: NextResponse.json({ error: `El cheque${ch.numero ? ` N° ${ch.numero}` : ""} volvió rechazado: la orden no se puede ${que}.` }, { status: 400 }) };
     }
   }
-  const [hecha] = (await sbPatch(`fin_ordenes_pago?id=eq.${o.id}&empresa_id=eq.${e}&estado=eq.${o.estado}`, {
-    estado: "anulada", token: null, anulada_at: ahora, anulada_por_nombre: quien, updated_at: ahora,
-  }, { sesion })) || [];
-  if (!hecha) return NextResponse.json({ error: "La orden cambió mientras tanto. Actualizá la pantalla." }, { status: 409 });
-  const anularOp = (id) => sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: quien || "Gypi (orden de pago anulada)", updated_at: ahora }, { sesion });
+  const [hecha] = (await sbPatch(`fin_ordenes_pago?id=eq.${o.id}&empresa_id=eq.${e}&estado=eq.${o.estado}`, { ...cambios, updated_at: ahora }, { sesion })) || [];
+  if (!hecha) return { response: NextResponse.json({ error: "La orden cambió mientras tanto. Actualizá la pantalla." }, { status: 409 }) };
+  const motivo = cambios.estado === "anulada" ? "orden de pago anulada" : "orden de pago corregida";
+  const anularOp = (id) => sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: quien || `Gypi (${motivo})`, updated_at: ahora }, { sesion });
   for (const id of (g.operaciones || []).map(Number).filter(Boolean)) await anularOp(id);
   // Lo que se unió con el extracto no se anula: vuelve a como estaba (19/11)
   for (const u of Array.isArray(g.unidas) ? g.unidas : []) {
@@ -378,7 +385,53 @@ async function anular(sesion, d) {
     }
   }
   refrescar(e, "fin_ordenes_pago", "fin_operaciones", "fin_cheques");
-  return NextResponse.json({ ok: true, orden: hecha });
+  return { orden: hecha };
+}
+
+async function anular(sesion, d) {
+  const o = await leerOrden(sesion, Number(d.id));
+  if (!o) return NextResponse.json({ error: "No encontré esa orden" }, { status: 404 });
+  if (!accionesOrden(o.estado, o).includes("anular")) return NextResponse.json({ error: "Esta orden ya está anulada" }, { status: 400 });
+  const quien = await nombreEmpleado(sesion);
+  const r = await deshacerOrden(sesion, o, { estado: "anulada", token: null, anulada_at: new Date().toISOString(), anulada_por_nombre: quien });
+  return r.response || NextResponse.json({ ok: true, orden: r.orden });
+}
+
+/**
+ * ✏ Corregir una orden de pago (06/12, pedido de Tadeo: corregir sin anular y
+ * volver a cargar). La misma orden (mismo número y link del CFO) queda con lo
+ * corregido. Si ya estaba pagada con sus movimientos, primero se deshace lo
+ * que generó el pago y vuelve a quedar sin pagar: la pantalla la paga de
+ * nuevo (con la misma fecha) para que todo salga con lo corregido. Los
+ * cheques de terceros que entregaba se pueden volver a elegir.
+ */
+async function corregir(sesion, d) {
+  const e = sesion.empresa_id;
+  const o = await leerOrden(sesion, Number(d.id));
+  if (!o || o.estado === "anulada") return NextResponse.json({ error: "No encontré esa orden o está anulada" }, { status: 404 });
+  const ctx = await contexto(sesion);
+  // Los cheques de terceros que esta orden ya entregó cuentan como en cartera
+  const entregados = (o.generado?.cheques_entregados || []).map(Number).filter(Boolean);
+  if (entregados.length) {
+    const propios = (await leer(sesion, `fin_cheques?empresa_id=eq.${e}&id=in.(${entregados.join(",")})&estado=eq.entregado&select=*`)) || [];
+    ctx.cheques = [...ctx.cheques, ...propios.map((c) => ({ ...c, estado: "en_cartera" }))];
+  }
+  const { orden, errores } = validarOrden(d.orden || {}, ctx);
+  if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  const adj = validarComprobantes(d.orden?.adjuntos, { supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, empresaId: e });
+  if (adj.error) return NextResponse.json({ error: errorAdjunto(adj.error) }, { status: 400 });
+  const datos = { ...orden, ...(adj.lista.length || Array.isArray(o.adjuntos) ? { adjuntos: adj.lista } : {}) };
+  const pagadaConMovimientos = o.estado === "pagada" && !sinRegistrar(o);
+  let actual = o;
+  if (pagadaConMovimientos) {
+    const r = await deshacerOrden(sesion, o, { estado: "borrador", pagada_at: null, pagada_fecha: null, pagada_por_nombre: null, generado: null });
+    if (r.response) return r.response;
+    actual = r.orden;
+  }
+  const [hecha] = (await sbPatch(`fin_ordenes_pago?id=eq.${o.id}&empresa_id=eq.${e}&estado=eq.${actual.estado}`, { ...datos, updated_at: new Date().toISOString() }, { sesion })) || [];
+  if (!hecha) return NextResponse.json({ error: "La orden cambió mientras tanto. Actualizá la pantalla." }, { status: 409 });
+  refrescar(e, "fin_ordenes_pago");
+  return NextResponse.json({ ok: true, orden: hecha, ...(pagadaConMovimientos ? { pagar_de_nuevo: true, fecha_pago: o.pagada_fecha || hecha.fecha } : {}) });
 }
 
 /* ─── Resumen de órdenes de pago (186) ─── */
@@ -523,6 +576,7 @@ export async function POST(request) {
     if (d?.accion === "pagar") return await pagar(sesion, d);
     if (d?.accion === "marcar_pagada") return await marcarPagada(sesion, d);
     if (d?.accion === "anular") return await anular(sesion, d);
+    if (d?.accion === "corregir") return await corregir(sesion, d);
     if (d?.accion === "cfo") return await guardarCfo(sesion, d);
     if (d?.accion === "resumen_crear") return await crearResumen(request, sesion, d);
     if (d?.accion === "resumen_mandar") return await mandarResumen(request, sesion, d);
