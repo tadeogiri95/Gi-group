@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { sb, sbGetAll, apiFetch } from "./lib/supabase";
+import CorregirPrecioOt from "./components/CorregirPrecioOt";
 import { NOMBRE_CAMPO, camposCorregidos, mismoValor, textoDatoOt } from "./lib/otCorregida";
 import { Tag, Chip, Modal } from "./components/ui";
 import { getDivisionesConSinAsignar } from "./lib/constants";
@@ -243,6 +244,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
   // Valor de cada OT (23/11): el PRECIO del Plan o, si no tiene, estimado por materiales
   const [precios, setPrecios] = useState(() => new Map());
   const [estimadas, setEstimadas] = useState(() => new Set());
+  const [precioDe, setPrecioDe] = useState(null);
   useEffect(() => {
     if (!verPrecios || !empresaId) return;
     let vivo = true;
@@ -937,6 +939,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
               <BotonOt onClick={() => abrir(setEtiquetas)}>🏷 Módulos</BotonOt>
               <BotonOt onClick={() => abrir(setActa)}>✍️ Acta</BotonOt>
               <BotonOt tono="cyan" onClick={() => abrir(setModal)}>✏️ Editar</BotonOt>
+              {verPrecios && <BotonOt tono="cyan" onClick={() => abrir(setPrecioDe)}>💲 Precio</BotonOt>}
               {acciones.estado === "activo" ? (
                 <BotonOt onClick={() => abrir(setCerrando)}>Cerrar OT</BotonOt>
               ) : (
@@ -946,6 +949,14 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           </div>
         )}
       </Modal>
+      {precioDe && (
+        <CorregirPrecioOt ot={String(precioDe.ot)} onCerrar={() => setPrecioDe(null)}
+          onHecho={(d) => {
+            setPrecioDe(null);
+            leerPrecios().then((v) => { setPrecios(v.precios); setEstimadas(v.estimadas); });
+            showToast(d?.aviso === "falta_migracion" ? "Se guardó, pero falta correr la migración 229: la planilla lo puede volver a cambiar" : "✅ Precio guardado", d?.aviso ? AMBER : GREEN);
+          }} />
+      )}
       {cerrando && <CerrarOt proyecto={cerrando} onCerrada={otCerrada} onClose={() => setCerrando(null)} />}
       {limpiar && (
         <CerrarOtViejas abierto={limpiar} proyectos={proyectos} piezas={avanceHoras?.piezasEscaneo || []} hoy={hoyArg()}

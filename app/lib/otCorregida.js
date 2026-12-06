@@ -16,6 +16,9 @@
 /** Datos de la OT que trae la planilla y se pueden corregir en Gypi. */
 export const CAMPOS_CORREGIBLES = ["cliente", "obra", "proyecto", "division", "descripcion", "fecha_entrega", "cantidad", "total_modulos", "terminado_planilla"];
 
+/** Datos del artículo que trae la planilla MRP y se pueden corregir en Gypi (229). */
+export const CAMPOS_ARTICULO_CORREGIBLES = ["nombre", "familia", "tipo", "unidad", "marca", "color"];
+
 export const NOMBRE_CAMPO = {
   cliente: "Cliente",
   obra: "Obra",
@@ -26,6 +29,13 @@ export const NOMBRE_CAMPO = {
   cantidad: "Cantidad",
   total_modulos: "Total de módulos",
   terminado_planilla: "Terminada",
+  precio: "Precio",
+  nombre: "Nombre",
+  familia: "Familia",
+  tipo: "Tipo",
+  unidad: "Unidad",
+  marca: "Marca",
+  color: "Color",
 };
 
 /** Mismo dato aunque uno venga vacío y el otro null, o uno número y el otro texto. */
@@ -48,11 +58,13 @@ export function textoDatoOt(campo, v) {
  * Correcciones que quedan después de cambiar datos de la OT en Gypi.
  * @param {object} previa  la OT como está ahora (con correcciones_app)
  * @param {object} cambios  los datos nuevos
+ * @param {{ ahora?: string, por?: string|null, campos?: string[] }} [opts]  campos: los que se
+ *   pueden corregir (por defecto los de la OT; el precio y los artículos usan los suyos)
  * @returns {object|null} el nuevo correcciones_app
  */
-export function anotarCorrecciones(previa, cambios, { ahora = new Date().toISOString(), por = null } = {}) {
+export function anotarCorrecciones(previa, cambios, { ahora = new Date().toISOString(), por = null, campos = CAMPOS_CORREGIBLES } = {}) {
   const corr = { ...limpio(previa?.correcciones_app) };
-  for (const c of CAMPOS_CORREGIBLES) {
+  for (const c of campos) {
     if (!(c in (cambios || {}))) continue;
     const nuevo = cambios[c];
     if (mismoValor(nuevo, previa?.[c])) continue;

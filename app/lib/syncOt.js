@@ -288,12 +288,26 @@ export async function syncEmpresa(empresaId, { minIntervaloMs = 0, sesion } = {}
   // su OT, y la RLS de precios_ot no le deja ver (ni pisar) esas filas.
   // Sin la columna en la planilla no se toca nada; sin la migración, se sigue.
   const conPrecio = filas.filter((r) => "precio" in r);
+  // Precio corregido en Gypi (229): queda mientras la planilla no cambie el suyo
+  const preciosCorregidos = conPrecio.length
+    ? await sbFetch(`precios_ot?empresa_id=eq.${empresaId}&correccion_app=not.is.null&select=ot,correccion_app`).catch(() => null)
+    : null;
+  const conCorreccionPrecio = Array.isArray(preciosCorregidos);
+  const precioCorregido = new Map((preciosCorregidos || []).map((p) => [String(p.ot), p.correccion_app]));
+  const filaPrecio = (r) => {
+    const base = { empresa_id: empresaId, ot: r.ot, precio: r.precio, updated_at: new Date().toISOString() };
+    if (!conCorreccionPrecio) return base;
+    const c = precioCorregido.get(String(r.ot));
+    if (!c) return { ...base, correccion_app: null };
+    const rc = resolverCorrecciones({ precio: c }, { precio: r.precio });
+    return { ...base, ...rc.valores, correccion_app: rc.correcciones?.precio || null };
+  };
   for (let i = 0; i < conPrecio.length; i += BATCH) {
     try {
       await sbFetch("precios_ot?on_conflict=empresa_id,ot", {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify(conPrecio.slice(i, i + BATCH).map((r) => ({ empresa_id: empresaId, ot: r.ot, precio: r.precio, updated_at: new Date().toISOString() }))),
+        body: JSON.stringify(conPrecio.slice(i, i + BATCH).map(filaPrecio)),
       });
     } catch (e) {
       logger.error("[proyectos/sync-csv] No se pudieron guardar los precios (¿falta la migración 142?)", e);

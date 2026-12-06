@@ -492,6 +492,14 @@ export const fotoArticuloBody = z.object({
   foto_url: z.string().trim().url().max(500).refine((u) => u.startsWith("https://"), "La foto tiene que ser https").nullable(),
 }).strict();
 
+// ── /api/stock/articulos/corregir (229): datos del artículo corregidos en Gypi ──
+const datoArticulo = z.string().max(200).nullable().optional();
+export const corregirArticuloBody = z.object({
+  sku: z.string().trim().regex(/^[\w.-]{1,60}$/, "SKU inválido"),
+  cambios: z.object({ nombre: datoArticulo, familia: datoArticulo, tipo: datoArticulo, unidad: datoArticulo, marca: datoArticulo, color: datoArticulo }).strict().optional(),
+  volver: z.enum(["nombre", "familia", "tipo", "unidad", "marca", "color"]).optional(),
+}).strict().refine((b) => !!b.cambios !== !!b.volver, "Mandá los cambios o el dato a volver a la planilla");
+
 // ── /api/stock/articulos (124): artículo nuevo con los campos de ARTICULOS ──
 const listaTablas = (max: number) => z.string().trim().min(1, "Falta completar").max(max);
 const numeroOpcional = (min: number, max: number) => z.number().finite().min(min).max(max).nullable().optional().transform((v) => v ?? null);
