@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { sb, sbGetAll, apiFetch } from "./lib/supabase";
+import { NOMBRE_CAMPO, camposCorregidos, mismoValor, textoDatoOt } from "./lib/otCorregida";
 import { Tag, Chip, Modal } from "./components/ui";
 import { getDivisionesConSinAsignar } from "./lib/constants";
 import { useAuth } from "./context/AuthContext";
@@ -84,7 +85,7 @@ function parseProyectosCSV(text) {
 }
 
 /* ═══ MODAL ═══ */
-function ModalProyecto({ initial, divisiones, onClose, onSave, saving }) {
+function ModalProyecto({ initial, divisiones, onClose, onSave, onVolver, saving }) {
   useEscape(onClose);
   const [f, setF] = useState(initial || { ot: "", cliente: "", obra: "", proyecto: "", division: "" });
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
@@ -92,13 +93,20 @@ function ModalProyecto({ initial, divisiones, onClose, onSave, saving }) {
   const modulosValido = modulosTexto === "" || (/^\d{1,4}$/.test(modulosTexto));
   const valid = f.ot?.trim() && modulosValido;
   const editando = !!initial?.id;
+  // Datos corregidos en Gypi (228): la planilla no los pisa mientras no cambie ese dato
+  const corregido = (k) => editando && initial?.correcciones_app?.[k] ? (
+    <MarcaCorregido campo={k} correccion={initial.correcciones_app[k]} saving={saving} onVolver={onVolver ? () => onVolver(k) : null} />
+  ) : null;
+  const hayPlanilla = editando && (initial?.semana_planilla != null || initial?.terminado_planilla != null || initial?.fecha_entrega != null);
 
   return (
     <div className="fixed inset-0 z-200 flex items-end justify-center">
       <div onClick={onClose} className="absolute inset-0 bg-black/60" />
       <div className="relative w-full max-w-[460px] bg-gypi-bg rounded-t-[20px] p-[20px_18px_30px] max-h-[85vh] overflow-y-auto border border-gypi-border">
         <div className="w-9 h-1 rounded-sm bg-gypi-mute mx-auto mb-4" />
-        <h3 className="m-0 mb-4 font-heading text-lg font-bold text-gypi-text">{editando ? "Editar OT" : "Nueva OT"}</h3>
+        <h3 className="m-0 mb-1 font-heading text-lg font-bold text-gypi-text">{editando ? "Editar OT" : "Nueva OT"}</h3>
+        {hayPlanilla && <p className="m-0 mb-4 text-xs text-gypi-dim">Lo que corrijas acá queda en Gypi: la planilla no lo pisa, salvo que después cambies ese mismo dato en la planilla.</p>}
+        {!hayPlanilla && <div className="mb-3" />}
 
         <div className="mb-3">
           <label className="g-label">OT / Código *</label>
@@ -106,27 +114,54 @@ function ModalProyecto({ initial, divisiones, onClose, onSave, saving }) {
         </div>
         <div className="mb-3">
           <label className="g-label">Cliente</label>
-          <input aria-label="Cliente" value={f.cliente} onChange={e => set("cliente", e.target.value)} className="g-input" />
+          <input aria-label="Cliente" value={f.cliente || ""} onChange={e => set("cliente", e.target.value)} className="g-input" />
+          {corregido("cliente")}
         </div>
         <div className="mb-3">
           <label className="g-label">Obra</label>
-          <input aria-label="Obra" value={f.obra} onChange={e => set("obra", e.target.value)} className="g-input" />
+          <input aria-label="Obra" value={f.obra || ""} onChange={e => set("obra", e.target.value)} className="g-input" />
+          {corregido("obra")}
         </div>
         <div className="mb-3">
           <label className="g-label">Descripción</label>
-          <input aria-label="Descripción" value={f.proyecto} onChange={e => set("proyecto", e.target.value)} className="g-input" />
+          <input aria-label="Descripción" value={f.proyecto || ""} onChange={e => set("proyecto", e.target.value)} className="g-input" />
+          {corregido("proyecto")}
         </div>
+        {editando && (
+          <>
+            <div className="mb-3">
+              <label className="g-label" htmlFor="ot-detalle">Detalle</label>
+              <textarea id="ot-detalle" value={f.descripcion || ""} onChange={e => set("descripcion", e.target.value)} className="g-input min-h-[64px]" rows={2} />
+              {corregido("descripcion")}
+            </div>
+            <div className="grid grid-cols-2 gap-3 mb-3">
+              <div>
+                <label className="g-label" htmlFor="ot-entrega">Fecha de entrega</label>
+                <input id="ot-entrega" type="date" value={f.fecha_entrega || ""} onChange={e => set("fecha_entrega", e.target.value)} className="g-input" />
+              </div>
+              <div>
+                <label className="g-label" htmlFor="ot-cantidad">Cantidad</label>
+                <input id="ot-cantidad" value={f.cantidad ?? ""} onChange={e => set("cantidad", e.target.value)} className="g-input" inputMode="decimal" />
+              </div>
+            </div>
+            {corregido("fecha_entrega")}
+            {corregido("cantidad")}
+          </>
+        )}
         <div className="mb-3">
           <label className="g-label" htmlFor="ot-modulos">Total de módulos</label>
           <input id="ot-modulos" value={f.total_modulos ?? ""} onChange={e => set("total_modulos", e.target.value)} className="g-input" inputMode="numeric" placeholder="Ej: 12 (si viene en la planilla, se completa solo)" />
           {!modulosValido && <div className="text-xs text-gypi-red mt-1">Un número entero, sin decimales.</div>}
+          {corregido("total_modulos")}
         </div>
         <div className="mb-5">
           <label className="g-label">División</label>
           <select aria-label="División" value={f.division || ""} onChange={e => set("division", e.target.value)} className="g-input cursor-pointer">
             {divisiones.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
           </select>
+          {corregido("division")}
         </div>
+        {corregido("terminado_planilla") && <div className="mb-5">{corregido("terminado_planilla")}</div>}
 
         <button
           onClick={() => onSave(f)}
@@ -136,6 +171,21 @@ function ModalProyecto({ initial, divisiones, onClose, onSave, saving }) {
           {saving ? "Guardando..." : editando ? "Guardar cambios" : "Crear OT"}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** "Corregido en Gypi · la planilla dice X · Volver a la planilla" debajo de un dato. */
+function MarcaCorregido({ campo, correccion, onVolver, saving }) {
+  return (
+    <div className="mt-1 text-xs text-gypi-cyan flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span>✏ {campo === "terminado_planilla" ? `Terminada: ${textoDatoOt(campo, correccion.valor)} (corregido en Gypi)` : "Corregido en Gypi"}</span>
+      <span className="text-gypi-dim">La planilla dice: {textoDatoOt(campo, correccion.planilla)}</span>
+      {onVolver && (
+        <button type="button" onClick={onVolver} disabled={saving} className="bg-transparent border-none p-0 text-xs font-bold text-gypi-cyan underline cursor-pointer">
+          Volver a la planilla
+        </button>
+      )}
     </div>
   );
 }
@@ -319,14 +369,21 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     const conModulos = modulos !== (modal?.total_modulos ?? null) ? { total_modulos: modulos } : {};
     try {
       if (modal?.id) {
-        await sb.patch(`proyectos?id=eq.${modal.id}`, {
+        // Solo lo que cambió, por /api/proyectos/corregir: anota lo que es
+        // corrección a la planilla para que la sincronización no lo pise (228)
+        const nuevos = {
           ot: form.ot.trim(),
           cliente: form.cliente || null,
           obra: form.obra || null,
           proyecto: form.proyecto || null,
+          descripcion: form.descripcion || null,
           division: form.division || null,
-          ...conModulos,
-        });
+          fecha_entrega: form.fecha_entrega || null,
+          cantidad: String(form.cantidad ?? "").trim() === "" ? null : String(form.cantidad).trim().replace(",", "."),
+        };
+        const cambios = Object.fromEntries(Object.entries(nuevos).filter(([k, v]) => !mismoValor(v, modal[k])));
+        Object.assign(cambios, conModulos);
+        if (Object.keys(cambios).length) await corregirOt(modal.id, { cambios });
         showToast("✅ OT actualizada", GREEN);
       } else {
         await sb.post("proyectos", {
@@ -389,10 +446,32 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
 
   const reabrir = async (id) => {
     try {
-      await sb.patch(`proyectos?id=eq.${id}`, { estado: "activo" });
+      // Si la planilla la da por terminada, queda "Terminada: No" corregido en
+      // Gypi y la sincronización no la vuelve a cerrar (228)
+      await corregirOt(id, { cambios: { estado: "activo" } });
       await cargar();
       showToast("OT reactivada", GREEN);
     } catch (e) { showToast(`Error: ${e.message}`, RED); }
+  };
+
+  // Corregir datos de la OT (228): /api/proyectos/corregir
+  const corregirOt = async (id, body) => {
+    const r = await apiFetch("/api/proyectos/corregir", { method: "POST", body: JSON.stringify({ id, ...body }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "No se pudo guardar");
+    if (d.aviso === "falta_migracion") showToast("Se guardó, pero falta correr la migración 228: la planilla lo puede volver a cambiar", AMBER);
+    return d.proyecto;
+  };
+  const volverPlanilla = async (campo) => {
+    if (!modal?.id) return;
+    setSaving(true);
+    try {
+      const p = await corregirOt(modal.id, { volver: campo });
+      setModal(p ? { ...modal, ...p } : null);
+      await cargar();
+      showToast(`${NOMBRE_CAMPO[campo] || "El dato"} volvió a lo que dice la planilla`, GREEN);
+    } catch (e) { showToast(`Error: ${e.message}`, RED); }
+    setSaving(false);
   };
 
   const onCsv = (e) => {
@@ -531,7 +610,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
   return (
     <div className="font-body flex-1 overflow-y-auto px-[18px] pb-[110px] relative">
 
-      {modal && <ModalProyecto initial={modal} divisiones={divisiones} onClose={() => setModal(null)} onSave={guardar} saving={saving} />}
+      {modal && <ModalProyecto key={modal.id ? `${modal.id}-${JSON.stringify(modal.correcciones_app || null)}` : "nueva"} initial={modal} divisiones={divisiones} onClose={() => setModal(null)} onSave={guardar} onVolver={volverPlanilla} saving={saving} />}
       {csvFilas && <ModalCSVPreview filas={csvFilas} onClose={() => { setCsvFilas(null); setCsvRawText(null); }} onConfirm={importarCSV} saving={saving} progreso={csvProgreso} />}
 
       {/* Resumen en una línea que también filtra (auditoría 01/11, PR 4: antes
@@ -844,6 +923,9 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
                 {[acciones.division && nombreDivisionOt(divisionesCtx || [], acciones.division), acciones.fecha_entrega && `Entrega ${fechaCorta(acciones.fecha_entrega)}`, acciones.cantidad != null && `Cantidad ${acciones.cantidad}`].filter(Boolean).join(" · ")}
               </div>
               {cierreDe(acciones) && <div className="text-[13px] text-gypi-dim mt-0.5">🔒 {cierreDe(acciones)}</div>}
+              {camposCorregidos(acciones).length > 0 && (
+                <div className="text-[13px] text-gypi-cyan mt-0.5">✏ Corregido en Gypi: {camposCorregidos(acciones).map((c) => NOMBRE_CAMPO[c]).join(", ")}</div>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <BotonOt onClick={() => abrir(setDetalle)}>📊 Detalle</BotonOt>

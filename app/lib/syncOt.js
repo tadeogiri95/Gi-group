@@ -9,6 +9,7 @@ import { parseCsvProyectos, CAMPOS_MATERIAL, linksPlanilla } from "./csvProyecto
 import { sbHeaders } from "./sbHelpers";
 import { CLAVE_FECHA_OBJETIVO, normalizarModo, fechaObjetivo } from "./semanaObjetivo";
 import { resolverSemana } from "./semanaEditable";
+import { resolverCorrecciones } from "./otCorregida";
 import { hoyArg } from "./dates";
 import { recalcularClases } from "./syncComplejidad";
 import { sincronizarVentasOt } from "./finanzasVentas";
@@ -157,6 +158,19 @@ export async function syncEmpresa(empresaId, { minIntervaloMs = 0, sesion } = {}
   const semanaApp = new Map((cambiadas || []).map((p) => [String(p.ot), p]));
   const ultimaSync = valorCfg?.ultima_sync || null;
   const hoy = hoyArg();
+  // Datos corregidos en Gypi (228): quedan los de Gypi mientras la planilla
+  // no cambie ese dato (otCorregida.js). Sin la migración, manda la planilla.
+  const corregidas = await sbFetch(`proyectos?empresa_id=eq.${empresaId}&correcciones_app=not.is.null&select=ot,correcciones_app`, {}, sesion).catch(() => null);
+  const conCorrecciones = Array.isArray(corregidas);
+  const correccionesPorOt = new Map((corregidas || []).map((p) => [String(p.ot), p.correcciones_app]));
+  let ganoPlanilla = 0;
+  const resueltas = filas.map((r) => {
+    const previa = correccionesPorOt.get(String(r.ot));
+    if (!previa) return { r, correcciones: null };
+    const rc = resolverCorrecciones(previa, r);
+    ganoPlanilla += rc.ganoPlanilla.length;
+    return { r: { ...r, ...rc.valores }, correcciones: rc.correcciones };
+  });
 
   let procesados = 0;
   // Columnas que agregaron migraciones posteriores (091: descripcion; 097:
@@ -165,7 +179,8 @@ export async function syncEmpresa(empresaId, { minIntervaloMs = 0, sesion } = {}
   // placas_mecanizadas). Si la base todavía no tiene alguna, se
   // reintenta sin ella para que la sincronización no se corte.
   const omitidas = new Set();
-  const OPCIONALES = ["descripcion", "fecha_entrega", "cantidad", "terminado_planilla", "total_modulos", "semana_objetivo", "fecha_objetivo", "semana_app_at", "semana_app", "semana_planilla", "etapas_diseno", ...CAMPOS_MATERIAL];
+  const OPCIONALES = ["descripcion", "fecha_entrega", "cantidad", "terminado_planilla", "total_modulos", "semana_objetivo", "fecha_objetivo", "semana_app_at", "semana_app", "semana_planilla", "etapas_diseno", "correcciones_app", ...CAMPOS_MATERIAL];
+  if (!conCorrecciones) omitidas.add("correcciones_app");
   if (!conSemana144) ["semana_app", "semana_app_at", "semana_planilla"].forEach((c) => omitidas.add(c));
   const subir = (batch) => sbFetch("proyectos?on_conflict=empresa_id,ot", {
     method: "POST",
@@ -178,7 +193,7 @@ export async function syncEmpresa(empresaId, { minIntervaloMs = 0, sesion } = {}
   for (let i = 0; i < filas.length; i += BATCH) {
     // Sin `estado`: las nuevas toman el valor por defecto y abajo la columna
     // TERMINADO cierra o reabre las que están en la planilla.
-    const batch = filas.slice(i, i + BATCH).map(r => {
+    const batch = resueltas.slice(i, i + BATCH).map(({ r, correcciones }) => {
       const sem = resolverSemana(semanaApp.get(String(r.ot)), r.semana_objetivo ?? null, ultimaSync);
       return {
       empresa_id:         empresaId,
@@ -201,6 +216,7 @@ export async function syncEmpresa(empresaId, { minIntervaloMs = 0, sesion } = {}
       ...("total_modulos" in r ? { total_modulos: r.total_modulos } : {}),
       ...Object.fromEntries(CAMPOS_MATERIAL.filter((k) => k in r).map((k) => [k, r[k]])),
       ...(conEtapas ? { etapas_diseno: r.etapas_diseno ?? null } : {}),
+      correcciones_app:   correcciones,
       };
     });
     try {
@@ -249,7 +265,8 @@ export async function syncEmpresa(empresaId, { minIntervaloMs = 0, sesion } = {}
     } catch (e) {
       logger.error("[proyectos/sync-csv] No se pudo cerrar las OT terminadas", e);
     }
-    const abiertas = filas.filter((r) => r.terminado_planilla === false).map((r) => r.ot);
+    // "Terminada" corregida en Gypi cuenta como lo que se corrigió
+    const abiertas = resueltas.filter(({ r }) => r.terminado_planilla === false).map(({ r }) => r.ot);
     for (let i = 0; i < abiertas.length; i += BATCH) {
       const lista = abiertas.slice(i, i + BATCH).map((ot) => encodeURIComponent(`"${String(ot).replace(/"/g, '\\"')}"`)).join(",");
       try {
@@ -309,7 +326,7 @@ export async function syncEmpresa(empresaId, { minIntervaloMs = 0, sesion } = {}
     );
   } catch {}
 
-  return { procesados, total: filas.length, repetidas, enVariasHojas, hojas: links.length, errores };
+  return { procesados, total: filas.length, repetidas, enVariasHojas, hojas: links.length, errores, ...(ganoPlanilla ? { ganoPlanilla } : {}) };
 }
 
 /** Sincroniza todas las empresas con planilla configurada; un error no frena a las demás. */
