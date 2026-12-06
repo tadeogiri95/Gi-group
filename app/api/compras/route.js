@@ -43,6 +43,7 @@
 //                           Administración); cada renglón con SKU entra como ingreso de
 //                           stock; la OC pasa a recibida en parte o recibida (115)
 //   recepcion_anular      → la recepción y sus ingresos quedan anulados (comprador)
+//   recepcion_corregir    → anula la recepción y la vuelve a cargar con otras cantidades (comprador)
 //   oc_factura            → N° y fecha de factura, tipo de cambio, otros impuestos y
 //                           por renglón cantidad, precio sin IVA e IVA % (122); los
 //                           ingresos con otro precio se reemplazan (comprador)
@@ -674,6 +675,33 @@ async function anularRecepcion(sesion, id) {
   return NextResponse.json({ ok: true, recepcion: r.recepcion, estado: r.estado });
 }
 
+// Corregir una recepción (Tadeo, 06/12: "editar cualquier registro", E6): la
+// vieja se anula con sus ingresos de stock y se carga de nuevo con lo que
+// llegó de verdad, con el mismo remito y la misma foto. Si la nueva no se
+// puede cargar, la vieja queda anulada y se avisa para cargarla a mano.
+async function corregirRecepcion(sesion, d) {
+  const e = sesion.empresa_id;
+  const opts = { sesion };
+  const [rec] = (await sbGet(`recepciones_compra?id=eq.${d.id}&empresa_id=eq.${e}&select=id,orden_id,anulada,remito,foto_url,notas&limit=1`, opts)) || [];
+  if (!rec) return NextResponse.json({ error: "No encontré esa recepción" }, { status: 404 });
+  if (rec.anulada) return NextResponse.json({ error: "Esa recepción ya está anulada: cargá lo que llegó con Registrar" }, { status: 409 });
+  const items = (await sbGet(`ordenes_compra_items?orden_id=eq.${rec.orden_id}&empresa_id=eq.${e}&select=id`, opts)) || [];
+  const ids = new Set(items.map((it) => it.id));
+  if (!d.items.every((l) => ids.has(l.item_id))) return NextResponse.json({ error: "Un renglón no es de esta orden de compra. Actualizá la pantalla." }, { status: 409 });
+
+  const anulada = await anularRecepcion(sesion, rec.id);
+  if (anulada.status !== 200) return anulada;
+  const nueva = await recibirOrdenCompra(sesion, {
+    orden_id: rec.orden_id, remito: d.remito, foto_url: d.foto_url ?? rec.foto_url ?? null, notas: d.notas ?? null,
+    items: d.items, forzar: true, sinAviso: true,
+  });
+  const datos = await nueva.json().catch(() => ({}));
+  if (nueva.status !== 200) {
+    return NextResponse.json({ error: `Se anuló la recepción del remito ${rec.remito}, pero no se pudo cargar la corregida (${datos.error || "error"}). Cargá lo que llegó con "Registrar lo que llegó".` }, { status: 409 });
+  }
+  return NextResponse.json({ ...datos, corregida: true, anulada: rec.id });
+}
+
 async function facturaOrden(sesion, d) {
   const e = sesion.empresa_id;
   const opts = { sesion };
@@ -931,6 +959,7 @@ export async function POST(request) {
       if (d.accion === "oc_cotizacion_quitar") return await quitarCotizacion(sesion, d.id);
       if (d.accion === "oc_adjudicar") return await adjudicarOrden(sesion, d.id);
       if (d.accion === "recepcion_anular") return await anularRecepcion(sesion, d.id);
+      if (d.accion === "recepcion_corregir") return await corregirRecepcion(sesion, d);
       if (d.accion === "oc_otra_factura_guardar") return await guardarOtraFactura(sesion, d);
       if (d.accion === "oc_otra_factura_anular") return await anularOtraFactura(sesion, d.factura_id);
       return await facturaOrden(sesion, d);
