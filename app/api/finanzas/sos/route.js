@@ -21,7 +21,7 @@ import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import {
   CLAVE_CUENTAS_PROV, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, claveNombre, cuentaDeProveedor, cuentasAprendidas, cuentasProveedores, leerCuentasProveedores,
 } from "../../../lib/finanzasProveedores";
-import { TIPO_COMPRA_SOS, compararSos, leerCsvSos, operacionSos } from "../../../lib/finanzasSos";
+import { ORIGEN_SOS, TIPO_COMPRA_SOS, compararSos, leerCsvSos, operacionSos } from "../../../lib/finanzasSos";
 
 const MAX_TEXTO = 3_000_000;
 const COLUMNAS = "id,fecha,tipo,proveedor_id,entidad,total_ars,cuenta_debe,cuenta_haber,referencia,origen,origen_id,anulada_at";
@@ -40,12 +40,17 @@ async function leerTodo(sesion) {
     sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CUENTAS_PROV}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   const prov = [...cuentasProveedores(cuentas)];
-  const [operaciones, conComprobante] = await Promise.all([
+  const [operaciones, conComprobante, delSos] = await Promise.all([
     prov.length
       ? leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${prov.join(",")}),cuenta_haber.in.(${prov.join(",")}))&select=${COLUMNAS}&order=fecha.asc,id.asc`, 100000)
       : [],
     leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&referencia=not.is.null&origen=in.(${CON_NUMERO})&select=${COLUMNAS}&order=fecha.asc,id.asc`, 100000),
+    // 06/12: todo lo importado del S.O.S, también lo anulado o corregido en
+    // Gypi (puede no tocar más Proveedores): el mismo CSV no lo repite
+    leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_SOS}&select=${COLUMNAS}&order=fecha.asc,id.asc`, 100000),
   ]);
+  const yaLeidas = new Set(operaciones.map((o) => o.id));
+  for (const op of delSos) if (!yaLeidas.has(op.id)) operaciones.push(op);
   return { cuentas, proveedores, tesoreria, tipos, guardadas: leerCuentasProveedores(cfg?.[0]?.valor), prov, operaciones, conComprobante };
 }
 
@@ -58,7 +63,7 @@ function plan(texto, datos) {
     cajas: new Set(datos.tesoreria.map((t) => t.cuenta)),
   });
   const ajuste = new Set(datos.cuentas.filter((c) => CUENTA_AJUSTE_CAPITAL.test(String(c.nombre || "").trim())).map((c) => c.codigo));
-  const aprendidas = cuentasAprendidas(datos.operaciones.filter((o) => o.origen !== ORIGEN_SALDO_INICIAL), cuentasProv, { excluir: ajuste });
+  const aprendidas = cuentasAprendidas(datos.operaciones.filter((o) => o.origen !== ORIGEN_SALDO_INICIAL && !o.anulada_at), cuentasProv, { excluir: ajuste });
   const activas = datos.cuentas.filter((c) => c.activa !== false && !cuentasProv.has(c.codigo));
   const porNombre = new Map(activas.map((c) => [sinAcentos(c.nombre), c.codigo]));
   const nombreDe = new Map(datos.cuentas.map((c) => [c.codigo, c.nombre]));

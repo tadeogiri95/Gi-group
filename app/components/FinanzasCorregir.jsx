@@ -30,7 +30,19 @@ const leerImporte = (s) => {
   return Number(limpio);
 };
 
-export default function CorregirOperacion({ op, cuentas = [], onCancelar, onCorregida }) {
+/**
+ * Qué pasa con la corrección según de dónde salió la operación (06/12: lo del
+ * libro, los saldos iniciales y el S.O.S también se corrigen acá).
+ * espejo = el libro ya es copia completa de Gypi.
+ */
+export function avisoCorreccion(op, { espejo = false } = {}) {
+  if (op?.origen === "libro" && !espejo) return "En tu planilla del libro sigue como estaba. Si volvés a pasar el histórico, Gypi se queda con esta corrección; solo si cambiás ese renglón en el libro, gana lo del libro.";
+  if (op?.origen === "saldo_inicial" && !espejo) return "Ojo: si volvés a pasar el histórico del libro, la apertura se arma de nuevo y esta corrección se pierde.";
+  if (op?.origen === "sos") return "Si volvés a importar el mismo CSV del S.O.S, esta compra no se carga de nuevo.";
+  return null;
+}
+
+export default function CorregirOperacion({ op, cuentas = [], espejo = false, onCancelar, onCorregida }) {
   const toast = useToast();
   const [f, setF] = useState({
     fecha: op.fecha, total: importeTexto(op.total), cuenta_debe: op.cuenta_debe, cuenta_haber: op.cuenta_haber,
@@ -70,6 +82,7 @@ export default function CorregirOperacion({ op, cuentas = [], onCancelar, onCorr
   return (
     <section aria-label="Corregir la operación" className="rounded-lg border border-gypi-border bg-gypi-surface p-3 flex flex-col gap-2">
       <p className="m-0 text-[13px] text-gypi-dim">Se corrige esta misma operación. Lo que cambies queda en el 🕓 Historial, con quién y cuándo.</p>
+      {avisoCorreccion(op, { espejo }) && <p className="m-0 text-[12px] text-gypi-amber-ink">{avisoCorreccion(op, { espejo })}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {campo("Fecha", <input type="date" className="g-input w-full" value={f.fecha} onChange={cambiar("fecha")} />)}
         {campo(`Importe${op.moneda === "USD" ? " en dólares" : ""}`, <input inputMode="decimal" className="g-input w-full font-mono" value={f.total} onChange={cambiar("total")} />)}

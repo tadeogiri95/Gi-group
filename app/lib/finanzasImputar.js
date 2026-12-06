@@ -75,7 +75,6 @@ export function porQueNoImputar(op, campo, { espejo = false, cuentasProv, cajas 
   if (["centro_costo", "vehiculo", "maquina"].includes(campo)) return null;
   if (campo === "ot") return ORIGENES_CON_OT.has(op.origen) ? "La OT la pone Gypi (sale de la OT)" : null;
   if (campo === "cuenta" && esCompraReimputable(op, { espejo, cuentasProv, cajas })) return null;
-  if (campo === "cuenta" && op.origen === "libro" && ladoDeGasto(op, cuentasProv, cajas)) return "Viene del libro: cambiala en el libro y volvé a pasar el histórico";
   if (!puedeCorregir(op, { espejo })) return "Sale de otra pantalla: se cambia desde ahí";
   return null;
 }

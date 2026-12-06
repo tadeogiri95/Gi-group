@@ -38,10 +38,10 @@ test("qué se corrige y qué se anula acá", () => {
   for (const origen of ["manual", "plazo_fijo", "banco", "mi_caja"]) assert.ok(puedeCorregir({ origen }), origen);
   assert.ok(puedeAnular({ origen: "gasto" }) && !puedeCorregir({ origen: "gasto" }), "el gasto se anula con su pago, no se corrige");
   for (const origen of ["factura_oc", "cheque", "orden_pago", "venta_ot"]) assert.ok(!puedeAnular({ origen }), origen);
-  // 13/11: lo del libro y los saldos iniciales se anulan en Gypi (no se corrigen)
-  for (const origen of ["libro", "saldo_inicial"]) assert.ok(puedeAnular({ origen }) && !puedeCorregir({ origen }), origen);
+  // 06/12: lo del libro, los saldos iniciales, el S.O.S y las compras a mano se corrigen y se anulan acá
+  for (const origen of ["libro", "saldo_inicial", "sos", "compra_manual"]) assert.ok(puedeAnular({ origen }) && puedeCorregir({ origen }), origen);
   assert.ok(!puedeCorregir({ origen: "manual", anulada_at: "2026-11-06" }), "la anulada no");
-  assert.match(dondeSeCambia({ origen: "libro" }), /libro.*histórico/);
+  assert.match(dondeSeCambia({ origen: "libro" }), /Corregir/);
   assert.match(dondeSeCambia({ origen: "cheque" }), /Cheques/);
 });
 
@@ -66,7 +66,8 @@ test("operacionCorregida — la nueva con lo cambiado; el IVA sigue la proporci�
   assert.match(operacionCorregida(manual, { total: 0 }, { cuentas: CUENTAS }).errores.join(" "), /mayor a cero/);
   assert.match(operacionCorregida(manual, { cuenta_debe: BANCO }, { cuentas: CUENTAS }).errores.join(" "), /misma cuenta/);
   assert.match(operacionCorregida(manual, { cuenta_debe: "99" }, { cuentas: CUENTAS }).errores.join(" "), /no está en el plan/);
-  assert.match(operacionCorregida({ ...manual, origen: "libro" }, { total: 5 }, { cuentas: CUENTAS }).errores[0], /no se corrige/);
+  assert.deepEqual(operacionCorregida({ ...manual, origen: "libro" }, { total: 5 }, { cuentas: CUENTAS }).errores, [], "06/12: lo del libro también");
+  assert.match(operacionCorregida({ ...manual, origen: "factura_oc" }, { total: 5 }, { cuentas: CUENTAS }).errores[0], /no se corrige/);
   const usd = { ...manual, iva: 0, neto: 100, total: 100, moneda: "USD", tipo_cambio: 1000, total_ars: 100000 };
   assert.equal(operacionCorregida(usd, { total: 50, tipo_cambio: 1200 }, { cuentas: CUENTAS }).nueva.total_ars, 60000);
 });
@@ -186,8 +187,8 @@ test("/api/finanzas/operaciones corregir — anula la vieja como corregida y car
   assert.equal((await pedir(api, "operaciones", "gerencial", "POST", { accion: "corregir", id: 7, cambios: { total: 2420 } })).status, 500);
   assert.equal(fallo.escrito.at(-1).metodo, "PATCH");
   assert.equal(fallo.escrito.at(-1).body.anulada_at, null);
-  // Lo copiado del libro no se corrige acá, ni lo de una factura
-  mockApi({ op: { ...manual, origen: "libro" } });
+  // Lo de una factura no se corrige acá (se corrige en Compras)
+  mockApi({ op: { ...manual, origen: "factura_oc" } });
   assert.equal((await pedir(api, "operaciones", "gerencial", "POST", { accion: "corregir", id: 7, cambios: { total: 1 } })).status, 400);
   // Solo el Dueño
   const nadie = mockApi();
@@ -198,7 +199,7 @@ test("/api/finanzas/operaciones corregir — anula la vieja como corregida y car
 test("/api/finanzas/operaciones anular — ahora también plazos fijos, extracto y Mi caja; nunca lo de una factura", async () => {
   const { escrito } = mockApi();
   assert.equal((await pedir(api, "operaciones", "gerencial", "POST", { accion: "anular", id: 7 })).status, 200);
-  assert.match(escrito[0].url, /origen=in\.\(manual,plazo_fijo,banco,mi_caja,fci,titulos,libro,saldo_inicial,entrega_estimada,ajuste_saldo\)/);
+  assert.match(escrito[0].url, /origen=in\.\(manual,plazo_fijo,banco,mi_caja,fci,titulos,libro,saldo_inicial,sos,compra_manual,entrega_estimada,ajuste_saldo\)/);
   const varias = mockApi();
   assert.equal((await pedir(api, "operaciones", "gerencial", "POST", { accion: "anular_varias", ids: [1, 2, 2] })).status, 200);
   assert.match(varias.escrito[0].url, /id=in\.\(1,2\)/);
@@ -240,9 +241,11 @@ test("Detalle — ✏ Corregir abre el formulario y manda lo cambiado", async ()
   assert.equal(pedidos[0].body.cambios.descripcion, "Comisión de octubre");
 });
 
-test("Detalle — lo del libro se anula en Gypi (no se corrige); la corregida dice quién la corrigió", () => {
+test("Detalle — lo del libro se corrige y se anula en Gypi; la corregida dice quién la corrigió", () => {
   render(<Detalle op={{ ...manual, origen: "libro" }} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
-  assert.equal(screen.queryByRole("button", { name: "✏ Corregir" }), null);
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir" }));
+  assert.ok(screen.getByText(/En tu planilla del libro sigue como estaba/), "avisa que el libro no cambia");
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
   fireEvent.click(screen.getByRole("button", { name: "Anular operación" }));
   assert.ok(screen.getByText(/al pasar el histórico no vuelve/));
   assert.ok(screen.getByRole("button", { name: "Sí, anular" }));
@@ -269,7 +272,7 @@ test("operacionCorregida — 199: lo que se pisa y qué cambió; con el libro co
     { campo: "descripcion", antes: "Comisión", despues: "Comisión de octubre" },
   ]);
   for (const origen of ["libro", "saldo_inicial"]) {
-    assert.ok(!puedeCorregir({ origen }), origen);
+    assert.ok(puedeCorregir({ origen }), `${origen} (06/12: también sin espejo)`);
     assert.ok(puedeCorregir({ origen }, { espejo: true }), `${origen} con espejo`);
   }
   assert.ok(!puedeCorregir({ origen: "cheque" }, { espejo: true }), "lo de un cheque sigue yendo a Cheques");
