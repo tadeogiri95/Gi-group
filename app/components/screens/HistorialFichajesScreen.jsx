@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { sb, apiFetch } from "../../lib/supabase";
 import { Modal } from "../ui";
+import { TareasDelDia } from "../CorregirTarea";
 import { hoyArg } from "../../lib/dates";
 import { clasificarTardanzas } from "../../lib/calc";
 import { Ic } from "../Icons";
@@ -28,6 +29,18 @@ export default function HistorialFichajesScreen({ usuario, ctx, legajoVer, onBac
   const [corrigiendo, setCorrigiendo] = useState(null);
   const [recarga, setRecarga] = useState(0);
   const [correcciones, setCorrecciones] = useState(() => new Map());
+  // Tareas de cada día, para corregirlas (E5, 06/12)
+  const [tareasDe, setTareasDe] = useState(null);
+  const [corrTareas, setCorrTareas] = useState([]);
+  useEffect(() => {
+    if (!puedeCorregir) return;
+    let vivo = true;
+    apiFetch(`/api/actividad/corregir?empleado_id=${empleadoId}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d) => { if (vivo) setCorrTareas(d?.correcciones || []); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [puedeCorregir, empleadoId, recarga]);
   useEffect(() => {
     if (!puedeCorregir) return;
     let vivo = true;
@@ -139,6 +152,13 @@ export default function HistorialFichajesScreen({ usuario, ctx, legajoVer, onBac
                     )}
                   </div>
                 </div>
+                {puedeCorregir && (
+                  <button type="button" onClick={() => setTareasDe(tareasDe === f.fecha ? null : f.fecha)} aria-expanded={tareasDe === f.fecha}
+                    className="mt-1 bg-transparent border-none p-0 text-xs font-semibold text-gypi-dim cursor-pointer min-h-[44px]">
+                    📋 {tareasDe === f.fecha ? "Ocultar tareas" : "Ver y corregir tareas del día"}
+                  </button>
+                )}
+                {tareasDe === f.fecha && <TareasDelDia empleadoId={empleadoId} fecha={f.fecha} correcciones={corrTareas} onCorregida={() => setRecarga((n) => n + 1)} />}
                 {(correcciones.get(f.fecha) || []).map((c, j) => (
                   <div key={j} className="text-xs text-gypi-dim mt-1.5">
                     ✏ Corregida{c.quien ? ` por ${c.quien}` : ""} el {new Date(c.at).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })}: {c.motivo} (antes {c.antes})
