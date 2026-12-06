@@ -97,3 +97,37 @@ test("Movimientos — una compra de orden de compra: ✏ Corregir la factura abr
   fireEvent.click(screen.getByRole("button", { name: "✏ Corregir la factura" }));
   assert.ok((await screen.findAllByText("OC N° 12 · Maderas Norte")).length >= 1);
 });
+
+test("qué corrector se abre — sueldos y cheques", () => {
+  assert.deepEqual(corregirEnOrigen({ id: 30, origen: "liquidacion", origen_id: "l7:e1:basico" }), { tipo: "sueldo", liqId: 7, pagoOpId: null });
+  assert.deepEqual(corregirEnOrigen({ id: 50, origen: "pago_sueldo", origen_id: "l7:e1:2" }), { tipo: "sueldo", liqId: 7, pagoOpId: 50 });
+  assert.deepEqual(corregirEnOrigen({ id: 51, origen: "pago_sueldo", origen_id: "l7:e1:a202611" }), { tipo: "sueldo", liqId: 7, pagoOpId: null }, "el descuento de anticipos abre la liquidación");
+  assert.deepEqual(corregirEnOrigen({ id: 60, origen: "cheque", origen_id: "11:deposito" }), { tipo: "cheque", id: 11 });
+});
+
+test("Movimientos — un pago de sueldo: ✏ Corregir el sueldo abre ese pago para corregir", async () => {
+  const { leerConfigSueldos } = await import("../app/lib/finanzasSueldos.js");
+  const { conceptos, areas } = leerConfigSueldos(null, CUENTAS);
+  const liq = { id: 7, periodo: "Octubre 2026", fecha: "2026-11-05", estado: "confirmada", renglones: [{ empleado_id: "e1", nombre: "Juan Pérez", valores: { basico: 850000 } }] };
+  const pago = { id: 50, fecha: "2026-11-06", entidad: "Juan Pérez", tipo: "SUELDOS", origen: "pago_sueldo", origen_id: "l7:e1:1", total: 800000, total_ars: 800000, moneda: "ARS", cuenta_debe: "02.01.03.001.001", cuenta_haber: BANCO };
+  global.fetch = async () => Response.json({ conceptos, areas, cuentas: CUENTAS, empleados: [{ id: "e1", nombre: "Juan Pérez" }], tesoreria: TESORERIA, liquidaciones: [liq], pagos: [pago], anticipos: {} });
+  render(<Detalle op={pago} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir el sueldo" }));
+  const importe = await screen.findByLabelText("Importe del pago corregido");
+  assert.equal(importe.value, "800000");
+
+  cleanup();
+  render(<Detalle op={{ ...pago, id: 30, origen: "liquidacion", origen_id: "l7:e1:basico" }} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "✏ Corregir el sueldo" }));
+  assert.ok(await screen.findByText("✏ Corregir la liquidación Octubre 2026"));
+});
+
+test("Movimientos — un movimiento de cheque: 🧾 Abrir el cheque", async () => {
+  const ch = { id: 11, clase: "tercero", tipo: "cheque_fisico", banco: "Bancor", numero: "389", importe: 300000, fecha_pago: "2026-11-20", estado: "depositado" };
+  const pedidos = [];
+  global.fetch = async (url) => { pedidos.push(String(url)); return Response.json({ cheques: [ch], tesoreria: TESORERIA, proveedores: [], clientes: [] }); };
+  render(<Detalle op={{ id: 60, fecha: "2026-11-20", tipo: "DEPOSITO", total: 300000, total_ars: 300000, moneda: "ARS", cuenta_debe: BANCO, cuenta_haber: CAJA, origen: "cheque", origen_id: "11:deposito" }} datos={DATOS} onCerrar={() => {}} onAnulada={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "🧾 Abrir el cheque" }));
+  assert.ok(await screen.findByText(/N° 389/));
+  assert.match(pedidos[0], /\/api\/finanzas\/cheques\?anulados=1$/);
+});
