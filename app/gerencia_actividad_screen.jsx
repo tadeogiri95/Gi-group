@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import CorregirTarea from "./components/CorregirTarea";
 import { sb } from "./lib/supabase";
 import { useRefrescoVisible } from "./hooks/useRefrescoVisible";
 import { Tag, Chip } from "./components/ui";
@@ -74,6 +75,8 @@ export default function GerenciaActividadScreen({ empresaId }) {
   const [fichadaDetalle, setFichadaDetalle] = useState(null);
   const [loadingDetalle, setLoadingDetalle] = useState(false);
   const [otsDetalle, setOtsDetalle] = useState(null);
+  // Corregir una tarea (E5, 06/12)
+  const [corrigiendo, setCorrigiendo] = useState(null);
 
   const hoy = hoyArg();
 
@@ -113,10 +116,14 @@ export default function GerenciaActividadScreen({ empresaId }) {
       return;
     }
     setExpandido(empleadoId);
+    await cargarDetalle(empleadoId);
+  };
+
+  const cargarDetalle = async (empleadoId) => {
     setLoadingDetalle(true);
     try {
       const [data, fichadas] = await Promise.all([
-        sb.get(`registro_actividades?empleado_id=eq.${empleadoId}&fecha=eq.${hoy}&order=hora_inicio.asc&select=id,hora_inicio,hora_fin,codigo_proyecto,etapa,tipo,causa,division,observaciones,duracion_min`),
+        sb.get(`registro_actividades?empleado_id=eq.${empleadoId}&fecha=eq.${hoy}&order=hora_inicio.asc&select=id,fecha,hora_inicio,hora_fin,codigo_proyecto,etapa,tipo,causa,division,observaciones,duracion_min,cantidad`),
         sb.get(`fichadas?empleado_id=eq.${empleadoId}&fecha=eq.${hoy}&select=ingreso,egreso,horas_trabajadas,horas_extra,llegada_tarde,minutos_tarde&limit=1`),
       ]);
       setActividades(data || []);
@@ -345,6 +352,8 @@ export default function GerenciaActividadScreen({ empresaId }) {
                                           {act.observaciones && (
                                             <div className="mt-1 text-xs text-gypi-dim italic truncate">&ldquo;{act.observaciones}&rdquo;</div>
                                           )}
+                                          <button type="button" onClick={() => setCorrigiendo({ ...act, division: act.division || op.division })} aria-label={`Corregir la tarea de las ${fmtHora(act.hora_inicio)}`}
+                                            className="mt-1 bg-transparent border-none p-0 text-xs font-bold text-gypi-cyan underline cursor-pointer min-h-[44px]">✏ Corregir</button>
                                         </div>
                                       );
                                     })}
@@ -366,6 +375,11 @@ export default function GerenciaActividadScreen({ empresaId }) {
                 </div>
               );
             })
+          )}
+
+          {corrigiendo && (
+            <CorregirTarea tarea={corrigiendo} etapas={etapas} onCerrar={() => setCorrigiendo(null)}
+              onHecho={() => { setCorrigiendo(null); if (expandido) cargarDetalle(expandido); cargarResumen(); }} />
           )}
 
           {/* Refresh manual */}
