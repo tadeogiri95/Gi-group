@@ -462,6 +462,37 @@ function ChequesRepetidos({ repetidos, onCerrar, onHecho }) {
   );
 }
 
+/**
+ * ✏ Corregir un movimiento de cheque desde cualquier movimiento de Finanzas
+ * (06/12, pedido de Tadeo: que no haga falta ir hasta Cheques). Abre el cheque
+ * con sus botones (↩ Deshacer, depositar, entregar…).
+ */
+export function CorregirCheque({ chequeId, onCerrar, onHecho }) {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState(null);
+  const cargar = useCallback(async () => {
+    try {
+      const res = await apiFetch("/api/finanzas/cheques?anulados=1");
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudieron cargar los cheques");
+      setDatos(d);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => { cargar(); }, [cargar]);
+  const ch = datos ? (datos.cheques || []).find((c) => Number(c.id) === Number(chequeId)) : null;
+  if (error || (datos && !ch)) {
+    return (
+      <Modal open onClose={onCerrar} title="Cheque" maxWidth={480}>
+        <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error || "No encontré el cheque de este movimiento."}</p>
+      </Modal>
+    );
+  }
+  if (!datos) return <Modal open onClose={onCerrar} title="Cheque" maxWidth={480}><div className="flex justify-center py-6"><Spinner /></div></Modal>;
+  return <Detalle ch={ch} datos={datos} onCerrar={onCerrar} onCambiado={() => { onHecho?.(); }} />;
+}
+
 export default function FinanzasCheques() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);

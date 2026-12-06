@@ -33,6 +33,8 @@ import { CorregirOrdenPago } from "./FinanzasPagos";
 import { CorregirCobro } from "./FinanzasClientes";
 import { CorregirFacturaSuelta } from "./FacturasSueltas";
 import { CorregirFacturaOc } from "./OrdenesCompra";
+import { CorregirSueldo } from "./FinanzasSueldos";
+import { CorregirCheque } from "./FinanzasCheques";
 import DescargarExtracto from "./FinanzasDescargarExtracto";
 import { errorFiltros } from "../lib/filtrosFinanzas";
 import Comprobantes from "./FinanzasComprobantes";
@@ -149,6 +151,8 @@ const TEXTO_ORIGEN = {
   cobro: { texto: "Salió de un cobro: se corrige el cobro entero, y sus movimientos se rehacen solos.", boton: "✏ Corregir el cobro" },
   factura_suelta: { texto: "Salió de una factura de Compras: se corrige la factura, y esta compra se corrige sola.", boton: "✏ Corregir la factura" },
   factura_oc: { texto: "Salió de la factura de una orden de compra: se corrige ahí, y esta compra se corrige sola.", boton: "✏ Corregir la factura" },
+  sueldo: { texto: "Salió de Sueldos: se corrige la liquidación o el pago, y el libro se rehace solo.", boton: "✏ Corregir el sueldo" },
+  cheque: { texto: "Salió de un cheque: abrilo para deshacer lo que se hizo (↩ Deshacer) o hacer otra cosa.", boton: "🧾 Abrir el cheque" },
   factura_oc_otra: { texto: "Salió de una factura de una orden de compra: se corrige ahí, y esta compra se corrige sola.", boton: "✏ Corregir la factura" },
 };
 
@@ -250,6 +254,8 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
         {corrigiendoOrigen && (enOrigen?.tipo === "factura_oc" || enOrigen?.tipo === "factura_oc_otra") && (
           <CorregirFacturaOc ocId={enOrigen.tipo === "factura_oc" ? enOrigen.id : null} facturaId={enOrigen.tipo === "factura_oc_otra" ? enOrigen.id : null} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} />
         )}
+        {corrigiendoOrigen && enOrigen?.tipo === "sueldo" && <CorregirSueldo liqId={enOrigen.liqId} pagoOpId={enOrigen.pagoOpId} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
+        {corrigiendoOrigen && enOrigen?.tipo === "cheque" && <CorregirCheque chequeId={enOrigen.id} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} onHecho={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
         {corrigiendoOrigen && enOrigen?.tipo === "cobro" && <CorregirCobro grupo={enOrigen.grupo} onCerrar={() => setCorrigiendoOrigen(false)} onHecho={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
         {corrigiendo && <CorregirOperacion op={op} cuentas={datos.cuentas || []} espejo={espejo} onCancelar={() => setCorrigiendo(false)} onCorregida={onAnulada} />}
         {compra && !op.anulada_at && !enOrigen && <p className="m-0 text-[12px] text-gypi-dim">Los importes vienen de la factura: si la corregís o la anulás en Compras, esta compra se corrige o se anula sola.</p>}

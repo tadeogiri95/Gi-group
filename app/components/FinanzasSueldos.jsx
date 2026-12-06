@@ -237,7 +237,7 @@ function Editor({ datos, liquidacion, onCerrar, onCambio, onRecargar }) {
 
 /* ─── Liquidación confirmada: pagos ──────────────────────────────────── */
 
-function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar, onCorregir }) {
+function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCorregir, pagoAlAbrir = null }) {
   const toast = useToast();
   const { cajas, bancos } = useMemo(() => cuentasParaPagar(datos.tesoreria), [datos.tesoreria]);
   const lugares = [...bancos, ...cajas];
@@ -261,7 +261,10 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar, onCorregir 
   const [haciendo, setHaciendo] = useState(null);
   const [confirmarAnular, setConfirmarAnular] = useState(false);
   // ✏ Corregir un pago (06/12): { id, fecha, importe, cuenta }
-  const [pagoEditado, setPagoEditado] = useState(null);
+  const [pagoEditado, setPagoEditado] = useState(() => {
+    const o = pagoAlAbrir ? (datos.pagos || []).find((x) => Number(x.id) === Number(pagoAlAbrir) && !x.anulada_at && /^l\d+:[^:]+:\d+$/.test(String(x.origen_id))) : null;
+    return o ? { id: o.id, nombre: o.entidad, fecha: o.fecha, importe: textoNumero(o.total_ars ?? o.total), cuenta: o.cuenta_haber } : null;
+  });
   const confirmada = liquidacion.estado === "confirmada";
   const pendientes = tot.porEmpleado.filter((e) => falta(e) > 0);
   const elegidos = pendientes.filter((e) => filas[e.empleado_id]?.elegido);
@@ -416,7 +419,7 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar, onCorregir 
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="g-btn g-btn-secondary flex-1" onClick={() => onCopiar(liquidacion)}>📄 Copiar como nueva</button>
+            {onCopiar && <button type="button" className="g-btn g-btn-secondary flex-1" onClick={() => onCopiar(liquidacion)}>📄 Copiar como nueva</button>}
             {confirmada && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={!!haciendo} onClick={() => onCorregir(liquidacion)}>✏ Corregir</button>}
             {confirmada && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={pagos.length > 0} title={pagos.length ? "Anulá primero los pagos" : undefined} onClick={() => setConfirmarAnular(true)}>🚫 Anular</button>}
           </div>
@@ -424,6 +427,45 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar, onCorregir 
       </div>
     </Modal>
   );
+}
+
+/**
+ * ✏ Corregir un sueldo desde cualquier movimiento de Finanzas (06/12, pedido
+ * de Tadeo: que no haga falta ir hasta Sueldos). Un renglón del devengado abre
+ * la liquidación para corregir; un pago abre la liquidación con ese pago para
+ * corregir.
+ */
+export function CorregirSueldo({ liqId, pagoOpId = null, onCerrar, onHecho }) {
+  const [datos, setDatos] = useState(null);
+  const [editar, setEditar] = useState(null);
+  const [error, setError] = useState(null);
+  const cargar = useCallback(async () => {
+    try {
+      const res = await apiFetch("/api/finanzas/sueldos");
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudieron cargar los sueldos");
+      setDatos(d);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => { cargar(); }, [cargar]);
+  const liq = datos ? (datos.liquidaciones || []).find((l) => Number(l.id) === Number(liqId)) : null;
+  if (error || (datos && !liq)) {
+    return (
+      <Modal open onClose={onCerrar} title="Sueldos" maxWidth={480}>
+        <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error || "No encontré la liquidación de este movimiento (¿está anulada?)."}</p>
+      </Modal>
+    );
+  }
+  if (!datos) return <Modal open onClose={onCerrar} title="Sueldos" maxWidth={480}><div className="flex justify-center py-6"><Spinner /></div></Modal>;
+  const hecho = () => { onHecho?.(); };
+  const conEditor = editar ?? (!pagoOpId && ["confirmada", "borrador"].includes(liq.estado));
+  if (!conEditor) {
+    return <Detalle key={`${liq.id}:${(datos.pagos || []).filter((o) => !o.anulada_at).length}`} datos={datos} liquidacion={liq} pagoAlAbrir={pagoOpId} onCerrar={onCerrar}
+      onCambio={() => { cargar(); hecho(); }} onCorregir={() => setEditar(true)} />;
+  }
+  return <Editor datos={datos} liquidacion={liq} onCerrar={onCerrar} onCambio={() => { onCerrar(); hecho(); }} onRecargar={cargar} />;
 }
 
 /* ─── Conceptos y cuentas ────────────────────────────────────────────── */
