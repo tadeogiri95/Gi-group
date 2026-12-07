@@ -248,8 +248,8 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
           <Seccion titulo="Materiales">
             {/* S2 (07/12): un solo 📦 Mover stock (retiro, devolución, placas cortadas, material de una OT) */}
             {conStock && (
-              <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id}
-                boton={(abrir) => <BotonAccion icono="📦" titulo="Retirar material" detalle="Retiro, devolución o material de una OT" onClick={abrir} />} />
+              <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} directo="retiro"
+                boton={(abrir) => <BotonAccion icono="📦" titulo="Retirar material" detalle="Retiro o devolución (con el QR)" onClick={abrir} />} />
             )}
             {conStock && (
               <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} directo="placas"
