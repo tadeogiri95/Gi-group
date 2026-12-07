@@ -536,6 +536,11 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   const total = (vals) => centavos(vals.reduce((s, v) => s + v, 0));
   const sumaDe = (lista) => { const t = cero(); for (const l of lista) l.valores.forEach((v, i) => { t[i] += v; }); return t; };
   const filas = [];
+  // 07/12: cada renglón con su propio id. Los de materiales estimados (real, %,
+  // necesidades…) no tienen cuenta y repetían "CMV_MAT|": la pantalla los usa
+  // como llave y, con llaves repetidas, al cerrar y abrir la sección se copiaban.
+  const usados = new Map();
+  const idUnico = (base) => { const n = (usados.get(base) || 0) + 1; usados.set(base, n); return n === 1 ? base : `${base}#${n}`; };
   const totales = {};
   const cero12 = cero();
   for (const sec of SECCIONES_NIIF) {
@@ -557,7 +562,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
         filas.push({ tipo: "grupo", id: `${sec.id}_${g}`, seccion: sec.id, nombre: conNombre || deG[0].grupo || "Otros", valores: redondear(tG), total: total(tG) });
       }
       for (const l of deG) {
-        filas.push({ tipo: "linea", id: `${l.cuenta || l.linea}|${l.division}`, seccion: sec.id, grupo: l.grupo, cuenta: l.cuenta, nombre: l.nombre, estimado: !!l.estimado, ...(l.entregaEstimada ? { entrega_estimada: true } : {}), ...(l.entregaPlan ? { entrega_plan: true } : {}), valores: redondear(l.valores), total: total(l.valores) });
+        filas.push({ tipo: "linea", id: idUnico(`${l.cuenta || l.linea}|${l.division}`), seccion: sec.id, grupo: l.grupo, cuenta: l.cuenta, nombre: l.nombre, estimado: !!l.estimado, ...(l.entregaEstimada ? { entrega_estimada: true } : {}), ...(l.entregaPlan ? { entrega_plan: true } : {}), valores: redondear(l.valores), total: total(l.valores) });
       }
     }
     const resultado = (id, nombre, vals, base) => {
