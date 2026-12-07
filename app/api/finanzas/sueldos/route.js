@@ -34,6 +34,7 @@ import {
   operacionesLiquidacion, pagadoPorEmpleado, totalesLiquidacion, validarConfigSueldos, validarLiquidacion,
 } from "../../../lib/finanzasSueldos";
 import { anticiposPorMes, cuentaAnticipos, descontadosDe, mesDeLiquidacion, operacionDescuentoAnticipos } from "../../../lib/finanzasAnticipos";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 
 const FALTA_178 = "Para los sueldos falta correr la migración 178 en Supabase.";
 const falta178 = (err) => /fin_liquidaciones/.test(String(err?.message)) && /does not exist|42P01|PGRST20[05]|schema cache/.test(String(err?.message));
@@ -41,6 +42,16 @@ const COLUMNAS_OP = "id,fecha,tipo,entidad,total,total_ars,cuenta_debe,cuenta_ha
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data);
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * H2c (07/12): lo que los sueldos escriben en el libro pasa por el motor único
+ * (forma y guardado). Un renglón mal armado corta antes de grabar.
+ */
+async function alLibro(sesion, ops, quien, suelta = false) {
+  const r = await registrarOperaciones(sesion, ops, { quien, avisar: false, suelta });
+  if (r.error) throw new Error(r.error);
+  return r.filas;
+}
 
 async function nombreEmpleado(sesion) {
   if (!sesion.empleado_id) return null;
@@ -196,7 +207,7 @@ async function corregirConfirmada(sesion, l, cambios, ctx) {
         anulada_at: ahora, anulada_por_nombre: quien || "Gypi (liquidación corregida)", updated_at: ahora,
       }, { sesion })) || [];
     }
-    await sbPost("fin_operaciones", ops.map((op) => ({ ...op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora })), { sesion });
+    await alLibro(sesion, ops, quien);
   } catch (err) {
     const ids = anuladas.map((o) => o.id).filter(Boolean);
     if (ids.length) await sbPatch(`fin_operaciones?empresa_id=eq.${e}&id=in.(${ids.join(",")})`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion }).catch(() => {});
@@ -223,7 +234,7 @@ async function confirmar(sesion, d) {
   const [tomada] = (await sbPatch(`fin_liquidaciones?id=eq.${l.id}&empresa_id=eq.${e}&estado=eq.borrador`, { estado: "confirmada", confirmada_at: ahora, updated_at: ahora }, { sesion })) || [];
   if (!tomada) return mal("La liquidación cambió mientras tanto. Actualizá la pantalla.", 409);
   try {
-    await sbPost("fin_operaciones", ops.map((op) => ({ ...op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora })), { sesion });
+    await alLibro(sesion, ops, quien);
   } catch (err) {
     await sbPatch(`fin_liquidaciones?id=eq.${l.id}&empresa_id=eq.${e}`, { estado: "borrador", confirmada_at: null, updated_at: new Date().toISOString() }, { sesion }).catch(() => {});
     throw err;
@@ -308,7 +319,7 @@ async function pagar(sesion, d) {
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
   try {
-    await sbPost("fin_operaciones", ops.map((op) => ({ ...op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora })), { sesion });
+    await alLibro(sesion, ops, quien);
   } catch (err) {
     if (/23505|duplicate key/.test(String(err?.message))) return mal("Ese pago ya se estaba cargando. Actualizá la pantalla.", 409);
     throw err;
@@ -360,7 +371,7 @@ async function corregirPago(sesion, d) {
   }, { sesion })) || [];
   if (!anulada) return mal("Ese pago cambió mientras tanto. Actualizá la pantalla.", 409);
   try {
-    await sbPost("fin_operaciones", { ...nueva, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion });
+    await alLibro(sesion, [nueva], quien, true);
   } catch (err) {
     await sbPatch(`fin_operaciones?id=eq.${op.id}&empresa_id=eq.${e}`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion }).catch(() => {});
     throw err;

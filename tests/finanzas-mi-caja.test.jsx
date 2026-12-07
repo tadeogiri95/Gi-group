@@ -230,6 +230,21 @@ test("/api/mi-caja — cargar un gasto: entra para revisar, con quién lo cargó
   assert.equal(ajena.status, 403);
 });
 
+test("/api/mi-caja — H2c: el mismo gasto con su número de operación (señal cortada) no se carga dos veces", async () => {
+  const OPID = "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f";
+  const gasto = { accion: "cargar", cuenta: CAJA_JUAN.cuenta, clase: "gasto", concepto: "GASTO COMBUSTIBLE", importe: 8000, fecha: "2026-11-01", op_id: OPID };
+  let { escrito } = mockApi({ ops: [] });
+  let r = await pedir(api, JUAN, "operativo", "POST", gasto);
+  assert.equal(r.status, 200);
+  assert.equal(escrito.find((x) => x.tabla === "fin_operaciones").body.op_id, OPID);
+  ({ escrito } = mockApi({ ops: [{ id: 77, op_id: OPID, cuenta_haber: CAJA_JUAN.cuenta, estado: "para_revisar" }] }));
+  r = await pedir(api, JUAN, "operativo", "POST", gasto);
+  const d = await r.json();
+  assert.equal(r.status, 200);
+  assert.deepEqual([d.ya, d.operacion.id], [true, 77]);
+  assert.equal(escrito.filter((x) => x.tabla === "fin_operaciones").length, 0, "no graba otra");
+});
+
 test("/api/mi-caja — el ticket con factura: proveedor de la lista, número e IVA quedan en la operación", async () => {
   const { escrito } = mockApi({ proveedores: [{ id: 7, nombre: "Ferretería Centro SRL", cuit: "30711222339", activo: true }] });
   const r = await pedir(api, JUAN, "operativo", "POST", {

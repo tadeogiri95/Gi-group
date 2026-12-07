@@ -71,6 +71,7 @@ import { logAudit } from "../../lib/audit";
 import { ipCliente } from "../../lib/ip";
 import { accesoSesion, requireModuloSesion } from "../../lib/accesosServidor";
 import { CLAVE_PASES, ORIGEN_PASE, destinosPase, guardarPases, leerPases, operacionDePase, pasesDe, validarPase } from "../../lib/finanzasPases";
+import { registrarOperaciones, yaRegistradas } from "../../lib/finanzasMotor";
 
 const COLUMNAS = "id,fecha,tipo,total,moneda,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,estado,anulada_at";
 const sinTabla = (err) => /does not exist|42P01|42703|PGRST20[045]|schema cache/.test(String(err?.message));
@@ -250,6 +251,15 @@ async function cargar(sesion, d, cajas) {
     clientes: clientes.filter((c) => c.activo !== false && !c.unido_a), proyectos,
   });
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  // H2c (07/12): con número de operación, si ya llegó (señal cortada, doble toque) no se graba otra vez
+  const opId = d.op_id ? String(d.op_id).slice(0, 80) : null;
+  if (opId) {
+    const ya = await yaRegistradas(sesion, [opId, `${opId}-1`, `${opId}-2`], { llave: true });
+    if (ya.length) {
+      const o = ya.find((x) => x.cuenta_debe === caja.cuenta || x.cuenta_haber === caja.cuenta) || ya[0];
+      return NextResponse.json({ ok: true, ya: true, operacion: { id: o.id, estado: o.estado } });
+    }
+  }
   if (op.referencia) {
     const repetido = await buscarComprobanteRepetido(e, op);
     if (repetido) return NextResponse.json({ error: `${avisoRepetido(repetido, "Este ticket")} Si es otro, revisá el número.`, repetido: true }, { status: 409 });
@@ -262,24 +272,20 @@ async function cargar(sesion, d, cajas) {
       }, { status: 409 });
     }
   }
-  const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
   // 19/11 (punto 14): con proveedor, el gasto pasa por su cuenta corriente (y el pago, si se pagó ahora)
   const ops = d.clase === "gasto" ? miCajaConProveedor(op, { cuentas, pagado: d.pagado !== false }) : [op];
   const grupo = ops.length > 1 || ops[0] !== op ? `mc${randomUUID().replace(/-/g, "").slice(0, 12)}` : null;
   const filas = ops.map((x, i) => {
-    const fila = { ...x, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora, ...(grupo ? { origen_id: i ? `${grupo}-p` : grupo } : {}) };
+    const fila = { ...x, ...(grupo ? { origen_id: i ? `${grupo}-p` : grupo } : {}) };
     if (!fila.comprobante_url) delete fila.comprobante_url; // sin foto anda aunque falte la 176
     return fila;
   });
-  const guardadas = (await sbPost("fin_operaciones", filas.length > 1 ? filas : filas[0]).catch((err) => {
-    // Sin la 177 todavía: se guarda igual, con el nombre del cliente
-    if (filas.some((f) => f.cliente_id) && /cliente_id/.test(String(err?.message))) {
-      const sin = filas.map(({ cliente_id: _c, ...f }) => f);
-      return sbPost("fin_operaciones", sin.length > 1 ? sin : sin[0]);
-    }
-    throw err;
-  })) || [];
+  // H2c (07/12): por el motor único, con la llave del servidor (el empleado no ve
+  // Finanzas). Sin la 177 todavía se guarda igual, con el nombre del cliente.
+  const r = await registrarOperaciones(sesion, filas, { quien, opId, llave: true, suelta: true, avisar: false });
+  if (r.respuesta) return r.respuesta;
+  const guardadas = r.filas;
   // La que se ve en la caja: el pago (o la única)
   const o = guardadas.find((x) => x.cuenta_debe === caja.cuenta || x.cuenta_haber === caja.cuenta) || guardadas[0];
   broadcastRefresh(e, "fin_operaciones");
@@ -335,7 +341,10 @@ async function resolverPase(sesion, d, cajas) {
     if (!op) return NextResponse.json({ error: errores[0] || "Una de las cajas ya no está activa: pedile al dueño que lo cargue" }, { status: 409 });
     // Dos toques seguidos no anotan dos veces
     const [ya] = (await sbGet(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_PASE}&origen_id=eq.${encodeURIComponent(op.origen_id)}&anulada_at=is.null&select=id&limit=1`, { silent: true, fallback: [] })) || [];
-    const [o] = ya ? [ya] : (await sbPost("fin_operaciones", { ...op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora })) || [];
+    // H2c (07/12): por el motor único, con la llave del servidor
+    const r = ya ? null : await registrarOperaciones(sesion, [op], { quien, llave: true, suelta: true, avisar: false });
+    if (r?.respuesta) return r.respuesta;
+    const [o] = ya ? [ya] : r.filas;
     operacion = o ? { id: o.id } : null;
   }
   const estado = d.accion === "recibir" ? "recibido" : cancelar ? "cancelado" : "rechazado";

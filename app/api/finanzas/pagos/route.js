@@ -62,6 +62,7 @@ import { validarComprobantes } from "../../../lib/finanzasAdjuntos";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
 import { cuentasDeudores, saldosClientes } from "../../../lib/finanzasClientes";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const FALTA_175 = "Para las órdenes de pago falta correr la migración 175 en Supabase.";
@@ -257,16 +258,21 @@ async function pagar(sesion, d) {
   if (!tomada) return NextResponse.json({ error: "La orden cambió mientras tanto. Actualizá la pantalla." }, { status: 409 });
 
   const generado = { operaciones: [], cheques_emitidos: [], cheques_entregados: [], unidas: [] };
-  const extra = { empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora };
+  // H2c (07/12): todo lo que el pago escribe en el libro pasa por el motor único
+  const guardar = async (lista, suelta = false) => {
+    const r = await registrarOperaciones(sesion, lista, { quien, avisar: false, suelta });
+    if (r.error) throw new Error(r.error);
+    return r.filas;
+  };
   try {
     const nuevas = plan.operaciones.filter((_, i) => !unir.has(i));
     if (nuevas.length) {
-      const ops = (await sbPost("fin_operaciones", nuevas.map((op) => ({ ...op, ...extra })), { sesion })) || [];
+      const ops = await guardar(nuevas);
       generado.operaciones.push(...ops.map((x) => x.id));
     }
     // 04/12: lo que paga un cliente directo al proveedor (Proveedores contra Deudores por Ventas)
     if (plan.porCliente?.length) {
-      const ops = (await sbPost("fin_operaciones", plan.porCliente.map((op) => ({ ...op, ...extra })), { sesion })) || [];
+      const ops = await guardar(plan.porCliente);
       if (ops.length !== plan.porCliente.length) throw new Error("no se pudo guardar lo que paga el cliente");
       generado.operaciones.push(...ops.map((x) => x.id));
     }
@@ -282,14 +288,14 @@ async function pagar(sesion, d) {
       generado.cheques_emitidos.push(fila.id);
       const { op, error: sinCuentas } = operacionAlta(fila, ctx.cuentas, fecha);
       if (sinCuentas) throw new Error(sinCuentas);
-      const [x] = (await sbPost("fin_operaciones", { ...op, ...extra }, { sesion })) || [];
+      const [x] = await guardar([op], true);
       if (x?.id) await sbPatch(`fin_cheques?id=eq.${fila.id}&empresa_id=eq.${e}`, { op_alta_id: x.id, updated_at: ahora }, { sesion });
     }
     for (const { ch, cambios, op } of entregas) {
       const [hecho] = (await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}&estado=eq.en_cartera`, { ...cambios, updated_at: ahora }, { sesion })) || [];
       if (!hecho) throw new Error(`El cheque ${ch.numero || ch.id} ya no estaba en cartera`);
       generado.cheques_entregados.push(ch.id);
-      const [x] = (await sbPost("fin_operaciones", { ...op, ...extra }, { sesion })) || [];
+      const [x] = await guardar([op], true);
       if (x?.id) await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}`, { op_cierre_id: x.id, updated_at: ahora }, { sesion });
     }
   } catch (err) {
