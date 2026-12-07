@@ -9,6 +9,7 @@
 // no está, factura ya cargada); el dueño la revisa y la guarda o la corrige.
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { textoOt } from "../lib/nombreOt";
 import { leyendaTipo, nombreTipo } from "../lib/finanzasTipos";
 import ExplicacionConcepto, { leyendaCorta } from "./ExplicacionConcepto";
@@ -189,11 +190,14 @@ export default function CargarGasto({ datos, inicial = {}, arreglo = null, onCer
     if (errores.length) return;
     setGuardando(true);
     try {
-      const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "gasto", gasto: { ...gasto, comprobantes: adjuntos }, confirmar_repetido: confirmarRepetido }) });
+      // H1 (07/12): con número de operación, un doble toque no lo graba dos veces
+      const pedido = conOpId("fin-gasto", { accion: "gasto", gasto: { ...gasto, comprobantes: adjuntos } });
+      const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ ...pedido, confirmar_repetido: confirmarRepetido }) });
       const d = await res.json().catch(() => ({}));
       const rep = repetidosDe(res.status, d);
       if (rep) { setRepetidos(rep); return; }
       if (!res.ok) throw new Error(d.error || "No se pudo guardar el gasto");
+      olvidarOp("fin-gasto");
       toast.success(f.pagado ? "✅ Gasto y pago guardados" : "✅ Gasto guardado: queda la deuda");
       if (d.aviso) toast.error(d.aviso);
       onGuardada();

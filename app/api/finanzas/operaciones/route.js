@@ -79,6 +79,7 @@ import { avisoRepetido } from "../../../lib/finanzasComprobantes";
 import { buscarComprobanteRepetido } from "../../../lib/finanzasComprobantesServidor";
 import { randomUUID } from "node:crypto";
 import { frenoRepetidos, repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import { clienteDeOperacion, indiceClientes } from "../../../lib/finanzasClientes";
 import { listasFinanzas } from "../../../lib/finanzasListas";
 import { GRUPO_DOLARES, ORIGEN_DOLARES } from "../../../lib/finanzasDolares";
@@ -223,31 +224,6 @@ async function proveedorNuevo(sesion, d) {
 
 /** Los comprobantes que manda la pantalla, revisados (finanzasAdjuntos.js). */
 const adjuntos = (sesion, lista) => validarComprobantes(lista, { supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, empresaId: sesion.empresa_id });
-const AVISO_187 = "Se guardó, pero sin los comprobantes: para adjuntarlos falta correr la migración 187 en Supabase.";
-
-/**
- * Guarda las operaciones. Sin la 177 se guarda sin cliente_id y sin la 187 sin
- * los comprobantes (con un aviso), así la carga no se pierde.
- */
-async function guardarConAdjuntos(sesion, filas, { suelta = false } = {}) {
-  // Una sola (crear) va como objeto; las de un gasto, siempre como lista
-  const cuerpo = (l) => (suelta ? l[0] : l);
-  try {
-    return { filas: (await sbPost("fin_operaciones", cuerpo(filas), { sesion })) || [], aviso: null };
-  } catch (err) {
-    const sinCliente = filas.some((f) => f.cliente_id) && /cliente_id/.test(String(err?.message));
-    const sinAdjuntos = filas.some((f) => f.comprobantes) && falta187(err);
-    if (!sinCliente && !sinAdjuntos) throw err;
-    const limpias = filas.map((f) => {
-      const x = { ...f };
-      if (sinCliente) delete x.cliente_id;
-      if (sinAdjuntos) { delete x.comprobantes; delete x.comprobante_url; }
-      return x;
-    });
-    return { filas: (await sbPost("fin_operaciones", cuerpo(limpias), { sesion })) || [], aviso: sinAdjuntos ? AVISO_187 : null };
-  }
-}
-
 /** Cambiar la lista de comprobantes de un movimiento (agregar o quitar). */
 async function cambiarComprobantes(sesion, d) {
   const id = Number(d.id);
@@ -429,13 +405,8 @@ export async function POST(request) {
         if (r.error) return NextResponse.json({ error: r.error, errores: [r.error] }, { status: 400 });
         pago = r.op;
       }
-      // 13/11: mismo importe en la misma caja y fecha cerca = sospechoso (finanzasRepetidos.js)
-      if (d.confirmar_repetido !== true) {
-        const freno = frenoRepetidos(await repetidosEnBase(sesion, pago ? [op, pago] : [op], { tesoreria: ctx.tesoreria }));
-        if (freno) return freno;
-      }
-      const ahora = new Date().toISOString();
-      const nueva = { ...op, empresa_id: e, cargada_por_nombre: await nombreEmpleado(sesion), created_at: ahora, updated_at: ahora };
+      const quien = await nombreEmpleado(sesion);
+      const nueva = { ...op, cargada_por_nombre: quien };
       // 13/11: el cobro (o la venta) de un cliente queda en su cuenta corriente con su id
       const clientes = await clientesDe(sesion);
       // 19/11: el cliente que se eligió (o se dio de alta recién) en la pantalla
@@ -443,20 +414,21 @@ export async function POST(request) {
       const delCliente = elegido || clienteDeOperacion(op, { cuentas: ctx.cuentas, proveedores: ctx.proveedores, clientes });
       if (delCliente) Object.assign(nueva, delCliente, { proveedor_id: null });
       if (adj.lista.length) Object.assign(nueva, columnasComprobantes(adj.lista));
-      if (pago) {
-        // El pago o cobro, con la misma persona (y los mismos comprobantes)
-        const segunda = {
-          ...pago, empresa_id: e, cargada_por_nombre: nueva.cargada_por_nombre, created_at: ahora, updated_at: ahora,
-          proveedor_id: nueva.proveedor_id ?? null, entidad: nueva.entidad ?? null, ...(nueva.cliente_id ? { cliente_id: nueva.cliente_id } : {}),
-          ...(adj.lista.length ? columnasComprobantes(adj.lista) : {}),
-        };
-        const { filas, aviso } = await guardarConAdjuntos(sesion, [nueva, segunda]);
-        broadcastRefresh(e, "fin_operaciones");
-        return NextResponse.json({ ok: true, operacion: filas[0], pago: filas[1] || null, ...(aviso ? { aviso } : {}) });
-      }
-      const { filas: [fila], aviso } = await guardarConAdjuntos(sesion, [nueva], { suelta: true });
-      broadcastRefresh(e, "fin_operaciones");
-      return NextResponse.json({ ok: true, operacion: fila, ...(aviso ? { aviso } : {}) });
+      // El pago o cobro, con la misma persona (y los mismos comprobantes)
+      const segunda = pago ? {
+        ...pago, cargada_por_nombre: quien,
+        proveedor_id: nueva.proveedor_id ?? null, entidad: nueva.entidad ?? null, ...(nueva.cliente_id ? { cliente_id: nueva.cliente_id } : {}),
+        ...(adj.lista.length ? columnasComprobantes(adj.lista) : {}),
+      } : null;
+      // H1 (07/12): todo pasa por el motor único: forma, doble envío, repetidos
+      // (13/11: mismo importe en la misma caja y fecha cerca) y guardado
+      const r = await registrarOperaciones(sesion, segunda ? [nueva, segunda] : [nueva], {
+        opId: d.op_id, repetidos: true, confirmarRepetido: d.confirmar_repetido === true, tesoreria: ctx.tesoreria, suelta: true,
+      });
+      if (r.respuesta) return r.respuesta;
+      const extra = { ...(r.aviso ? { aviso: r.aviso } : {}), ...(r.ya ? { ya: true } : {}) };
+      if (segunda) return NextResponse.json({ ok: true, operacion: r.filas[0], pago: r.filas[1] || null, ...extra });
+      return NextResponse.json({ ok: true, operacion: r.filas[0], ...extra });
     }
     if (d.accion === "gasto") {
       const ctx = await listas(sesion);
@@ -466,10 +438,6 @@ export async function POST(request) {
       if (adjGasto.error) return NextResponse.json({ error: adjGasto.error }, { status: 400 });
       const repetida = await facturaRepetida(sesion, d.gasto);
       if (repetida) return NextResponse.json({ error: `${avisoRepetido(repetida, "Esa factura")} Si estaba mal, anulala y cargala de nuevo.` }, { status: 409 });
-      if (d.confirmar_repetido !== true) {
-        const freno = frenoRepetidos(await repetidosEnBase(sesion, ops, { tesoreria: ctx.tesoreria }));
-        if (freno) return freno;
-      }
       let grupo = `g${randomUUID().replace(/-/g, "").slice(0, 12)}`;
       // Parte 9: unido a un arreglo de Flota o Maquinaria, con una clave fija
       if (d.gasto?.vinculo) {
@@ -479,13 +447,14 @@ export async function POST(request) {
         const [ya] = (await sbGet(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_GASTO}&origen_id=eq.${grupo}&anulada_at=is.null&select=fecha&limit=1`, { sesion, silent: true, fallback: [] })) || [];
         if (ya) return NextResponse.json({ error: `Ese arreglo ya está cargado en Finanzas (operación del ${ya.fecha.slice(8, 10)}/${ya.fecha.slice(5, 7)}/${ya.fecha.slice(0, 4)}).` }, { status: 409 });
       }
-      const ahora = new Date().toISOString();
       const quien = await nombreEmpleado(sesion);
-      // La factura y su pago llevan los mismos comprobantes
-      const { filas, aviso } = await guardarConAdjuntos(sesion, ops.map((op, i) => ({
-        ...op, empresa_id: e, origen_id: i ? `${grupo}-p` : grupo, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora,
+      // La factura y su pago llevan los mismos comprobantes. H1 (07/12): por el motor único
+      const r = await registrarOperaciones(sesion, ops.map((op, i) => ({
+        ...op, origen_id: i ? `${grupo}-p` : grupo,
         ...(adjGasto.lista.length ? columnasComprobantes(adjGasto.lista) : {}),
-      })));
+      })), { quien, opId: d.op_id, repetidos: true, confirmarRepetido: d.confirmar_repetido === true, tesoreria: ctx.tesoreria, avisar: false });
+      if (r.respuesta) return r.respuesta;
+      const { filas, aviso } = r;
       // El proveedor sin tipo guardado se queda con este para la próxima factura
       const prov = ops[0].proveedor_id ? ctx.proveedores.find((p) => Number(p.id) === ops[0].proveedor_id) : null;
       if (prov && !prov.fin_tipo) await sbPatch(`proveedores?id=eq.${prov.id}&empresa_id=eq.${e}`, { fin_tipo: ops[0].tipo }, { sesion, silent: true }).catch(() => null);
