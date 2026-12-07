@@ -199,6 +199,8 @@ test("/api/finanzas/clientes — prender las ventas: guarda la fecha y las corre
 test("textoResultadoVentas — cuenta lo que pasó", () => {
   assert.equal(textoResultadoVentas({ accion: "hecha", creadas: 2, anuladas: 1 }), "Ventas y entregas: 2 anotadas, 1 anuladas");
   assert.match(textoResultadoVentas({ accion: "hecha" }), /al día/);
+  // S3 (07/12): los retiros de cada día pasados a costo
+  assert.match(textoResultadoVentas({ accion: "hecha", consumos_diarios: { creados: 3, articulos_sin_precio: 2 } }), /3 días de retiros pasados a costo, 2 artículos retirados sin precio/);
 });
 
 // ─── Pantalla ───

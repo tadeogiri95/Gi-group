@@ -97,9 +97,11 @@ export function otsParaCalcular({ entregas, operaciones = [], hoy, origen = ORIG
  * @param {object[]} d.operaciones consumos (vivos y anulados) con id, origen_id, fecha, total, anulada_at, anulada_por_nombre
  * @param {{costo: string, materias: string}} d.cuentas
  * @param {(division: string) => string|null} [d.centro] el centro de costo de la división
+ * @param {string|null} [d.desdeDiario] S3 (07/12): desde ese día cada retiro pasa a costo en el día
+ *   (finanzasConsumoStock.js), así que las OT entregadas desde entonces no llevan este asiento
  * @returns {{ crear: object[], corregir: {id: number, cambios: object}[], anular: {id: number, motivo: string}[] }}
  */
-export function planConsumos({ proyectos = [], entregas = new Map(), materiales = new Map(), operaciones = [], cuentas, centro = () => null, hoy }) {
+export function planConsumos({ proyectos = [], entregas = new Map(), materiales = new Map(), operaciones = [], cuentas, centro = () => null, hoy, desdeDiario = null }) {
   const { vivas, aMano } = indiceOps(operaciones.map((o) => ({ origen: ORIGEN_CONSUMO, ...o })));
   const porId = new Map(proyectos.map((p) => [`p${p.id}`, p]));
   const crear = [];
@@ -109,8 +111,10 @@ export function planConsumos({ proyectos = [], entregas = new Map(), materiales 
   for (const [k, o] of vivas) {
     const id = k.slice(ORIGEN_CONSUMO.length + 1);
     if (!entregas.has(id)) anular.push({ id: o.id, motivo: "Gypi (la OT se volvió a abrir)" });
+    else if (desdeDiario && entregas.get(id) >= desdeDiario) anular.push({ id: o.id, motivo: "Gypi (el material ya pasó a costo con cada retiro)" });
   }
   for (const [id, fecha] of entregas) {
+    if (desdeDiario && fecha >= desdeDiario) continue; // va con los retiros de cada día
     if (!materiales.has(id)) continue; // no se calculó: queda como está
     const p = porId.get(id);
     if (!p) continue;
