@@ -19,11 +19,17 @@ const LISTAS = {
 };
 const CLIENTES = { tesoreria: [CAJA, BANCO], proyectos: [], clientes: [{ id: 7, nombre: "HOTEL NORTE", activo: true }, { id: 8, nombre: "VIEJO", activo: true, unido_a: 7 }], operaciones: [], cuentas: [] };
 
+const posts = [];
 function mock() {
   const pedidos = [];
-  global.fetch = async (url) => {
+  posts.length = 0;
+  global.fetch = async (url, o) => {
     const u = String(url);
     pedidos.push(u);
+    if (u.includes("/api/finanzas/cheques")) {
+      if (o?.method === "POST") { posts.push(JSON.parse(o.body)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); }
+      return new Response(JSON.stringify({ cheques: [], tesoreria: [CAJA, BANCO], proveedores: LISTAS.proveedores, clientes: CLIENTES.clientes }), { status: 200 });
+    }
     if (u.includes("/api/finanzas/clientes")) return new Response(JSON.stringify(CLIENTES), { status: 200 });
     if (u.includes("/api/finanzas/inicio")) return new Response(JSON.stringify({ saldo: { ARS: 0, USD: 0 }, mes: { entro: 0, salio: 0 }, pendientes: [] }), { status: 200 });
     return new Response(JSON.stringify(LISTAS), { status: 200 });
@@ -83,4 +89,30 @@ test("Inicio de Finanzas — ➕ Cargar arriba de todo", async () => {
   render(<FinanzasInicio opciones={[]} onIr={() => {}} />);
   assert.ok(screen.getByRole("button", { name: "➕ Cargar" }));
   assert.ok(screen.getByText(/siempre desde acá/));
+});
+
+test("C1 ➕ Cargar — cheque propio desde un banco: el mismo formulario de Cheques, con el banco y el proveedor puestos", async () => {
+  mock();
+  render(<BotonCargar contexto={{ caja: BANCO.cuenta, proveedorId: 5 }} />);
+  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByText("🏦 Cheque propio a un proveedor"));
+  await screen.findByRole("dialog", { name: "Cheque propio a un proveedor" });
+  assert.equal(screen.getByLabelText("Banco que lo debita").value, "Banco Credicoop");
+  assert.equal(screen.getByLabelText("Proveedor").value, "ACERCO S A");
+});
+
+test("C1 ➕ Cargar — cheque recibido: se guarda por Cheques con número de operación", async () => {
+  mock();
+  let hechos = 0;
+  render(<BotonCargar documentos={["cheque_tercero"]} contexto={{ cliente: { id: 7, nombre: "HOTEL NORTE" } }} onHecho={() => { hechos++; }}>🏦 Cheque</BotonCargar>);
+  fireEvent.click(screen.getByRole("button", { name: "🏦 Cheque" }));
+  await screen.findByRole("dialog", { name: "Cheque recibido" });
+  assert.equal(screen.getByLabelText("Cliente que lo dio").value, "HOTEL NORTE");
+  fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "1500" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar cheque" }));
+  await waitFor(() => assert.equal(hechos, 1));
+  assert.equal(posts[0].accion, "crear");
+  assert.equal(posts[0].cheque.clase, "tercero");
+  assert.equal(posts[0].cheque.cliente_id, 7);
+  assert.ok(posts[0].op_id, "lleva número de operación");
 });
