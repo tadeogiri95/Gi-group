@@ -427,6 +427,8 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
             <button type="button" className="g-btn g-btn-primary" disabled={abriendo} onClick={pagar}>{abriendo ? "Abriendo…" : "💸 Pagar"}</button>
             {/* Etapa 3 (14/11): el mismo formulario de factura o gasto que en el resto de Finanzas */}
             <BotonCargar documentos={["gasto"]} contexto={{ proveedorId: saldo.proveedor_id, cuentaGasto: cuenta }} onHecho={onCargada} className="g-btn g-btn-secondary">🧾 Factura o gasto</BotonCargar>
+            {/* C4 (07/12): el cheque propio sale del mismo formulario de Cheques, con el proveedor puesto */}
+            <BotonCargar documentos={["cheque_propio"]} contexto={{ proveedorId: saldo.proveedor_id }} onHecho={onCargada} className="g-btn g-btn-secondary">🏦 Cheque</BotonCargar>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setManual("nota_credito")}>＋ Nota de crédito</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setAjuste(true)}>⚖ Ajustar saldo</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setReimputar(true)}>🔁 Cambiar cuenta de compras</button>
