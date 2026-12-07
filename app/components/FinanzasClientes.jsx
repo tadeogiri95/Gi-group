@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { medioDePago } from "../lib/finanzasTipos";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { ORIGEN_SALDO_INICIAL } from "../lib/finanzasProveedores";
 import { TIPOS_CHEQUE } from "../lib/finanzasCheques";
@@ -121,10 +122,13 @@ export function Cobrar({ datos, cliente, proyectoId = "", cajaInicial = "", corr
     setError(null);
     setGuardando(true);
     try {
-      const d = await postClientes({
+      const pedido = {
         accion: corregir ? "corregir_cobro" : "cobrar", ...(corregir ? { grupo: corregir.grupo } : {}), cliente_id: cliente.id, fecha, proyecto_id: ot ? Number(ot) : null, notas,
         formas: formas.map((x) => ({ ...x, importe: numero(x.importe), tipo_cambio: x.forma === "dolares" ? numero(x.tipo_cambio) : null })),
-      });
+      };
+      // H2b (07/12): un cobro nuevo va con número de operación (un doble toque no lo carga dos veces)
+      const d = await postClientes(corregir ? pedido : conOpId("fin-cobro", pedido));
+      if (!corregir) olvidarOp("fin-cobro");
       toast.success(corregir ? `Cobro corregido: ${plata(d.total, "ARS")}` : `Cobro cargado: ${plata(d.total, "ARS")}`);
       onHecho();
     } catch (e) {

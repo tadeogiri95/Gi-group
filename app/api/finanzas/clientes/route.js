@@ -43,6 +43,7 @@ import {
   ORIGEN_COBRO, armarCobro, clientesNuevosDeOt, cobroParaCorregir, cuentasDeudores, emparejarCliente, operacionSaldoInicialCliente, validarCliente,
 } from "../../../lib/finanzasClientes";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
+import { opIdsDe, registrarOperaciones, yaRegistradas } from "../../../lib/finanzasMotor";
 import { CLAVE_VENTAS_OT, configVentas, cuentasVentas, sincronizarVentasOt } from "../../../lib/finanzasVentas";
 
 const MAX_SALDOS = 2000;
@@ -141,11 +142,22 @@ async function cobrar(sesion, d) {
   const grupo = `cb${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const { ops, cheques, total, errores } = armarCobro(d, { cliente, cuentas, tesoreria, proyectos, clientes, grupo });
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  // H2b (07/12): con número de operación, un cobro que llega dos veces (doble
+  // toque, señal cortada) no se graba otra vez, ni sus cheques
+  const opId = d.op_id ? String(d.op_id).slice(0, 80) : null;
+  const opIdCheque = (i) => (opId ? `${opId}-ch${i + 1}` : null);
+  if (opId) {
+    const ya = await yaRegistradas(sesion, [...opIdsDe(opId, ops.length), ...cheques.map((_, i) => opIdCheque(i))]);
+    if (ya.length) return NextResponse.json({ ok: true, ya: true, grupo: String(ya[0].origen_id || "").split(":")[0], total });
+  }
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
-  const fila = (x) => ({ ...x, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora });
-  if (ops.length) await sbPost("fin_operaciones", ops.map(fila), { sesion });
-  for (const { cheque, op } of cheques) {
+  // H2b (07/12): las formas de pago van por el motor único (forma, doble envío y guardado)
+  if (ops.length) {
+    const r = await registrarOperaciones(sesion, ops, { quien, opId, avisar: false });
+    if (r.respuesta) return r.respuesta;
+  }
+  for (const [i, { cheque, op }] of cheques.entries()) {
     const [ch] = (await sbPost("fin_cheques", { ...cheque, empresa_id: e, origen: "manual", cargado_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion })) || [];
     if (!ch?.id) continue;
     const { op: alta, error } = operacionAlta(ch, cuentas, d.fecha);
@@ -154,7 +166,14 @@ async function cobrar(sesion, d) {
       return NextResponse.json({ error }, { status: 400 });
     }
     // Las cuentas del cheque, con los datos del cobro (cliente, OT, grupo)
-    const [o] = (await sbPost("fin_operaciones", fila({ ...alta, ...op, cuenta_debe: alta.cuenta_debe, cuenta_haber: alta.cuenta_haber, neto: alta.neto, total: alta.total, moneda: "ARS", tipo_cambio: null, total_ars: alta.total_ars, referencia: alta.referencia }), { sesion })) || [];
+    const r = await registrarOperaciones(sesion, [{ ...alta, ...op, cuenta_debe: alta.cuenta_debe, cuenta_haber: alta.cuenta_haber, neto: alta.neto, total: alta.total, moneda: "ARS", tipo_cambio: null, total_ars: alta.total_ars, referencia: alta.referencia }], {
+      quien, opId: opIdCheque(i), avisar: false, suelta: true,
+    });
+    if (r.respuesta) {
+      await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}`, { estado: "anulado", notas: "Anulado: no se pudo registrar en el libro", updated_at: ahora }, { sesion });
+      return r.respuesta;
+    }
+    const [o] = r.filas;
     await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}`, { op_alta_id: o?.id || null, updated_at: ahora }, { sesion });
   }
   broadcastRefresh(e, "fin_operaciones");
