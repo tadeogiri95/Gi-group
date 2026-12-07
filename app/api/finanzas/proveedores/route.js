@@ -29,6 +29,7 @@ import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
 import { FECHA, IVA_CREDITO } from "../../../lib/finanzasOperaciones";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import {
   CLAVE_CUENTAS_PROV, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentasProveedores, emparejarProveedor, leerCuentasProveedores, operacionCompraManual, operacionSaldoInicial, opsDeNombre,
 } from "../../../lib/finanzasProveedores";
@@ -88,13 +89,12 @@ async function cargarCompra(sesion, d) {
     proveedores: new Set(proveedores.map((p) => Number(p.id))),
   });
   if (r.error) return NextResponse.json({ error: r.error }, { status: 400 });
-  const ahora = new Date().toISOString();
-  const [op] = (await sbPost("fin_operaciones", {
-    ...r.op, empresa_id: e, origen_id: `cm${randomUUID().replace(/-/g, "").slice(0, 12)}`,
-    cargada_por_nombre: await nombreEmpleado(sesion), created_at: ahora, updated_at: ahora,
-  }, { sesion })) || [];
-  broadcastRefresh(e, "fin_operaciones");
-  return NextResponse.json({ ok: true, id: op?.id || null });
+  // H2d (07/12): por el motor único (forma, guardado y aviso a las pantallas)
+  const g = await registrarOperaciones(sesion, [{ ...r.op, origen_id: `cm${randomUUID().replace(/-/g, "").slice(0, 12)}` }], {
+    quien: await nombreEmpleado(sesion), suelta: true,
+  });
+  if (g.respuesta) return g.respuesta;
+  return NextResponse.json({ ok: true, id: g.filas[0]?.id || null });
 }
 
 export async function GET(request) {

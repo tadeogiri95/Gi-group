@@ -21,10 +21,11 @@
 // Escribe con la llave del servidor (quien carga la factura no ve Finanzas) y
 // nunca hace fallar el guardado de la factura: si algo sale mal, lo anota en
 // el log y sigue.
-import { sbGet, sbPatch, sbPost } from "./sbHelpers";
+import { sbGet, sbPatch } from "./sbHelpers";
 import { getModulosEmpresa } from "./planEnforcement";
 import { totalesFactura } from "./ordenesCompra";
 import { logger } from "./logger";
+import { registrarOperaciones } from "./finanzasMotor";
 import { MAPA_TIPOS, claveTipo } from "./finanzasTipos";
 import { CLAVE_CUENTAS_PROV, leerCuentasProveedores } from "./finanzasProveedores";
 
@@ -205,10 +206,15 @@ export async function sincronizarCompra(empresaId, { origen, id }) {
       logger.warn(`[finanzas] sin tipo de compra con cuentas: no se creó la compra de ${origen} ${origenId}`);
       return { accion: "omitida" };
     }
-    await sbPost("fin_operaciones", {
-      ...comun, empresa_id: e, tipo: tipo.codigo, cuenta_debe: cuentaProveedor || tipo.cuenta_debe, cuenta_haber: tipo.cuenta_haber,
+    // H2d (07/12): por el motor único, con la llave del servidor
+    const r = await registrarOperaciones({ empresa_id: e }, [{
+      ...comun, tipo: tipo.codigo, cuenta_debe: cuentaProveedor || tipo.cuenta_debe, cuenta_haber: tipo.cuenta_haber,
       origen, origen_id: origenId, estado: revisar && !cuentaProveedor ? "para_revisar" : "confirmada", cargada_por_nombre: "Gypi", created_at: ahora,
-    });
+    }], { llave: true, suelta: true, avisar: false });
+    if (r.error) {
+      logger.warn(`[finanzas] la compra de ${origen} ${origenId} no se creó: ${r.error}`);
+      return { accion: "omitida" };
+    }
     return { accion: "creada" };
   } catch (err) {
     // Sin Finanzas (migraciones 171/172 sin correr) o la base no respondió: la factura igual se guardó

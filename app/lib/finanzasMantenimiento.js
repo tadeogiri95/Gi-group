@@ -16,11 +16,12 @@
 // Escribe con la llave del servidor (quien carga el arreglo no ve Finanzas) y
 // nunca hace fallar el guardado del arreglo: si algo sale mal, lo anota en el
 // log y sigue.
-import { sbGet, sbPatch, sbPost } from "./sbHelpers";
+import { sbGet, sbPatch } from "./sbHelpers";
 import { getModulosEmpresa } from "./planEnforcement";
 import { logger } from "./logger";
 import { CARGADA_POR, CLAVE_QUITADOS, costosMantenimiento, esDeMantenimiento, gastoDeCosto, grupoDeVinculo, leerQuitados } from "./finanzasIntegracion";
 import { ORIGEN_GASTO, cuentasDeuda } from "./finanzasGastos";
+import { registrarOperaciones } from "./finanzasMotor";
 
 export { CARGADA_POR, esDeMantenimiento };
 
@@ -110,8 +111,12 @@ export async function pasarMantenimientoAFinanzas(empresaId, { modulo, id }) {
       logger.warn(`[finanzas] no se pasó el costo de ${item.vinculo}: ${motivo}`);
       return { accion: "omitida", motivo };
     }
-    const ahora = new Date().toISOString();
-    await sbPost("fin_operaciones", { ...op, empresa_id: e, cargada_por_nombre: CARGADA_POR, created_at: ahora, updated_at: ahora });
+    // H2d (07/12): por el motor único, con la llave del servidor
+    const r = await registrarOperaciones({ empresa_id: e }, [op], { quien: CARGADA_POR, llave: true, suelta: true, avisar: false });
+    if (r.error) {
+      logger.warn(`[finanzas] no se pasó el costo de ${item.vinculo}: ${r.error}`);
+      return { accion: "omitida", motivo: "forma" };
+    }
     return { accion: "creada" };
   } catch (err) {
     // Sin Finanzas (migración 171 sin correr) o la base no respondió: el arreglo igual se guardó

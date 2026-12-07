@@ -16,12 +16,12 @@
 import { NextResponse } from "next/server";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
-import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import {
   CLAVE_CUENTAS_PROV, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, claveNombre, cuentaDeProveedor, cuentasAprendidas, cuentasProveedores, leerCuentasProveedores,
 } from "../../../lib/finanzasProveedores";
 import { ORIGEN_SOS, TIPO_COMPRA_SOS, compararSos, leerCsvSos, operacionSos } from "../../../lib/finanzasSos";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 
 const MAX_TEXTO = 3_000_000;
 const COLUMNAS = "id,fecha,tipo,proveedor_id,entidad,total_ars,cuenta_debe,cuenta_haber,referencia,origen,origen_id,anulada_at";
@@ -140,13 +140,10 @@ export async function POST(request) {
       recordadas = Object.keys(nuevasCuentas).length;
     }
 
-    const ahora = new Date().toISOString();
-    const filas = elegidas.map((f) => ({
-      ...operacionSos(f, { cuentaProveedores: p.cuentaProveedores, cuenta: f.cuenta, deProveedor: f.de_proveedor }),
-      empresa_id: e, cargada_por_nombre: "Gypi (CSV del S.O.S)", created_at: ahora, updated_at: ahora,
-    }));
-    for (let i = 0; i < filas.length; i += 200) await sbPost("fin_operaciones", filas.slice(i, i + 200), { sesion });
-    broadcastRefresh(e, "fin_operaciones");
+    const filas = elegidas.map((f) => operacionSos(f, { cuentaProveedores: p.cuentaProveedores, cuenta: f.cuenta, deProveedor: f.de_proveedor }));
+    // H2d (07/12): por el motor único (forma, guardado y aviso a las pantallas)
+    const g = await registrarOperaciones(sesion, filas, { quien: "Gypi (CSV del S.O.S)" });
+    if (g.respuesta) return g.respuesta;
     return NextResponse.json({
       ok: true, cargadas: filas.length, proveedores_nuevos: creados, ...(recordadas ? { cuentas_recordadas: recordadas } : {}),
       para_revisar: filas.filter((f) => f.estado === "para_revisar").length,
