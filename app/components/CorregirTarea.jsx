@@ -8,6 +8,7 @@ import { sb, apiFetch } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import { Modal } from "./ui";
 import { TZ_DEFECTO, horaDe } from "../lib/tareaCorregir";
+import BotonHistorial from "./BotonHistorial";
 
 /** Ventana para corregir una tarea. */
 export default function CorregirTarea({ tarea, etapas: etapasProp = null, onCerrar, onHecho }) {
@@ -76,6 +77,8 @@ export default function CorregirTarea({ tarea, etapas: etapasProp = null, onCerr
         </label>
         {error && <div role="alert" className="text-sm text-gypi-red">{error}</div>}
         <button type="button" onClick={guardar} disabled={!listo} className="g-btn g-btn-primary min-h-[48px]">{guardando ? "Guardando..." : "Guardar corrección"}</button>
+        {/* K1 (07/12): el mismo 🕓 Historial de todos los documentos */}
+        <BotonHistorial doc="tarea" id={tarea?.id} etiquetas={{ codigo_proyecto: "OT", etapa: "Etapa", hora_inicio: "Empezó", hora_fin: "Terminó", cantidad: "Cantidad" }} />
       </div>
     </Modal>
   );

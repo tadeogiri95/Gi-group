@@ -25,6 +25,7 @@ import { ORIGENES_PRECIO, historialPrecios, textoFechaPrecio, textoPrecio, ultim
 import CorregirArticulo from "./CorregirArticulo";
 import { NOMBRE_CAMPO } from "../lib/otCorregida";
 import { BotonMoverStock } from "./MoverStock";
+import BotonHistorial from "./BotonHistorial";
 const PedirLista = dynamic(() => import("./PedirVarios").then((m) => m.PedirLista), { ssr: false });
 
 const COLOR_NIVEL = {
@@ -241,6 +242,8 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
             ) : (
               <button type="button" onClick={() => setCorrigiendo(true)} className="g-btn w-full mb-3 min-h-[44px]">✏ Corregir los datos del artículo</button>
             ))}
+            {/* K1 (07/12): el mismo 🕓 Historial de todos los documentos */}
+            {!corrigiendo && <div className="-mt-2 mb-2"><BotonHistorial doc="articulo" id={sku} /></div>}
             {veePrecios(usuario) && <PreciosArticulo sku={sku} ultimoPlanilla={a.ultimo_precio ?? null} />}
             {/* S2 (07/12): 📦 Mover stock con el artículo ya puesto (antes "Retirar o devolver") */}
             {usuario && a.activo !== false && (

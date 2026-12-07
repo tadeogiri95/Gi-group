@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { fmtPesos } from "../lib/costo";
 import { Modal } from "./ui";
+import BotonHistorial from "./BotonHistorial";
 
 export default function CorregirPrecioOt({ ot, onCerrar, onHecho }) {
   const [datos, setDatos] = useState(null);
@@ -54,6 +55,8 @@ export default function CorregirPrecioOt({ ot, onCerrar, onHecho }) {
         <button type="button" onClick={() => enviar({ precio: limpio === "" ? null : Number(limpio) })} disabled={!datos || !valido || guardando} className="g-btn g-btn-primary min-h-[48px]">
           {guardando ? "Guardando..." : "Guardar precio"}
         </button>
+        {/* K1 (07/12): el mismo 🕓 Historial de todos los documentos */}
+        <BotonHistorial doc="precio_ot" id={ot} etiquetas={{ precio: "Precio" }} />
       </div>
     </Modal>
   );
