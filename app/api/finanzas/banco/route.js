@@ -70,6 +70,7 @@ import {
 import { respuestaRepetidos } from "../../../lib/finanzasRepetidos";
 import { cotizacionValida, cotizacionVigente } from "../../../lib/cotizacion";
 import { repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 
 export const runtime = "nodejs";
 
@@ -313,10 +314,12 @@ async function confirmar(sesion, d) {
   }
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
+  // 07/12 (H2f): por el motor único (los repetidos ya se miraron arriba, renglón por renglón)
   const ids = [];
-  for (let i = 0; i < nuevas.length; i += 500) {
-    const hechas = await sbPost("fin_operaciones", nuevas.slice(i, i + 500).map((o) => ({ ...o, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora })), { sesion });
-    if (Array.isArray(hechas)) ids.push(...hechas.map((o) => Number(o.id)).filter(Boolean));
+  if (nuevas.length) {
+    const r = await registrarOperaciones(sesion, nuevas.map((o) => ({ ...o, created_at: ahora })), { quien, avisar: false });
+    if (r.respuesta) return r.respuesta;
+    ids.push(...r.filas.map((o) => Number(o.id)).filter(Boolean));
   }
   // Lo nuevo ya entró: recién ahora se anula lo que el banco corrigió o ya no muestra
   let anuladas = 0;

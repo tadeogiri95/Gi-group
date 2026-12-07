@@ -41,6 +41,7 @@ import { materialesRealesDeOts } from "./costoRealServidor";
 import { materialesDeOts } from "./finanzasMaterialesOt";
 import { FACTOR_ESTIMADO, IVA_OT, valorOt } from "./finanzasOtClientes";
 import { factorMateriales } from "./finanzasPctMateriales";
+import { registrarOperaciones } from "./finanzasMotor";
 
 export const CLAVE_VENTAS_OT = "finanzas_ventas_ot";
 /**
@@ -60,6 +61,17 @@ const ANULO_GYPI = /^Gypi\b/;
 
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const txt = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+/**
+ * 07/12 (H2f): lo que Gypi arma solo (ventas, consumos, entregas estimadas) va
+ * al libro por el motor único, con la llave del servidor (corre sin usuario).
+ * Un renglón mal formado se saltea y queda en el registro, sin frenar el resto.
+ */
+async function alLibro(e, filas, quien) {
+  if (!filas.length) return;
+  const r = await registrarOperaciones({ empresa_id: e }, filas, { quien, llave: true, avisar: false, omitirMalas: true });
+  if (r.omitidas?.length) logger.warn(`[finanzas] ${r.omitidas.length} renglones de ${e} no pasaron la revisión (${quien}): ${r.omitidas[0].problema}`);
+}
 
 /** La configuración guardada: { activo, desde }. Apagada si no hay fecha válida. */
 export function leerConfigVentas(valor) {
@@ -280,10 +292,10 @@ async function sincronizarConsumosOt(e, { proyectos, entregas, fechasEstimadas, 
     const c = op.cliente_id || !cliente_nombre ? null : emparejarCliente(cliente_nombre, clientes);
     return {
       ...op, ...(c ? { cliente_id: Number(c.id), entidad: txt(c.nombre, 120) } : {}),
-      empresa_id: e, cargada_por_nombre: "Gypi (entrega de la OT)", created_at: ahora, updated_at: ahora,
+      created_at: ahora,
     };
   });
-  for (let i = 0; i < filas.length; i += 500) await sbPost("fin_operaciones", filas.slice(i, i + 500));
+  await alLibro(e, filas, "Gypi (entrega de la OT)");
   for (const { id, cambios } of [...pc.corregir, ...pe.corregir]) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { ...cambios, updated_at: ahora });
   for (const { id, motivo } of [...pc.anular, ...pe.anular]) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: motivo, updated_at: ahora });
   return {
@@ -400,10 +412,10 @@ export async function sincronizarVentasOt(empresaId, { hoy = hoyAr() } = {}) {
       const c = op.cliente_id ? null : emparejarCliente(cliente_nombre, clientes);
       return {
         ...op, ...(c ? { cliente_id: Number(c.id), entidad: txt(c.nombre, 120) } : {}),
-        empresa_id: e, cargada_por_nombre: "Gypi (Plan de trabajo)", created_at: ahora, updated_at: ahora,
+        created_at: ahora,
       };
     });
-    for (let i = 0; i < filas.length; i += 500) await sbPost("fin_operaciones", filas.slice(i, i + 500));
+    await alLibro(e, filas, "Gypi (Plan de trabajo)");
     for (const { id, cambios } of plan.corregir) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { ...cambios, updated_at: ahora });
     for (const { id, motivo } of plan.anular) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: motivo, updated_at: ahora });
     // Las OT terminadas sin precio: el día de su entrega estimada (13/11)

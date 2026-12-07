@@ -1,19 +1,39 @@
-// tests/finanzas-canal-unico.test.js — plan de canales únicos (07/12): las
-// rutas y libs que ya pasaron al motor único (app/lib/finanzasMotor.js) no
-// vuelven a escribir el libro por su cuenta. Cada etapa H2 suma las suyas.
+// tests/finanzas-canal-unico.test.js — plan de canales únicos (07/12): todo lo
+// que se graba en el libro (fin_operaciones) pasa por el motor único
+// (app/lib/finanzasMotor.js). H2a-H2e pasaron las rutas de a una; con H2f no
+// queda ninguna escritura directa, y este test revisa toda la app para que no
+// vuelva a aparecer una.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-// quedan: escrituras directas que todavía faltan (saldos iniciales, copiar del
-// libro y corregir), que se pasan en H2f. Nunca pueden ser más.
-const QUEDAN = {
-  "app/api/finanzas/operaciones/route.js": 1,
-  "app/api/finanzas/tesoreria/route.js": 1,
-  "app/api/finanzas/clientes/route.js": 1,
-  "app/api/finanzas/proveedores/route.js": 1,
-};
+const RAIZ = fileURLToPath(new URL("..", import.meta.url));
+const MOTOR = "app/lib/finanzasMotor.js";
 
+function archivos(dir) {
+  const out = [];
+  for (const n of readdirSync(dir)) {
+    if (n === "node_modules" || n.startsWith(".")) continue;
+    const p = join(dir, n);
+    if (statSync(p).isDirectory()) out.push(...archivos(p));
+    else if (/\.(js|jsx|ts|tsx)$/.test(n)) out.push(p);
+  }
+  return out;
+}
+
+const ESCRIBE = /sbPost\(\s*["'`]fin_operaciones["'`]/g;
+
+test("canal único — nadie fuera del motor escribe el libro directo", () => {
+  const directas = archivos(join(RAIZ, "app"))
+    .map((p) => relative(RAIZ, p).split("\\").join("/"))
+    .filter((r) => r !== MOTOR)
+    .filter((r) => (readFileSync(join(RAIZ, r), "utf8").match(ESCRIBE) || []).length);
+  assert.deepEqual(directas, []);
+});
+
+// Las que pasaron, por etapa (que sigan usando el motor y no otro atajo)
 const PASADAS = [
   // H1
   "app/api/finanzas/operaciones/route.js",
@@ -35,13 +55,18 @@ const PASADAS = [
   "app/api/finanzas/cheques/route.js",
   "app/api/finanzas/cheques/listado/route.js",
   "app/api/finanzas/inversiones/route.js",
+  // H2f
+  "app/api/finanzas/banco/route.js",
+  "app/api/finanzas/libro/manuales/route.js",
+  "app/api/finanzas/unificados/route.js",
+  "app/api/finanzas/historico/route.js",
+  "app/lib/finanzasAjusteSaldoServidor.js",
+  "app/lib/finanzasVentas.js",
 ];
 
 for (const archivo of PASADAS) {
-  test(`canal único — ${archivo} guarda en el libro solo por el motor`, () => {
-    const src = readFileSync(new URL(`../${archivo}`, import.meta.url), "utf8");
-    const directas = (src.match(/sbPost\(\s*["']fin_operaciones["']/g) || []).length;
-    assert.ok(directas <= (QUEDAN[archivo] || 0), `escribe fin_operaciones directo ${directas} veces`);
-    assert.match(src, /registrarOperaciones/, "usa el motor");
+  test(`canal único — ${archivo} usa el motor`, () => {
+    const src = readFileSync(join(RAIZ, archivo), "utf8");
+    assert.match(src, /registrarOperaciones/);
   });
 }

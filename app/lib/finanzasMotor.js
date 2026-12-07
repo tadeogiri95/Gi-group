@@ -128,17 +128,29 @@ async function insertar(filas, opts, suelta) {
  *   avisar?: boolean,             avisar a las pantallas (por defecto sí)
  *   llave?: boolean,              guardar con la llave del servidor (quien carga no ve Finanzas)
  *   suelta?: boolean,             si es una sola, mandarla como objeto y no como lista
+ *   omitirMalas?: boolean,        importaciones (libro, extracto): el renglón mal formado se saltea
+ *                                 y vuelve en omitidas, en vez de frenar toda la tanda
  * }} [opciones]
- * @returns {Promise<{ filas: object[], ya?: boolean, aviso?: string | null, error?: string, respuesta?: NextResponse }>}
+ * @returns {Promise<{ filas: object[], ya?: boolean, aviso?: string | null, error?: string, respuesta?: NextResponse, omitidas?: { op: object, problema: string }[] }>}
  *   respuesta: un 400 o un 409 listo para devolver tal cual (forma o repetidos)
  */
 export async function registrarOperaciones(sesion, ops, opciones = {}) {
-  const { quien = null, opId = null, repetidos = false, confirmarRepetido = false, tesoreria = null, excluir = [], avisar = true, llave = false, suelta = false } = opciones;
-  const lista = (Array.isArray(ops) ? ops : [ops]).filter(Boolean);
+  const { quien = null, opId = null, repetidos = false, confirmarRepetido = false, tesoreria = null, excluir = [], avisar = true, llave = false, suelta = false, omitirMalas = false } = opciones;
+  let lista = (Array.isArray(ops) ? ops : [ops]).filter(Boolean);
   if (!lista.length) return { filas: [] };
-  for (const op of lista) {
-    const problema = problemaDeForma(op);
-    if (problema) return { filas: [], error: problema, respuesta: NextResponse.json({ error: problema, errores: [problema] }, { status: 400 }) };
+  const omitidas = [];
+  if (omitirMalas) {
+    lista = lista.filter((op) => {
+      const problema = problemaDeForma(op);
+      if (problema) omitidas.push({ op, problema });
+      return !problema;
+    });
+    if (!lista.length) return { filas: [], omitidas };
+  } else {
+    for (const op of lista) {
+      const problema = problemaDeForma(op);
+      if (problema) return { filas: [], error: problema, respuesta: NextResponse.json({ error: problema, errores: [problema] }, { status: 400 }) };
+    }
   }
 
   // 2. Doble toque o señal cortada: ya está grabado, se devuelve lo de antes
@@ -185,5 +197,5 @@ export async function registrarOperaciones(sesion, ops, opciones = {}) {
 
   // 5. Las pantallas abiertas se actualizan
   if (avisar) broadcastRefresh(e, "fin_operaciones");
-  return { filas: guardadas, aviso };
+  return omitirMalas ? { filas: guardadas, aviso, omitidas } : { filas: guardadas, aviso };
 }

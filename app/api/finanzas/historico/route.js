@@ -17,7 +17,7 @@
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
-import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
+import { sbGet, sbGetAll, sbPatch } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
@@ -25,6 +25,7 @@ import { LOTE_HISTORICO, ORIGEN_LIBRO, limpiarOperacionHistorico } from "../../.
 import { leerBaseHistorico } from "../../../lib/finanzasHistoricoBase";
 import { ORIGEN_SALDO_INICIAL } from "../../../lib/finanzasProveedores";
 import { CLAVE_LIBRO_FIN } from "../../../lib/finanzasLibro";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const ORIGENES = `origen=in.(${ORIGEN_LIBRO},${ORIGEN_SALDO_INICIAL})`;
@@ -85,10 +86,13 @@ export async function POST(request) {
       for (const [i, o] of lista.entries()) {
         const r = limpiarOperacionHistorico(o, ctx);
         if (r.error) return NextResponse.json({ error: `Operación ${i + 1}: ${r.error}` }, { status: 400 });
-        filas.push({ ...r.fila, empresa_id: e, cargada_por_nombre: "Gypi (histórico del libro)", created_at: ahora, updated_at: ahora });
+        filas.push({ ...r.fila, created_at: ahora });
       }
-      await sbPost("fin_operaciones", filas, { sesion });
-      return NextResponse.json({ ok: true, cargadas: filas.length });
+      // 07/12 (H2f): por el motor único. Un renglón del libro con el debe y el
+      // haber en la misma cuenta no mueve nada: se saltea en vez de frenar el lote
+      const g = await registrarOperaciones(sesion, filas, { quien: "Gypi (histórico del libro)", avisar: false, omitirMalas: true });
+      const omitidas = g.omitidas?.length || 0;
+      return NextResponse.json({ ok: true, cargadas: filas.length - omitidas, ...(omitidas ? { omitidas } : {}) });
     }
     if (d?.accion === "terminar") {
       broadcastRefresh(e, "fin_operaciones");
