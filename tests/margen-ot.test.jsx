@@ -149,6 +149,10 @@ test("Resultados — con el costo real, cada entrega lleva los materiales de su 
     ["Costo de materiales (real de cada OT entregada)", [180000, 120000]],
     ["Costo de materiales (estimado 40 % de las entregas sin costo en Gypi)", [0, 240000]],
   ]);
+  // 07/12: los dos renglones de materiales no tienen cuenta: igual cada uno con su id (si no, al cerrar y abrir Costo de ventas se copiaban)
+  const ids = r.filas.map((f) => f.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(mat(r).map((f) => f.id), ["CMV_MAT|", "CMV_MAT|#2"]);
   assert.equal(configResultados({ materiales_real: true }).materiales_real, true);
   assert.equal(configResultados({ materiales_real: "si" }).materiales_real, undefined);
 });

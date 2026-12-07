@@ -288,6 +288,27 @@ test("Resultados — muestra el estado y cierra una sección", async () => {
   assert.ok(screen.getByText(/1 cuentas de resultado/));
 });
 
+test("07/12 — cerrar y abrir Costo de ventas no copia los renglones de materiales", async () => {
+  const cuentas = [{ codigo: "ENT", nombre: "Entregas", linea_eerr: "ING_ENT" }, { codigo: "DEU", nombre: "Deudores", rubro: "ACTIVO CORRIENTE" }];
+  const op = (fecha, pid, neto) => ({ id: Math.random(), fecha, cuenta_debe: "DEU", cuenta_haber: "ENT", neto, total: neto, total_ars: neto, proyecto_id: pid, origen: "entrega_ot" });
+  const ops = [op("2026-10-10", 1, 400000), op("2026-10-12", 2, 500000)];
+  // Dos renglones de materiales sin cuenta: el real de la OT 1 y el % de la 2
+  const datos = { hasta: "2026-10", config: { materiales_pct: 40, materiales_real: true }, ...estadoResultados({ ops, cuentas, hasta: "2026-10", materialesPct: 40, materialesOt: new Map([[1, 300000], [2, 0]]) }) };
+  global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
+  render(<FinanzasResultados />);
+  const real = /Costo de materiales \(real de cada OT entregada\)/;
+  const est = /Costo de materiales \(estimado 40 % de las entregas sin costo en Gypi\)/;
+  await screen.findByText(real);
+  const boton = screen.getByRole("button", { name: "Costo de ventas" });
+  for (let i = 0; i < 3; i++) {
+    fireEvent.click(boton);
+    assert.equal(screen.queryByText(real), null);
+    fireEvent.click(boton);
+    assert.equal(screen.getAllByText(real).length, 1);
+    assert.equal(screen.getAllByText(est).length, 1);
+  }
+});
+
 test("Resultados — resumen por división y elegir una", async () => {
   const base = { ops: OPS_DIV, cuentas: CUENTAS, proyectos: PROYECTOS, centros: CENTROS, hasta: "2026-10", ponderador: PONDERADOR, materialesPct: 40 };
   const pedidos = [];
