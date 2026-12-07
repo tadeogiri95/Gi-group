@@ -17,6 +17,7 @@ before(() => {
 
 const { signAccessToken } = await import("../app/lib/jwt.ts");
 const api = await import("../app/api/finanzas/operaciones/route.js");
+const apiTesoreria = await import("../app/api/finanzas/tesoreria/route.js");
 const { registrarOperaciones } = await import("../app/lib/finanzasMotor.js");
 
 const E = "11111111-1111-1111-1111-111111111111";
@@ -24,11 +25,15 @@ const EMP = "22222222-2222-2222-2222-222222222222";
 const PROV = "02.01.02.001.001";
 const TERC = "05.01.07";
 const CAJA = "01.01.01.001.001.01";
+const BANCO = "01.01.01.003.002";
 const CUENTAS = [
   { codigo: PROV, nombre: "Proveedores", activa: true }, { codigo: TERC, nombre: "Trabajos de terceros", activa: true },
-  { codigo: CAJA, nombre: "Caja Principal", activa: true },
+  { codigo: CAJA, nombre: "Caja Principal", activa: true }, { codigo: BANCO, nombre: "Banco Credicoop", activa: true },
 ];
-const TESORERIA = [{ cuenta: CAJA, nombre: "Caja Principal", tipo: "caja", moneda: "ARS", activa: true }];
+const TESORERIA = [
+  { cuenta: CAJA, nombre: "Caja Principal", tipo: "caja", moneda: "ARS", activa: true },
+  { cuenta: BANCO, nombre: "Banco Credicoop", tipo: "banco", moneda: "ARS", activa: true },
+];
 const TIPOS = [
   { codigo: "TRABAJOS DE TERCEROS", grupo: "SERVICIOS", cuenta_debe: TERC, cuenta_haber: PROV, activo: true },
   { codigo: "PAGO EFECTIVO", grupo: "PAGOS", cuenta_debe: PROV, cuenta_haber: CAJA, activo: true },
@@ -176,4 +181,43 @@ test("migración 230 — columna e índice único, y el chequeo de la base la co
   assert.match(sql, /do \$mig\$/);
   const m = MIGRACIONES.find((x) => x.n === 230);
   assert.deepEqual(m.tablas, { fin_operaciones: ["op_id"] });
+});
+
+// ─── H2a: pases entre cajas, dólares y plazos fijos por el motor ───
+
+const pedirTesoreria = async (body) => apiTesoreria.POST(new Request("http://localhost/api/finanzas/tesoreria", {
+  method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body),
+}));
+
+test("H2a transferir — el mismo pase dos veces (doble toque) se graba una vez", async () => {
+  const { filas } = mockBase();
+  const pase = { accion: "transferir", desde: BANCO, hacia: CAJA, importe: 5000, fecha: "2026-12-05", op_id: OP_ID };
+  const r1 = await pedirTesoreria(pase);
+  assert.equal(r1.status, 200);
+  const d1 = await r1.json();
+  assert.deepEqual([d1.operacion.cuenta_debe, d1.operacion.cuenta_haber, d1.operacion.op_id, d1.operacion.cargada_por_nombre], [CAJA, BANCO, OP_ID, "Tadeo"]);
+  const d2 = await (await pedirTesoreria(pase)).json();
+  assert.equal(d2.ya, true);
+  assert.equal(d2.operacion.id, d1.operacion.id);
+  assert.equal(filas.length, 1);
+});
+
+test("H2a transferir — un pase igual en la misma caja frena por repetido; con confirmar pasa", async () => {
+  const previa = { id: 9, fecha: "2026-12-05", tipo: "TRANSFERENCIA ENTRE CAJAS", total: 5000, total_ars: 5000, cuenta_debe: CAJA, cuenta_haber: BANCO, origen: "manual", anulada_at: null };
+  const { filas } = mockBase({ previas: [previa] });
+  const pase = { accion: "transferir", desde: BANCO, hacia: CAJA, importe: 5000, fecha: "2026-12-05" };
+  assert.equal((await pedirTesoreria(pase)).status, 409);
+  assert.equal((await pedirTesoreria({ ...pase, confirmar_repetido: true })).status, 200);
+  assert.equal(filas.length, 2);
+});
+
+test("H2a plazos fijos — los renglones del banco entran por el motor y uno mal armado avisa", async () => {
+  const { insertarOpsPlazos } = await import("../app/lib/finanzasPlazosFijosServidor.js");
+  const { filas } = mockBase();
+  const sesion = { empresa_id: E, empleado_id: EMP };
+  await insertarOpsPlazos(sesion, [{ fecha: "2026-12-05", total: 120, cuenta_debe: BANCO, cuenta_haber: "04.03.01", origen: "plazo_fijo" }]);
+  assert.equal(filas.length, 1);
+  assert.equal(filas[0].cargada_por_nombre, "Gypi (plazo fijo)");
+  await assert.rejects(() => insertarOpsPlazos(sesion, [{ fecha: "", total: 1, cuenta_debe: BANCO, cuenta_haber: "04.03.01" }]), /Plazo fijo: Falta la fecha/);
+  assert.equal(filas.length, 1);
 });

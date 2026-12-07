@@ -216,6 +216,7 @@ test("💰 Tesorería — cajas con saldo; elegir una muestra sus movimientos co
   fireEvent.click(screen.getByRole("button", { name: "Pasar la plata" }));
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.deepEqual([enviados[0].accion, enviados[0].desde, enviados[0].hacia, enviados[0].importe], ["transferir", CAJA.cuenta, CAJA_JUAN.cuenta, 1500.5]);
+  assert.ok(enviados[0].op_id, "H2a: va con número de operación");
   // Después de pasar plata se vuelven a leer las cajas y la lista
   await waitFor(() => assert.ok(leidos.filter((u) => u.includes("/api/finanzas/operaciones")).length >= 2));
 });
