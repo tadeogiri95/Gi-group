@@ -6,6 +6,7 @@
 // y "otra operación", ya completado con lo que se sabe (tipo, caja, persona, OT).
 import { useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { textoOt } from "../lib/nombreOt";
 import { leyendaTipo, nombreTipo } from "../lib/finanzasTipos";
 import ExplicacionConcepto, { leyendaCorta } from "./ExplicacionConcepto";
@@ -180,11 +181,14 @@ export function NuevaOperacion({ datos, cajaInicial = "", inicial = null, titulo
     if (e.length) return;
     setGuardando(true);
     try {
-      const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "crear", operacion, confirmar_repetido: confirmarRepetido, ...(conPago ? { pago: { cuenta_caja: pago.cuenta_caja, fecha: pago.fecha || f.fecha } } : {}) }) });
+      // H1 (07/12): con número de operación, un doble toque no la graba dos veces
+      const pedido = conOpId("fin-crear", { accion: "crear", operacion, ...(conPago ? { pago: { cuenta_caja: pago.cuenta_caja, fecha: pago.fecha || f.fecha } } : {}) });
+      const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ ...pedido, confirmar_repetido: confirmarRepetido }) });
       const d = await res.json().catch(() => ({}));
       const rep = repetidosDe(res.status, d);
       if (rep) { setRepetidos(rep); return; }
       if (!res.ok) { setErrores(d.errores || [d.error || "No se pudo guardar"]); return; }
+      olvidarOp("fin-crear");
       toast.success(d.pago ? `✅ Guardada, con el ${pendiente?.lado === "cobrar" ? "cobro" : "pago"}` : "✅ Operación guardada");
       if (d.aviso) toast.error(d.aviso);
       onGuardada();
