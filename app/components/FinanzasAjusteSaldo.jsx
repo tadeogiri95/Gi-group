@@ -6,6 +6,7 @@
 // el resultado del período.
 import { useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { hoyAr, plata } from "../lib/finanzasOperaciones";
 import { MAX_MOTIVO_AJUSTE, NOMBRE_CUENTA_AJUSTE, leerImporte } from "../lib/finanzasAjusteSaldo";
 import { Modal } from "./ui";
@@ -47,9 +48,11 @@ export default function AjusteSaldo({ lado, clave, nombre, saldo, onCerrar, onHe
     if (f.motivo.trim().length < 3) { setError("Escribí el motivo del ajuste"); return; }
     setGuardando(true);
     try {
-      const res = await apiFetch(t.url, { method: "POST", body: JSON.stringify({ accion: "ajuste_saldo", clave, saldo_nuevo: nuevo, fecha: f.fecha, motivo: f.motivo }) });
+      // C4 (07/12): con número de operación, como todo lo que pasa por el motor único
+      const res = await apiFetch(t.url, { method: "POST", body: JSON.stringify(conOpId(`fin-ajuste-${lado}`, { accion: "ajuste_saldo", clave, saldo_nuevo: nuevo, fecha: f.fecha, motivo: f.motivo })) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "No se pudo ajustar");
+      olvidarOp(`fin-ajuste-${lado}`);
       toast.success(d.cuenta_creada ? `✅ Saldo ajustado. Se creó la cuenta "${NOMBRE_CUENTA_AJUSTE}" (${d.cuenta_creada}).` : "✅ Saldo ajustado");
       onHecho();
     } catch (e) {

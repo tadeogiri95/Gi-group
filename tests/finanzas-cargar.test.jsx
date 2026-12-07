@@ -125,3 +125,11 @@ test("C3 ➕ Cargar — el asiento del Mayor está en el mismo Cargar y desde un
   await screen.findByRole("dialog", { name: "＋ Asiento de registro o de ajuste" });
   assert.equal(screen.getByLabelText("Cuenta del debe").value, "05.02.01 · Servicios");
 });
+
+test("C4 ➕ Cargar — en la ficha del proveedor, 🏦 Cheque abre el cheque propio con el proveedor puesto", async () => {
+  mock();
+  render(<BotonCargar documentos={["cheque_propio"]} contexto={{ proveedorId: 5 }}>🏦 Cheque</BotonCargar>);
+  fireEvent.click(screen.getByRole("button", { name: "🏦 Cheque" }));
+  await screen.findByRole("dialog", { name: "Cheque propio a un proveedor" });
+  assert.equal(screen.getByLabelText("Proveedor").value, "ACERCO S A");
+});

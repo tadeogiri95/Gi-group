@@ -173,4 +173,17 @@ test("⚖ Ajustar saldo — muestra cuánto suma o resta y manda el saldo nuevo 
   await waitFor(() => assert.equal(hecho, 1));
   assert.equal(pedidos[0].url, "/api/finanzas/clientes");
   assert.deepEqual([pedidos[0].body.accion, pedidos[0].body.clave, pedidos[0].body.saldo_nuevo, pedidos[0].body.motivo], ["ajuste_saldo", "c7", -200, "Pagó de más"]);
+  assert.ok(pedidos[0].body.op_id, "C4: lleva número de operación");
+});
+
+test("C4 /api/finanzas/clientes ajuste_saldo — si ese número de operación ya se grabó (doble toque), no se anota otra vez", async () => {
+  const escrito = mockApi({ ops: [
+    { id: 1, fecha: "2026-11-01", cliente_id: 7, total_ars: 1500, cuenta_debe: DEUD, cuenta_haber: VENTAS },
+    { id: 2, fecha: "2026-11-19", cliente_id: 7, total_ars: 500, cuenta_debe: AREA, cuenta_haber: DEUD, op_id: "aj-1" },
+  ] });
+  const body = { accion: "ajuste_saldo", clave: "c7", saldo_nuevo: 0, fecha: "2026-11-19", motivo: "No se le cobra", op_id: "aj-1" };
+  const res = await pedir(apiClientes, "/api/finanzas/clientes", body);
+  assert.equal(res.status, 200);
+  assert.equal(escrito.ops.length, 0, "no graba otra vez");
+  assert.ok((await res.json()).operacion, "devuelve lo ya grabado");
 });

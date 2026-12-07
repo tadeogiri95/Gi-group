@@ -17,6 +17,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { medioDePago } from "../lib/finanzasTipos";
 import { apiFetch } from "../lib/supabase";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import BotonCargar from "./FinanzasCargar";
+
+/** Lo que ofrece ➕ Cargar en Clientes (C4, 07/12). */
+export const DOCUMENTOS_CLIENTE = ["cobro", "cheque_tercero", "desarrollismo"];
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { ORIGEN_SALDO_INICIAL } from "../lib/finanzasProveedores";
 import { TIPOS_CHEQUE } from "../lib/finanzasCheques";
@@ -442,6 +446,8 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
         {cliente ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("cobrar")}>💵 Cobrar</button>
+            {/* C4 (07/12): el mismo ➕ Cargar de todo Finanzas, con el cliente puesto (cheque recibido, cobro del Desarrollismo…) */}
+            <BotonCargar documentos={DOCUMENTOS_CLIENTE} contexto={{ cliente: { id: cliente.id, nombre: cliente.nombre } }} onHecho={onCambio} className="g-btn g-btn-secondary" />
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("datos")}>✏ Datos y otros nombres</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("unir")}>🔗 Unir un repetido</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ajuste")}>⚖ Ajustar saldo</button>
@@ -713,7 +719,9 @@ export default function FinanzasClientes() {
         <p className="m-0 text-[14px] text-gypi-text flex-1 min-w-[200px]">
           Nos deben <b>{plata(nosDeben, "ARS")}</b>{aFavor >= 0.01 && <> · A favor de clientes <b className="text-gypi-green">{plata(aFavor, "ARS")}</b></>}
         </p>
-        <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("nuevo")}>＋ Cliente</button>
+        {/* C4 (07/12): un cobro sin entrar a la ficha (pregunta el cliente primero) */}
+        <BotonCargar documentos={DOCUMENTOS_CLIENTE} onHecho={recargar} />
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("nuevo")}>＋ Cliente</button>
         <button type="button" className="g-btn g-btn-secondary" disabled={trayendo} onClick={traer}>{trayendo ? "Trayendo…" : "📋 Traer de las OT"}</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("iniciales")}>📥 Cargar saldos iniciales</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ventas")}>🧾 Ventas de las OT</button>
