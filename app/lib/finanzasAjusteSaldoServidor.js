@@ -8,6 +8,7 @@ import { broadcastRefresh } from "./broadcast";
 import { cuentasDeudores, saldosClientes } from "./finanzasClientes";
 import { cuentasProveedores, saldosProveedores } from "./finanzasProveedores";
 import { cuentaAjusteAnteriores, cuentaAjusteNueva, operacionAjusteSaldo } from "./finanzasAjusteSaldo";
+import { registrarOperaciones } from "./finanzasMotor";
 
 const COLS = "id,fecha,proveedor_id,cliente_id,entidad,total,total_ars,cuenta_debe,cuenta_haber,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
@@ -57,8 +58,9 @@ export async function ajustarSaldo(sesion, d, lado) {
   if (previa.error) return NextResponse.json({ error: previa.error }, { status: 400 });
   const cuenta = await cuentaDelAjuste(sesion, cuentas);
   const { op, diferencia } = operacionAjusteSaldo({ lado, clave, nombre: fila.nombre, saldoActual, saldoNuevo: d.saldo_nuevo, fecha: d.fecha, motivo: d.motivo }, { cuentaCc: cc[0], cuentaAjuste: cuenta.codigo });
-  const ahora = new Date().toISOString();
-  const [guardada] = (await sbPost("fin_operaciones", { ...op, empresa_id: e, cargada_por_nombre: await nombreEmpleado(sesion), created_at: ahora, updated_at: ahora }, { sesion })) || [];
-  broadcastRefresh(e, "fin_operaciones");
+  // 07/12 (H2f): por el motor único
+  const g = await registrarOperaciones(sesion, op, { quien: await nombreEmpleado(sesion), opId: d.op_id, suelta: true });
+  if (g.respuesta) return g.respuesta;
+  const [guardada] = g.filas;
   return NextResponse.json({ ok: true, operacion: guardada || null, diferencia, saldo_antes: saldoActual, cuenta_creada: cuenta.creada ? cuenta.codigo : null });
 }

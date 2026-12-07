@@ -29,7 +29,7 @@ import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
 import { FECHA, IVA_CREDITO } from "../../../lib/finanzasOperaciones";
-import { registrarOperaciones } from "../../../lib/finanzasMotor";
+import { problemaDeForma, registrarOperaciones } from "../../../lib/finanzasMotor";
 import {
   CLAVE_CUENTAS_PROV, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentasProveedores, emparejarProveedor, leerCuentasProveedores, operacionCompraManual, operacionSaldoInicial, opsDeNombre,
 } from "../../../lib/finanzasProveedores";
@@ -202,6 +202,9 @@ export async function POST(request) {
     }
     const finales = [...unidos.values()].filter((f) => f.total >= 0.01);
     const ahora = new Date().toISOString();
+    // 07/12 (H2f): se revisa la forma antes de anular los saldos anteriores
+    const mal = finales.map(problemaDeForma).find(Boolean);
+    if (mal) return NextResponse.json({ error: mal }, { status: 400 });
     // El saldo inicial anterior de cada uno queda anulado (no se borra)
     const claves = finales.map((f) => `"${f.origen_id.replace(/"/g, "")}"`);
     for (let i = 0; i < claves.length; i += 100) {
@@ -209,9 +212,7 @@ export async function POST(request) {
         anulada_at: ahora, anulada_por_nombre: "Gypi (saldo inicial reemplazado)", updated_at: ahora,
       }, { sesion });
     }
-    for (let i = 0; i < finales.length; i += 500) {
-      await sbPost("fin_operaciones", finales.slice(i, i + 500).map((f) => ({ ...f, empresa_id: e, cargada_por_nombre: "Gypi (copiado del libro)", created_at: ahora, updated_at: ahora })), { sesion });
-    }
+    await registrarOperaciones(sesion, finales.map((f) => ({ ...f, created_at: ahora })), { quien: "Gypi (copiado del libro)", avisar: false });
     broadcastRefresh(e, "fin_operaciones");
     return NextResponse.json({ ok: true, cargados: finales.length });
   } catch (err) {

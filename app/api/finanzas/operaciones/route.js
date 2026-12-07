@@ -557,9 +557,13 @@ export async function POST(request) {
       }, { sesion });
       if (!anulada?.length) return NextResponse.json({ error: "Esa operación ya estaba anulada" }, { status: 409 });
       try {
-        const [fila] = await sbPost("fin_operaciones", { ...nueva, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion });
-        broadcastRefresh(e, "fin_operaciones");
-        return NextResponse.json({ ok: true, operacion: fila, anulada: id, aviso: AVISO_FALTA_199 });
+        // 07/12 (H2f): por el motor único (los repetidos ya se miraron arriba)
+        const g = await registrarOperaciones(sesion, { ...nueva, created_at: ahora }, { quien, suelta: true });
+        if (g.respuesta) {
+          await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion, silent: true }).catch(() => null);
+          return g.respuesta;
+        }
+        return NextResponse.json({ ok: true, operacion: g.filas[0], anulada: id, aviso: AVISO_FALTA_199 });
       } catch (err) {
         // Si la nueva no se pudo guardar, la vieja vuelve a estar viva
         await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion, silent: true }).catch(() => null);

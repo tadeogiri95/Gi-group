@@ -24,6 +24,7 @@ import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { cuentasProveedores } from "../../../lib/finanzasProveedores";
 import { CLAVE_UNIFICADOS, cuentasUnificadas, leerPares, operacionCompensacion, sugerirPares, juntarPares } from "../../../lib/finanzasUnificados";
 import { paresDeAgenda } from "../../../lib/finanzasPersonas";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 
 const COLUMNAS = "id,fecha,proveedor_id,cliente_id,entidad,total_ars,cuenta_debe,cuenta_haber,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
@@ -136,12 +137,11 @@ export async function POST(request) {
     const cuenta = datos.unificadas.find((x) => x.cliente_id === clienteId);
     const r = operacionCompensacion(d, { cuenta, cuentaDeudores: datos.cuentaDeudores, cuentaProveedores: datos.cuentaProveedores });
     if (r.error) return NextResponse.json({ error: r.error }, { status: 400 });
-    const ahora = new Date().toISOString();
-    await sbPost("fin_operaciones", {
-      ...r.op, empresa_id: e, origen_id: `cp${randomUUID().replace(/-/g, "").slice(0, 12)}`,
-      cargada_por_nombre: "Gypi (compensación)", created_at: ahora, updated_at: ahora,
-    }, { sesion });
-    broadcastRefresh(e, "fin_operaciones");
+    // 07/12 (H2f): por el motor único
+    const g = await registrarOperaciones(sesion, { ...r.op, origen_id: `cp${randomUUID().replace(/-/g, "").slice(0, 12)}` }, {
+      quien: "Gypi (compensación)", opId: d.op_id, suelta: true,
+    });
+    if (g.respuesta) return g.respuesta;
     return NextResponse.json({ ok: true, importe: r.op.total });
   } catch (err) {
     return errorFinanzas(err, `unificados ${d.accion}`);

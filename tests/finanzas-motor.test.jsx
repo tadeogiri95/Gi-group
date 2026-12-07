@@ -178,6 +178,18 @@ test("registrarOperaciones — un renglón mal armado no graba ninguno", async (
   assert.equal(filas.length, 0);
 });
 
+test("H2f registrarOperaciones omitirMalas — importaciones: el renglón mal formado se saltea, el resto entra", async () => {
+  const { filas } = mockBase();
+  const sesion = { empresa_id: E, empleado_id: EMP };
+  const bien = { fecha: "2026-12-05", total: 10, cuenta_debe: PROV, cuenta_haber: CAJA };
+  const r = await registrarOperaciones(sesion, [bien, { ...bien, cuenta_haber: PROV }, { ...bien, total: 20 }], { avisar: false, omitirMalas: true, quien: "Gypi (histórico del libro)" });
+  assert.equal(r.respuesta, undefined);
+  assert.equal(filas.length, 2);
+  assert.equal(r.omitidas.length, 1);
+  assert.match(r.omitidas[0].problema, /misma cuenta/);
+  assert.ok(filas.every((f) => f.cargada_por_nombre === "Gypi (histórico del libro)" && f.empresa_id === E));
+});
+
 test("migración 230 — columna e índice único, y el chequeo de la base la conoce", () => {
   const sql = readFileSync(new URL("../supabase/migrations/230_op_id_finanzas.sql", import.meta.url), "utf8");
   assert.match(sql, /add column if not exists op_id text/);

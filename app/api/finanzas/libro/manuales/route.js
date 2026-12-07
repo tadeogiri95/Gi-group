@@ -13,13 +13,14 @@
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
-import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../../lib/sbHelpers";
+import { sbGet, sbGetAll, sbPatch } from "../../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../../lib/finanzasApi";
 import { CLAVE_LIBRO_FIN } from "../../../../lib/finanzasLibro";
 import { ORIGEN_LIBRO, limpiarOperacionHistorico } from "../../../../lib/finanzasHistorico";
 import { CARGADA_POR_MANUAL, operacionManual, sinClaves, sumarIgnorados } from "../../../../lib/finanzasLibroManual";
+import { problemaDeForma, registrarOperaciones } from "../../../../lib/finanzasMotor";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const filtroCfg = (e) => `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_LIBRO_FIN}`;
@@ -89,10 +90,15 @@ export async function POST(request) {
     for (const o of elegidas) {
       if (ya.has(o.origen_id)) continue;
       const r = limpiarOperacionHistorico(operacionManual(o, tc[o.origen_id]), ctx);
-      if (r.error) return NextResponse.json({ error: `Renglón ${o.fila || "?"} del libro: ${r.error}` }, { status: 400 });
-      filas.push({ ...r.fila, empresa_id: e, cargada_por_nombre: CARGADA_POR_MANUAL, created_at: ahora, updated_at: ahora });
+      const error = r.error || problemaDeForma(r.fila);
+      if (error) return NextResponse.json({ error: `Renglón ${o.fila || "?"} del libro: ${error}` }, { status: 400 });
+      filas.push({ ...r.fila, created_at: ahora });
     }
-    if (filas.length) await sbPost("fin_operaciones", filas, { sesion });
+    // 07/12 (H2f): por el motor único
+    if (filas.length) {
+      const r = await registrarOperaciones(sesion, filas, { quien: CARGADA_POR_MANUAL, avisar: false });
+      if (r.respuesta) return r.respuesta;
+    }
     // Se vuelve a leer por si el script escribió en el medio
     const actual = (await leerCfg(sesion)) || valor;
     await sbPatch(filtroCfg(e), { valor: { ...actual, manuales: sinClaves(actual.manuales, elegidas.map((o) => o.origen_id)) } }, { sesion });

@@ -43,7 +43,7 @@ import {
   ORIGEN_COBRO, armarCobro, clientesNuevosDeOt, cobroParaCorregir, cuentasDeudores, emparejarCliente, operacionSaldoInicialCliente, validarCliente,
 } from "../../../lib/finanzasClientes";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
-import { opIdsDe, registrarOperaciones, yaRegistradas } from "../../../lib/finanzasMotor";
+import { opIdsDe, problemaDeForma, registrarOperaciones, yaRegistradas } from "../../../lib/finanzasMotor";
 import { CLAVE_VENTAS_OT, configVentas, cuentasVentas, sincronizarVentasOt } from "../../../lib/finanzasVentas";
 
 const MAX_SALDOS = 2000;
@@ -284,15 +284,16 @@ async function saldosIniciales(sesion, d) {
   }
   const finales = [...porCliente.values()].filter((x) => Math.abs(x.saldo) >= 0.01)
     .map((x) => operacionSaldoInicialCliente({ fecha: d.fecha, cliente: x.cliente, saldo: x.saldo }, { cuentaDeudores, cuentaAjuste }));
+  // 07/12 (H2f): se revisa la forma antes de anular los saldos anteriores
+  const mal = finales.map(problemaDeForma).find(Boolean);
+  if (mal) return NextResponse.json({ error: mal }, { status: 400 });
   const claves = [...porCliente.keys()].map((id) => `"c${id}"`);
   for (let i = 0; i < claves.length; i += 100) {
     await sbPatch(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_SALDO_INICIAL}&anulada_at=is.null&cliente_id=not.is.null&origen_id=in.(${encodeURIComponent(claves.slice(i, i + 100).join(","))})`, {
       anulada_at: ahora, anulada_por_nombre: "Gypi (saldo inicial reemplazado)", updated_at: ahora,
     }, { sesion });
   }
-  for (let i = 0; i < finales.length; i += 500) {
-    await sbPost("fin_operaciones", finales.slice(i, i + 500).map((f) => ({ ...f, empresa_id: e, cargada_por_nombre: "Gypi (copiado del libro)", created_at: ahora, updated_at: ahora })), { sesion });
-  }
+  await registrarOperaciones(sesion, finales.map((f) => ({ ...f, created_at: ahora })), { quien: "Gypi (copiado del libro)", avisar: false });
   broadcastRefresh(e, "fin_operaciones");
   return NextResponse.json({ ok: true, cargados: finales.length, clientes_nuevos: clientes.length - clientesAntes.length });
 }

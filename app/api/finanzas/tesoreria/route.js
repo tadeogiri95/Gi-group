@@ -39,7 +39,7 @@ import { cuentaAjusteDe, operacionSaldoInicialCaja, validarTransferencia } from 
 import { listasFinanzas } from "../../../lib/finanzasListas";
 import { ORIGEN_DOLARES, costoCajaUsd, cuentaDiferenciaSugerida, operacionesDolares } from "../../../lib/finanzasDolares";
 import { randomUUID } from "node:crypto";
-import { registrarOperaciones } from "../../../lib/finanzasMotor";
+import { problemaDeForma, registrarOperaciones } from "../../../lib/finanzasMotor";
 import { CLAVE_MI_CAJA, ORIGEN_MI_CAJA, cambioDeTipoMiCaja, conceptosMiCajaTodos, leerConfigMiCaja } from "../../../lib/finanzasMiCaja";
 
 const COLUMNAS = "id,fecha,tipo,proveedor_id,cliente_id,entidad,proyecto_id,centro_costo,neto,iva,otros_impuestos,total,moneda,tipo_cambio,total_ars,cuenta_debe,cuenta_haber,descripcion,referencia,origen,origen_id,estado,cargada_por_nombre,anulada_at,anulada_por_nombre,created_at";
@@ -110,6 +110,9 @@ async function saldosIniciales(sesion, d) {
     if (caja.moneda === "USD" && !(tc > 0)) return NextResponse.json({ error: "Para las cajas en dólares falta el tipo de cambio" }, { status: 400 });
     finales.push(operacionSaldoInicialCaja({ fecha: d.fecha, caja, saldo, tipo_cambio: tc }, cuentaAjuste));
   }
+  // 07/12 (H2f): se revisa la forma antes de anular los saldos anteriores
+  const mal = finales.map(problemaDeForma).find(Boolean);
+  if (mal) return NextResponse.json({ error: mal }, { status: 400 });
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
   // El saldo inicial anterior de cada una queda anulado (no se borra)
@@ -117,9 +120,7 @@ async function saldosIniciales(sesion, d) {
   await sbPatch(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_SALDO_INICIAL}&anulada_at=is.null&origen_id=in.(${encodeURIComponent(claves.join(","))})`, {
     anulada_at: ahora, anulada_por_nombre: "Gypi (saldo inicial reemplazado)", updated_at: ahora,
   }, { sesion });
-  if (finales.length) {
-    await sbPost("fin_operaciones", finales.map((f) => ({ ...f, empresa_id: e, cargada_por_nombre: quien || "Gypi (copiado del libro)", created_at: ahora, updated_at: ahora })), { sesion });
-  }
+  await registrarOperaciones(sesion, finales.map((f) => ({ ...f, created_at: ahora })), { quien: quien || "Gypi (copiado del libro)", avisar: false });
   broadcastRefresh(e, "fin_operaciones");
   return NextResponse.json({ ok: true, cargados: finales.length });
 }
