@@ -41,6 +41,11 @@
 //       días después, y el renglón con capital e interés de un plazo fijo
 //       se reconoce contra los dos movimientos de Gypi (op + junto). Si el
 //       banco pagó otro interés viene ajuste_interes: { id, de, a }.
+//   07/12: el cliente o proveedor de cada renglón se elige en pantalla (la
+//       lectura trae clientes y proveedores), y un ingreso se puede repartir
+//       entre varios clientes: la fila trae reparto: [{ cliente_id, pct }]
+//       (suman 100) y se guarda una operación por cliente; la 1ª lleva la
+//       marca y las demás marca:p2, marca:p3… (finanzasReparto.js).
 //   GET ?cuenta=X → las últimas cargas de esa cuenta. GET ?carga=id → la
 //       carga con sus operaciones.
 //   POST { accion: "deshacer", id, ops?: [id] } → anula las operaciones de
@@ -58,6 +63,7 @@ import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { FECHA, hoyAr } from "../../../lib/finanzasOperaciones";
+import { marcaBase, operacionesRepartidas, partesDeLista } from "../../../lib/finanzasReparto";
 import { idsAnuladosPorCarga, idsParaDeshacer, pendientesDelExtracto } from "../../../lib/finanzasExtractoPendientes";
 import { CLAVE_PLAZOS_FIJOS, leerGuardados, leerOpsPlazos, vencidosPendientes } from "../../../lib/finanzasPlazosFijos";
 import { registrarInteresesDelBanco } from "../../../lib/finanzasPlazosFijosServidor";
@@ -206,7 +212,7 @@ async function leerExtracto(sesion, request) {
     leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=lte.${hasta}&or=(cuenta_debe.in.(${c}),cuenta_haber.in.(${c}))&select=${COLUMNAS}&order=fecha.asc,id.asc`, 50000),
     leerReglas(sesion),
     leer(sesion, `proveedores?empresa_id=eq.${e}&select=id,nombre&order=nombre.asc`, 5000).catch(() => []),
-    leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,alias,activo&order=nombre.asc`, 5000).catch(() => []),
+    leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,alias,activo,unido_a&order=nombre.asc`, 5000).catch(() => []),
     // Cheques, órdenes por transferencia y plazos fijos pasan por el banco, no por una caja
     (banco.tipo || "banco") === "banco" && !usd ? loQueSeEspera(sesion) : {},
   ]);
@@ -236,7 +242,7 @@ async function leerExtracto(sesion, request) {
       return {
         fecha: f.fecha, comprobante: f.comprobante, descripcion: f.descripcion, importe: f.importe, marca: f.marca,
         categoria: f.categoria || null, otra: f.otra || null,
-        op: ops(f.op), junto: f.junto ? f.junto.map(ops) : null, ajuste_interes: f.ajuste_interes || null, ya: f.ya, reemplaza: ops(r), parecido: ops(parecidos.get(i)), pendiente: pendientes.get(i) || null,
+        op: ops(f.op), junto: f.junto ? f.junto.map(ops) : null, repartida: f.repartida ? f.repartida.map(ops) : null, ajuste_interes: f.ajuste_interes || null, ya: f.ya, reemplaza: ops(r), parecido: ops(parecidos.get(i)), pendiente: pendientes.get(i) || null,
         sospecha: f.sospecha ? { nivel: f.sospecha.nivel, motivo: f.sospecha.motivo, parecida: ops(f.sospecha.parecida) } : null,
         sugerencia: s ? { tipo: s.tipo, contra: s.contra, por: s.por, ...entidadDe(s.entidad, { proveedores, clientes }), ...(r?.proveedor_id ? { proveedor_id: r.proveedor_id } : {}), ...(r?.cliente_id ? { cliente_id: r.cliente_id } : {}) } : null,
       };
@@ -245,6 +251,9 @@ async function leerExtracto(sesion, request) {
     // Cómo se arma el saldo de Gypi al último día del extracto, y lo que parece cargado dos veces
     saldo_gypi: saldoPorOrigen(todas, cuenta, finExtracto, usd),
     repetidos: repetidosEnCuenta(todas, cuenta, { usd }).map((g) => ({ ...g, ops: g.ops.map(ops) })),
+    // 07/12: para elegir o corregir de quién es cada renglón
+    clientes: clientes.filter((x) => !x.unido_a).map((x) => ({ id: x.id, nombre: x.nombre, activo: x.activo })),
+    proveedores: proveedores.map((x) => ({ id: x.id, nombre: x.nombre })),
   });
 }
 
@@ -269,6 +278,9 @@ async function confirmar(sesion, d) {
   const tc = Number(d.tipo_cambio);
   if (usd && filas.length && !cotizacionValida(tc)) return NextResponse.json({ error: "Falta el tipo de cambio para pasar los dólares a pesos" }, { status: 400 });
   const dolares = usd ? { tipo_cambio: tc } : null;
+  // 07/12: los clientes, solo si algún ingreso viene repartido
+  const conReparto = filas.some((f) => Array.isArray(f?.reparto) && f.reparto.length > 1);
+  const clientes = conReparto ? await leer(sesion, `fin_clientes?empresa_id=eq.${e}&unido_a=is.null&select=id,nombre&order=id.asc`, 5000) : [];
   const ops = [];
   for (const [i, f] of filas.entries()) {
     const imp = Number(f?.importe);
@@ -278,16 +290,25 @@ async function confirmar(sesion, d) {
     if (!/^[0-9a-z:]{6,60}$/.test(String(f?.marca || ""))) return NextResponse.json({ error: `Renglón ${i + 1}: volvé a subir el extracto` }, { status: 400 });
     if (!hayTipo.has(f?.tipo)) return NextResponse.json({ error: `Renglón ${i + 1}: elegí el tipo de operación` }, { status: 400 });
     if (!hayCuenta.has(f?.contra) || f.contra === cuenta) return NextResponse.json({ error: `Renglón ${i + 1}: elegí la cuenta de enfrente` }, { status: 400 });
-    ops.push(operacionDeMovimiento({ ...f, importe: imp }, cuenta, dolares));
+    const op = operacionDeMovimiento({ ...f, importe: imp }, cuenta, dolares);
+    if (Array.isArray(f?.reparto) && f.reparto.length > 1) {
+      if (imp < 0) return NextResponse.json({ error: `Renglón ${i + 1}: solo un ingreso se reparte entre clientes` }, { status: 400 });
+      const { partes, error } = partesDeLista(f.reparto, clientes);
+      if (error) return NextResponse.json({ error: `Renglón ${i + 1}: ${error}` }, { status: 400 });
+      ops.push(...operacionesRepartidas(op, partes));
+    } else ops.push(op);
   }
   // Lo que ya se cargó desde otro extracto no se repite
-  const marcas = ops.map((o) => `"${o.origen_id}"`);
+  // 07/12: las partes de un ingreso repartido se miran por la marca del renglón
+  const marcas = [...new Set(ops.map((o) => marcaBase(o.origen_id)))].map((m) => `"${m}"`);
   const ya = new Set();
   for (let i = 0; i < marcas.length; i += 200) {
     const r = await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_BANCO}&anulada_at=is.null&origen_id=in.(${encodeURIComponent(marcas.slice(i, i + 200).join(","))})&select=origen_id`);
     r.forEach((o) => ya.add(o.origen_id));
   }
-  const nuevas = ops.filter((o) => !ya.has(o.origen_id));
+  const nuevas = ops.filter((o) => !ya.has(marcaBase(o.origen_id)));
+  // Lo que se cuenta son renglones del banco, no partes
+  const renglones = (lista) => new Set(lista.map((o) => marcaBase(o.origen_id))).size;
   // Solo se anula lo que vino de un extracto, de esta cuenta, vivo y dentro de las fechas del extracto
   let anular = [];
   if (pedidasAnular.length) {
@@ -304,12 +325,12 @@ async function confirmar(sesion, d) {
   const forzadas = new Set(filas.filter((f) => f?.forzar === true).map((f) => String(f.marca)));
   // 20/11: lo que ya tiene su renglón en este extracto (emparejadas) y lo que se anula no cuentan como repetido
   const { repetidos, nombres } = await repetidosEnBase(sesion, nuevas, { tesoreria: [banco], excluir: [...idsDe(d.emparejadas), ...anular] });
-  const sinOk = repetidos.filter((r) => !forzadas.has(nuevas[r.i].origen_id));
+  const sinOk = repetidos.filter((r) => !forzadas.has(marcaBase(nuevas[r.i].origen_id)));
   if (sinOk.length) {
     return NextResponse.json({
       ...respuestaRepetidos(sinOk, nombres),
       error: `${sinOk.length === 1 ? "Un movimiento se parece" : `${sinOk.length} movimientos se parecen`} a lo que ya está en Gypi (mismo importe, ${DIAS_SOSPECHA} días o menos). Volvé a subir el extracto y tildá "Es otro distinto" solo en los que de verdad faltan.`,
-      marcas: sinOk.map((r) => nuevas[r.i].origen_id),
+      marcas: [...new Set(sinOk.map((r) => marcaBase(nuevas[r.i].origen_id)))],
     }, { status: 409 });
   }
   const ahora = new Date().toISOString();
@@ -337,7 +358,7 @@ async function confirmar(sesion, d) {
       const [fila] = (await sbPost("fin_cargas_banco", {
         empresa_id: e, cuenta, archivo: txt(d.archivo, 200) || null,
         desde: FECHA.test(String(d.desde || "")) ? d.desde : null, hasta: FECHA.test(String(d.hasta || "")) ? d.hasta : null,
-        movimientos: Math.max(Number.isInteger(d.movimientos) ? d.movimientos : 0, filas.length), cargadas: nuevas.length, op_ids: [...ids, ...anular.map((n) => -n)],
+        movimientos: Math.max(Number.isInteger(d.movimientos) ? d.movimientos : 0, filas.length), cargadas: renglones(nuevas), op_ids: [...ids, ...anular.map((n) => -n)],
         cargada_por_nombre: quien, created_at: ahora, updated_at: ahora,
       }, { sesion })) || [];
       carga = fila?.id || null;
@@ -348,7 +369,8 @@ async function confirmar(sesion, d) {
   }
   // Lo confirmado enseña para el próximo extracto
   try {
-    await guardarReglas(sesion, cuenta, reglasDeConfirmados(filas.map((f) => ({ ...f, importe: Number(f.importe) }))), await leerReglas(sesion));
+    // 07/12: un ingreso repartido no enseña un cliente (fue de varios)
+    await guardarReglas(sesion, cuenta, reglasDeConfirmados(filas.map((f) => ({ ...f, importe: Number(f.importe), ...(Array.isArray(f.reparto) && f.reparto.length > 1 ? { entidad: null } : {}) }))), await leerReglas(sesion));
   } catch {
     // Las reglas son una ayuda: si no se guardan, las operaciones ya están
   }
@@ -366,7 +388,7 @@ async function confirmar(sesion, d) {
       // Queda el botón "Registrar" de Finanzas → Plazos fijos
     }
   }
-  return NextResponse.json({ ok: true, cargadas: nuevas.length, repetidas: ops.length - nuevas.length, anuladas, carga, aviso, plazos });
+  return NextResponse.json({ ok: true, cargadas: renglones(nuevas), repetidas: renglones(ops) - renglones(nuevas), anuladas, carga, aviso, plazos });
 }
 
 async function deshacer(sesion, d) {
