@@ -24,6 +24,7 @@ import ArticuloNuevo from "./ArticuloNuevo";
 import MemoriaProveedores from "./MemoriaProveedores";
 import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
 import { confirmar } from "./ui/Confirmador";
+import BotonHistorial from "./BotonHistorial";
 
 const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 const fechaCorta = (f) => (f ? String(f).split("-").reverse().join("/") : "");
@@ -740,6 +741,8 @@ export default function FacturasSueltas({ abrir = null }) {
                       : asociados > 0 && <button type="button" onClick={() => mandarAlStock(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs font-semibold text-gypi-amber-ink underline p-0">📦 Mandar al stock</button>)}
                     {!f.anulada_at && !esLista && <button type="button" onClick={() => abrirCorregir(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs font-semibold text-gypi-text underline p-0">✏ Corregir</button>}
                     {!f.anulada_at && <button type="button" onClick={() => anular(f)} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-red underline p-0">Anular</button>}
+                    {/* K1 (07/12): el mismo 🕓 Historial de todos los documentos */}
+                    <BotonHistorial doc="factura_suelta" id={f.id} className="min-h-[44px] bg-transparent border-none cursor-pointer text-xs text-gypi-dim underline p-0" />
                   </div>
                   {abierta === f.id && <DetalleFactura id={f.id} articulos={articulos} onCambio={recargar} />}
                 </li>
