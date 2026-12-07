@@ -18,7 +18,7 @@ import { fichadaConPendientes } from "../../lib/colaOffline";
 import { tieneModulo } from "../../lib/modulos";
 import ElegirOtCarga from "../ElegirOtCarga";
 import { BotonMoverStock } from "../MoverStock";
-import EscanearPiezas from "../EscanearPiezas";
+import { BotonAvance } from "../BotonAvance";
 import PiezasOtOperario from "../PiezasOtOperario";
 import ChecklistVehiculo from "../ChecklistVehiculo";
 import MiMantenimiento, { useMiMantenimiento } from "../MiMantenimiento";
@@ -78,7 +78,6 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   const conTareas = tieneModulo(empresa, "actividad");
   const conFichaje = tieneModulo(empresa, "fichaje");
   const [elegirCarga, setElegirCarga] = useState(false);
-  const [escanearPiezas, setEscanearPiezas] = useState(false);
   // 🧩 Piezas de una OT (26/11): elegir la OT y mirar cuántas piezas van escaneadas
   const [elegirPiezas, setElegirPiezas] = useState(false);
   const [piezasDe, setPiezasDe] = useState(null);
@@ -233,7 +232,15 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
               El instalador trabaja en obra: el plan de la planta no le sirve (auditoría 01/11) */}
           {!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos") && <PlanSemana divisionUsuario={usuario?.division} />}
           <Seccion titulo="Producción">
-            {conTareas && !demo && <BotonAccion icono="🧩" titulo="Escanear piezas" detalle="Marcá por qué etapa pasó cada pieza" destacado ancha onClick={() => setEscanearPiezas(true)} />}
+            {/* P2 (07/12): el mismo 📈 Avance de la OT y del Tablero, directo a lo que más se usa en planta */}
+            {conTareas && !demo && (
+              <BotonAvance usuario={usuario} etapas={etapas} tareaActiva={tareaActiva} directo="escanear"
+                boton={(abrir) => <BotonAccion icono="🧩" titulo="Escanear piezas" detalle="Marcá por qué etapa pasó cada pieza" destacado ancha onClick={abrir} />} />
+            )}
+            {conTareas && !demo && (
+              <BotonAvance usuario={usuario} etapas={etapas} directo="terminar"
+                boton={(abrir) => <BotonAccion icono="✅" titulo="Terminé una etapa" detalle="Queda esperando la firma" onClick={abrir} />} />
+            )}
             {conTareas && !demo && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Cuántas van escaneadas" onClick={() => setElegirPiezas(true)} />}
             {conProyectos && pdfsOt && <BotonAccion icono="📄" titulo="Ver PDF de una OT" detalle="Escaneá su QR" onClick={() => setVerPdf(true)} />}
             {planillas && <BotonAccion icono="📐" titulo="Mis planillas" detalle={detalleMisPlanillas(planillas)} onClick={() => setVerPlanillas(true)} />}
@@ -267,7 +274,6 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
           </Seccion>
         </>);
       })()}
-      {escanearPiezas && <EscanearPiezas usuario={usuario} etapas={etapas} tareaActiva={tareaActiva} onClose={() => setEscanearPiezas(false)} />}
       {elegirPiezas && (
         <ElegirOtCarga empresaId={usuario.empresa_id || empresa?.id} titulo="¿De qué OT querés ver las piezas?" verbo="Ver las piezas de"
           textoEscanear="📷 Escanear la OT, una pieza o un módulo" ayudaEscaner="Apuntá a la etiqueta de una pieza o de un módulo, o al QR de la OT"

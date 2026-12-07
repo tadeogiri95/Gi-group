@@ -6,7 +6,9 @@
 // o reabrirla, y toca "Liberada" para el checklist y los puntos críticos.
 import { textoPausa } from "../lib/pausaOt";
 import { textoLustrado, lustradoAtrasado } from "../lib/lustradoOt";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { AuthContext } from "../context/AuthContext";
+import { BotonAvance } from "./BotonAvance";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { filasTablero, ESTADO_INFO } from "../lib/avance";
 import { esEtapaDeModulos, modulosHechos, textoModulos } from "../lib/calidad";
@@ -67,6 +69,7 @@ function Hoja({ titulo, onClose, children }) {
 }
 
 export default function TableroOt({ proyectos = [], empresaId, etapas = [], divisiones = [], checklist = [], pausas = new Map(), lustrados = new Map(), onProyectoActualizado, onVerDetalle }) {
+  const { usuario } = useContext(AuthContext) || {};
   const [avance, setAvance] = useState([]);
   const [horas, setHoras] = useState(new Set());
   const [modulos, setModulos] = useState(new Map()); // "OT|etapa" → módulos hechos (101)
@@ -183,6 +186,8 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
     <div>
       {aviso && <div role="alert" className="text-[12px] text-gypi-red mb-2.5">{aviso}</div>}
       <PlanSemana divisiones={divisiones} proyectos={proyectos} empresaId={empresaId} etapas={etapas} avance={avance} piezas={conManual} />
+      {/* P2 (07/12): un solo 📈 Avance (escanear, terminé una etapa, firmar) */}
+      <BotonAvance usuario={usuario} etapas={etapas} divisiones={divisiones} onHecho={() => cargar()} />
       <div className="flex items-center gap-2 mb-2.5">
         <div className="flex-1 text-[12px] text-gypi-dim">
           {visibles.length} OT · ordenadas por entrega{porFirmar > 0 ? ` · ${porFirmar === 1 ? "1 etapa" : `${porFirmar} etapas`} por firmar` : ""}

@@ -13,7 +13,9 @@
 // minutas: lo que se dijo de la OT en las reuniones (solo gerencia). Desde el
 // 04/11, 📄 Ver PDF de la OT (carpeta de Drive, PdfOt.jsx). Desde el 22/11,
 // la casilla "Lleva IVA (21 %)" debajo del precio (IvaOt.jsx, migración 201).
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { AuthContext } from "../context/AuthContext";
+import { BotonAvance } from "./BotonAvance";
 import { sb, sbGetAll } from "../lib/supabase";
 import { resumirOp, fmtHoras } from "../lib/detalleOp";
 import { buscarDivision } from "../lib/rutas";
@@ -96,6 +98,9 @@ export default function DetalleOp({ proyecto, empresaId, etapas = [], divisiones
   const [avance, setAvance] = useState([]);
   const [empleados, setEmpleados] = useState([]);
   const [error, setError] = useState(null);
+  // P2 (07/12): 📈 Avance desde el detalle; al anotar algo se vuelve a leer
+  const { usuario } = useContext(AuthContext) || {};
+  const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
     if (!proyecto?.ot || !empresaId) return;
@@ -137,7 +142,7 @@ export default function DetalleOp({ proyecto, empresaId, etapas = [], divisiones
       }
     })();
     return () => { vivo = false; };
-  }, [proyecto?.ot, empresaId]);
+  }, [proyecto?.ot, empresaId, recarga]);
 
   const division = buscarDivision(divisiones, proyecto?.division);
   const resumen = useMemo(
@@ -266,6 +271,9 @@ export default function DetalleOp({ proyecto, empresaId, etapas = [], divisiones
             </div>
           </section>
         )}
+
+        <BotonAvance usuario={usuario} etapas={etapas} divisiones={divisiones} contexto={{ proyecto }}
+          onHecho={() => setRecarga((n) => n + 1)} className="g-btn g-btn-secondary w-full min-h-[48px] text-[15px] mb-3">📈 Anotar avance de esta OT</BotonAvance>
 
         <AvanceManualOt proyecto={avanceManual === undefined ? proyecto : { ...proyecto, avance_manual: avanceManual }} etapas={etapas} divisiones={divisiones}
           piezas={avanceEscaneo.map((a) => ({ ot: proyecto?.ot, etapa: a.codigo, total: a.total, pasaron: a.pasaron }))}
