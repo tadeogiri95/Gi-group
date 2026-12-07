@@ -30,6 +30,8 @@ import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, cuantosFiltros, entidadDeOperacion, filtrarFilas, opcionesDe } from "../lib/filtrosFinanzas";
 import { useToast } from "./ui/Toast";
+import BotonCargar from "./FinanzasCargar";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const nombreCuenta = (codigo, cuentas = []) => {
@@ -74,11 +76,13 @@ export function NuevoAsiento({ datos, inicial, onCerrar, onGuardado }) {
     if (e.length) return;
     setGuardando(true);
     try {
-      const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "crear", operacion, confirmar_repetido: confirmarRepetido }) });
+      // C3 (07/12): con número de operación, como el resto de ➕ Cargar (un doble toque no lo carga dos veces)
+      const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify(conOpId("fin-asiento", { accion: "crear", operacion, confirmar_repetido: confirmarRepetido })) });
       const d = await res.json().catch(() => ({}));
       const rep = repetidosDe(res.status, d);
       if (rep) { setRepetidos(rep); return; }
       if (!res.ok) { setErrores(d.errores || [d.error || "No se pudo guardar"]); return; }
+      olvidarOp("fin-asiento");
       toast.success("✅ Asiento guardado");
       onGuardado();
     } catch (err) {
@@ -360,7 +364,8 @@ export default function FinanzasMayor() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <p className="m-0 flex-1 min-w-[220px] text-[13px] text-gypi-dim">Cada cuenta del plan con su saldo al {fechaCorta(datos.hasta)}. Tocá una para ver sus movimientos.</p>
-            <button type="button" className="g-btn g-btn-primary" onClick={() => abrirAsiento(null)}>＋ Asiento de registro o de ajuste</button>
+            {/* C3 (07/12): el mismo ➕ Cargar de todo Finanzas (el asiento está adentro, con los demás documentos) */}
+            <BotonCargar onHecho={cargar} />
           </div>
           {reves.length > 0 && (
             <p role="status" className="m-0 rounded-lg border border-gypi-amber/50 bg-gypi-amber/10 p-2 text-[13px] text-gypi-text">

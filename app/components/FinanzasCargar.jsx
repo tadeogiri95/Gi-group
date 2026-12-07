@@ -15,6 +15,7 @@
 //   💱 Dólares → Comprar o vender dólares, con la diferencia de cotización (FinanzasDolares, 14/11)
 //   🏠 Cobro del Desarrollismo → el formulario general con el tipo, la caja y la obra (15/11)
 //   🏦 Cheque propio / recibido → el formulario de Cheques (NuevoCheque, C1 07/12)
+//   📒 Asiento de registro o de ajuste → el del Mayor (NuevoAsiento, C3 07/12)
 //   Otra operación → el formulario general (FinanzasNuevaOperacion)
 import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -27,6 +28,7 @@ import { leerDatosPagos } from "./FinanzasPagos";
 import PagosVarios from "./FinanzasPagosVarios";
 import { Cobrar } from "./FinanzasClientes";
 import { NuevoCheque } from "./FinanzasCheques";
+import { NuevoAsiento } from "./FinanzasMayor";
 import { VentanaAltaPersona } from "./AltaPersona";
 import { TIPO_COBRO_DESARROLLISMO } from "../lib/finanzasDesarrollismo";
 import { Modal, SelectBuscable, Spinner } from "./ui";
@@ -86,7 +88,7 @@ function ElegirClienteCobro({ datos, onElegido, onCerrar }) {
 
 /**
  * La ventana de ➕ Cargar: elegir qué se carga y abrir su formulario.
- * @param {{ contexto?: { proveedorId?, cliente?: { id, nombre }, caja?, hacia?, proyectoId?, cuentaGasto? }, documentos?: string[],
+ * @param {{ contexto?: { proveedorId?, cliente?: { id, nombre }, caja?, hacia?, cuenta?, proyectoId?, cuentaGasto? }, documentos?: string[],
  *   onPago?: () => void, onCerrar: () => void, onHecho?: (doc: string) => void }} props
  *   onPago: la ficha del proveedor abre su propio pago (con las facturas pendientes para elegir).
  *   onIr + conCompras (D2, 28/11): "🧾 Factura o gasto" pregunta primero de qué proveedor es; si es de una
@@ -167,6 +169,11 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
   if (doc === "desarrollismo") {
     return <NuevaOperacion datos={datos} cajaInicial={contexto.caja || ""} inicial={{ tipo: TIPO_COBRO_DESARROLLISMO }} titulo="🏠 Cobro del Desarrollismo" onCerrar={onCerrar} onGuardada={hecho} />;
   }
+  // C3 (07/12): el mismo asiento del Mayor y de Devengamiento; desde una cuenta, en el debe
+  if (doc === "asiento") {
+    const inicial = { fecha: hoyAr(), tipo: "", cuenta_debe: contexto.cuenta || "", cuenta_haber: "", importe: "", descripcion: "" };
+    return <NuevoAsiento datos={datos} inicial={inicial} onCerrar={onCerrar} onGuardado={hecho} />;
+  }
   if (doc === "otra") {
     const inicial = {
       ...(contexto.proveedorId ? { proveedor_id: contexto.proveedorId } : {}),
@@ -188,10 +195,16 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
           </button>
         ))}
         {!documentos && (
-          <button type="button" disabled={cargando} onClick={() => elegir("otra")}
-            className="self-start min-h-[44px] px-1 bg-transparent border-none text-[13px] font-semibold text-gypi-violet underline cursor-pointer">
-            Otra operación (sueldos, impuestos, ajustes…)
-          </button>
+          <div className="flex flex-wrap gap-x-4">
+            <button type="button" disabled={cargando} onClick={() => elegir("otra")}
+              className="min-h-[44px] px-1 bg-transparent border-none text-[13px] font-semibold text-gypi-violet underline cursor-pointer">
+              Otra operación (sueldos, impuestos…)
+            </button>
+            <button type="button" disabled={cargando} onClick={() => elegir("asiento")}
+              className="min-h-[44px] px-1 bg-transparent border-none text-[13px] font-semibold text-gypi-violet underline cursor-pointer">
+              📒 Asiento de registro o de ajuste
+            </button>
+          </div>
         )}
         {cargando && <div className="flex justify-center py-2"><Spinner /></div>}
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}

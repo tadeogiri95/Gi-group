@@ -23,6 +23,7 @@ import { useToast } from "./ui/Toast";
 import CargarGasto from "./FinanzasCargarGasto";
 import FinanzasSos, { textoDelArchivo } from "./FinanzasSos";
 import { NuevoAsiento } from "./FinanzasMayor";
+import BotonCargar from "./FinanzasCargar";
 
 const pesos = (n) => plata(n, "ARS");
 const BOTON = { gasto: "＋ Cargar gasto", asiento: "＋ Asiento", sueldos: "👷 Ir a Sueldos", sos: "📄 Subir S.O.S", ventas: "📄 Subir S.O.S ventas" };
@@ -236,6 +237,8 @@ export default function FinanzasDevengamiento({ onIr = null }) {
         {datos.cierre && !cerrado && (
           <button type="button" className="g-btn g-btn-secondary" onClick={() => setCambiarMes(true)}>🔒 Cerrar {datos.cierre.nombre}</button>
         )}
+        {/* C3 (07/12): el mismo ➕ Cargar de todo Finanzas, para lo que no está en la lista */}
+        {!cerrado && <BotonCargar onHecho={listo} className="g-btn g-btn-secondary" />}
         {ocultos.length > 0 && (
           <button type="button" className="g-btn g-btn-secondary ml-auto" aria-pressed={verOcultos} onClick={() => setVerOcultos((v) => !v)}>
             ⚙ {verOcultos ? "Esconder los ocultos" : `Ver los ocultos (${ocultos.length})`}
