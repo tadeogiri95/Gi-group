@@ -320,7 +320,14 @@ export function textoResultadoVentas(r) {
     r.anuladas ? `${r.anuladas} anuladas` : null,
     r.clientes_nuevos ? `${r.clientes_nuevos} clientes nuevos` : null,
   ].filter(Boolean);
-  return partes.length ? `Ventas y entregas: ${partes.join(", ")}` : "Las ventas y entregas de las OT ya estaban al día";
+  const texto = partes.length ? `Ventas y entregas: ${partes.join(", ")}` : "Las ventas y entregas de las OT ya estaban al día";
+  // S3 (07/12): los retiros de stock de cada día pasan a costo
+  const d = r.consumos_diarios;
+  const diarios = [
+    d?.creados ? `${d.creados} días de retiros pasados a costo` : null,
+    d?.articulos_sin_precio ? `${d.articulos_sin_precio} artículos retirados sin precio (no suman hasta que tengan)` : null,
+  ].filter(Boolean);
+  return diarios.length ? `${texto} · ${diarios.join(", ")}` : texto;
 }
 
 export function VentasOt({ config, onCerrar, onHecho }) {

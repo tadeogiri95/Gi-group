@@ -74,6 +74,8 @@ import { materialesOtEnMes, tieneNecesidades } from "./finanzasMaterialesNecesid
 export const CLAVE_RESULTADOS = "finanzas_resultados";
 /** finanzasConsumoOt.ORIGEN_CONSUMO (acá sin importar el lado del servidor). */
 export const ORIGEN_CONSUMO_OT = "consumo_ot";
+/** finanzasConsumoStock.ORIGEN_CONSUMO_STOCK: S3 (07/12), los retiros de cada día. */
+export const ORIGEN_CONSUMO_STOCK = "consumo_stock";
 /** Un solo % de materiales para toda Finanzas (19/11, punto 9): estado de
  * resultados, cuenta de clientes por OT, entregas estimadas y reporte. */
 export const MATERIALES_PCT = 30;
@@ -367,7 +369,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     if (op.estado === "para_revisar") { paraRevisar += 1; continue; }
     const f = factor(op);
     if (!f) continue;
-    if (op.origen === ORIGEN_CONSUMO_OT) {
+    if (op.origen === ORIGEN_CONSUMO_OT || op.origen === ORIGEN_CONSUMO_STOCK) {
       // Con el promedio de compras, el consumo de cada OT no es compra ni costo aparte
       if (porCompras || porNecesidades) continue;
       const pid = Number(op.proyecto_id) || 0;
@@ -491,7 +493,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     for (const [pid, vals] of entregaOt) if (consumoOt.has(pid)) vals.forEach((v, i) => { conAsiento[i] += v; });
     if (conConsumo) {
       lineas.set("materiales|consumo", {
-        cuenta: null, linea: "CMV_MAT", division: "", nombre: "Costo de materiales (asiento de consumo de cada OT entregada)",
+        cuenta: null, linea: "CMV_MAT", division: "", nombre: "Costo de materiales (asiento de consumo: retiros de stock de cada día y OT entregadas)",
         seccion: "CMV", origen: "CMV", grupo: "MAT", valores: consumo,
       });
     }

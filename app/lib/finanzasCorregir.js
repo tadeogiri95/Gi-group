@@ -74,6 +74,7 @@ export function dondeSeCambia(op, { espejo = false } = {}) {
   if (o === "cobro" || o === "compensacion") return "Finanzas → Clientes";
   if (o === "venta_ot" || o === "entrega_ot") return "la OT";
   if (o === "consumo_ot") return "la OT: Gypi lo anota solo cuando se entrega, con su costo real de materiales";
+  if (o === "consumo_stock") return "Stock → Movimientos: corregí o anulá el retiro y Gypi rehace el asiento de ese día";
   if (o === "liquidacion" || o === "pago_sueldo") return "Finanzas → Sueldos";
   if (o === "dolares") return "➕ Cargar → 💱 Comprar o vender dólares: anulala (se anula con su diferencia de cotización) y cargala de nuevo";
   if (o === "ajuste_saldo") return "la cuenta corriente: anulalo y hacé otro ⚖ Ajustar saldo";

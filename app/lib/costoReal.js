@@ -29,6 +29,8 @@ export const ORIGENES_NO_GASTO = new Set([
   "cheque", "banco", "mi_caja_pase", "saldo_inicial", "compensacion", "plazo_fijo", "libro",
   // Etapa 5 (14/11): el consumo ya es el material de la OT; la entrega estimada es un ingreso
   "consumo_ot", "entrega_estimada",
+  // S3 (07/12): el retiro del día ya se cuenta como material retirado de la OT
+  "consumo_stock",
 ]);
 
 const r1 = (n) => Math.round(n * 10) / 10;

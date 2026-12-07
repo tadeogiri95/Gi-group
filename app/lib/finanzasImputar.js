@@ -59,7 +59,7 @@ export const COLUMNAS_IMPUTAR = {
   cuenta_debe: "Debe", cuenta_haber: "Haber", vehiculo_id: "Vehículo", maquina_id: "Máquina",
 };
 /** Las que Gypi arma con su OT: la OT no se cambia a mano. */
-export const ORIGENES_CON_OT = new Set(["venta_ot", "entrega_ot", "consumo_ot", "entrega_estimada"]);
+export const ORIGENES_CON_OT = new Set(["venta_ot", "entrega_ot", "consumo_ot", "consumo_stock", "entrega_estimada"]);
 export const MAX_IMPUTAR = 200;
 /** Lo que necesita la migración 200. */
 export const CAMPOS_200 = new Set(["vehiculo", "maquina"]);

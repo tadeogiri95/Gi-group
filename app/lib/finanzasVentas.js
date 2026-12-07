@@ -42,6 +42,9 @@ import { materialesDeOts } from "./finanzasMaterialesOt";
 import { FACTOR_ESTIMADO, IVA_OT, valorOt } from "./finanzasOtClientes";
 import { factorMateriales } from "./finanzasPctMateriales";
 import { registrarOperaciones } from "./finanzasMotor";
+import {
+  CLAVE_CONSUMO_DIARIO, DIAS_ANTES_DEL_CAMBIO, ORIGEN_CONSUMO_STOCK, desdeConsumoDiario, planConsumosStock, restarDias,
+} from "./finanzasConsumoStock";
 
 export const CLAVE_VENTAS_OT = "finanzas_ventas_ot";
 /**
@@ -262,9 +265,15 @@ export function entregasDeOts(operaciones = [], plan = { crear: [], anular: [] }
  */
 async function sincronizarConsumosOt(e, { proyectos, entregas, fechasEstimadas, cuentasPlan, centros, clientes, cuentasVenta, hoy, ahora }) {
   const consumo = cuentasConsumo(cuentasPlan);
+  // S3 (07/12): desde el primer día que corre, cada retiro pasa a costo en el día
+  const desdeDiario = consumo.error ? null : await desdeDelConsumoDiario(e, hoy).catch((err) => {
+    logger.warn(`[finanzas] no se pudo leer desde cuándo va el consumo diario de ${e}`, err);
+    return null;
+  });
   const operaciones = await leer(`fin_operaciones?empresa_id=eq.${e}&origen=in.(${ORIGEN_CONSUMO},${ORIGEN_ESTIMADA})&select=id,origen,origen_id,fecha,total,estado,anulada_at,anulada_por_nombre&order=id.asc`);
   const deOrigen = (o) => operaciones.filter((x) => x.origen === o);
   const aCalcular = consumo.error ? new Set() : otsParaCalcular({ entregas, operaciones: deOrigen(ORIGEN_CONSUMO), hoy });
+  if (desdeDiario) for (const id of [...aCalcular]) if (entregas.get(id) >= desdeDiario) aCalcular.delete(id);
   const estimadasMap = new Map(Object.entries(fechasEstimadas || {}));
   const aEstimar = otsParaCalcular({ entregas: estimadasMap, operaciones: deOrigen(ORIGEN_ESTIMADA), hoy, origen: ORIGEN_ESTIMADA });
   const ids = [...new Set([...aCalcular, ...aEstimar])].map((id) => Number(id.slice(1))).filter((n) => n > 0);
@@ -281,7 +290,7 @@ async function sincronizarConsumosOt(e, { proyectos, entregas, fechasEstimadas, 
   const centro = (division) => centroDeDivision(division, centros);
 
   const pc = consumo.error ? { crear: [], corregir: [], anular: [] }
-    : planConsumos({ proyectos, entregas, materiales, operaciones: deOrigen(ORIGEN_CONSUMO), cuentas: consumo, centro, hoy });
+    : planConsumos({ proyectos, entregas, materiales, operaciones: deOrigen(ORIGEN_CONSUMO), cuentas: consumo, centro, hoy, desdeDiario });
   const pe = planEstimadas({ proyectos, fechas: fechasEstimadas || {}, valores, operaciones: deOrigen(ORIGEN_ESTIMADA), clientes, cuentas: cuentasVenta, centro, hoy, factor });
   for (const nombre of clientesNuevosDe(pe.crear)) {
     if (emparejarCliente(nombre, clientes)) continue;
@@ -298,10 +307,58 @@ async function sincronizarConsumosOt(e, { proyectos, entregas, fechasEstimadas, 
   await alLibro(e, filas, "Gypi (entrega de la OT)");
   for (const { id, cambios } of [...pc.corregir, ...pe.corregir]) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { ...cambios, updated_at: ahora });
   for (const { id, motivo } of [...pc.anular, ...pe.anular]) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: motivo, updated_at: ahora });
+  const diarios = desdeDiario
+    ? await sincronizarConsumosStock(e, { proyectos, entregas, cuentas: consumo, centro, desde: desdeDiario, hoy, ahora }).catch((err) => {
+      logger.warn(`[finanzas] no se pudo anotar el consumo diario de materiales de ${e}`, err);
+      return { error: "No se pudo anotar el consumo diario de materiales" };
+    })
+    : null;
   return {
     consumos: { creados: pc.crear.length, corregidos: pc.corregir.length, anulados: pc.anular.length, ...(consumo.error ? { error: consumo.error } : {}) },
     estimadas: { creadas: pe.crear.length, corregidas: pe.corregir.length, anuladas: pe.anular.length },
+    ...(diarios ? { consumos_diarios: diarios } : {}),
   };
+}
+
+/**
+ * Desde qué día cada retiro pasa a costo en el día (S3, 07/12). La primera
+ * vez que corre queda guardado el día de hoy.
+ */
+async function desdeDelConsumoDiario(e, hoy) {
+  const [fila] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CONSUMO_DIARIO}&select=valor&limit=1`, { fallback: [] })) || [];
+  const desde = desdeConsumoDiario(fila?.valor);
+  if (desde) return desde;
+  const valor = { ...(fila?.valor || {}), desde: hoy };
+  if (fila) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CONSUMO_DIARIO}`, { valor });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CONSUMO_DIARIO, valor });
+  return hoy;
+}
+
+/**
+ * S3 (07/12): los retiros y devoluciones de stock de cada día, por OT, como
+ * asiento de costo (finanzasConsumoStock.js). Lee los movimientos desde un
+ * año antes del cambio (para lo retirado por OT que seguían abiertas).
+ */
+async function sincronizarConsumosStock(e, { proyectos, entregas, cuentas, centro, desde, hoy, ahora }) {
+  const inicio = restarDias(desde, DIAS_ANTES_DEL_CAMBIO);
+  const base = `movimientos_stock?empresa_id=eq.${e}&tipo=in.(consumo,devolucion)&anulado=eq.false`;
+  const movimientos = await leer(`${base}&fecha=gte.${inicio}&select=id,tipo,sku,cantidad,ot,proyecto_id,fecha,created_at,anulado&order=id.asc`, 100000)
+    .catch(() => leer(`${base}&created_at=gte.${inicio}&select=id,tipo,sku,cantidad,ot,created_at,anulado&order=id.asc`, 100000));
+  const skus = [...new Set(movimientos.map((m) => m.sku).filter(Boolean))];
+  const precios = new Map();
+  for (let i = 0; i < skus.length; i += 150) {
+    const lista = skus.slice(i, i + 150).map((s) => `%22${encodeURIComponent(s)}%22`).join(",");
+    for (const r of await leer(`v_precios_articulos?empresa_id=eq.${e}&sku=in.(${lista})&precio_ars=not.is.null&select=sku,fecha,precio_ars&order=sku.asc,fecha.asc`, 100000)) {
+      if (!precios.has(r.sku)) precios.set(r.sku, []);
+      precios.get(r.sku).push(r);
+    }
+  }
+  const operaciones = await leer(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_CONSUMO_STOCK}&select=id,origen_id,fecha,total,cuenta_debe,anulada_at,anulada_por_nombre&order=id.asc`);
+  const plan = planConsumosStock({ movimientos, precios, proyectos, entregas, operaciones, cuentas, centro, desde, hoy });
+  await alLibro(e, plan.crear.map((op) => ({ ...op, created_at: ahora })), "Gypi (retiros de stock del día)");
+  for (const { id, cambios } of plan.corregir) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { ...cambios, updated_at: ahora });
+  for (const { id, motivo } of plan.anular) await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: motivo, updated_at: ahora });
+  return { desde, creados: plan.crear.length, corregidos: plan.corregir.length, anulados: plan.anular.length, articulos_sin_precio: plan.sinPrecio.length };
 }
 
 /**
