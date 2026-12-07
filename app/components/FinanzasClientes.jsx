@@ -446,8 +446,8 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
         {cliente ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("cobrar")}>💵 Cobrar</button>
-            {/* C4 (07/12): el mismo ➕ Cargar de todo Finanzas, con el cliente puesto (cheque recibido, cobro del Desarrollismo…) */}
-            <BotonCargar documentos={DOCUMENTOS_CLIENTE} contexto={{ cliente: { id: cliente.id, nombre: cliente.nombre } }} onHecho={onCambio} className="g-btn g-btn-secondary" />
+            {/* C4 (07/12): el mismo ➕ Cargar de todo Finanzas, con el cliente puesto. C6: sin el cobro, que ya es 💵 Cobrar */}
+            <BotonCargar documentos={DOCUMENTOS_CLIENTE.filter((d) => d !== "cobro")} contexto={{ cliente: { id: cliente.id, nombre: cliente.nombre } }} onHecho={onCambio} className="g-btn g-btn-secondary">➕ Otro</BotonCargar>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("datos")}>✏ Datos y otros nombres</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("unir")}>🔗 Unir un repetido</button>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ajuste")}>⚖ Ajustar saldo</button>
