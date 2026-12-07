@@ -14,6 +14,7 @@
 //   ⇄ Entre cajas → Pasar plata entre cajas (FinanzasTransferir)
 //   💱 Dólares → Comprar o vender dólares, con la diferencia de cotización (FinanzasDolares, 14/11)
 //   🏠 Cobro del Desarrollismo → el formulario general con el tipo, la caja y la obra (15/11)
+//   🏦 Cheque propio / recibido → el formulario de Cheques (NuevoCheque, C1 07/12)
 //   Otra operación → el formulario general (FinanzasNuevaOperacion)
 import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -25,6 +26,7 @@ import Dolares from "./FinanzasDolares";
 import { leerDatosPagos } from "./FinanzasPagos";
 import PagosVarios from "./FinanzasPagosVarios";
 import { Cobrar } from "./FinanzasClientes";
+import { NuevoCheque } from "./FinanzasCheques";
 import { VentanaAltaPersona } from "./AltaPersona";
 import { TIPO_COBRO_DESARROLLISMO } from "../lib/finanzasDesarrollismo";
 import { Modal, SelectBuscable, Spinner } from "./ui";
@@ -36,6 +38,8 @@ export const DOCUMENTOS = [
   { id: "gasto", icono: "🧾", nombre: "Factura o gasto", detalle: "Una compra o un gasto, con factura o sin factura. Si ya se pagó, también el pago." },
   { id: "pago", icono: "💸", nombre: "Pagos", detalle: "Uno o varios, con su comprobante. Se pagan ya o van en una orden de pago para que el CFO firme." },
   { id: "cobro", icono: "💵", nombre: "Cobro de un cliente", detalle: "Efectivo, transferencia, dólares o cheque. Suma en su cuenta corriente." },
+  { id: "cheque_propio", icono: "🏦", nombre: "Cheque propio a un proveedor", detalle: "Un cheque o e-cheq que firmamos. Baja la deuda con el proveedor y queda para debitar del banco." },
+  { id: "cheque_tercero", icono: "🏦", nombre: "Cheque recibido", detalle: "Un cheque que nos dieron. Queda en cartera para depositar o entregar." },
   { id: "cajas", icono: "⇄", nombre: "Entre cajas y bancos", detalle: "Pasar plata de una caja o banco a otro." },
   { id: "desarrollismo", icono: "🏠", nombre: "Cobro del Desarrollismo", detalle: "Seña o cuota por la venta de una unidad. Va a Anticipo de Clientes, imputada a su obra." },
   { id: "dolares", icono: "💱", nombre: "Comprar o vender dólares", detalle: "Pesos por dólares o al revés. En una venta, Gypi calcula la ganancia o la pérdida por diferencia de cotización." },
@@ -50,6 +54,8 @@ async function leer(url, error) {
 // Las listas de Finanzas (tipos, cuentas, cajas, proveedores, OT): con un solo día alcanza
 const leerListas = () => { const h = hoyAr(); return leer(`/api/finanzas/operaciones?desde=${h}&hasta=${h}`, "No se pudieron cargar las listas de Finanzas"); };
 const leerClientes = () => leer("/api/finanzas/clientes", "No se pudieron cargar los clientes");
+const leerCheques = () => leer("/api/finanzas/cheques", "No se pudieron cargar los cheques");
+const esCheque = (id) => id === "cheque_propio" || id === "cheque_tercero";
 
 /** Primero el cliente (si no vino elegido), después el cobro. */
 function ElegirClienteCobro({ datos, onElegido, onCerrar }) {
@@ -105,11 +111,11 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
     setError(null);
     setCargando(true);
     try {
-      const d = id === "pago" ? await leerDatosPagos() : id === "cobro" ? await leerClientes() : await leerListas();
+      const d = id === "pago" ? await leerDatosPagos() : id === "cobro" ? await leerClientes() : esCheque(id) ? await leerCheques() : await leerListas();
       if (id === "desarrollismo" && d.tipos?.length && !d.tipos.some((t) => t.codigo === TIPO_COBRO_DESARROLLISMO && t.activo !== false)) {
         throw new Error("Falta el tipo «Desarrollismo: cobros por ventas»: pasá los tipos nuevos en Finanzas → Configuración → 🏷 Tipos de operación nuevos.");
       }
-      if (id !== "pago" && id !== "cobro" && !d.tipos?.length) throw new Error("Primero copiá el libro en Finanzas → Configuración: sin tipos de operación no se puede cargar.");
+      if (id !== "pago" && id !== "cobro" && !esCheque(id) && !d.tipos?.length) throw new Error("Primero copiá el libro en Finanzas → Configuración: sin tipos de operación no se puede cargar.");
       setDatos(d);
       setDoc(id);
     } catch (e) {
@@ -146,6 +152,14 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
   if (doc === "cobro") {
     if (!cliente) return <ElegirClienteCobro datos={datos} onElegido={setCliente} onCerrar={onCerrar} />;
     return <Cobrar datos={datos} cliente={cliente} proyectoId={contexto.proyectoId || ""} cajaInicial={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;
+  }
+  if (esCheque(doc)) {
+    const inicial = {
+      ...(contexto.proveedorId ? { proveedor_id: contexto.proveedorId } : {}),
+      ...(contexto.cliente?.id ? { cliente_id: contexto.cliente.id } : {}),
+      ...(contexto.caja ? { cuenta_banco: contexto.caja } : {}),
+    };
+    return <NuevoCheque clase={doc === "cheque_propio" ? "propio" : "tercero"} datos={datos} inicial={inicial} onCerrar={onCerrar} onGuardado={hecho} />;
   }
   if (doc === "cajas") return <Transferir datos={datos} desdeInicial={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;
   if (doc === "dolares") return <Dolares datos={datos} cajaInicial={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;

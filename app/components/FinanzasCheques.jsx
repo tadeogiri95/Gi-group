@@ -26,6 +26,10 @@ import BotonesExportar from "./FinanzasExportar";
 import { informeCheques } from "../lib/finanzasInformesSueltos";
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, filtrarFilas } from "../lib/filtrosFinanzas";
+import BotonCargar from "./FinanzasCargar";
+
+/** Lo que ofrece ➕ Cargar en Cheques: los dos cheques, y el pago o el cobro que pueden traer uno. */
+export const DOCUMENTOS_CHEQUES = ["cheque_propio", "cheque_tercero", "pago", "cobro"];
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -78,13 +82,23 @@ function ElegirCliente({ value, onChange, clientes = [], vacio = "Elegí el clie
 
 /* ─── Nuevo cheque ───────────────────────────────────────────────────── */
 
-function NuevoCheque({ clase, datos, onCerrar, onGuardado }) {
+/**
+ * El formulario de un cheque nuevo. C1 (07/12): también se abre desde ➕ Cargar
+ * en cualquier pantalla (FinanzasCargar.jsx), con lo que se sabe ya puesto
+ * (inicial: proveedor_id, cliente_id, cuenta_banco).
+ */
+export function NuevoCheque({ clase, datos, inicial = {}, onCerrar, onGuardado }) {
   const toast = useToast();
   const bancos = datos.tesoreria.filter((t) => t.tipo === "banco" && t.activa !== false);
-  const [f, setF] = useState(() => ({
-    tipo: "echeq_diferido", banco: clase === "propio" ? BANCO_ECHEQ : "", numero: "", importe: "", fecha_emision: hoyAr(), fecha_pago: "",
-    proveedor_id: "", cliente_id: "", librador: "", cuenta_banco: clase === "propio" ? cuentaBancoDe(BANCO_ECHEQ, datos.tesoreria) || "" : "", notas: "",
-  }));
+  const [f, setF] = useState(() => {
+    const banco = clase === "propio" && bancos.some((t) => t.cuenta === inicial.cuenta_banco) ? inicial.cuenta_banco : "";
+    return {
+      tipo: "echeq_diferido", banco: clase === "propio" ? BANCO_ECHEQ : "", numero: "", importe: "", fecha_emision: hoyAr(), fecha_pago: "",
+      proveedor_id: clase === "propio" && inicial.proveedor_id ? String(inicial.proveedor_id) : "",
+      cliente_id: clase !== "propio" && inicial.cliente_id ? String(inicial.cliente_id) : "",
+      librador: "", cuenta_banco: clase === "propio" ? banco || cuentaBancoDe(BANCO_ECHEQ, datos.tesoreria) || "" : "", notas: "",
+    };
+  });
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -503,7 +517,6 @@ export default function FinanzasCheques() {
   // 01/12 (pedido de Tadeo): además del buscador, vencimiento y monto desde/hasta
   const [filtros, setFiltros] = useState(() => ({ ...FILTROS_VACIOS }));
   const buscar = filtros.texto;
-  const [nuevo, setNuevo] = useState(null);
   const [detalle, setDetalle] = useState(null);
   const [copiar, setCopiar] = useState(false);
   const [listado, setListado] = useState(false);
@@ -548,8 +561,8 @@ export default function FinanzasCheques() {
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
       <div className="flex flex-wrap items-center gap-2 mb-2">
-        <button type="button" className="g-btn g-btn-primary" onClick={() => setNuevo("propio")}>+ Cheque propio</button>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setNuevo("tercero")}>+ Cheque recibido</button>
+        {/* C1 (07/12): el mismo ➕ Cargar de todo Finanzas, con los cheques primero */}
+        <BotonCargar documentos={DOCUMENTOS_CHEQUES} onHecho={cargar} />
         <button type="button" className="g-btn g-btn-secondary ml-auto" onClick={() => setListado(true)}>📥 Subir listado del banco</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setCopiar(true)}>📥 Copiar del libro</button>
       </div>
@@ -622,7 +635,6 @@ export default function FinanzasCheques() {
         </>
       )}
 
-      {nuevo && <NuevoCheque clase={nuevo} datos={datos} onCerrar={() => setNuevo(null)} onGuardado={() => { setNuevo(null); cargar(); }} />}
       {detalle && <Detalle ch={detalle} datos={datos} onCerrar={() => setDetalle(null)} onCambiado={() => { setDetalle(null); cargar(); }} />}
       {verRepetidos && <ChequesRepetidos repetidos={datos.repetidos} onCerrar={() => setVerRepetidos(false)} onHecho={() => { setVerRepetidos(false); cargar(); }} />}
       {listado && <ListadoEcheq onCerrar={() => setListado(false)} onAplicado={() => { setListado(false); cargar(); }} />}

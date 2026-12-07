@@ -522,3 +522,14 @@ test("Cheques — filtrar por vencimiento y por monto", async () => {
   fireEvent.change(screen.getByLabelText("Buscar texto"), { target: { value: "28887495" } });
   assert.ok(screen.getByText("ANTONIO F PEPERMANS SA"), "el buscador por número sigue andando");
 });
+
+test("C1 Cheques — ➕ Cargar ofrece los dos cheques y el pago o el cobro, y el cheque abre su formulario", async () => {
+  const datos = { ...CTX, cheques: [] };
+  global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
+  render(<FinanzasCheques />);
+  fireEvent.click(await screen.findByRole("button", { name: "➕ Cargar" }));
+  for (const t of ["🏦 Cheque propio a un proveedor", "🏦 Cheque recibido", "💸 Pagos", "💵 Cobro de un cliente"]) assert.ok(screen.getByText(t), t);
+  assert.equal(screen.queryByText("⇄ Entre cajas y bancos"), null);
+  fireEvent.click(screen.getByText("🏦 Cheque recibido"));
+  assert.ok(await screen.findByRole("dialog", { name: "Cheque recibido" }));
+});
