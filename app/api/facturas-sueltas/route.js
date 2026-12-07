@@ -48,6 +48,7 @@ import { SKU_VALIDO } from "../../lib/stock";
 import { logger } from "../../lib/logger";
 import { sincronizarCompra } from "../../lib/finanzasCompras";
 import { broadcastRefresh } from "../../lib/broadcast";
+import { registrarMovimientos, anularMovimientos } from "../../lib/stockMotor";
 import { logAudit } from "../../lib/audit";
 import { ipCliente } from "../../lib/ip";
 import {
@@ -57,7 +58,6 @@ import {
 import { ErrorIa, leerFacturaIa } from "../../lib/facturaIa";
 import { requireModuloSesion } from "../../lib/accesosServidor";
 import { avisoIngresoRepetido, buscarIngresoRepetido, ingresosDeFactura, marcaFacturaSuelta } from "../../lib/stockIngresos";
-import { faltaColumna192 } from "../../lib/elegirDeLista";
 import { buscarFacturaRepetida } from "../../lib/facturaUnicaServidor";
 import { avisoFacturaRepetida } from "../../lib/facturaUnica";
 
@@ -407,9 +407,7 @@ async function corregir(sesion, d) {
 
   if ((await sincronizarCompra(e, { origen: "factura_suelta", id })).accion !== "omitida") broadcastRefresh(e, "fin_operaciones");
   // Si estaba en el stock, esos ingresos ya no valen: se anulan y se avisa
-  const sacados = (await sbPatch(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=eq.${encodeURIComponent(marcaFacturaSuelta(id))}`,
-    { anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: ahora }, { sesion, silent: true, fallback: [] })) || [];
-  if (sacados.length) broadcastRefresh(e, "movimientos_stock");
+  const sacados = await anularMovimientos(sesion, `tipo=eq.ingreso&notas=eq.${encodeURIComponent(marcaFacturaSuelta(id))}`, { at: ahora, silent: true });
   logAudit({
     empresa_id: e, actor_id: sesion.empleado_id, actor_legajo: sesion.legajo, actor_rol: sesion.rol,
     accion: "factura_suelta.corregida", entidad: "factura_suelta", entidad_id: String(id),
@@ -434,9 +432,7 @@ async function anular(sesion, d) {
   }
   if ((await sincronizarCompra(e, { origen: "factura_suelta", id })).accion === "anulada") broadcastRefresh(e, "fin_operaciones");
   // Si sus materiales se habían mandado al stock, esos ingresos se anulan también
-  const sacados = (await sbPatch(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.ingreso&anulado=eq.false&notas=eq.${encodeURIComponent(marcaFacturaSuelta(id))}`,
-    { anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: new Date().toISOString() }, { sesion, silent: true, fallback: [] })) || [];
-  if (sacados.length) broadcastRefresh(e, "movimientos_stock");
+  const sacados = await anularMovimientos(sesion, `tipo=eq.ingreso&notas=eq.${encodeURIComponent(marcaFacturaSuelta(id))}`, { silent: true });
   return NextResponse.json({ ok: true, stock_anulados: sacados.length });
 }
 
@@ -465,11 +461,8 @@ async function mandarAlStock(sesion, d) {
     empleado_id: sesion.empleado_id, legajo: sesion.legajo, empleado_nombre: await nombreDe(sesion),
   });
   try {
-    await sbPost("movimientos_stock", filas, { sesion }).catch((err) => {
-      if (!faltaColumna192(err)) throw err;
-      // Sin la migración 192 (proveedor_id), como antes
-      return sbPost("movimientos_stock", filas.map(({ proveedor_id: _sinId, ...f }) => f), { sesion });
-    });
+    // S1 (07/12): por el motor único de movimientos (sin la 192 graba sin proveedor_id)
+    await registrarMovimientos(sesion, filas, { avisar: false });
   } catch (err) {
     if (/movimientos_stock/.test(String(err?.message))) return NextResponse.json({ error: "Para mandar al stock falta correr la migración 107 en Supabase." }, { status: 409 });
     throw err;

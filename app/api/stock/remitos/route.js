@@ -29,6 +29,7 @@ import { sbGet, sbGetAll, sbHeaders, sbPatch, sbPost } from "../../../lib/sbHelp
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { broadcastRefresh } from "../../../lib/broadcast";
+import { registrarMovimientos } from "../../../lib/stockMotor";
 import { checkRateLimit } from "../../../lib/rateLimitMemory";
 import { logAudit } from "../../../lib/audit";
 import { ipCliente } from "../../../lib/ip";
@@ -209,7 +210,8 @@ async function alStock(sesion, fila, d) {
   })) || [];
   if (!remito) return NextResponse.json({ error: "Ese remito ya se revisó" }, { status: 409 });
   const filas = ingresosDeRemito({ ...remito, empresa_id: e, proveedor_id: con192 ? fila.proveedor_id : null }, articulos, { empleado_id: sesion.empleado_id, legajo: sesion.legajo, empleado_nombre: nombre });
-  await sbPost("movimientos_stock", filas, { sesion });
+  // S1 (07/12): por el motor único de movimientos
+  await registrarMovimientos(sesion, filas, { avisar: false });
   await recordar(sesion, remito, nombre);
   broadcastRefresh(e, "movimientos_stock");
   broadcastRefresh(e, "remitos_stock");
