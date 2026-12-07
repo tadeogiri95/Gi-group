@@ -309,3 +309,21 @@ test("Inversiones — ✏ Corregir un título manda la moneda nueva y muestra el
   assert.equal(pedidos[0].especie.cotizacion, 71.5);
   assert.equal(pedidos[0].tipo_cambio, 1000);
 });
+
+test("C2 Inversiones — ⇄ Poner plata y ⇄ Rescatar abren el mismo Pasar plata de ➕ Cargar, con el FCI puesto", async () => {
+  const TES = [{ cuenta: BANCO, nombre: "Banco Credicoop", tipo: "banco", moneda: "ARS", activa: true }, { cuenta: FCI, nombre: "FCI Credicoop", tipo: "fci", moneda: "ARS", activa: true }];
+  global.fetch = async (u) => {
+    if (String(u).includes("/api/finanzas/operaciones")) return new Response(JSON.stringify({ tipos: [{ codigo: "X", activo: true }], cuentas: [], tesoreria: TES, proveedores: [], proyectos: [], centros: [], operaciones: [] }), { status: 200 });
+    return new Response(JSON.stringify({
+      hoy: "2026-12-07", avisos: [], cajas: [], fci: [{ cuenta: FCI, nombre: "FCI Credicoop", moneda: "ARS", saldo: 800000 }],
+      titulos: { cuenta: TIT, saldo: 0, valor: 0, especies: [] },
+    }), { status: 200 });
+  };
+  render(<Inversiones />);
+  fireEvent.click(await screen.findByRole("button", { name: "⇄ Poner plata" }));
+  await waitFor(() => assert.equal(screen.getByLabelText("Va a").value, "FCI Credicoop"));
+  cleanup();
+  render(<Inversiones />);
+  fireEvent.click(await screen.findByRole("button", { name: "⇄ Rescatar" }));
+  await waitFor(() => assert.equal(screen.getByLabelText("Sale de").value, "FCI Credicoop"));
+});
