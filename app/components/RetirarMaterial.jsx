@@ -28,13 +28,14 @@ import { otCompleta, textoOt } from "../lib/nombreOt";
 const MAX_VISIBLES = 30;
 const SIN_OT = "";
 
-export default function RetirarMaterial({ empresaId, usuario, skuInicial = null, onClose }) {
+export default function RetirarMaterial({ empresaId, usuario, skuInicial = null, otInicial = null, tipoInicial = "consumo", onClose }) {
   const porOt = useOts();
   const [articulo, setArticulo] = useState(null);
-  const [ot, setOt] = useState(null); // null = falta elegir; SIN_OT = sin OT
+  // S2 (07/12): desde 📦 Mover stock puede venir con la OT y el tipo ya elegidos
+  const [ot, setOt] = useState(otInicial ? String(otInicial) : null); // null = falta elegir; SIN_OT = sin OT
   const [motivo, setMotivo] = useState(null); // por qué va sin OT (30/11, A2)
   const [paso, setPaso] = useState(skuInicial ? "cargando" : "articulo");
-  const [tipo, setTipo] = useState("consumo");
+  const [tipo, setTipo] = useState(tipoInicial === "devolucion" ? "devolucion" : "consumo");
   const [cantidad, setCantidad] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);

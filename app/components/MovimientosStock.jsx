@@ -20,6 +20,7 @@ import ConsumoOt from "./ConsumoOt";
 import { renglonTanda, heredado, leerTandaPegada, renglonesParaGuardar, leerBorrador, guardarBorrador, borrarBorrador, MAX_TANDA } from "../lib/tandaMovimientos";
 import { confirmar } from "./ui/Confirmador";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import { BotonMoverStock } from "./MoverStock";
 
 const CUANTOS = 100;
 const VACIO = { tipo: "ingreso", texto: "", articulo: null, cantidad: "", ot: "", proveedor: "", comprobante: "", precio: "", notas: "", fecha: "", renglones: [], otTodos: "", motivoSinOt: "" };
@@ -54,30 +55,6 @@ export function cambiarTodos(form, campo, valor) {
   return { ...poner(form), renglones: form.renglones.map((r) => (leer(r) === antes || !leer(r) ? poner(r) : r)) };
 }
 
-/**
- * Los botones grandes para cargar (17/11, pedido de Tadeo: "más a la vista"):
- * 📥 Ingreso y 📤 Consumo, y debajo devolución o ajuste. El ingreso y el
- * ajuste son de la oficina.
- */
-export function BotonesCargar({ puedeIngresar = true, onElegir }) {
-  return (
-    <div className="mb-3">
-      <div className="grid grid-cols-2 gap-2">
-        {puedeIngresar && (
-          <button onClick={() => onElegir("ingreso")} className="g-btn g-btn-primary min-h-[52px] text-[15px] whitespace-nowrap">📥 Cargar ingreso</button>
-        )}
-        <button onClick={() => onElegir("consumo")} className={`g-btn g-btn-primary min-h-[52px] text-[15px] whitespace-nowrap ${puedeIngresar ? "" : "col-span-2"}`}>📤 Cargar consumo</button>
-      </div>
-      <div className="flex flex-wrap gap-x-3 mt-1 text-[13px]">
-        <button onClick={() => onElegir("devolucion")} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">↩️ Devolución</button>
-        {puedeIngresar && (
-          <button onClick={() => onElegir("ajuste")} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">⚖️ Ajuste de inventario</button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function fechaHora(iso) {
   return iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "";
 }
@@ -89,7 +66,7 @@ export function cuandoFue(m) {
   return fechaHora(m?.created_at);
 }
 
-export default function MovimientosStock({ usuario, articulos = [], onArticuloNuevo, tipoInicial = null }) {
+export default function MovimientosStock({ usuario, articulos = [], onArticuloNuevo, tipoInicial = null, articuloInicial = null }) {
   const porOt = useOts();
   const [movs, setMovs] = useState(null);
   const [creando, setCreando] = useState(false);
@@ -99,6 +76,11 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
   // 22/11: si había una tanda a medio cargar de ese tipo, se recupera
   const [form, setForm] = useState(() => {
     if (!tipoInicial || !TIPOS_MOVIMIENTO[tipoInicial]) return null;
+    // S2 (07/12): desde la ficha de un artículo, con ese artículo ya puesto
+    if (articuloInicial?.sku) {
+      const base = { ...VACIO, tipo: tipoInicial };
+      return esVarios(tipoInicial) ? agregarRenglon(base, articuloInicial) : { ...base, articulo: articuloInicial };
+    }
     const b = esVarios(tipoInicial) ? leerBorrador(tipoInicial) : null;
     return b ? { ...VACIO, ...b, tipo: tipoInicial, texto: "" } : { ...VACIO, tipo: tipoInicial };
   });
@@ -283,7 +265,8 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
           ✓ Se cargaron {guardados.cuantos} {guardados.tipo === "ingreso" ? "ingresos" : guardados.tipo === "devolucion" ? "devoluciones" : "consumos"} del {fechaCorta(guardados.fecha)}.
         </div>
       )}
-      {!form && !conRemito && <BotonesCargar puedeIngresar={puedeCrear} onElegir={abrir} />}
+      {/* S2 (07/12): el mismo 📦 Mover stock de todas las pantallas; la oficina ve los atajos a la vista */}
+      {!form && !conRemito && <BotonMoverStock usuario={usuario} atajos onTanda={(t) => { if (t) abrir(t); }} onHecho={cargar} />}
       {!form && <RemitosFoto articulos={articulos} onIngreso={cargar} onAbierto={setConRemito} />}
       {conRemito || !form ? null : (
         <div className="p-3 mb-3 rounded-[10px] border border-gypi-border bg-gypi-surface">

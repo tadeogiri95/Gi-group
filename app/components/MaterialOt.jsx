@@ -3,7 +3,9 @@
 // parte 16; ítem 40): lo que necesita según la planilla MRP (necesidades_stock,
 // 108) contra lo retirado desde la app (movimientos_stock, 107), para ver qué
 // falta. Si la OT no tiene ni necesidades ni retiros, no muestra nada.
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { AuthContext } from "../context/AuthContext";
+import { BotonMoverStock } from "./MoverStock";
 import { apiFetch, sb } from "../lib/supabase";
 import { cantidadTexto, materialOt } from "../lib/stock";
 import { necesidadVigente } from "../lib/consumoOt";
@@ -12,6 +14,9 @@ import { NOMBRE_ETAPA_FUSIBLE } from "../lib/fusibleEtapas";
 const MAX_VISIBLES = 60;
 
 export default function MaterialOt({ ot, empresaId }) {
+  // S2 (07/12): 📦 Mover stock con la OT ya puesta (retiro, devolución o el material de la OT en tanda)
+  const usuario = useContext(AuthContext)?.usuario || null;
+  const [vuelta, setVuelta] = useState(0);
   const [material, setMaterial] = useState(null);
   const [verTodos, setVerTodos] = useState(false);
 
@@ -39,7 +44,7 @@ export default function MaterialOt({ ot, empresaId }) {
       if (vivo) setMaterial(materialOt(necesidades || [], movimientos || [], articulos || [], cerrados));
     })();
     return () => { vivo = false; };
-  }, [ot, empresaId]);
+  }, [ot, empresaId, vuelta]);
 
   if (!material?.filas.length) return null;
   const visibles = verTodos ? material.filas : material.filas.slice(0, MAX_VISIBLES);
@@ -53,7 +58,11 @@ export default function MaterialOt({ ot, empresaId }) {
 
   return (
     <section aria-label="Material de la OT" className="mb-4">
-      <div className="g-label mb-1">🧱 Material</div>
+      <div className="flex items-center gap-2 mb-1">
+        <div className="g-label flex-1">🧱 Material</div>
+        <BotonMoverStock usuario={usuario} empresaId={empresaId} contexto={{ ot }} documentos={["consumo_ot", "retiro", "devolucion"]}
+          onHecho={() => setVuelta((v) => v + 1)} className="g-btn g-btn-secondary min-h-[44px] px-3 text-[13px]">📦 Mover stock</BotonMoverStock>
+      </div>
       <div className="text-xs text-gypi-dim mb-1.5">{resumen}</div>
       <ul className="list-none m-0 p-0 flex flex-col gap-1.5">
         {visibles.map((f) => (

@@ -17,7 +17,7 @@ import { useColaOffline } from "../../hooks/useColaOffline";
 import { fichadaConPendientes } from "../../lib/colaOffline";
 import { tieneModulo } from "../../lib/modulos";
 import ElegirOtCarga from "../ElegirOtCarga";
-import RetirarMaterial from "../RetirarMaterial";
+import { BotonMoverStock } from "../MoverStock";
 import EscanearPiezas from "../EscanearPiezas";
 import PiezasOtOperario from "../PiezasOtOperario";
 import ChecklistVehiculo from "../ChecklistVehiculo";
@@ -27,7 +27,6 @@ import MisViajes, { useMisViajes } from "../MisViajes";
 import { detalleMisViajes } from "../../lib/logistica";
 import AvisarFalla from "../AvisarFalla";
 import PlanSemana from "../PlanSemana";
-import PlacasCortadas from "../PlacasCortadas";
 import { CarteleraAvisos } from "../AvisosEmpresa";
 import VerPdfOt from "../VerPdfOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "../MisPlanillas";
@@ -79,9 +78,6 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   const conTareas = tieneModulo(empresa, "actividad");
   const conFichaje = tieneModulo(empresa, "fichaje");
   const [elegirCarga, setElegirCarga] = useState(false);
-  const [retirar, setRetirar] = useState(false);
-  // 🪚 Placas cortadas con botón propio (03/12, parte 2): antes estaba adentro de Retirar material
-  const [placas, setPlacas] = useState(false);
   const [escanearPiezas, setEscanearPiezas] = useState(false);
   // 🧩 Piezas de una OT (26/11): elegir la OT y mirar cuántas piezas van escaneadas
   const [elegirPiezas, setElegirPiezas] = useState(false);
@@ -243,8 +239,15 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
             {planillas && <BotonAccion icono="📐" titulo="Mis planillas" detalle={detalleMisPlanillas(planillas)} onClick={() => setVerPlanillas(true)} />}
           </Seccion>
           <Seccion titulo="Materiales">
-            {conStock && <BotonAccion icono="📦" titulo="Retirar material" detalle="Escaneá el QR y anotá cuánto sacás" onClick={() => setRetirar(true)} />}
-            {conStock && <BotonAccion icono="🪚" titulo="Placas cortadas" detalle="Anotá las placas que cortaste" onClick={() => setPlacas(true)} />}
+            {/* S2 (07/12): un solo 📦 Mover stock (retiro, devolución, placas cortadas, material de una OT) */}
+            {conStock && (
+              <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} directo="retiro"
+                boton={(abrir) => <BotonAccion icono="📦" titulo="Retirar material" detalle="Retiro o devolución (con el QR)" onClick={abrir} />} />
+            )}
+            {conStock && (
+              <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} directo="placas"
+                boton={(abrir) => <BotonAccion icono="🪚" titulo="Placas cortadas" detalle="Anotá las placas que cortaste" onClick={abrir} />} />
+            )}
           </Seccion>
           <Seccion titulo="Logística">
             {conViajes && !viajeHoy && botonViajes}
@@ -278,8 +281,6 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
       {verCaja && <MiCaja datos={miCaja} onClose={() => setVerCaja(false)} onCambio={miCaja.cargar} />}
       {verMant && <MiMantenimiento items={mant.items} empresaNombre={empresa?.nombre || ""} onClose={() => setVerMant(false)} onCambio={mant.cargar} />}
       {checklist && <ChecklistVehiculo vehiculos={misVehiculos} empresaNombre={empresa?.nombre || ""} onClose={() => setChecklist(false)} />}
-      {placas && <PlacasCortadas empresaId={usuario.empresa_id || empresa?.id} usuario={usuario} onClose={() => setPlacas(false)} />}
-      {retirar && <RetirarMaterial empresaId={usuario.empresa_id || empresa?.id} usuario={usuario} onClose={() => setRetirar(false)} />}
       {elegirCarga && (
         <ElegirOtCarga empresaId={usuario.empresa_id || empresa?.id} onClose={() => setElegirCarga(false)}
           onElegir={(ot) => { setElegirCarga(false); onAbrirCarga(ot); }} />
