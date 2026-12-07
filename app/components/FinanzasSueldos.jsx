@@ -18,6 +18,7 @@ import { CLASES, numeroSueldo, pagadoPorEmpleado, renglonesDePegado, totalesLiqu
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import BotonCargar from "./FinanzasCargar";
 
 const ESTADOS = { borrador: "📝 Borrador", confirmada: "✅ Confirmada", anulada: "🚫 Anulada" };
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -606,6 +607,8 @@ export default function FinanzasSueldos() {
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Pasá la liquidación de cada período: va al libro como SUELDOS y después marcás lo pagado.</p>
+        {/* C5 (07/12): lo que no es la liquidación (cargas sociales, sindicato, ART…) va por el mismo ➕ Cargar, con los tipos de siempre */}
+        <BotonCargar documentos={["otra"]} onHecho={cargar} className="g-btn g-btn-secondary">＋ Cargas sociales u otro pago</BotonCargar>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Conceptos</button>
         <button type="button" className="g-btn g-btn-primary" onClick={() => setAbierta("nueva")}>+ Liquidación</button>
       </div>
