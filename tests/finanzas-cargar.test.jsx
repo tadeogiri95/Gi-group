@@ -116,3 +116,12 @@ test("C1 ➕ Cargar — cheque recibido: se guarda por Cheques con número de op
   assert.equal(posts[0].cheque.cliente_id, 7);
   assert.ok(posts[0].op_id, "lleva número de operación");
 });
+
+test("C3 ➕ Cargar — el asiento del Mayor está en el mismo Cargar y desde una cuenta la pone en el debe", async () => {
+  mock();
+  render(<BotonCargar contexto={{ cuenta: "05.02.01" }} />);
+  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "📒 Asiento de registro o de ajuste" }));
+  await screen.findByRole("dialog", { name: "＋ Asiento de registro o de ajuste" });
+  assert.equal(screen.getByLabelText("Cuenta del debe").value, "05.02.01 · Servicios");
+});
