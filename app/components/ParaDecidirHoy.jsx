@@ -2,7 +2,9 @@
 // app/components/ParaDecidirHoy.jsx — Tarjeta "🎯 Para decidir hoy" del
 // Inicio de gerencia (auditoría 04/12, C3): permisos, OT atrasadas,
 // faltantes de stock, Por acomodar (placas, cerrados, canto) y, para el
-// Dueño, los pendientes de Finanzas. Cada renglón lleva a su pantalla. Si no
+// Dueño, los pendientes de Finanzas. Desde K2 (07/12, bandeja única de
+// aprobaciones) también las etapas por firmar, las piezas no conformes, los
+// remitos con foto para revisar y los pedidos esperando orden de compra. Cada renglón lleva a su pantalla. Si no
 // hay nada, dice "Nada esperando" en una línea. Lo que la empresa no usa o
 // el usuario no ve no se consulta.
 import { useCallback, useEffect, useState } from "react";
@@ -23,7 +25,9 @@ const leerJson = async (url) => {
   return r.json().catch(() => null);
 };
 
-/** ¿Ve el usuario esa pantalla de Materiales (y la empresa tiene el módulo)? */
+const esOficina = (u) => u?.rol === "gerencial" || u?.rol === "administrativo";
+
+/** ¿Ve el usuario esa pantalla (y la empresa tiene el módulo)? */
 function veOpcion(boton, id, empresa, usuario) {
   const o = opcionesBoton(boton, empresa, usuario).find((x) => x.id === id);
   return !!o && tieneModulo(empresa, o.modulo);
@@ -35,17 +39,25 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
   const cargar = useCallback(async () => {
     const ve = (id) => veOpcion("inventario", id, empresa, usuario);
     const dueno = usuario?.rol === "gerencial" && conBoton("finanzas", empresa, usuario);
-    const [placas, cerrados, canto, faltantes, fin] = await Promise.all([
+    const veProd = (id) => veOpcion("proyectos", id, empresa, usuario);
+    const contar = (q) => sb.get(q).then((r) => (Array.isArray(r) ? r.length : null)).catch(() => null);
+    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos] = await Promise.all([
       ve("placas-por-asignar") ? leerJson("/api/stock/placas").catch(() => null) : null,
       ve("cerrado-sin-consumo") ? leerJson("/api/stock/cerrados").catch(() => null) : null,
       ve("canto-usado") ? leerJson("/api/stock/canto").catch(() => null) : null,
       ve("stock") ? sb.get("articulos_stock?activo=eq.true&disponible=lt.0&select=sku&limit=1000").catch(() => null) : null,
       dueno ? leerJson("/api/finanzas/inicio").catch(() => null) : null,
+      // K2 (07/12): etapas por firmar, no conformes, remitos y pedidos, en la misma bandeja
+      veProd("ot") ? contar("avance_etapas?estado=eq.terminada&select=ot&limit=2000") : null,
+      veProd("ot") ? contar("no_conformidades?decision=is.null&select=id&limit=2000") : null,
+      ve("movimientos") && esOficina(usuario) ? leerJson("/api/stock/remitos").then((r) => (Array.isArray(r?.pendientes) ? r.pendientes.length : null)).catch(() => null) : null,
+      ve("compras") && esOficina(usuario) ? contar("pedidos_compra?estado=eq.pendiente&select=id&limit=2000") : null,
     ]);
     setDatos({
       ...contarPorAcomodar({ placas, cerrados, canto }),
       faltantes: Array.isArray(faltantes) ? faltantes.length : null,
       finanzas: Array.isArray(fin?.pendientes) ? fin.pendientes : [],
+      porFirmar, noConformes, remitos, pedidos,
     });
   }, [empresa, usuario]);
 
