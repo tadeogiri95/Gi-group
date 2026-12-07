@@ -7,6 +7,7 @@
 // dueño para revisar. Mientras el dueño no lo revisó lo puede anular.
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { numero, plata, separaIva } from "../lib/finanzasOperaciones";
 import Modal from "./ui/Modal";
 import SelectBuscable from "./ui/SelectBuscable";
@@ -279,17 +280,20 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
     setParecido(null);
     setGuardando(true);
     try {
+      // H2c (07/12): con número de operación, si se corta la señal y se toca de nuevo no se carga dos veces
+      const pedido = conOpId("mi-caja", {
+        accion: "cargar", cuenta: caja.cuenta, clase, ...f,
+        cliente_id: pideCliente && f.cliente_id ? Number(f.cliente_id) : null, proyecto_id: pideCliente && f.proyecto_id ? Number(f.proyecto_id) : null, importe: numero(f.importe), tipo_cambio: usd ? numero(f.tipo_cambio) : null,
+        neto: numero(f.neto), iva: numero(f.iva), otros_impuestos: numero(f.otros_impuestos),
+      });
       const res = await apiFetch("/api/mi-caja", {
         method: "POST",
-        body: JSON.stringify({
-          accion: "cargar", cuenta: caja.cuenta, clase, ...f,
-          cliente_id: pideCliente && f.cliente_id ? Number(f.cliente_id) : null, proyecto_id: pideCliente && f.proyecto_id ? Number(f.proyecto_id) : null, importe: numero(f.importe), tipo_cambio: usd ? numero(f.tipo_cambio) : null,
-          neto: numero(f.neto), iva: numero(f.iva), otros_impuestos: numero(f.otros_impuestos), igual_confirmado: igualConfirmado || undefined,
-        }),
+        body: JSON.stringify({ ...pedido, igual_confirmado: igualConfirmado || undefined }),
       });
       const d = await res.json().catch(() => ({}));
       if (res.status === 409 && d.parecido) { setParecido(d.error); setGuardando(false); return; }
       if (!res.ok) throw new Error(d.error || "No se pudo guardar");
+      olvidarOp("mi-caja");
       if (gasto && alStock && f.comprobante_url) {
         setGuardado(true);
         const r = await apiFetch("/api/stock/remitos", {
