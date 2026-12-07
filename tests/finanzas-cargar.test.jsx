@@ -133,3 +133,10 @@ test("C4 ➕ Cargar — en la ficha del proveedor, 🏦 Cheque abre el cheque pr
   await screen.findByRole("dialog", { name: "Cheque propio a un proveedor" });
   assert.equal(screen.getByLabelText("Proveedor").value, "ACERCO S A");
 });
+
+test("C5 ➕ Cargar — con solo «otra» (Sueldos: cargas sociales) abre directo el formulario general", async () => {
+  mock();
+  render(<BotonCargar documentos={["otra"]}>＋ Cargas sociales u otro pago</BotonCargar>);
+  fireEvent.click(screen.getByRole("button", { name: "＋ Cargas sociales u otro pago" }));
+  assert.ok(await screen.findByRole("dialog", { name: "Nueva operación" }));
+});
