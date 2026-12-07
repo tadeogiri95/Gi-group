@@ -17,6 +17,7 @@ import { ETIQUETAS_TITULO, FORMATO_TITULO, valorEspecie, valorTitulos } from "..
 import HistorialCambios from "./HistorialCambios";
 import { Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import BotonCargar from "./FinanzasCargar";
 
 async function postInv(body) {
   const res = await apiFetch("/api/finanzas/inversiones", { method: "POST", body: JSON.stringify(body) });
@@ -419,6 +420,9 @@ export default function FinanzasInversiones({ onCambio }) {
               <li key={x.cuenta} className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg border border-gypi-border">
                 <span className="flex-1 min-w-[160px] text-[14px] font-semibold text-gypi-text">{x.nombre}</span>
                 <span className="font-mono font-semibold text-[14px]">{plata(x.saldo, x.moneda)}</span>
+                {/* C2 (07/12): poner o rescatar es el mismo Pasar plata de ➕ Cargar, con el FCI puesto */}
+                <BotonCargar documentos={["cajas"]} contexto={{ hacia: x.cuenta }} onHecho={hecho} className="g-btn g-btn-secondary">⇄ Poner plata</BotonCargar>
+                <BotonCargar documentos={["cajas"]} contexto={{ caja: x.cuenta }} onHecho={hecho} className="g-btn g-btn-secondary">⇄ Rescatar</BotonCargar>
                 {x.moneda !== "USD" && <button type="button" className="g-btn g-btn-secondary" onClick={() => setFci(x)}>🔄 Actualizar con el saldo real</button>}
               </li>
             ))}

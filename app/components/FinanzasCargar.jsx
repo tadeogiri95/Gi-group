@@ -86,7 +86,7 @@ function ElegirClienteCobro({ datos, onElegido, onCerrar }) {
 
 /**
  * La ventana de ➕ Cargar: elegir qué se carga y abrir su formulario.
- * @param {{ contexto?: { proveedorId?, cliente?: { id, nombre }, caja?, proyectoId?, cuentaGasto? }, documentos?: string[],
+ * @param {{ contexto?: { proveedorId?, cliente?: { id, nombre }, caja?, hacia?, proyectoId?, cuentaGasto? }, documentos?: string[],
  *   onPago?: () => void, onCerrar: () => void, onHecho?: (doc: string) => void }} props
  *   onPago: la ficha del proveedor abre su propio pago (con las facturas pendientes para elegir).
  *   onIr + conCompras (D2, 28/11): "🧾 Factura o gasto" pregunta primero de qué proveedor es; si es de una
@@ -161,7 +161,7 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
     };
     return <NuevoCheque clase={doc === "cheque_propio" ? "propio" : "tercero"} datos={datos} inicial={inicial} onCerrar={onCerrar} onGuardado={hecho} />;
   }
-  if (doc === "cajas") return <Transferir datos={datos} desdeInicial={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;
+  if (doc === "cajas") return <Transferir datos={datos} desdeInicial={contexto.caja || ""} haciaInicial={contexto.hacia || ""} onCerrar={onCerrar} onHecho={hecho} />;
   if (doc === "dolares") return <Dolares datos={datos} cajaInicial={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;
   // 15/11: la seña o la cuota de un comprador, imputada a la obra (finanzasDesarrollismo.js)
   if (doc === "desarrollismo") {

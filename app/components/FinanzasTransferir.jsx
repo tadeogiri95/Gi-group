@@ -24,10 +24,11 @@ function campo(label, input) {
 
 /* ─── Pasar plata entre cajas ────────────────────────────────────────── */
 
-export default function Transferir({ datos, desdeInicial = "", onCerrar, onHecho }) {
+/** haciaInicial (C2, 07/12): desde Inversiones, "Poner plata" en el FCI ya lo trae elegido. */
+export default function Transferir({ datos, desdeInicial = "", haciaInicial = "", onCerrar, onHecho }) {
   const toast = useToast();
   const vivas = datos.tesoreria.filter((t) => t.activa !== false);
-  const [f, setF] = useState({ desde: desdeInicial, hacia: "", importe: "", fecha: hoyAr(), tipo_cambio: "", descripcion: "" });
+  const [f, setF] = useState({ desde: desdeInicial, hacia: haciaInicial, importe: "", fecha: hoyAr(), tipo_cambio: "", descripcion: "" });
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [repetidos, setRepetidos] = useState(null);

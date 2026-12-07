@@ -9,19 +9,27 @@
 //   📚 Contabilidad → 📄 Importar S.O.S (antes un botón de Proveedores)
 // Son las mismas pantallas de siempre; las que eran ventanas se muestran en
 // la página (ModalEnPagina).
+import { useState } from "react";
 import PlazosFijos from "./FinanzasPlazosFijos";
 import Inversiones from "./FinanzasInversiones";
 import FinanzasOtClientes from "./FinanzasOtClientes";
 import FinanzasSos from "./FinanzasSos";
 import FinanzasUnificados from "./FinanzasUnificados";
 import { ModalEnPagina } from "./ui/Modal";
+import BotonCargar from "./FinanzasCargar";
 
+/** C2 (07/12): el mismo ➕ Cargar de todo Finanzas, también acá (poner o sacar plata del FCI, dólares…). */
 export function InversionesPagina() {
+  const [version, setVersion] = useState(0);
+  const cambio = () => setVersion((v) => v + 1);
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
-      <p className="m-0 mb-3 text-[13px] text-gypi-dim">Los plazos fijos, el FCI y los títulos. Su saldo también suma en la plata de Tesorería.</p>
-      <PlazosFijos onCambio={() => {}} />
-      <Inversiones onCambio={() => {}} />
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <p className="m-0 flex-1 min-w-[220px] text-[13px] text-gypi-dim">Los plazos fijos, el FCI y los títulos. Su saldo también suma en la plata de Tesorería.</p>
+        <BotonCargar onHecho={cambio} />
+      </div>
+      <PlazosFijos key={`pf${version}`} onCambio={() => {}} />
+      <Inversiones key={`inv${version}`} onCambio={() => {}} />
     </div>
   );
 }
