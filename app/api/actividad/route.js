@@ -19,6 +19,8 @@ import { logger } from "../../lib/logger";
 import { safeErrorMessage } from "../../lib/validate";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
+import { anotarCantidadTarea } from "../../lib/avanceMotor";
+import { ROLES_GESTION } from "../../lib/dataPolicy";
 
 async function procesar(sesion, datos) {
   const { accion, momento } = datos;
@@ -89,6 +91,12 @@ export async function POST(request) {
     if (sinPlan) return sinPlan;
     // Las tareas son parte del módulo "actividad" (Planta; ítem 36). Terminar
     // una que quedó abierta se deja siempre (p. ej. si la empresa cambió de plan).
+    // P1 (07/12): la cantidad hecha, por el registro único de avance
+    if (parsed.data.accion === "cantidad") {
+      const tarea = await anotarCantidadTarea(sesion, { id: parsed.data.id, cantidad: parsed.data.cantidad, gestion: ROLES_GESTION.has(sesion.rol) });
+      if (!tarea) return NextResponse.json({ ok: false, error: "No encontré esa tarea" }, { status: 404 });
+      return NextResponse.json({ ok: true, tarea });
+    }
     if (parsed.data.accion === "iniciar") {
       const sinModulo = await requireModuloSesion(sesion, "actividad");
       if (sinModulo) return sinModulo;

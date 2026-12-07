@@ -222,7 +222,10 @@ export const ficharBody = z.object({
 
 // ── /api/actividad (ítem 21): iniciar o finalizar una tarea ────────────────
 export const actividadBody = z.object({
-  accion: z.enum(["iniciar", "finalizar"]),
+  // P1 (07/12): "cantidad" = la cantidad hecha en una tarea (antes iba desde el navegador por /api/data)
+  accion: z.enum(["iniciar", "finalizar", "cantidad"]),
+  id: z.number().int().positive().optional(),
+  cantidad: z.number().min(0).max(1e9).nullable().optional(),
   etapa: z.number().int().min(0).max(999).optional(),
   codigo_proyecto: z.union([z.string().trim().max(40), z.number()]).optional().nullable(),
   tipo: z.enum(["N", "R", "E", "C"]).optional(),
@@ -233,16 +236,27 @@ export const actividadBody = z.object({
   momento: z.string().datetime({ offset: true }).optional(),
 }).strict().refine((b) => b.accion !== "iniciar" || b.etapa != null, { message: "Falta la etapa" })
   .refine((b) => b.accion !== "iniciar" || b.etapa !== 0 || !!b.causa, { message: "Una espera necesita la causa" })
-  .refine((b) => b.accion !== "iniciar" || b.etapa === 0 || (b.codigo_proyecto != null && String(b.codigo_proyecto) !== ""), { message: "Falta la OT" });
+  .refine((b) => b.accion !== "iniciar" || b.etapa === 0 || (b.codigo_proyecto != null && String(b.codigo_proyecto) !== ""), { message: "Falta la OT" })
+  .refine((b) => b.accion !== "cantidad" || (b.id != null && b.cantidad !== undefined), { message: "Falta la tarea o la cantidad" });
 
 // ── /api/avance (100): avance de etapas por OT y liberación ───────────────
+// P1 (07/12, registro único de avance): "manual" = ✍ Checkeo manual de la OT
+// (proyectos.avance_manual) con "Completar a mano"; antes iba desde el
+// navegador por /api/data.
+const codigoEtapa = z.number().int().min(1).max(999);
 export const avanceBody = z.object({
-  accion: z.enum(["terminar", "aprobar", "reabrir", "no_aplica", "liberar", "desliberar", "puntos"]),
+  accion: z.enum(["terminar", "aprobar", "reabrir", "no_aplica", "liberar", "desliberar", "puntos", "manual"]),
   ot: z.union([z.string().trim().min(1).max(40), z.number()]).transform(String),
-  etapa: z.number().int().min(1).max(999).optional(),
+  etapa: codigoEtapa.optional(),
   liberacion: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
   puntos_criticos: z.string().trim().max(2000).nullable().optional(),
-}).strict().refine((b) => !["terminar", "aprobar", "reabrir", "no_aplica"].includes(b.accion) || b.etapa != null, { message: "Falta la etapa" });
+  activo: z.boolean().optional(),
+  etapas: z.record(z.string().regex(/^\d{1,3}$/), z.number().min(0).max(100)).optional(),
+  terminar: z.array(codigoEtapa).max(50).optional(),
+  reabrir: z.array(codigoEtapa).max(50).optional(),
+}).strict()
+  .refine((b) => !["terminar", "aprobar", "reabrir", "no_aplica"].includes(b.accion) || b.etapa != null, { message: "Falta la etapa" })
+  .refine((b) => b.accion !== "manual" || typeof b.activo === "boolean", { message: "Falta si el checkeo manual está activo" });
 
 // ── /api/no-conformidades (101): piezas con defecto por OT ────────────────
 const etapaNc = z.number().int().min(1).max(999).nullable().optional();

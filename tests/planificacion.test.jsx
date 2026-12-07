@@ -112,7 +112,7 @@ function mockData({ proyectos = [], cfg = [], empleados = [] } = {}) {
     if (body.method === "GET" && path.startsWith("proyectos")) return new Response(JSON.stringify({ data: path.includes("offset=0") ? proyectos : [] }), { status: 200 });
     if (body.method === "GET" && path.startsWith("config_sistema")) return new Response(JSON.stringify({ data: cfg }), { status: 200 });
     if (body.method === "GET" && path.startsWith("empleados")) return new Response(JSON.stringify({ data: path.includes("offset=0") ? empleados : [] }), { status: 200 });
-    return new Response(JSON.stringify({ data: null }), { status: 200 });
+    return new Response(JSON.stringify({ data: null, ok: true }), { status: 200 });
   };
   return pedidos;
 }
@@ -344,6 +344,8 @@ function mockCarga({ proyectos, empleados, cfg, solicitudes = [], maquinas = [] 
   global.fetch = async (url, opts) => {
     const body = opts?.body ? JSON.parse(opts.body) : {};
     const path = body.path || "";
+    // P1 (07/12): el checkeo manual va al registro único de avance
+    if (String(url).includes("/api/avance")) return new Response(JSON.stringify({ ok: true, fallaron: 0 }), { status: 200 });
     const lista = (data) => new Response(JSON.stringify({ data: path.includes("offset=0") || !path.includes("offset=") ? data : [] }), { status: 200 });
     if (path.startsWith("proyectos")) return lista(proyectos);
     if (path.startsWith("solicitudes")) return lista(solicitudes);
@@ -863,12 +865,14 @@ test("✍ Checkeo manual — se activa, carga el % de los procesos sin escaneo y
   fireEvent.change(within(sec).getByLabelText("Avance de Mecanizado CNC en la OT 7100, en %"), { target: { value: "12,4" } });
   fireEvent.click(within(sec).getByText("Guardar avance"));
   await within(sec).findByText("✅ Avance guardado");
-  const patch = pedidos.find((p) => p.method === "PATCH");
-  assert.equal(patch.path, "proyectos?id=eq.7");
-  assert.deepEqual(patch.body.avance_manual.etapas, { 2: 60, 3: 12 });
-  assert.equal(patch.body.avance_manual.activo, true);
-  assert.equal(patch.body.avance_manual.por, "Tadeo");
+  // P1 (07/12): va al registro único de avance (/api/avance, accion manual), no por /api/data
+  const manual = pedidos.find((p) => p.accion === "manual");
+  assert.equal(manual.ot, "7100");
+  assert.deepEqual(manual.etapas, { 2: 60, 3: 12 });
+  assert.equal(manual.activo, true);
+  assert.deepEqual(manual.terminar, []);
   assert.equal(guardados.length, 1);
+  assert.equal(guardados[0].por, "Tadeo");
 });
 
 // Completar a mano con escaneo empezado (Tadeo, 27/11)
@@ -888,10 +892,9 @@ test("✍ Checkeo manual — Completar a mano un proceso con escaneo empezado: 1
   fireEvent.click(within(sec).getByLabelText("Completar a mano Corte / Seccionado en la OT 7100"));
   fireEvent.click(within(sec).getByText("Guardar avance"));
   await within(sec).findByText("✅ Avance guardado");
-  const patch = pedidos.find((p) => p.body.method === "PATCH");
-  assert.deepEqual(patch.body.body.avance_manual.etapas, { 1: 100 });
+  // P1 (07/12): todo en un pedido al registro único de avance
   const avance = pedidos.filter((p) => p.url.includes("/api/avance")).map((p) => p.body);
-  assert.deepEqual(avance, [{ accion: "terminar", ot: "7100", etapa: 1 }]);
+  assert.deepEqual(avance, [{ accion: "manual", ot: "7100", activo: true, etapas: { 1: 100 }, terminar: [1], reabrir: [] }]);
   assert.equal(guardados.length, 1);
   cleanup();
   // Ya completada: se ve tildada; al destildar vuelve a seguir el escaneo
@@ -903,8 +906,8 @@ test("✍ Checkeo manual — Completar a mano un proceso con escaneo empezado: 1
   fireEvent.click(caja);
   fireEvent.click(screen.getByText("Guardar avance"));
   await screen.findByText("✅ Avance guardado");
-  assert.deepEqual(pedidos.find((p) => p.body.method === "PATCH").body.body.avance_manual.etapas, {});
-  assert.deepEqual(pedidos.filter((p) => p.url.includes("/api/avance")).map((p) => p.body.accion), ["reabrir"]);
+  const otra = pedidos.filter((p) => p.url.includes("/api/avance")).map((p) => p.body);
+  assert.deepEqual(otra.map((b) => [b.accion, b.etapas, b.terminar, b.reabrir]), [["manual", {}, [], [1]]]);
 });
 
 test("✍ Checkeo manual — sin la migración 141 avisa; quien no es gestión solo lo ve", async () => {

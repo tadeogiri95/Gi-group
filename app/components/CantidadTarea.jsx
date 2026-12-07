@@ -4,7 +4,7 @@
 // (placas, metros, piezas…). Es opcional: se puede anotar durante la tarea o
 // después, desde el historial del día. Quien lo usa le pone key={tareaId}.
 import { useState } from "react";
-import { sb } from "../lib/supabase";
+import { apiFetch } from "../lib/supabase";
 
 export default function CantidadTarea({ tareaId, unidad, valor, onGuardada }) {
   const inicial = valor != null ? String(Number(valor)) : "";
@@ -22,7 +22,10 @@ export default function CantidadTarea({ tareaId, unidad, valor, onGuardada }) {
     setGuardando(true);
     setError(null);
     try {
-      await sb.patch(`registro_actividades?id=eq.${tareaId}`, { cantidad: n });
+      // P1 (07/12): por el registro único de avance (antes, directo por /api/data)
+      const res = await apiFetch("/api/actividad", { method: "POST", body: JSON.stringify({ accion: "cantidad", id: Number(tareaId), cantidad: n }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo guardar");
       const nuevo = n === null ? "" : String(n);
       setTexto(nuevo);
       setGuardado(nuevo);
