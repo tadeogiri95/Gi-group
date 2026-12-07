@@ -276,7 +276,7 @@ const pedir = async (rol, body) => api.POST(new Request("http://localhost/api/fi
   body: body instanceof FormData ? body : JSON.stringify(body),
 }));
 
-function mockApi({ reglas = null, opsCuenta = [], yaMarcas = [], paraAnular = [], usd = null } = {}) {
+function mockApi({ reglas = null, opsCuenta = [], yaMarcas = [], paraAnular = [], usd = null, clientes = null } = {}) {
   const escrito = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -295,7 +295,7 @@ function mockApi({ reglas = null, opsCuenta = [], yaMarcas = [], paraAnular = []
         return { status: 200, body: [] };
       },
     },
-    { match: (u) => u.includes("/rest/v1/fin_clientes"), respond: () => ({ status: 200, body: [{ id: 2, nombre: "BCG", alias: [], activo: true }] }) },
+    { match: (u) => u.includes("/rest/v1/fin_clientes"), respond: () => ({ status: 200, body: clientes || [{ id: 2, nombre: "BCG", alias: [], activo: true }] }) },
     {
       match: (u) => u.includes("/rest/v1/config_sistema"),
       respond: (u, o) => {
@@ -656,4 +656,53 @@ test("Aprender del libro — dice cuánto aprendió y vuelve a sugerir en el ext
   assert.equal(enviados[0].accion, "aprender");
   await waitFor(() => assert.equal(screen.getByLabelText("Tipo del renglón 1").value, "PAGO IMPUESTO"), "la sugerencia aparece sin volver a subir el extracto");
   assert.equal(lecturas, 2);
+});
+
+// ─── 07/12: corregir el cliente y repartir un ingreso entre varios clientes ───
+
+test("/api/finanzas/banco — confirmar: un ingreso repartido entre clientes es una operación por cliente", async () => {
+  const escrito = mockApi({ clientes: [{ id: 2, nombre: "BCG" }, { id: 3, nombre: "Arcor" }] });
+  const fila = { fecha: "2026-09-03", descripcion: "Transf. recibida", comprobante: null, importe: 1000.01, marca: "abc123:1", tipo: "COBRO TRANSF", contra: "01.01.02.001.001", cliente_id: 2, entidad: "BCG" };
+  const r = await pedir("gerencial", { accion: "confirmar", cuenta: BANCO, filas: [{ ...fila, reparto: [{ cliente_id: 2, pct: 70 }, { cliente_id: 3, pct: 30 }] }] });
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.deepEqual([d.cargadas, d.repetidas], [1, 0], "cuenta renglones del banco, no partes");
+  const ops = escrito.find((x) => x.tabla === "fin_operaciones").body;
+  assert.deepEqual(ops.map((o) => [o.cliente_id, o.entidad, o.total, o.total_ars, o.origen_id, o.cuenta_debe]), [
+    [2, "BCG", 700, 700, "abc123:1", BANCO],
+    [3, "Arcor", 300.01, 300.01, "abc123:1:p2", BANCO],
+  ], "los centavos que sobran van al último");
+  assert.equal(escrito.find((x) => x.tabla === "fin_cargas_banco").body.cargadas, 1);
+});
+
+test("/api/finanzas/banco — confirmar: un reparto mal armado no se guarda", async () => {
+  const escrito = mockApi({ clientes: [{ id: 2, nombre: "BCG" }, { id: 3, nombre: "Arcor" }] });
+  const fila = { fecha: "2026-09-03", descripcion: "Transf. recibida", importe: 1000, marca: "abc123:1", tipo: "COBRO TRANSF", contra: "01.01.02.001.001" };
+  const mal = async (reparto, extra = {}) => {
+    const r = await pedir("gerencial", { accion: "confirmar", cuenta: BANCO, filas: [{ ...fila, ...extra, reparto }] });
+    return [r.status, (await r.json()).error];
+  };
+  assert.match((await mal([{ cliente_id: 2, pct: 70 }, { cliente_id: 3, pct: 20 }]))[1], /suman 90%/);
+  assert.match((await mal([{ cliente_id: 2, pct: 50 }, { cliente_id: 2, pct: 50 }]))[1], /repetido/);
+  assert.match((await mal([{ cliente_id: 2, pct: 50 }, { cliente_id: 99, pct: 50 }]))[1], /ya no está/);
+  assert.match((await mal([{ cliente_id: 2, pct: 50 }, { cliente_id: 3, pct: 50 }], { importe: -1000, tipo: "PAGO IMPUESTO", contra: IMP }))[1], /solo un ingreso/);
+  assert.equal(escrito.filter((x) => x.tabla === "fin_operaciones").length, 0);
+});
+
+test("/api/finanzas/banco — un ingreso repartido ya cargado no se vuelve a cargar", async () => {
+  const escrito = mockApi({ yaMarcas: ["abc123:1"], clientes: [{ id: 2, nombre: "BCG" }, { id: 3, nombre: "Arcor" }] });
+  const fila = { fecha: "2026-09-03", descripcion: "Transf. recibida", importe: 1000, marca: "abc123:1", tipo: "COBRO TRANSF", contra: "01.01.02.001.001", reparto: [{ cliente_id: 2, pct: 50 }, { cliente_id: 3, pct: 50 }] };
+  const d = await (await pedir("gerencial", { accion: "confirmar", cuenta: BANCO, filas: [fila] })).json();
+  assert.deepEqual([d.cargadas, d.repetidas], [0, 1]);
+  assert.equal(escrito.filter((x) => x.tabla === "fin_operaciones").length, 0);
+});
+
+test("/api/finanzas/banco — la lectura trae clientes y proveedores para elegir de quién es cada renglón", async () => {
+  mockApi({ clientes: [{ id: 2, nombre: "BCG", activo: true }, { id: 4, nombre: "Viejo", unido_a: 2 }] });
+  const form = new FormData();
+  form.append("cuenta", BANCO);
+  form.append("file", new File(["Fecha;Descripcion;Debito;Credito\n03/09/2026;Transf. recibida;;2.000,00\n"], "extracto.csv", { type: "text/csv" }));
+  const d = await (await pedir("gerencial", form)).json();
+  assert.deepEqual(d.clientes.map((c) => c.id), [2], "los unidos a otro no salen");
+  assert.deepEqual(d.proveedores, []);
 });

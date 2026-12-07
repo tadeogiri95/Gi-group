@@ -17,6 +17,9 @@
 // 13/11 (parte 7): en una caja es 📥 Subir planilla (Fecha, Concepto,
 // Ingreso, Egreso) y funciona igual: ya estaba, nuevo, sospechoso, el tipo
 // sugerido y deshacer. Hay una planilla de ejemplo para descargar.
+// 07/12: el cliente o proveedor de cada renglón se elige o corrige acá
+// (antes era un texto fijo), y un ingreso se reparte entre varios clientes
+// por porcentaje (FinanzasQuienEs.jsx): se guarda una operación por cliente.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
@@ -25,6 +28,8 @@ import { resumenDeCarga, textoCarga } from "../lib/finanzasExtractoPendientes";
 import { PLANILLA_EJEMPLO, claseDeArchivo } from "../lib/finanzasExtracto";
 import { puedeAnular, puedeCorregir } from "../lib/finanzasCorregir";
 import { Detalle } from "./FinanzasMovimientos";
+import { ElegirQuien, RepartoClientes, pctIguales } from "./FinanzasQuienEs";
+import { numeroPct, problemaReparto } from "../lib/finanzasReparto";
 import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
@@ -428,7 +433,20 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
   const sospechosas = pendientes.filter((f) => f.sospecha).length;
   const ya = filas.filter((f) => f.op);
   const elegidas = pendientes.filter((f) => f.elegida);
-  const incompletas = elegidas.filter((f) => !f.tipo || !nombreCuenta.has(codigoDe(f.contra)));
+  const incompletas = elegidas.filter((f) => !f.tipo || !nombreCuenta.has(codigoDe(f.contra)) || (f.reparto && problemaReparto(f.reparto)));
+  // 07/12: de quién es cada renglón
+  const clientes = res?.clientes || [];
+  const proveedores = res?.proveedores || [];
+  const repartir = (f) => {
+    const pcts = pctIguales(2);
+    cambiar(f.i, { reparto: [{ cliente_id: f.cliente_id ? String(f.cliente_id) : "", pct: pcts[0] }, { cliente_id: "", pct: pcts[1] }] });
+  };
+  const cambiarReparto = (f, partes) => {
+    if (partes) { cambiar(f.i, { reparto: partes }); return; }
+    // Vuelve a un solo cliente: el primero que estaba elegido
+    const primero = clientes.find((c) => String(c.id) === String(f.reparto?.[0]?.cliente_id));
+    cambiar(f.i, { reparto: null, ...(primero ? { cliente_id: Number(primero.id), proveedor_id: null, entidad: primero.nombre } : {}) });
+  };
   const sobran = ajustar ? (res?.sin_banco || []).filter((o) => o.del_banco) : [];
   const anular = [...elegidas.filter((f) => f.reemplaza).map((f) => f.reemplaza), ...sobran];
   const saldoSinAnuladas = (res?.saldo_gypi?.saldo || 0) - anular.reduce((t, o) => t + movimientoEnCuenta(o, caja.cuenta, usd), 0);
@@ -480,6 +498,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
           fecha: f.fecha, descripcion: f.descripcion, comprobante: f.comprobante, importe: f.importe, marca: f.marca,
           categoria: f.categoria || null, otra: f.otra || null,
           tipo: f.tipo, contra: codigoDe(f.contra), entidad: f.entidad || null, proveedor_id: f.proveedor_id, cliente_id: f.cliente_id,
+          reparto: f.reparto ? f.reparto.map((p) => ({ cliente_id: Number(p.cliente_id), pct: numeroPct(p.pct) })) : null,
           forzar: Boolean(f.sospecha), reemplaza: f.reemplaza?.id || null,
         })),
         // 20/11: lo que ya tiene su renglón no cuenta como repetido; lo que sobra según el banco se anula
@@ -625,7 +644,18 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
                           </span>
                         </span>
                       )}
-                      {f.entidad && <span className="block text-[12px] text-gypi-dim">{f.entidad}{f.sugerencia?.por === "cuit" ? " · por CUIT" : ""}</span>}
+                      {f.reparto ? (
+                        <RepartoClientes importe={f.importe} moneda={mon} partes={f.reparto} clientes={clientes} nombre={`del renglón ${f.i + 1}`} onChange={(partes) => cambiarReparto(f, partes)} />
+                      ) : (
+                        <span className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="flex-1 min-w-[200px]">
+                            <ElegirQuien aria-label={`Cliente o proveedor del renglón ${f.i + 1}`} fila={f} clientes={clientes} proveedores={proveedores}
+                              onChange={(q) => cambiar(f.i, q)} />
+                          </span>
+                          {f.importe > 0 && <button type="button" className="g-btn g-btn-secondary !py-0.5 !px-2 text-[12px]" onClick={() => repartir(f)}>➗ Repartir entre clientes</button>}
+                          {f.entidad && f.sugerencia?.por === "cuit" && f.entidad === f.sugerencia?.entidad && <span className="text-[12px] text-gypi-dim">por CUIT</span>}
+                        </span>
+                      )}
                       {f.otra && !codigoDe(f.contra) && <span className="block text-[12px] text-gypi-amber-ink">↔ Pase con {f.otra}: elegí esa caja en &quot;Cuenta de enfrente&quot; (la próxima vez sale sola).</span>}
                       {f.parecido && (
                         <span className="block mt-1 p-1.5 rounded bg-gypi-amber/10 text-[12px] text-gypi-text">
@@ -665,11 +695,12 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
                   <li key={f.i} className="text-gypi-dim flex flex-wrap items-start gap-x-2 gap-y-1">
                     <span className="flex-1 min-w-[200px]">
                       ✓ <span className="font-mono">{fechaCorta(f.fecha)}</span> {plata(f.importe, mon)} · {f.descripcion} → <b className="text-gypi-text">{f.op.tipo}</b>{f.op.entidad ? ` (${f.op.entidad})` : ""} · {origenCorto(f.op)}{f.ya ? " · de un extracto anterior" : ""}
+                      {f.repartida?.length > 0 && <span> · repartido entre {f.repartida.length + 1} clientes (en Gypi son {f.repartida.length + 1} movimientos)</span>}
                       {f.junto?.length > 0 && <span> · capital {plata(movimientoEnCuenta(f.op, caja.cuenta, usd), mon)} + interés {plata(f.junto.reduce((t, o) => t + movimientoEnCuenta(o, caja.cuenta, usd), 0), mon)} (en Gypi son dos movimientos)</span>}
                       {f.op.fecha !== f.fecha && <span className="text-gypi-amber-ink"> · en Gypi dice {fechaCorta(f.op.fecha)}</span>}
                       {f.ajuste_interes && <span className="text-gypi-amber-ink"> · el banco pagó {plata(f.ajuste_interes.a, mon)} de interés y en Gypi dice {plata(f.ajuste_interes.de, mon)}</span>}
                     </span>
-                    {f.op.fecha !== f.fecha && puedeCorregir(f.op) && (
+                    {f.op.fecha !== f.fecha && puedeCorregir(f.op) && !f.repartida?.length && (
                       <button type="button" className="g-btn g-btn-secondary !py-0.5 !px-2 text-[12px]" disabled={corrigiendo === f.op.id} onClick={() => comoElBanco(f.op, f, f.junto ? { fecha: f.fecha } : null)}>📅 Poner la fecha {planilla ? "de la planilla" : "del banco"}</button>
                     )}
                     {f.ajuste_interes && (
@@ -736,7 +767,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cerrar</button>
           {res && (
             <button type="button" className="g-btn g-btn-primary" disabled={guardando || (!elegidas.length && !anular.length) || incompletas.length > 0 || (elegidas.length > 0 && !tcValido)} onClick={cargar}>
-              {guardando ? "Cargando…" : elegidas.length > 0 && !tcValido ? "Falta el tipo de cambio" : incompletas.length ? `Faltan ${incompletas.length} sin tipo o cuenta` : elegidas.length ? `Cargar ${elegidas.length} movimientos` : `Ajustar Gypi al banco (anular ${anular.length})`}
+              {guardando ? "Cargando…" : elegidas.length > 0 && !tcValido ? "Falta el tipo de cambio" : incompletas.length ? `Faltan ${incompletas.length} sin tipo, cuenta o reparto completo` : elegidas.length ? `Cargar ${elegidas.length} movimientos` : `Ajustar Gypi al banco (anular ${anular.length})`}
             </button>
           )}
         </div>
