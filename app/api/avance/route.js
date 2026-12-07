@@ -14,7 +14,8 @@ import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
 import { avanceBody } from "../../lib/schemas";
-import { sbGet, sbPost, sbPatch, sbDelete } from "../../lib/sbHelpers";
+import { sbGet, sbPatch } from "../../lib/sbHelpers";
+import { marcarEtapa, reabrirEtapa, guardarAvanceManual } from "../../lib/avanceMotor";
 import { ROLES_GESTION } from "../../lib/dataPolicy";
 import { broadcastRefresh } from "../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
@@ -23,7 +24,7 @@ import { logger } from "../../lib/logger";
 import { filaDeAvance } from "../../lib/historialOt";
 import { logAudit } from "../../lib/audit";
 
-const SOLO_GESTION = new Set(["aprobar", "no_aplica", "reabrir", "liberar", "desliberar", "puntos"]);
+const SOLO_GESTION = new Set(["aprobar", "no_aplica", "reabrir", "liberar", "desliberar", "puntos", "manual"]);
 
 function faltaMigracion(err) {
   const m = String(err?.message);
@@ -36,7 +37,7 @@ async function procesar(sesion, datos) {
   const ahora = new Date().toISOString();
   const { accion, ot } = datos;
 
-  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&select=id,ot&limit=1`, opts)) || [];
+  const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&select=id,ot${accion === "manual" ? ",avance_manual" : ""}&limit=1`, opts)) || [];
   if (!proyecto) return NextResponse.json({ error: "No encontré esa OT" }, { status: 404 });
 
   if (accion === "liberar" || accion === "desliberar" || accion === "puntos") {
@@ -49,29 +50,26 @@ async function procesar(sesion, datos) {
     return NextResponse.json({ ok: true, proyecto: act || null });
   }
 
-  const filtro = `avance_etapas?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&etapa=eq.${datos.etapa}`;
-  const [actual] = (await sbGet(`${filtro}&select=id,estado&limit=1`, opts)) || [];
-
-  if (accion === "reabrir") {
-    if (actual) await sbDelete(filtro, opts);
-    broadcastRefresh(e, "avance_etapas");
-    return NextResponse.json({ ok: true, avance: null });
+  // P1 (07/12): ✍ Checkeo manual con "Completar a mano", por el registro único de avance
+  if (accion === "manual") {
+    const etapas = datos.activo ? datos.etapas || {} : {};
+    const valor = { activo: datos.activo, etapas, por: await nombreDe(sesion), at: ahora };
+    const r = await guardarAvanceManual(sesion, { proyecto, valor, terminar: datos.activo ? datos.terminar || [] : [], reabrir: datos.reabrir || [] });
+    return NextResponse.json({ ok: true, valor, proyecto: r.proyecto, fallaron: r.fallaron });
   }
 
-  let cambios;
-  if (accion === "terminar") {
-    // Una etapa ya firmada (o marcada "no aplica") no vuelve atrás por esto
-    if (actual && actual.estado !== "terminada") return NextResponse.json({ ok: true, avance: actual });
-    cambios = { estado: "terminada", terminada_por: sesion.empleado_id, terminada_at: ahora };
-  } else {
-    cambios = { estado: accion === "aprobar" ? "aprobada" : "no_aplica", aprobada_por: sesion.empleado_id, aprobada_at: ahora };
-  }
-  cambios.updated_at = ahora;
-  const [fila] = actual
-    ? (await sbPatch(`${filtro}`, cambios, opts)) || []
-    : (await sbPost("avance_etapas", { empresa_id: e, ot: proyecto.ot, etapa: datos.etapa, ...cambios }, opts)) || [];
-  broadcastRefresh(e, "avance_etapas");
-  return NextResponse.json({ ok: true, avance: fila || null });
+  // P1: terminar, firmar, "no aplica" y reabrir por el registro único de avance
+  if (accion === "reabrir") return NextResponse.json({ ok: true, avance: (await reabrirEtapa(sesion, { ot: proyecto.ot, etapa: datos.etapa })).avance });
+  const estado = accion === "terminar" ? "terminada" : accion === "aprobar" ? "aprobada" : "no_aplica";
+  const { avance } = await marcarEtapa(sesion, { ot: proyecto.ot, etapa: datos.etapa, estado });
+  return NextResponse.json({ ok: true, avance });
+}
+
+/** El nombre corto de quien carga (apodo o nombre), para el checkeo manual. */
+async function nombreDe(sesion) {
+  if (!sesion.empleado_id) return null;
+  const [emp] = (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${sesion.empresa_id}&select=nombre,apodo&limit=1`, { sesion, silent: true, fallback: [] })) || [];
+  return emp ? String(emp.apodo || emp.nombre || "").slice(0, 80) || null : null;
 }
 
 export async function POST(request) {
@@ -91,7 +89,8 @@ export async function POST(request) {
     try {
       const res = await procesar(sesion, parsed.data);
       // Historial de la OT: quién firmó, liberó o reabrió y cuándo
-      if (res.status === 200) logAudit(filaDeAvance({ sesion, ot: parsed.data.ot, accion: parsed.data.accion, etapa: parsed.data.etapa ?? null })).catch(() => {});
+      // (el checkeo manual lo anota el registro único de avance, con sus %)
+      if (res.status === 200 && parsed.data.accion !== "manual") logAudit(filaDeAvance({ sesion, ot: parsed.data.ot, accion: parsed.data.accion, etapa: parsed.data.etapa ?? null })).catch(() => {});
       return res;
     } catch (err) {
       if (faltaMigracion(err)) {

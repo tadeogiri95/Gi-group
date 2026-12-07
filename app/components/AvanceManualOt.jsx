@@ -9,7 +9,7 @@
 // escanear): queda al 100 % y la etapa se marca terminada (/api/avance), así
 // deja de figurar en curso en la Lista, el Trello y el Gantt.
 import { useContext, useState } from "react";
-import { sb, apiFetch } from "../lib/supabase";
+import { apiFetch } from "../lib/supabase";
 import { AuthContext } from "../context/AuthContext";
 import { normalizarAvanceManual, etapasDeOt, tieneEscaneo, pctEscaneo, valorEtapasManual } from "../lib/avanceManual";
 import { esGestion } from "../lib/cargaInicio";
@@ -60,27 +60,19 @@ export default function AvanceManualOt({ proyecto, etapas = [], divisiones = [],
     setEstado(null);
     const etapasValor = valorEtapasManual(procesos, textos, completar, piezas, ot);
     const valor = { activo, etapas: etapasValor, por: usuario?.apodo || usuario?.nombre || null, at: new Date().toISOString() };
+    // La etapa completada a mano queda terminada (falta la firma, como con el
+    // último escaneo); la que se destildó vuelve a seguir el escaneo.
+    const ahora = activo ? procesos.filter((e) => tieneEscaneo(piezas, ot, e.codigo) && completar.has(String(e.codigo))).map((e) => String(e.codigo)) : [];
+    const nuevos = ahora.filter((c) => !completadosAntes.includes(c)).map(Number);
+    const sacados = completadosAntes.filter((c) => !ahora.includes(c)).map(Number);
     try {
-      await sb.patch(`proyectos?id=eq.${proyecto.id}`, { avance_manual: valor });
-      // Historial (146) para saber cuánto se avanzó en cada período (informe de producción).
-      // Solo lo que cambió; sin la migración, el checkeo se guarda igual.
-      if (activo) {
-        const cambios = Object.entries(etapasValor).filter(([c, n]) => guardado.etapas[c] !== n || !guardado.activo)
-          .map(([c, n]) => ({ ot: String(ot), etapa: Number(c), pct: n }));
-        for (const c of cambios) await sb.post("avance_manual_historial", c).catch(() => null);
-      }
-      // La etapa completada a mano queda terminada (falta la firma, como con el
-      // último escaneo); la que se destildó vuelve a seguir el escaneo.
-      const ahora = activo ? procesos.filter((e) => tieneEscaneo(piezas, ot, e.codigo) && completar.has(String(e.codigo))).map((e) => String(e.codigo)) : [];
-      const nuevos = ahora.filter((c) => !completadosAntes.includes(c));
-      const sacados = completadosAntes.filter((c) => !ahora.includes(c));
-      let fallo = false;
-      for (const [accion, lista] of [["terminar", nuevos], ["reabrir", sacados]]) {
-        for (const c of lista) {
-          const r = await apiFetch("/api/avance", { method: "POST", body: JSON.stringify({ accion, ot: String(ot), etapa: Number(c) }) }).catch(() => null);
-          if (!r?.ok) fallo = true;
-        }
-      }
+      // P1 (07/12): todo junto en el servidor, por el registro único de avance
+      // (el % de cada etapa, su historial y las etapas completadas a mano)
+      const res = await apiFetch("/api/avance", { method: "POST", body: JSON.stringify({ accion: "manual", ot: String(ot), activo, etapas: etapasValor, terminar: nuevos, reabrir: sacados }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo guardar");
+      const fallo = data.fallaron > 0;
+      if (data.valor) Object.assign(valor, data.valor);
       onGuardado?.(valor);
       setEstado(fallo
         ? "⚠️ Avance guardado, pero no se pudo marcar la etapa como terminada. Probá de nuevo."

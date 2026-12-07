@@ -137,15 +137,17 @@ test("Estoy parado — muestra las causas de la empresa y la parada queda en la 
 test("cantidad — la tarea en curso de una etapa con unidad deja anotar lo hecho", async () => {
   const enviados = [];
   global.fetch = async (url, opts) => {
-    enviados.push(JSON.parse(opts.body));
-    return new Response(JSON.stringify({ data: [{ id: 50, cantidad: 12 }] }), { status: 200 });
+    enviados.push({ url: String(url), body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ ok: true, tarea: { id: 50, cantidad: 12 } }), { status: 200 });
   };
   operario({ tareaActiva: { id: 50, etapa: 1, codigo_proyecto: "7495", hora_inicio: new Date().toISOString(), tipo: "N" } });
   const input = screen.getByLabelText("Cantidad hecha (placas)");
   fireEvent.change(input, { target: { value: "12" } });
   fireEvent.click(screen.getByText("Guardar"));
   await waitFor(() => assert.equal(enviados.length, 1));
-  assert.deepEqual(enviados[0], { method: "PATCH", path: "registro_actividades?id=eq.50", body: { cantidad: 12 } });
+  // P1 (07/12): por el registro único de avance (/api/actividad), no directo por /api/data
+  assert.match(enviados[0].url, /\/api\/actividad$/);
+  assert.deepEqual(enviados[0].body, { accion: "cantidad", id: 50, cantidad: 12 });
   await waitFor(() => assert.equal(screen.queryByText("Guardar"), null));
 });
 

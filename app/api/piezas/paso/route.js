@@ -43,6 +43,7 @@ import { filtroOt, leerBarrasPiezaNumero } from "../../../lib/codigoBarras";
 import { buscarOtReal } from "../../../lib/otReal";
 import { normalizarOt } from "../../../lib/escaneoCarga";
 import { logger } from "../../../lib/logger";
+import { marcarEtapa } from "../../../lib/avanceMotor";
 
 const MINUTOS_DESHACER = 30;
 const DIAS_COLA = 7;
@@ -146,24 +147,10 @@ function momentoValido(momento, ahora) {
   return new Date(t).toISOString();
 }
 
-async function terminarEtapa(sesion, ot, etapa, opts) {
-  const e = sesion.empresa_id;
-  const filtro = `avance_etapas?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&etapa=eq.${etapa.codigo}`;
-  const [actual] = (await sbGet(`${filtro}&select=id,estado&limit=1`, opts)) || [];
-  // Ya terminada, firmada o "no aplica": no se toca
-  if (!actual) {
-    const ahora = new Date().toISOString();
-    try {
-      await sbPost("avance_etapas", {
-        empresa_id: e, ot, etapa: etapa.codigo, estado: "terminada",
-        terminada_por: sesion.empleado_id || null, terminada_at: ahora, updated_at: ahora,
-      }, opts);
-      broadcastRefresh(e, "avance_etapas");
-    } catch (err) {
-      // Dos escaneos a la vez terminaron la etapa: la otra fila ya quedó
-      logger.warn?.("[piezas/paso] no se pudo terminar la etapa", { ot, etapa: etapa.codigo, error: err?.message });
-    }
-  }
+async function terminarEtapa(sesion, ot, etapa) {
+  // P1 (07/12): por el registro único de avance. Ya terminada, firmada o
+  // "no aplica": no se toca; si dos escaneos a la vez la terminan, queda una.
+  await marcarEtapa(sesion, { ot, etapa: etapa.codigo, estado: "terminada", soloSiNueva: true, origen: "escaneo" });
   return { codigo: etapa.codigo, nombre: etapa.nombre };
 }
 
@@ -217,7 +204,7 @@ async function progresoEtapa(sesion, ot, etapa, opts) {
     contar(`pasos_pieza?empresa_id=eq.${e}&ot=eq.${otq}&etapa=eq.${etapa.codigo}&requerida=eq.true`, opts),
   ]);
   const progreso = { pasaron: Math.min(pasaron, total), total };
-  const etapaTerminada = total > 0 && pasaron >= total ? await terminarEtapa(sesion, ot, etapa, opts) : null;
+  const etapaTerminada = total > 0 && pasaron >= total ? await terminarEtapa(sesion, ot, etapa) : null;
   return { progreso, etapaTerminada };
 }
 
