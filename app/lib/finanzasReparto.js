@@ -112,3 +112,52 @@ export function partesDeLista(lista, clientes = []) {
   if (falta) return { partes: null, error: "Uno de los clientes ya no está en la lista: volvé a elegirlo." };
   return { partes: partes.map((p) => ({ ...p, nombre: porId.get(p.cliente_id).nombre })), error: "" };
 }
+
+/* ─── Repartir un ingreso que ya está cargado (07/12, parte 2) ────────── */
+
+/**
+ * ¿Se puede repartir esta operación entre clientes? null si sí, o por qué no.
+ * Solo ingresos sin IVA (un cobro): lo que tiene IVA sale de una factura y se
+ * corrige desde ahí.
+ * @param {object} op
+ * @param {Iterable<string>} cajas las cuentas de cajas y bancos
+ */
+export function porQueNoRepartir(op, cajas = []) {
+  if (!op || op.anulada_at) return "Está anulada.";
+  if ((Number(op.iva) || 0) !== 0 || (Number(op.otros_impuestos) || 0) !== 0) return "Tiene IVA o impuestos: se reparte desde la factura.";
+  const enCaja = new Set(cajas);
+  if (enCaja.size && !enCaja.has(op.cuenta_debe)) return "Solo se reparte un ingreso (plata que entra a una caja o banco).";
+  if (!(Number(op.total) > 0)) return "No tiene importe.";
+  return null;
+}
+
+/**
+ * Cómo queda una operación ya cargada al repartirla: la misma operación pasa
+ * a ser la parte del primer cliente (se corrige en su lugar, con historial) y
+ * las demás partes son operaciones nuevas. Las del extracto siguen siendo
+ * del extracto (marca:p2…), así al volver a subirlo se reconocen; las demás
+ * quedan como cargadas a mano (las de Mi caja, en Mi caja).
+ * @param {object} op la operación tal como está en la base
+ * @param {{ cliente_id: number, nombre: string, pct: number }[]} partes
+ * @returns {{ campos: object, detalle: object[], nuevas: object[] }}
+ */
+export function repartoDeOperacion(op, partes) {
+  const base = {
+    fecha: op.fecha, tipo: op.tipo, proyecto_id: op.proyecto_id ?? null, centro_costo: op.centro_costo ?? null,
+    neto: Number(op.total), iva: 0, otros_impuestos: 0, total: Number(op.total), moneda: op.moneda || "ARS",
+    tipo_cambio: op.moneda === "USD" ? Number(op.tipo_cambio) || null : null, total_ars: Number(op.total_ars ?? op.total),
+    cuenta_debe: op.cuenta_debe, cuenta_haber: op.cuenta_haber, descripcion: op.descripcion || null, referencia: op.referencia || null,
+    origen: op.origen || "manual", origen_id: op.origen === "banco" ? op.origen_id : null, estado: "confirmada",
+  };
+  const [primera, ...resto] = operacionesRepartidas(base, partes);
+  const campos = {
+    cliente_id: primera.cliente_id, proveedor_id: null, entidad: primera.entidad,
+    neto: primera.neto, total: primera.total, total_ars: primera.total_ars, descripcion: primera.descripcion,
+  };
+  const detalle = ["cliente_id", "proveedor_id", "entidad", "total", "descripcion"]
+    .filter((c) => String(op[c] ?? "") !== String(campos[c] ?? ""))
+    .map((c) => ({ campo: c, antes: op[c] ?? null, despues: campos[c] ?? null }));
+  const origenNueva = op.origen === "banco" ? "banco" : op.origen === "mi_caja" ? "mi_caja" : "manual";
+  const nuevas = resto.map((o) => ({ ...o, origen: origenNueva, origen_id: origenNueva === "banco" ? o.origen_id : null }));
+  return { campos, detalle, nuevas };
+}
