@@ -70,3 +70,41 @@ for (const archivo of PASADAS) {
     assert.match(src, /registrarOperaciones/);
   });
 }
+
+// C6 (07/12): en las pantallas tampoco hay formularios propios para cargar en
+// el libro. Solo los formularios compartidos de ➕ Cargar crean operaciones
+// (accion "crear" o "gasto" en /api/finanzas/operaciones); el resto de las
+// pantallas los abre con lo que ya sabe (la caja, la persona, la cuenta).
+const FORMULARIOS = [
+  "app/components/FinanzasNuevaOperacion.jsx", // Otra operación, Desarrollismo
+  "app/components/FinanzasCargarGasto.jsx", // Factura o gasto
+  "app/components/FinanzasMayor.jsx", // NuevoAsiento (asiento de registro o de ajuste)
+];
+
+test("canal único (C6) — solo los formularios de ➕ Cargar crean operaciones en el libro", () => {
+  const crean = archivos(join(RAIZ, "app/components"))
+    .map((p) => relative(RAIZ, p).split("\\").join("/"))
+    .filter((r) => {
+      const src = readFileSync(join(RAIZ, r), "utf8");
+      return /\/api\/finanzas\/operaciones/.test(src) && /accion:\s*"(crear|gasto)"/.test(src);
+    });
+  assert.deepEqual(crean.sort(), [...FORMULARIOS].sort());
+});
+
+test("canal único (C6) — Cheques, Inversiones, Mayor, Devengamiento, Clientes, Sueldos y Tesorería tienen el mismo ➕ Cargar", () => {
+  for (const archivo of [
+    "app/components/FinanzasCheques.jsx",
+    "app/components/FinanzasInversiones.jsx",
+    "app/components/FinanzasPaginas.jsx",
+    "app/components/FinanzasMayor.jsx",
+    "app/components/FinanzasDevengamiento.jsx",
+    "app/components/FinanzasClientes.jsx",
+    "app/components/FinanzasProveedores.jsx",
+    "app/components/FinanzasSueldos.jsx",
+    "app/components/FinanzasMovimientos.jsx",
+    "app/components/FinanzasInicio.jsx",
+  ]) {
+    const src = readFileSync(join(RAIZ, archivo), "utf8");
+    assert.match(src, /import BotonCargar from "\.\/FinanzasCargar"/, archivo);
+  }
+});
