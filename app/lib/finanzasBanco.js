@@ -18,6 +18,7 @@
 //   3. Confirmar: cada renglón elegido es una operación; el banco va al debe si
 //      entra plata y al haber si sale.
 import { claveNombre } from "./finanzasProveedores";
+import { esParte, marcaBase } from "./finanzasReparto";
 
 export const ORIGEN_BANCO = "banco";
 /** 30/11: el pase entre cajas de una planilla (finanzasTesoreria.js TIPO_TRANSFERENCIA). */
@@ -320,18 +321,37 @@ export function sospechaDeRenglon(f, operaciones = [], cuenta, usd = false) {
  * @param {object[]} movimientos del extracto
  * @param {object[]} operaciones de Gypi (vivas)
  * @param {string} cuenta código de la cuenta del banco
- * @returns {{ filas: object[], sin_banco: object[] }} cada fila = movimiento + { marca, op?: operación de Gypi, junto?: [la otra operación de Gypi que suma con op: el interés del plazo fijo], ajuste_interes?: { id, de, a } si el banco pagó otro interés, ya: true si vino de un extracto anterior, reemplaza?: la de un extracto anterior que este renglón corrige, sospecha?: sospechaDeRenglon }. En sin_banco, del_banco: true si vino de un extracto anterior y el banco ya no la muestra (sobra).
+ * @returns {{ filas: object[], sin_banco: object[] }} cada fila = movimiento + { marca, op?: operación de Gypi, junto?: [la otra operación de Gypi que suma con op: el interés del plazo fijo], repartida?: [las partes 2, 3… de un ingreso repartido entre clientes (07/12)], ajuste_interes?: { id, de, a } si el banco pagó otro interés, ya: true si vino de un extracto anterior, reemplaza?: la de un extracto anterior que este renglón corrige, sospecha?: sospechaDeRenglon }. En sin_banco, del_banco: true si vino de un extracto anterior y el banco ya no la muestra (sobra).
  */
 export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { usd = false } = {}) {
   const marcas = marcasExtracto(movimientos, cuenta);
   const deCuenta = operaciones.filter((o) => !o.anulada_at && (o.cuenta_debe === cuenta || o.cuenta_haber === cuenta));
   const usadas = new Set();
-  const porMarca = new Map(deCuenta.filter((o) => o.origen === ORIGEN_BANCO && o.origen_id).map((o) => [o.origen_id, o]));
-  const filas = movimientos.map((m, i) => ({ ...m, marca: marcas[i], op: null, junto: null, ajuste_interes: null, ya: false, reemplaza: null, sospecha: null }));
+  const porMarca = new Map(deCuenta.filter((o) => o.origen === ORIGEN_BANCO && o.origen_id && !esParte(o.origen_id)).map((o) => [o.origen_id, o]));
+  // 07/12: un ingreso repartido entre varios clientes son varias operaciones
+  // (finanzasReparto.js): las partes 2, 3… van con la primera, que lleva la
+  // marca del renglón, y juntas valen lo que dice el banco
+  const partes = new Map();
+  for (const o of deCuenta) {
+    if (o.origen !== ORIGEN_BANCO || !esParte(o.origen_id) || !porMarca.has(marcaBase(o.origen_id))) continue;
+    const k = marcaBase(o.origen_id);
+    partes.set(k, [...(partes.get(k) || []), o]);
+  }
+  const partesDe = (o) => (o.origen === ORIGEN_BANCO && o.origen_id ? partes.get(o.origen_id) || [] : []);
+  const esParteDeOtra = (o) => o.origen === ORIGEN_BANCO && esParte(o.origen_id) && porMarca.has(marcaBase(o.origen_id));
+  const enGrupo = (o) => centavos(partesDe(o).reduce((t, p) => t + movimientoEnCuenta(p, cuenta, usd), movimientoEnCuenta(o, cuenta, usd)));
+  const candidatas = deCuenta.filter((o) => !esParteDeOtra(o));
+  const usar = (f, o) => {
+    f.op = o;
+    usadas.add(o.id);
+    const ps = partesDe(o);
+    if (ps.length) { f.repartida = ps; ps.forEach((p) => usadas.add(p.id)); }
+  };
+  const filas = movimientos.map((m, i) => ({ ...m, marca: marcas[i], op: null, junto: null, repartida: null, ajuste_interes: null, ya: false, reemplaza: null, sospecha: null }));
   // Primero lo que ya se cargó desde un extracto
   for (const f of filas) {
     const o = porMarca.get(f.marca);
-    if (o) { f.op = o; f.ya = true; usadas.add(o.id); }
+    if (o) { usar(f, o); f.ya = true; }
   }
   // Después por importe y fecha, las parejas más cercanas primero, sin repetir
   // operación. 13/11: también contra lo cargado de otro extracto (el mismo mes
@@ -340,9 +360,9 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
   const parejas = [];
   for (const [fi, f] of filas.entries()) {
     if (f.op) continue;
-    for (const o of deCuenta) {
+    for (const o of candidatas) {
       if (usadas.has(o.id)) continue;
-      if (Math.abs(movimientoEnCuenta(o, cuenta, usd) - f.importe) >= 0.01) continue;
+      if (Math.abs(enGrupo(o) - f.importe) >= 0.01) continue;
       if (!fechaQueSirve(o, f)) continue;
       parejas.push({ fi, o, d: dias(o.fecha, f.fecha) });
     }
@@ -351,11 +371,10 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
   for (const { fi, o } of parejas) {
     const f = filas[fi];
     if (f.op || usadas.has(o.id)) continue;
-    f.op = o;
-    usadas.add(o.id);
+    usar(f, o);
   }
   // 30/11: el plazo fijo que el banco devolvió en un renglón (capital e interés)
-  for (const [fi, p] of plazosEnUnRenglon(filas, deCuenta, cuenta, usadas, usd)) {
+  for (const [fi, p] of plazosEnUnRenglon(filas, candidatas, cuenta, usadas, usd)) {
     filas[fi].op = p.r;
     filas[fi].junto = [p.i];
     filas[fi].ajuste_interes = p.ajuste;
@@ -370,7 +389,7 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
   for (const f of filas) {
     if (f.op) continue;
     const clave = claveTexto(f.descripcion);
-    const viejo = deCuenta.find((o) => !usadas.has(o.id) && o.origen === ORIGEN_BANCO && o.fecha === f.fecha
+    const viejo = candidatas.find((o) => !usadas.has(o.id) && o.origen === ORIGEN_BANCO && !partesDe(o).length && o.fecha === f.fecha
       && Math.sign(movimientoEnCuenta(o, cuenta, usd)) === Math.sign(f.importe) && claveTexto(o.descripcion) === clave);
     if (viejo) { f.reemplaza = viejo; usadas.add(viejo.id); }
   }
@@ -478,6 +497,9 @@ export function saldoPorOrigen(ops = [], cuenta, hasta, usd = false) {
  */
 const PREFERIDO = { libro: 0, banco: 1, saldo_inicial: 9 };
 
+/** Las partes de un ingreso repartido comparten la marca del renglón del banco. */
+const claveReparto = (o) => (o.origen === ORIGEN_BANCO && o.origen_id ? `m${marcaBase(o.origen_id)}` : `#${o.id}`);
+
 /**
  * Operaciones de la cuenta que parecen la misma cargada dos veces: el mismo
  * importe (al centavo, mismo sentido) y hasta `diasMax` días entre una y la
@@ -502,6 +524,8 @@ export function repetidosEnCuenta(ops = [], cuenta, { diasMax = 3, max = 150, us
     let actual = [lista[0]];
     const cerrar = () => {
       if (actual.length < 2) return;
+      // 07/12: las partes de un mismo ingreso repartido (50% y 50%) no son repetidos
+      if (new Set(actual.map(claveReparto)).size < 2) return;
       const queda = [...actual].sort((a, b) => (PREFERIDO[a.origen] ?? 5) - (PREFERIDO[b.origen] ?? 5) || a.id - b.id)[0];
       grupos.push({ importe: k / 100, ops: actual, queda: queda.id });
     };
