@@ -86,13 +86,13 @@ export async function POST(request) {
       if (faltaMigracion(err)) return NextResponse.json({ error: FALTA_MIGRACION }, { status: 409 });
       throw err;
     }
-    // Las tres partes (con la clave del servidor: config_sistema es de la empresa y ya se verificó el rol)
+    // Las tres partes (K3, 07/12: con el pase del usuario; config_sistema es de su empresa)
     const filtroCfg = `config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_DESGLOSE}`;
     try {
-      const [cfg] = (await sbGet(`${filtroCfg}&select=clave&limit=1`, { silent: true, fallback: [] })) || [];
+      const [cfg] = (await sbGet(`${filtroCfg}&select=clave&limit=1`, { sesion, silent: true, fallback: [] })) || [];
       const valor = desglose ? { ...desglose, actualizado_at: new Date().toISOString() } : {};
-      if (cfg) await sbPatch(filtroCfg, { valor });
-      else if (desglose) await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_DESGLOSE, valor });
+      if (cfg) await sbPatch(filtroCfg, { valor }, { sesion });
+      else if (desglose) await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_DESGLOSE, valor }, { sesion });
     } catch (err) {
       // La hora completa ya quedó guardada: solo falta el detalle de las partes
       logger.warn("[costo-hora] no se guardó el desglose", err);

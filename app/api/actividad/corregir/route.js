@@ -4,8 +4,9 @@
 //   GET  ?empleado_id=…  → { correcciones: [{ tarea_id, at, quien, motivo, antes }] }
 //   POST { id, codigo_proyecto, etapa, inicio, fin?, cantidad?, motivo } → { tarea }
 //
-// Solo gestión. Lee y escribe con la clave del servidor después de verificar
-// el rol, siempre filtrando por su empresa. Cada corrección queda en audit_log.
+// Solo gestión. Desde K3 (07/12) lee y escribe la tarea con el pase del
+// usuario ({ sesion }); el registro de correcciones (audit_log, cerrado a los
+// usuarios) y la zona horaria de la empresa, con la llave del servidor.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { safeErrorMessage } from "../../../lib/validate";
@@ -45,7 +46,7 @@ export async function GET(request) {
     const ids = [...new Set((filas || []).map((f) => f.actor_id).filter(Boolean))];
     const nombres = new Map();
     if (ids.length) {
-      const emps = (await sbGet(`empleados?empresa_id=eq.${e}&id=in.(${ids.join(",")})&select=id,nombre,apodo`, { silent: true, fallback: [] })) || [];
+      const emps = (await sbGet(`empleados?empresa_id=eq.${e}&id=in.(${ids.join(",")})&select=id,nombre,apodo`, { sesion, silent: true, fallback: [] })) || [];
       for (const x of emps) nombres.set(String(x.id), x.apodo || x.nombre);
     }
     const correcciones = (filas || []).filter((f) => f.datos_despues?.tarea_id != null).map((f) => ({
@@ -74,11 +75,11 @@ export async function POST(request) {
     if (val.error) return NextResponse.json({ error: val.error }, { status: 400 });
     const { motivo, inicio, fin, ...resto } = val.datos;
 
-    const [previa] = (await sbGet(`registro_actividades?empresa_id=eq.${e}&id=eq.${id}&select=*&limit=1`)) || [];
+    const [previa] = (await sbGet(`registro_actividades?empresa_id=eq.${e}&id=eq.${id}&select=*&limit=1`, { sesion })) || [];
     if (!previa) return NextResponse.json({ error: "No encontré la tarea" }, { status: 404 });
     const tz = await zonaHoraria(e);
     const campos = { ...resto, ...camposTarea({ fecha: previa.fecha, inicio, fin, tz }) };
-    const filas = await sbPatch(`registro_actividades?empresa_id=eq.${e}&id=eq.${id}`, campos);
+    const filas = await sbPatch(`registro_actividades?empresa_id=eq.${e}&id=eq.${id}`, campos, { sesion });
     const tarea = filas?.[0] || { ...previa, ...campos };
 
     await logAudit({
