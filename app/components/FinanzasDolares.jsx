@@ -8,6 +8,7 @@
 // cambio de la venta y guarda las dos operaciones juntas. Comprar: una sola.
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { cuentasParaDiferencia, pesosPorDolar } from "../lib/finanzasDolares";
 import AvisoRepetidos, { repetidosDe } from "./FinanzasAvisoRepetidos";
@@ -84,7 +85,10 @@ export default function Dolares({ datos, cajaInicial = "", onCerrar, onHecho }) 
     setGuardando(true);
     try {
       const { accion, ...resto } = f;
-      const d = await postTesoreria({ accion: "dolares", accion_dolares: accion, ...resto, confirmar_repetido: confirmarRepetido });
+      // H2a (07/12): con número de operación, un doble toque no la graba dos veces
+      const pedido = conOpId("fin-dolares", { accion: "dolares", accion_dolares: accion, ...resto });
+      const d = await postTesoreria({ ...pedido, confirmar_repetido: confirmarRepetido });
+      olvidarOp("fin-dolares");
       toast.success(vender ? "Listo: venta de dólares cargada" : "Listo: compra de dólares cargada");
       for (const a of d.avisos || []) toast.info(a);
       onHecho();

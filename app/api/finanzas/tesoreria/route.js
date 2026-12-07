@@ -39,7 +39,7 @@ import { cuentaAjusteDe, operacionSaldoInicialCaja, validarTransferencia } from 
 import { listasFinanzas } from "../../../lib/finanzasListas";
 import { ORIGEN_DOLARES, costoCajaUsd, cuentaDiferenciaSugerida, operacionesDolares } from "../../../lib/finanzasDolares";
 import { randomUUID } from "node:crypto";
-import { frenoRepetidos, repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import { CLAVE_MI_CAJA, ORIGEN_MI_CAJA, cambioDeTipoMiCaja, conceptosMiCajaTodos, leerConfigMiCaja } from "../../../lib/finanzasMiCaja";
 
 const COLUMNAS = "id,fecha,tipo,proveedor_id,cliente_id,entidad,proyecto_id,centro_costo,neto,iva,otros_impuestos,total,moneda,tipo_cambio,total_ars,cuenta_debe,cuenta_haber,descripcion,referencia,origen,origen_id,estado,cargada_por_nombre,anulada_at,anulada_por_nombre,created_at";
@@ -129,15 +129,12 @@ async function transferir(sesion, d) {
   const tesoreria = await leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa`);
   const { op, errores } = validarTransferencia(d, tesoreria);
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
-  if (d.confirmar_repetido !== true) {
-    const freno = frenoRepetidos(await repetidosEnBase(sesion, [op], { tesoreria }));
-    if (freno) return freno;
-  }
-  const ahora = new Date().toISOString();
-  const quien = await nombreEmpleado(sesion);
-  const [o] = (await sbPost("fin_operaciones", { ...op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion })) || [];
-  broadcastRefresh(e, "fin_operaciones");
-  return NextResponse.json({ ok: true, operacion: o });
+  // H2a (07/12): por el motor único (forma, doble envío, repetidos y guardado)
+  const r = await registrarOperaciones(sesion, [op], {
+    quien: await nombreEmpleado(sesion), opId: d.op_id, repetidos: true, confirmarRepetido: d.confirmar_repetido === true, tesoreria, suelta: true,
+  });
+  if (r.respuesta) return r.respuesta;
+  return NextResponse.json({ ok: true, operacion: r.filas[0], ...(r.ya ? { ya: true } : {}) });
 }
 
 /** Lo que tiene una caja en dólares a una fecha (con las listas para validar). */
@@ -177,18 +174,13 @@ async function dolares(sesion, d) {
   const { ctx, calculado } = await datosDolares(sesion, String(d.caja_usd || ""), fecha || "9999-12-31");
   const { ops, errores, avisos } = operacionesDolares({ ...d, accion: d.accion_dolares }, { ...ctx, calculado });
   if (errores.length) return NextResponse.json({ error: errores.join(" "), errores }, { status: 400 });
-  if (d.confirmar_repetido !== true) {
-    const freno = frenoRepetidos(await repetidosEnBase(sesion, ops, { tesoreria: ctx.tesoreria }));
-    if (freno) return freno;
-  }
-  const ahora = new Date().toISOString();
-  const quien = await nombreEmpleado(sesion);
   const grupo = `d${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-  const filas = (await sbPost("fin_operaciones", ops.map((op, i) => ({
-    ...op, origen: ORIGEN_DOLARES, origen_id: i ? `${grupo}-dif` : grupo, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora,
-  })), { sesion })) || [];
-  broadcastRefresh(e, "fin_operaciones");
-  return NextResponse.json({ ok: true, operaciones: filas, avisos });
+  // H2a (07/12): por el motor único (forma, doble envío, repetidos y guardado)
+  const r = await registrarOperaciones(sesion, ops.map((op, i) => ({ ...op, origen: ORIGEN_DOLARES, origen_id: i ? `${grupo}-dif` : grupo })), {
+    quien: await nombreEmpleado(sesion), opId: d.op_id, repetidos: true, confirmarRepetido: d.confirmar_repetido === true, tesoreria: ctx.tesoreria,
+  });
+  if (r.respuesta) return r.respuesta;
+  return NextResponse.json({ ok: true, operaciones: r.filas, avisos, ...(r.ya ? { ya: true } : {}) });
 }
 
 async function configMiCaja(sesion, d) {

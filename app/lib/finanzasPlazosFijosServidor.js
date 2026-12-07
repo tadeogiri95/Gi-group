@@ -9,8 +9,9 @@
 // banco no cambia, queda igual que el extracto. Antes había que apretar
 // "Registrar" en Finanzas → Plazos fijos y, si no, el interés no contaba en
 // el Estado de Resultados ni en el flujo de fondos.
-import { sbGet, sbGetAll, sbPatch, sbPost } from "./sbHelpers";
+import { sbGet, sbGetAll, sbPatch } from "./sbHelpers";
 import { broadcastRefresh } from "./broadcast";
+import { registrarOperaciones } from "./finanzasMotor";
 import { hoyAr } from "./finanzasOperaciones";
 import {
   CLAVE_PLAZOS_FIJOS, arreglosDelBanco, contextoPlazos, interesesSinRegistrar, leerGuardados, leerOpsPlazos, vencidosPendientes,
@@ -49,9 +50,9 @@ export async function aplicarCambiosPlazos(sesion, cambios = []) {
 
 export async function insertarOpsPlazos(sesion, ops = [], quien = null) {
   if (!ops.length) return;
-  const ahora = new Date().toISOString();
-  await sbPost("fin_operaciones", ops.map((o) => ({ ...o, empresa_id: sesion.empresa_id, cargada_por_nombre: quien || "Gypi (plazo fijo)", created_at: ahora, updated_at: ahora })), { sesion });
-  broadcastRefresh(sesion.empresa_id, "fin_operaciones");
+  // H2a (07/12): por el motor único; un renglón mal armado no se graba callado
+  const r = await registrarOperaciones(sesion, ops, { quien: quien || "Gypi (plazo fijo)" });
+  if (r.error) throw new Error(`Plazo fijo: ${r.error}`);
 }
 
 /**

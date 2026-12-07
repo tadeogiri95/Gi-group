@@ -5,6 +5,7 @@
 // es el formulario de "⇄ Entre cajas y bancos" del botón ➕ Cargar.
 import { useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { hoyAr, numero } from "../lib/finanzasOperaciones";
 import AvisoRepetidos, { repetidosDe } from "./FinanzasAvisoRepetidos";
 import { Modal, SelectBuscable } from "./ui";
@@ -38,7 +39,10 @@ export default function Transferir({ datos, desdeInicial = "", onCerrar, onHecho
     setError(null);
     setGuardando(true);
     try {
-      await postTesoreria({ accion: "transferir", ...f, importe: numero(f.importe), tipo_cambio: usd ? numero(f.tipo_cambio) : null, confirmar_repetido: confirmarRepetido });
+      // H2a (07/12): con número de operación, un doble toque no la graba dos veces
+      const pedido = conOpId("fin-transferir", { accion: "transferir", ...f, importe: numero(f.importe), tipo_cambio: usd ? numero(f.tipo_cambio) : null });
+      await postTesoreria({ ...pedido, confirmar_repetido: confirmarRepetido });
+      olvidarOp("fin-transferir");
       toast.success("Listo: la plata pasó de caja");
       onHecho();
     } catch (e) {
