@@ -237,6 +237,23 @@ test("/api/finanzas/cheques — crear un propio guarda el cheque y su operación
   assert.equal(mal.status, 400);
 });
 
+test("/api/finanzas/cheques — H2e: el mismo cheque con su número de operación (doble toque) no se carga dos veces", async () => {
+  const OPID = "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7";
+  const cheque = { clase: "propio", tipo: "echeq_diferido", numero: "1", importe: 1000, fecha_emision: "2026-11-09", fecha_pago: "2026-12-09", proveedor_id: 5 };
+  // Primera vez: se guarda con el número
+  let { escrito } = mockApi({ cheques: [] });
+  let res = await pedir("gerencial", "POST", { accion: "crear", cheque, op_id: OPID });
+  assert.equal(res.status, 200);
+  assert.equal(escrito.find((x) => x.tabla === "fin_operaciones").body.op_id, OPID);
+  // Segunda vez: el libro ya lo tiene, no se crea otro cheque
+  ({ escrito } = mockApi({ cheques: [{ ...PROPIO, id: 50, op_alta_id: 77 }], enBanco: [{ id: 77, op_id: OPID }] }));
+  res = await pedir("gerencial", "POST", { accion: "crear", cheque, op_id: OPID });
+  const d = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(d.ya, true);
+  assert.equal(escrito.length, 0, "no graba nada");
+});
+
 test("/api/finanzas/cheques — cliente (etapa 2): el recibido se liga a su cliente y sus movimientos pasan a su cuenta corriente", async () => {
   let { escrito } = mockApi({ cheques: [] });
   let res = await pedir("gerencial", "POST", { accion: "crear", cheque: { clase: "tercero", tipo: "cheque_fisico", banco: "Bancor", importe: 500, fecha_emision: "2026-11-09", fecha_pago: "2026-12-09", cliente_id: 7 } });
