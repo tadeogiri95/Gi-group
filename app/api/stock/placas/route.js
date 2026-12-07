@@ -15,8 +15,8 @@ import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../../lib/validate";
 import { placasPorAsignarBody } from "../../../lib/schemas";
-import { sbGet, sbGetAll, sbPost, sbPatch, sbHeaders } from "../../../lib/sbHelpers";
-import { broadcastRefresh } from "../../../lib/broadcast";
+import { sbGet, sbGetAll, sbHeaders } from "../../../lib/sbHelpers";
+import { registrarMovimientos, anularMovimientos, revivirMovimientos } from "../../../lib/stockMotor";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { ROLES_GESTION } from "../../../lib/dataPolicy";
@@ -208,23 +208,20 @@ export async function POST(request) {
       ...partes.resto.map((r) => ({ ...base(r.corte), cantidad: r.cantidad, ot: null, notas: r.corte.notas })),
     ];
 
-    // Primero se anulan los por asignar (si otro ya los asignó, no se duplica)
+    // Primero se anulan los por asignar (si otro ya los asignó, no se duplica).
+    // S1 (07/12): todo por el motor único de movimientos
     const ids = cortes.map((c) => c.id);
-    const anulados = (await sbPatch(`movimientos_stock?empresa_id=eq.${e}&id=in.(${ids.join(",")})&anulado=eq.false`, {
-      anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: new Date().toISOString(),
-    }, opts)) || [];
+    const anulados = await anularMovimientos(sesion, `id=in.(${ids.join(",")})`, { avisar: false });
     if (anulados.length !== ids.length) {
-      const volver = anulados.map((a) => a.id);
-      if (volver.length) await sbPatch(`movimientos_stock?empresa_id=eq.${e}&id=in.(${volver.join(",")})`, { anulado: false, anulado_por: null, anulado_at: null }, opts);
+      await revivirMovimientos(sesion, anulados.map((a) => a.id));
       return NextResponse.json({ error: "Alguien más asignó estas placas recién. Actualizá la pantalla." }, { status: 409 });
     }
     try {
-      await sbPost("movimientos_stock", filas, opts);
+      await registrarMovimientos(sesion, filas);
     } catch (err) {
-      await sbPatch(`movimientos_stock?empresa_id=eq.${e}&id=in.(${ids.join(",")})`, { anulado: false, anulado_por: null, anulado_at: null }, opts);
+      await revivirMovimientos(sesion, ids);
       throw err;
     }
-    broadcastRefresh(e, "movimientos_stock");
     const asignado = Math.round(partes.nuevos.reduce((s, n) => s + n.cantidad, 0) * 1000) / 1000;
     const quedan = Math.round(partes.resto.reduce((s, r) => s + r.cantidad, 0) * 1000) / 1000;
     return NextResponse.json({ ok: true, asignado, quedan, ots: [...new Set(partes.nuevos.map((n) => n.ot))] });

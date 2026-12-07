@@ -14,7 +14,8 @@ import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../../lib/validate";
 import { cantoUsadoBody } from "../../../lib/schemas";
-import { sbGet, sbGetAll, sbPost, sbHeaders } from "../../../lib/sbHelpers";
+import { sbGet, sbGetAll, sbHeaders } from "../../../lib/sbHelpers";
+import { registrarMovimientos, quienCarga } from "../../../lib/stockMotor";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
@@ -182,9 +183,7 @@ export async function POST(request) {
 
     const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(datos.ot)}&select=ot&limit=1`, opts)) || [];
     if (!proyecto) return NextResponse.json({ error: `No encontré la OT ${datos.ot}` }, { status: 404 });
-    const [empleado] = sesion.empleado_id
-      ? (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=nombre&limit=1`, { ...opts, silent: true, fallback: [] })) || []
-      : [];
+    const quien = await quienCarga(sesion);
     const { fecha } = fechaDelMovimiento(null);
     const filas = datos.renglones.map((r) => {
       const a = porSku.get(r.sku);
@@ -192,13 +191,12 @@ export async function POST(request) {
         empresa_id: e, tipo: "consumo", sku: a.sku, nombre: a.nombre ?? null, unidad: a.unidad ?? null, division: a.division ?? null,
         cantidad: Math.round(r.metros * 1000) / 1000, ot: proyecto.ot, canto: r.clave,
         notas: `Canto escaneado en planta (${textoCanto(r.clave)})`.slice(0, 300),
-        empleado_id: sesion.empleado_id || null,
-        legajo: Number.isInteger(sesion.legajo) ? sesion.legajo : null,
-        empleado_nombre: empleado?.nombre ? String(empleado.nombre).slice(0, 120) : null,
+        ...quien,
         fecha,
       };
     });
-    await sbPost("movimientos_stock", filas, opts);
+    // S1 (07/12): por el motor único de movimientos
+    await registrarMovimientos(sesion, filas, { avisar: false });
     // Para la próxima, el mismo artículo para cada tipo (si falla, ya quedó asentado)
     await recordar(sesion, datos.renglones).catch((err) => logger.warn?.("[stock/canto] no se pudo recordar el artículo", { error: err?.message }));
     broadcastRefresh(e, "movimientos_stock");

@@ -38,62 +38,19 @@ import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../../lib/validate";
 import { movimientoStockBody } from "../../../lib/schemas";
-import { sbGet, sbPost, sbPatch } from "../../../lib/sbHelpers";
+import { sbGet, sbPost } from "../../../lib/sbHelpers";
+import { registrarMovimientos, movimientosConOpId, opIdsTanda, enLista, quienCarga, anularMovimientos, revivirMovimientos, anotarHistorial } from "../../../lib/stockMotor";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { puedeCargar, puedeAnular, fechaDelMovimiento, movimientoCorregido, faltaOtRetiro, notasSinOt, AVISO_FALTA_OT } from "../../../lib/movimientosStock";
-import { entradaCorreccion, conEntrada, falta199 } from "../../../lib/historialCambios";
+import { entradaCorreccion, conEntrada } from "../../../lib/historialCambios";
 import { logger } from "../../../lib/logger";
 import { avisoIngresoRepetido, buscarIngresoRepetido } from "../../../lib/stockIngresos";
-import { avisoFaltaProveedor, faltaColumna192, proveedorDeLista } from "../../../lib/elegirDeLista";
+import { avisoFaltaProveedor, proveedorDeLista } from "../../../lib/elegirDeLista";
 
 function faltaMigracion(err) {
   return String(err?.message).includes("movimientos_stock");
-}
-
-/** Sin la migración 197 no está la columna fecha: se carga como antes (con la de hoy). */
-const faltaColumnaFecha = (err) => /fecha/.test(String(err?.message)) && /42703|does not exist|PGRST204|schema cache/.test(String(err?.message));
-
-const enLista = (vals) => `in.(${[...new Set(vals)].map((v) => `"${String(v).replace(/["\\]/g, "")}"`).join(",")})`;
-
-/** Sin la migración 227 no está la columna op_id: se graba como antes. */
-const faltaColumnaOpId = (err) => /op_id/.test(String(err?.message)) && /42703|does not exist|PGRST204|schema cache/.test(String(err?.message));
-
-/** Otro pedido con el mismo número de operación ganó la carrera (índice único de la 227). */
-const esOpRepetida = (err) => /23505|duplicate key/.test(String(err?.message)) && /op_id/.test(String(err?.message));
-
-/**
- * Los movimientos ya grabados con esos números de operación (B3, 227). Sin la
- * columna todavía, ninguno.
- */
-async function yaGrabados(e, opIds, opts) {
-  if (!opIds.length) return [];
-  return (await sbGet(`movimientos_stock?empresa_id=eq.${e}&op_id=${encodeURIComponent(enLista(opIds))}&select=*&order=id.asc`, { ...opts, silent: true, fallback: [] })) || [];
-}
-
-/** El número de operación de cada renglón de una tanda: "<op_id>-1", "<op_id>-2"… */
-const opIdsTanda = (opId, n) => (opId ? Array.from({ length: n }, (_, i) => `${opId}-${i + 1}`) : []);
-
-/**
- * Guarda los movimientos. Si falta la columna proveedor_id (192) o fecha
- * (197), los guarda sin ella, como antes.
- */
-async function insertarMovimientos(filas, opts) {
-  let lista = Array.isArray(filas) ? filas : [filas];
-  for (let intento = 0; ; intento++) {
-    try {
-      return await sbPost("movimientos_stock", Array.isArray(filas) ? lista : lista[0], opts);
-    } catch (err) {
-      if (intento >= 3) throw err;
-      const campo = faltaColumna192(err) && lista.some((f) => "proveedor_id" in f) ? "proveedor_id"
-        : faltaColumnaOpId(err) && lista.some((f) => "op_id" in f) ? "op_id"
-        : faltaColumnaFecha(err) && lista.some((f) => "fecha" in f) ? "fecha"
-          : falta199(err) && lista.some((f) => "historial" in f) ? "historial" : null;
-      if (!campo) throw err;
-      lista = lista.map(({ [campo]: _sin, ...f }) => f);
-    }
-  }
 }
 
 async function registrar(sesion, datos) {
@@ -123,7 +80,7 @@ async function registrar(sesion, datos) {
 
   // B3: el mismo pedido que llega otra vez (reintento, doble toque) no se graba dos veces
   if (datos.op_id) {
-    const [ya] = await yaGrabados(e, [datos.op_id], opts);
+    const [ya] = await movimientosConOpId(sesion, [datos.op_id]);
     if (ya) return NextResponse.json({ ok: true, ya: true, movimiento: ya });
   }
 
@@ -140,9 +97,6 @@ async function registrar(sesion, datos) {
     const repetido = await buscarIngresoRepetido(sbGet, e, { proveedor: datos.proveedor, comprobante: datos.comprobante }, opts);
     if (repetido) return NextResponse.json({ error: avisoIngresoRepetido(repetido), repetido: true }, { status: 409 });
   }
-  const [empleado] = sesion.empleado_id
-    ? (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=nombre&limit=1`, { ...opts, silent: true, fallback: [] })) || []
-    : [];
   const fila = {
     empresa_id: e,
     tipo: datos.tipo,
@@ -156,23 +110,14 @@ async function registrar(sesion, datos) {
     comprobante: esIngreso ? datos.comprobante : null,
     precio_unitario: esIngreso ? datos.precio_unitario : null,
     notas: datos.tipo === "consumo" && !ot ? notasSinOt(datos.notas, datos.motivo_sin_ot) : datos.notas,
-    empleado_id: sesion.empleado_id || null,
-    legajo: Number.isInteger(sesion.legajo) ? sesion.legajo : null,
-    empleado_nombre: empleado?.nombre ? String(empleado.nombre).slice(0, 120) : null,
+    ...(await quienCarga(sesion)),
     fecha: dia.fecha,
   };
   if (prov) fila.proveedor_id = Number(prov.id);
-  if (datos.op_id) fila.op_id = datos.op_id;
-  let creado;
-  try {
-    [creado] = (await insertarMovimientos(fila, opts)) || [];
-  } catch (err) {
-    if (!datos.op_id || !esOpRepetida(err)) throw err;
-    const [ya] = await yaGrabados(e, [datos.op_id], opts);
-    return NextResponse.json({ ok: true, ya: true, movimiento: ya || fila });
-  }
-  broadcastRefresh(e, "movimientos_stock");
-  return NextResponse.json({ ok: true, movimiento: creado || fila });
+  // S1 (07/12): el motor único graba, frena el doble envío y avisa
+  const r = await registrarMovimientos(sesion, fila, { opIds: datos.op_id ? [datos.op_id] : [] });
+  if (r.ya) return NextResponse.json({ ok: true, ya: true, movimiento: r.filas[0] || fila });
+  return NextResponse.json({ ok: true, movimiento: r.filas[0] || fila });
 }
 
 
@@ -184,16 +129,16 @@ async function registrarVarios(sesion, datos) {
   if (dia.error) return NextResponse.json({ error: dia.error }, { status: 400 });
   // B3: la misma tanda que llega otra vez no se graba dos veces
   const opIds = opIdsTanda(datos.op_id, datos.renglones.length);
-  if (opIds.length && (await yaGrabados(e, opIds, opts)).length) {
+  if (opIds.length && (await movimientosConOpId(sesion, opIds)).length) {
     return NextResponse.json({ ok: true, ya: true, cargados: datos.renglones.length });
   }
   const skus = datos.renglones.map((r) => r.sku);
   // El ingreso no lleva OT (22/11: los ingresos también van por tanda)
   const ots = datos.tipo === "ingreso" ? [] : datos.renglones.map((r) => r.ot).filter(Boolean);
-  const [articulos, proyectos, empleados] = await Promise.all([
+  const [articulos, proyectos, quien] = await Promise.all([
     sbGet(`articulos_stock?empresa_id=eq.${e}&sku=${encodeURIComponent(enLista(skus))}&select=sku,nombre,unidad,division,activo`, opts),
     ots.length ? sbGet(`proyectos?empresa_id=eq.${e}&ot=${encodeURIComponent(enLista(ots))}&select=ot`, opts) : Promise.resolve([]),
-    sesion.empleado_id ? sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=nombre&limit=1`, { ...opts, silent: true, fallback: [] }) : Promise.resolve([]),
+    quienCarga(sesion),
   ]);
   const porSku = new Map((articulos || []).map((a) => [a.sku, a]));
   const otsOk = new Set((proyectos || []).map((p) => String(p.ot)));
@@ -234,12 +179,7 @@ async function registrarVarios(sesion, datos) {
       return NextResponse.json({ error: repetidos.map(avisoIngresoRepetido).join(" "), repetido: true, repetidos: repetidos.length }, { status: 409 });
     }
   }
-  const quien = {
-    empleado_id: sesion.empleado_id || null,
-    legajo: Number.isInteger(sesion.legajo) ? sesion.legajo : null,
-    empleado_nombre: empleados?.[0]?.nombre ? String(empleados[0].nombre).slice(0, 120) : null,
-  };
-  const filas = datos.renglones.map((r, i) => {
+  const filas = datos.renglones.map((r) => {
     const a = porSku.get(r.sku);
     const p = esIngreso ? provDe.get(r.proveedor) : null;
     const fila = {
@@ -253,17 +193,11 @@ async function registrarVarios(sesion, datos) {
     };
     // Todas las filas con las mismas columnas (la base las guarda juntas)
     if (esIngreso) fila.proveedor_id = p ? Number(p.id) : null;
-    if (opIds.length) fila.op_id = opIds[i];
     return fila;
   });
-  try {
-    await insertarMovimientos(filas, opts);
-  } catch (err) {
-    // Otro pedido con la misma tanda llegó primero: la base guardó todo o nada
-    if (!opIds.length || !esOpRepetida(err)) throw err;
-    return NextResponse.json({ ok: true, ya: true, cargados: filas.length });
-  }
-  broadcastRefresh(e, "movimientos_stock");
+  // S1: el motor graba todo o nada; si otro pedido con la misma tanda llegó primero, ya está
+  const r = await registrarMovimientos(sesion, filas, { opIds });
+  if (r.ya) return NextResponse.json({ ok: true, ya: true, cargados: filas.length });
   return NextResponse.json({ ok: true, cargados: filas.length });
 }
 
@@ -357,8 +291,7 @@ async function anular(sesion, id) {
   if (!puedeAnular(mov, { rol: sesion.rol, empleadoId: sesion.empleado_id })) {
     return NextResponse.json({ error: "Solo podés anular lo que cargaste vos hoy. Pedíselo a la oficina." }, { status: 403 });
   }
-  const [fila] = (await sbPatch(filtro, { anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: new Date().toISOString() }, opts)) || [];
-  broadcastRefresh(e, "movimientos_stock");
+  const [fila] = await anularMovimientos(sesion, `id=eq.${id}`);
   return NextResponse.json({ ok: true, movimiento: fila || null });
 }
 
@@ -382,16 +315,12 @@ async function corregir(sesion, id, cambios) {
     if (!proyecto) return NextResponse.json({ error: `No encontré la OT ${campos.ot}` }, { status: 404 });
     campos.ot = proyecto.ot;
   }
-  const [empleado] = sesion.empleado_id
-    ? (await sbGet(`empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${e}&select=nombre&limit=1`, { ...opts, silent: true, fallback: [] })) || []
-    : [];
-  const quien = empleado?.nombre ? String(empleado.nombre).slice(0, 120) : "Oficina";
+  const quien = (await quienCarga(sesion)).empleado_nombre || "Oficina";
   const ahora = new Date().toISOString();
   const con199 = "historial" in mov;
 
   // Primero se anula el viejo (si otro lo anuló recién, no se carga el nuevo)
-  const marca = { anulado: true, anulado_por: sesion.empleado_id || null, anulado_at: ahora };
-  const [viejo] = (await sbPatch(`${filtro}&anulado=eq.false`, marca, opts)) || [];
+  const [viejo] = await anularMovimientos(sesion, `id=eq.${id}`, { at: ahora, avisar: false });
   if (!viejo) return NextResponse.json({ error: "Ese movimiento ya está anulado" }, { status: 409 });
   const fila = { empresa_id: e };
   for (const c of COPIA) if (c in mov) fila[c] = mov[c];
@@ -399,18 +328,15 @@ async function corregir(sesion, id, cambios) {
   if (con199) fila.historial = conEntrada(mov.historial, entradaCorreccion({ por: quien, at: ahora, cambios: detalle, nota: `Corrige el movimiento GY-${mov.id}` }));
   let nuevo;
   try {
-    [nuevo] = (await insertarMovimientos(fila, opts)) || [];
+    [nuevo] = (await registrarMovimientos(sesion, fila)).filas;
   } catch (err) {
     // Si el nuevo no se pudo guardar, el viejo vuelve a estar vivo
-    await sbPatch(filtro, { anulado: false, anulado_por: null, anulado_at: null }, { ...opts, silent: true }).catch(() => null);
+    await revivirMovimientos(sesion, [id], { silent: true }).catch(() => null);
     throw err;
   }
   if (con199 && nuevo?.id) {
-    await sbPatch(filtro, {
-      historial: conEntrada(mov.historial, entradaCorreccion({ por: quien, at: ahora, cambios: detalle, nota: `Corregido: lo reemplaza el movimiento GY-${nuevo.id}` })),
-    }, { ...opts, silent: true }).catch(() => null);
+    await anotarHistorial(sesion, id, conEntrada(mov.historial, entradaCorreccion({ por: quien, at: ahora, cambios: detalle, nota: `Corregido: lo reemplaza el movimiento GY-${nuevo.id}` })));
   }
-  broadcastRefresh(e, "movimientos_stock");
   return NextResponse.json({ ok: true, movimiento: nuevo || fila, anulado: id, ...(con199 ? {} : { aviso: "Quedó corregido, pero sin historial: falta correr la migración 199 en Supabase." }) });
 }
 
