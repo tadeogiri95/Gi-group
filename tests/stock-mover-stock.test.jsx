@@ -80,5 +80,7 @@ test("mover stock — está en Stock, Inventario, Movimientos, la ficha, el mate
 test("mover stock — directo abre ese movimiento sin la lista (Placas cortadas del operario)", () => {
   const home = leer("app/components/screens/HomeEmp.jsx");
   assert.match(home, /directo="placas"/);
+  // Retirar material del operario: directo al formulario (un toque, como antes; adentro elige retiro o devolución)
+  assert.match(home, /directo="retiro"/);
   assert.match(leer("app/components/MoverStock.jsx"), /setDoc\(directo && lista\.includes\(directo\) \? directo : null\)/);
 });
