@@ -24,7 +24,7 @@ import { ORIGENES_PRECIO, historialPrecios, textoFechaPrecio, textoPrecio, ultim
 
 import CorregirArticulo from "./CorregirArticulo";
 import { NOMBRE_CAMPO } from "../lib/otCorregida";
-const RetirarMaterial = dynamic(() => import("./RetirarMaterial"), { ssr: false });
+import { BotonMoverStock } from "./MoverStock";
 const PedirLista = dynamic(() => import("./PedirVarios").then((m) => m.PedirLista), { ssr: false });
 
 const COLOR_NIVEL = {
@@ -158,14 +158,13 @@ export function FotoArticulo({ sku, nombre, foto, puedeEditar, onCambio }) {
 
 export default function FichaArticulo({ sku, articulo: dado = null, usuario = null, empresaId = null, onClose, onFoto = null, pedirAlAbrir = false }) {
   const [articulo, setArticulo] = useState(dado);
-  const [retirando, setRetirando] = useState(false);
   const [pidiendo, setPidiendo] = useState(pedirAlAbrir);
   const [estado, setEstado] = useState(dado ? "listo" : "cargando");
   // Corregir los datos que vienen de la planilla MRP (229, 06/12)
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [aviso, setAviso] = useState("");
   // Retirando: la pantalla de retiro maneja su propio Escape
-  useEscape(onClose, !retirando);
+  useEscape(onClose, true);
 
   useEffect(() => {
     if (dado) return;
@@ -181,7 +180,6 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
     return () => { vivo = false; };
   }, [sku, dado]);
 
-  if (retirando) return <RetirarMaterial empresaId={empresaId} usuario={usuario} skuInicial={sku} onClose={onClose} />;
 
   const a = articulo;
   const u = a?.unidad || "";
@@ -244,8 +242,10 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
               <button type="button" onClick={() => setCorrigiendo(true)} className="g-btn w-full mb-3 min-h-[44px]">✏ Corregir los datos del artículo</button>
             ))}
             {veePrecios(usuario) && <PreciosArticulo sku={sku} ultimoPlanilla={a.ultimo_precio ?? null} />}
+            {/* S2 (07/12): 📦 Mover stock con el artículo ya puesto (antes "Retirar o devolver") */}
             {usuario && a.activo !== false && (
-              <button onClick={() => setRetirando(true)} className="g-btn g-btn-primary w-full mb-3">📦 Retirar o devolver</button>
+              <BotonMoverStock usuario={usuario} empresaId={empresaId} contexto={{ sku, articulo: a }} documentos={["retiro", "devolucion", "ingreso", "ajuste"]}
+                className="g-btn g-btn-primary w-full mb-3">📦 Retirar o devolver</BotonMoverStock>
             )}
             {puedePedir(usuario?.rol) && a.activo !== false && (pidiendo ? (
               <PedirLista titulo={`🛒 Pedir ${a.nombre || sku}`} onCancelar={() => setPidiendo(false)}

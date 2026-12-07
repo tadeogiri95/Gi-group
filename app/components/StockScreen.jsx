@@ -23,7 +23,7 @@ import { cantidadParaPedir } from "../lib/carritoCompras";
 import { cambiosEnVivo, conStockEnVivo } from "../lib/stockVivo";
 import { subirImagen } from "../lib/foto";
 import RecortarFoto from "./RecortarFoto";
-import { BotonesCargar } from "./MovimientosStock";
+import { BotonMoverStock } from "./MoverStock";
 import ArticuloNuevo from "./ArticuloNuevo";
 import SaludPlanillaMrp from "./SaludPlanillaMrp";
 import { textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
@@ -216,7 +216,8 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-28 text-gypi-text">
       {/* 17/11: Movimientos tiene su pestaña en Materiales; cargar, a la vista */}
-      {onCargar && <BotonesCargar puedeIngresar={puedeCrear} onElegir={onCargar} />}
+      {/* S2 (07/12): 📦 Mover stock, el mismo catálogo en todas las pantallas */}
+      <BotonMoverStock usuario={usuario} empresaId={empresaId} atajos onTanda={onCargar} />
       {/* Los links del libro MRP se configuran en Más → Planillas conectadas
           (auditoría 01/11, PR 3); el supervisor no los ve */}
       {/* Planilla y sincronización en una fila (11/11, revisión de interfaz): en el

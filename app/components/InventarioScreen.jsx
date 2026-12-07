@@ -11,7 +11,7 @@ import { fmtPesos } from "../lib/costo";
 import { cantidadTexto } from "../lib/stock";
 import { filtrarInventario, inventarioXlsx, sumaValor } from "../lib/inventarioValorizado";
 import { hoyAr } from "../lib/finanzasOperaciones";
-import { BotonesCargar } from "./MovimientosStock";
+import { BotonMoverStock } from "./MoverStock";
 
 const MOSTRAR = 200;
 const dma = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : "");
@@ -70,11 +70,11 @@ export default function InventarioScreen({ empresa = null, usuario = null, onCar
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const puedeIngresar = usuario?.rol === "gerencial" || usuario?.rol === "administrativo";
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-28 text-gypi-text">
-      {onCargar && <BotonesCargar puedeIngresar={puedeIngresar} onElegir={onCargar} />}
+      {/* S2 (07/12): 📦 Mover stock, el mismo catálogo en todas las pantallas */}
+      <BotonMoverStock usuario={usuario} empresaId={empresa?.id} atajos onTanda={onCargar} />
 
       <div className="flex flex-wrap items-end gap-2 mb-3">
         <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-dim">Inventario al día
