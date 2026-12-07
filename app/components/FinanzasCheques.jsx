@@ -9,6 +9,7 @@
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { emparejarProveedor } from "../lib/finanzasProveedores";
 import {
@@ -94,7 +95,9 @@ function NuevoCheque({ clase, datos, onCerrar, onGuardado }) {
     if (!(importe > 0)) { setError("Revisá el importe"); return; }
     setGuardando(true);
     try {
-      await postCheques({ accion: "crear", cheque: { ...f, clase, importe, proveedor_id: f.proveedor_id ? Number(f.proveedor_id) : null, cliente_id: f.cliente_id ? Number(f.cliente_id) : null } });
+      // H2e (07/12): con número de operación, un doble toque no carga el cheque dos veces
+      await postCheques(conOpId("fin-cheque", { accion: "crear", cheque: { ...f, clase, importe, proveedor_id: f.proveedor_id ? Number(f.proveedor_id) : null, cliente_id: f.cliente_id ? Number(f.cliente_id) : null } }));
+      olvidarOp("fin-cheque");
       toast.success(clase === "propio" ? "Cheque guardado: la deuda del proveedor bajó" : "Cheque recibido guardado");
       onGuardado();
     } catch (e) {

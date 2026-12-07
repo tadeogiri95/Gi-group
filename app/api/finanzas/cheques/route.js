@@ -28,6 +28,7 @@
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
+import { registrarOperaciones, yaRegistradas } from "../../../lib/finanzasMotor";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
@@ -140,6 +141,15 @@ async function crear(sesion, d) {
   const ctx = await contexto(sesion);
   const { cheque, errores } = validarCheque(d.cheque || {}, ctx);
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  // H2e (07/12): con número de operación, un cheque que llega dos veces (doble toque) no se carga otra vez
+  const opId = d.op_id ? String(d.op_id).slice(0, 80) : null;
+  if (opId) {
+    const [ya] = await yaRegistradas(sesion, [opId]);
+    if (ya) {
+      const [ch] = (await sbGet(`fin_cheques?empresa_id=eq.${e}&op_alta_id=eq.${Number(ya.id)}&select=*&limit=1`, { sesion, silent: true, fallback: [] })) || [];
+      return NextResponse.json({ ok: true, ya: true, cheque: ch || null });
+    }
+  }
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
   const nuevo = { ...cheque, empresa_id: e, origen: "manual", cargado_por_nombre: quien, created_at: ahora, updated_at: ahora };
@@ -157,7 +167,13 @@ async function crear(sesion, d) {
     await sbPatch(`fin_cheques?id=eq.${fila.id}&empresa_id=eq.${e}`, { estado: "anulado", notas: "Anulado: faltaban cuentas en el plan", updated_at: ahora }, { sesion });
     return NextResponse.json({ error: sinCuentas }, { status: 400 });
   }
-  const [o] = (await sbPost("fin_operaciones", { ...op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion })) || [];
+  // H2e (07/12): el alta va al libro por el motor único
+  const r = await registrarOperaciones(sesion, [op], { quien, opId, avisar: false, suelta: true });
+  if (r.respuesta) {
+    await sbPatch(`fin_cheques?id=eq.${fila.id}&empresa_id=eq.${e}`, { estado: "anulado", notas: "Anulado: no se pudo registrar en el libro", updated_at: ahora }, { sesion });
+    return r.respuesta;
+  }
+  const [o] = r.filas;
   const [final] = (await sbPatch(`fin_cheques?id=eq.${fila.id}&empresa_id=eq.${e}`, { op_alta_id: o?.id || null, updated_at: ahora }, { sesion })) || [];
   broadcastRefresh(e, "fin_cheques");
   broadcastRefresh(e, "fin_operaciones");
@@ -213,7 +229,10 @@ async function cambiar(sesion, d) {
   if (usar) {
     [final] = (await sbPatch(`fin_cheques?id=eq.${id}&empresa_id=eq.${e}`, { op_cierre_id: usar, updated_at: ahora }, { sesion })) || [hecho];
   } else if (r.op) {
-    const [o] = (await sbPost("fin_operaciones", { ...r.op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion })) || [];
+    // H2e (07/12): depositar, entregar, debitar… va al libro por el motor único
+    const g = await registrarOperaciones(sesion, [r.op], { quien, avisar: false, suelta: true });
+    if (g.error) throw new Error(g.error);
+    const [o] = g.filas;
     [final] = (await sbPatch(`fin_cheques?id=eq.${id}&empresa_id=eq.${e}`, { op_cierre_id: o?.id || null, updated_at: ahora }, { sesion })) || [hecho];
   } else if (ch.op_alta_id) {
     // Anular: la operación del alta queda anulada (no se borra)

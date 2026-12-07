@@ -20,9 +20,9 @@
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
+import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
-import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
 import {
@@ -66,10 +66,10 @@ async function nombreEmpleado(sesion) {
 
 async function insertar(sesion, op) {
   if (!op) return null;
-  const ahora = new Date().toISOString();
-  const [fila] = (await sbPost("fin_operaciones", { ...op, empresa_id: sesion.empresa_id, cargada_por_nombre: await nombreEmpleado(sesion), created_at: ahora, updated_at: ahora }, { sesion })) || [];
-  broadcastRefresh(sesion.empresa_id, "fin_operaciones");
-  return fila;
+  // H2e (07/12): compras, ventas y renta de títulos y FCI van al libro por el motor único
+  const r = await registrarOperaciones(sesion, [op], { quien: await nombreEmpleado(sesion), suelta: true });
+  if (r.error) throw new Error(r.error);
+  return r.filas[0];
 }
 
 const valorDe = (b) => ({ especies: b.guardado.especies, cuenta: b.cuentaTitulos, tipo_cambio: b.guardado.tipo_cambio });

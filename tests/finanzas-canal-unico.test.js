@@ -31,6 +31,10 @@ const PASADAS = [
   "app/lib/finanzasMantenimiento.js",
   "app/api/finanzas/proveedores/route.js",
   "app/api/finanzas/sos/route.js",
+  // H2e
+  "app/api/finanzas/cheques/route.js",
+  "app/api/finanzas/cheques/listado/route.js",
+  "app/api/finanzas/inversiones/route.js",
 ];
 
 for (const archivo of PASADAS) {

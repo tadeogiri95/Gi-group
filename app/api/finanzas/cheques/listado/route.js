@@ -25,6 +25,7 @@
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
+import { registrarOperaciones } from "../../../../lib/finanzasMotor";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../../lib/broadcast";
@@ -172,7 +173,10 @@ async function aplicar(sesion, d) {
       await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}`, { op_cierre_id: yaEnBanco.id, updated_at: ahora }, { sesion });
       r.unidos_al_banco++;
     } else if (cambio.op) {
-      const [o] = (await sbPost("fin_operaciones", { ...cambio.op, empresa_id: e, cargada_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion })) || [];
+      // H2e (07/12): por el motor único
+      const g = await registrarOperaciones(sesion, [cambio.op], { quien, avisar: false, suelta: true });
+      if (g.error) { r.errores.push(`Cheque ${f.c.numero}: ${g.error}`); continue; }
+      const [o] = g.filas;
       if (o?.id) await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}`, { op_cierre_id: o.id, updated_at: ahora }, { sesion });
     } else if (ch.op_alta_id) {
       // Anulado: la operación del alta queda anulada (no se borra)
