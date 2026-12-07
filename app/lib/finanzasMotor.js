@@ -75,6 +75,16 @@ async function yaGrabadas(sesion, opIds, opts) {
 }
 
 /**
+ * Lo ya grabado con alguno de esos números de operación (para un documento que
+ * además del libro guarda otras cosas, como el cheque de un cobro: se mira
+ * antes de empezar, así un reintento no crea el cheque dos veces).
+ */
+export async function yaRegistradas(sesion, opIds, { llave = false } = {}) {
+  const ids = (opIds || []).filter(Boolean);
+  return ids.length ? yaGrabadas(sesion, ids, llave ? {} : { sesion }) : [];
+}
+
+/**
  * Guarda una tanda, sacando la columna que falte si la base todavía no la
  * tiene (op_id 230, cliente_id 177, comprobantes 187).
  */

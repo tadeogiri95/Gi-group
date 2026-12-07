@@ -18,15 +18,18 @@ before(() => {
 const { signAccessToken } = await import("../app/lib/jwt.ts");
 const api = await import("../app/api/finanzas/operaciones/route.js");
 const apiTesoreria = await import("../app/api/finanzas/tesoreria/route.js");
+const apiClientes = await import("../app/api/finanzas/clientes/route.js");
 const { registrarOperaciones } = await import("../app/lib/finanzasMotor.js");
 
 const E = "11111111-1111-1111-1111-111111111111";
 const EMP = "22222222-2222-2222-2222-222222222222";
 const PROV = "02.01.02.001.001";
+const DEU = "01.01.02.001.001";
 const TERC = "05.01.07";
 const CAJA = "01.01.01.001.001.01";
 const BANCO = "01.01.01.003.002";
 const CUENTAS = [
+  { codigo: DEU, nombre: "Deudores Por Ventas", activa: true },
   { codigo: PROV, nombre: "Proveedores", activa: true }, { codigo: TERC, nombre: "Trabajos de terceros", activa: true },
   { codigo: CAJA, nombre: "Caja Principal", activa: true }, { codigo: BANCO, nombre: "Banco Credicoop", activa: true },
 ];
@@ -57,7 +60,8 @@ function mockBase({ sinColumna = false, carrera = false, previas = [] } = {}) {
     { match: (u) => u.includes("/rest/v1/fin_centros_costo"), respond: () => ({ status: 200, body: [] }) },
     { match: (u) => u.includes("/rest/v1/proveedores"), respond: () => ({ status: 200, body: [] }) },
     { match: (u) => u.includes("/rest/v1/proyectos"), respond: () => ({ status: 200, body: [] }) },
-    { match: (u) => u.includes("/rest/v1/fin_clientes"), respond: () => ({ status: 200, body: [] }) },
+    { match: (u) => u.includes("/rest/v1/fin_clientes"), respond: () => ({ status: 200, body: [{ id: 2, nombre: "BCG", alias: [], activo: true }] }) },
+    { match: (u) => u.includes("/rest/v1/fin_personas"), respond: () => ({ status: 200, body: [] }) },
     {
       match: (u) => u.includes("/rest/v1/fin_operaciones"),
       respond: (u, o) => {
@@ -220,4 +224,25 @@ test("H2a plazos fijos — los renglones del banco entran por el motor y uno mal
   assert.equal(filas[0].cargada_por_nombre, "Gypi (plazo fijo)");
   await assert.rejects(() => insertarOpsPlazos(sesion, [{ fecha: "", total: 1, cuenta_debe: BANCO, cuenta_haber: "04.03.01" }]), /Plazo fijo: Falta la fecha/);
   assert.equal(filas.length, 1);
+});
+
+// ─── H2b: cobros por el motor ───
+
+test("H2b cobrar — el mismo cobro dos veces (doble toque) se graba una vez", async () => {
+  const { filas, posts } = mockBase();
+  const cobro = { accion: "cobrar", cliente_id: 2, fecha: "2026-12-05", formas: [{ forma: "efectivo", importe: 1000, cuenta: CAJA }], op_id: OP_ID };
+  const pedirClientes = async (body) => apiClientes.POST(new Request("http://localhost/api/finanzas/clientes", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body),
+  }));
+  const r1 = await pedirClientes(cobro);
+  assert.equal(r1.status, 200);
+  const d1 = await r1.json();
+  assert.equal(filas.length, 1);
+  assert.deepEqual([filas[0].cuenta_debe, filas[0].cuenta_haber, filas[0].cliente_id, filas[0].op_id, filas[0].cargada_por_nombre], [CAJA, DEU, 2, OP_ID, "Tadeo"]);
+  const r2 = await pedirClientes(cobro);
+  const d2 = await r2.json();
+  assert.equal(d2.ya, true);
+  assert.equal(d2.grupo, d1.grupo);
+  assert.equal(filas.length, 1);
+  assert.equal(posts.length, 1);
 });
