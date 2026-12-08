@@ -257,7 +257,7 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
         {corrigiendoOrigen && enOrigen?.tipo === "sueldo" && <CorregirSueldo liqId={enOrigen.liqId} pagoOpId={enOrigen.pagoOpId} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
         {corrigiendoOrigen && enOrigen?.tipo === "cheque" && <CorregirCheque chequeId={enOrigen.id} onCerrar={() => { setCorrigiendoOrigen(false); onAnulada(); }} onHecho={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
         {corrigiendoOrigen && enOrigen?.tipo === "cobro" && <CorregirCobro grupo={enOrigen.grupo} onCerrar={() => setCorrigiendoOrigen(false)} onHecho={() => { setCorrigiendoOrigen(false); onAnulada(); }} />}
-        {corrigiendo && <CorregirOperacion op={op} cuentas={datos.cuentas || []} espejo={espejo} onCancelar={() => setCorrigiendo(false)} onCorregida={onAnulada} />}
+        {corrigiendo && <CorregirOperacion op={op} cuentas={datos.cuentas || []} espejo={espejo} clientes={datos.clientes} proveedores={datos.proveedores} tesoreria={datos.tesoreria} onCancelar={() => setCorrigiendo(false)} onCorregida={onAnulada} />}
         {compra && !op.anulada_at && !enOrigen && <p className="m-0 text-[12px] text-gypi-dim">Los importes vienen de la factura: si la corregís o la anulás en Compras, esta compra se corrige o se anula sola.</p>}
         {!op.anulada_at && !automatica && !corrigiendo && (
           <div className="flex flex-wrap justify-end gap-2 mt-2">

@@ -118,6 +118,37 @@ export function corregirEnOrigen(op) {
   return null;
 }
 
+/** Las columnas de quién es una operación. */
+const QUIEN = ["cliente_id", "proveedor_id", "entidad"];
+
+/**
+ * 07/12 (pedido de Tadeo: "no puedo corregir el proveedor o cliente"): de
+ * quién queda la operación. q = { cliente_id } o { proveedor_id } o {} para
+ * ninguno; el nombre sale de la lista. Es de un cliente o de un proveedor,
+ * no de los dos.
+ * @returns {{ campos?: { cliente_id, proveedor_id, entidad }, error?: string }}
+ */
+export function quienCorregido(op, q = {}, { clientes = [], proveedores = [] } = {}) {
+  const cid = Number(q?.cliente_id) || null;
+  const pid = Number(q?.proveedor_id) || null;
+  if (cid && pid) return { error: "Elegí un cliente o un proveedor, no los dos." };
+  if (cid) {
+    if (Number(op.cliente_id) === cid) return { campos: { cliente_id: cid, proveedor_id: null, entidad: op.entidad ?? null } };
+    const c = clientes.find((x) => Number(x.id) === cid);
+    if (!c) return { error: "Ese cliente no está en la lista." };
+    return { campos: { cliente_id: cid, proveedor_id: null, entidad: String(c.nombre || "").slice(0, 120) || null } };
+  }
+  if (pid) {
+    if (Number(op.proveedor_id) === pid) return { campos: { cliente_id: null, proveedor_id: pid, entidad: op.entidad ?? null } };
+    const p = proveedores.find((x) => Number(x.id) === pid);
+    if (!p) return { error: "Ese proveedor no está en la lista." };
+    return { campos: { cliente_id: null, proveedor_id: pid, entidad: String(p.nombre || "").slice(0, 120) || null } };
+  }
+  // Ninguno: si solo tenía el nombre (sin ficha) y no se tocó, queda el nombre
+  if (q?.entidad !== undefined && !op.cliente_id && !op.proveedor_id) return { campos: { cliente_id: null, proveedor_id: null, entidad: op.entidad ?? null } };
+  return { campos: { cliente_id: null, proveedor_id: null, entidad: null } };
+}
+
 /**
  * La operación corregida a partir de la original y lo que cambió.
  * Cambia fecha, importe, cuentas, descripción y referencia; el resto queda.
@@ -128,8 +159,11 @@ export function corregirEnOrigen(op) {
  * @param {{ cuentas?: object[], espejo?: boolean }} [opts]
  * @returns {{ campos?: object, detalle?: object[], nueva?: object, errores: string[] }}
  */
-export function operacionCorregida(op, cambios = {}, { cuentas = [], espejo = false } = {}) {
+export function operacionCorregida(op, cambios = {}, { cuentas = [], espejo = false, clientes = [], proveedores = [] } = {}) {
   const errores = [];
+  // 07/12: de quién es (cliente o proveedor, o ninguno)
+  const quien = cambios.quien === undefined ? null : quienCorregido(op, cambios.quien, { clientes, proveedores });
+  if (quien?.error) errores.push(quien.error);
   if (!puedeCorregir(op, { espejo })) return { errores: ["Esta operación no se corrige acá."] };
   const fecha = cambios.fecha === undefined ? op.fecha : txt(cambios.fecha, 10);
   if (!FECHA.test(fecha) || Number.isNaN(Date.parse(`${fecha}T12:00:00Z`))) errores.push("La fecha no es válida.");
@@ -156,11 +190,13 @@ export function operacionCorregida(op, cambios = {}, { cuentas = [], espejo = fa
   const sinCambios = fecha === op.fecha && total === totalViejo && debe === op.cuenta_debe && haber === op.cuenta_haber
     && (cambios.descripcion === undefined || txt(cambios.descripcion, 500) === (op.descripcion || ""))
     && (cambios.referencia === undefined || txt(cambios.referencia, 120) === (op.referencia || ""))
-    && (op.moneda !== "USD" || tc === Number(op.tipo_cambio));
+    && (op.moneda !== "USD" || tc === Number(op.tipo_cambio))
+    && (!quien || QUIEN.every((c) => String(quien.campos[c] ?? "") === String(op[c] ?? "")));
   if (sinCambios) return { errores: ["No cambiaste nada."] };
 
   const nueva = {
     fecha, tipo: op.tipo, proveedor_id: op.proveedor_id ?? null, cliente_id: op.cliente_id ?? null, entidad: op.entidad ?? null,
+    ...(quien ? quien.campos : {}),
     proyecto_id: op.proyecto_id ?? null, centro_costo: op.centro_costo ?? null,
     neto, iva, otros_impuestos: otros, total, moneda: op.moneda || "ARS", tipo_cambio: op.moneda === "USD" ? tc : null,
     total_ars: op.moneda === "USD" ? centavos(total * tc) : total,
@@ -178,12 +214,18 @@ export function operacionCorregida(op, cambios = {}, { cuentas = [], espejo = fa
   const campos = {
     fecha, neto, iva, otros_impuestos: otros, total, tipo_cambio: nueva.tipo_cambio, total_ars: nueva.total_ars,
     cuenta_debe: debe, cuenta_haber: haber, descripcion: nueva.descripcion, referencia: nueva.referencia,
+    ...(quien ? quien.campos : {}),
   };
   const antes = { ...op, total: totalViejo, descripcion: op.descripcion || null, referencia: op.referencia || null, tipo_cambio: op.moneda === "USD" ? Number(op.tipo_cambio) : null };
   const detalle = Object.keys(CAMPOS_CORREGIBLES)
     .filter((c) => c !== "tipo_cambio" || op.moneda === "USD")
     .filter((c) => String(antes[c] ?? "") !== String(campos[c] ?? ""))
     .map((c) => ({ campo: c, antes: antes[c] ?? null, despues: campos[c] ?? null }));
+  if (quien) {
+    for (const c of QUIEN) {
+      if (String(op[c] ?? "") !== String(quien.campos[c] ?? "")) detalle.push({ campo: c, antes: op[c] ?? null, despues: quien.campos[c] ?? null });
+    }
+  }
   return { campos, detalle, nueva, errores };
 }
 

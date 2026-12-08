@@ -6,11 +6,15 @@
 // Desde el 19/11 (migración 199) se corrige en su lugar: fecha, importe,
 // cuentas, descripción y referencia, y queda en el historial qué cambió,
 // quién y cuándo. Sin la 199, la vieja queda anulada y se carga una nueva.
-import { useState } from "react";
+// 07/12: también de quién es (cliente o proveedor) y, en un ingreso, repartirlo
+// entre varios clientes por porcentaje (FinanzasQuienEs.jsx).
+import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { SelectBuscable } from "./ui";
 import AvisoRepetidos, { repetidosDe } from "./FinanzasAvisoRepetidos";
 import { useToast } from "./ui/Toast";
+import { ElegirQuien, RepartoClientes, pctIguales, valorQuien } from "./FinanzasQuienEs";
+import { numeroPct, porQueNoRepartir, problemaReparto } from "../lib/finanzasReparto";
 
 function campo(label, input) {
   return (
@@ -42,8 +46,29 @@ export function avisoCorreccion(op, { espejo = false } = {}) {
   return null;
 }
 
-export default function CorregirOperacion({ op, cuentas = [], espejo = false, onCancelar, onCorregida }) {
+/** Las listas de clientes, proveedores y cajas: las de la pantalla, o se leen una vez. */
+function useQuienes({ clientes, proveedores, tesoreria }) {
+  const tiene = Boolean(clientes?.length && proveedores?.length && tesoreria?.length);
+  const [leidas, setLeidas] = useState(null);
+  useEffect(() => {
+    if (tiene) return undefined;
+    let vivo = true;
+    apiFetch("/api/finanzas/operaciones?quienes=1").then((r) => (r.ok ? r.json() : null)).then((d) => { if (vivo && d) setLeidas(d); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [tiene]);
+  if (tiene) return { clientes, proveedores, tesoreria, listas: true };
+  return { clientes: leidas?.clientes || clientes || [], proveedores: leidas?.proveedores || proveedores || [], tesoreria: leidas?.tesoreria || tesoreria || [], listas: Boolean(leidas) };
+}
+
+export default function CorregirOperacion({ op, cuentas = [], espejo = false, clientes: clientesPantalla = null, proveedores: proveedoresPantalla = null, tesoreria: tesoreriaPantalla = null, onCancelar, onCorregida }) {
   const toast = useToast();
+  const { clientes, proveedores, tesoreria, listas } = useQuienes({ clientes: clientesPantalla, proveedores: proveedoresPantalla, tesoreria: tesoreriaPantalla });
+  const quienInicial = { cliente_id: op.cliente_id ?? null, proveedor_id: op.proveedor_id ?? null, entidad: op.entidad || "" };
+  const [quien, setQuien] = useState(quienInicial);
+  const [reparto, setReparto] = useState(null);
+  const cajas = tesoreria.map((t) => t.cuenta);
+  const ingreso = cajas.includes(op.cuenta_debe);
+  const sePuedeRepartir = listas && !porQueNoRepartir(op, cajas);
   const [f, setF] = useState({
     fecha: op.fecha, total: importeTexto(op.total), cuenta_debe: op.cuenta_debe, cuenta_haber: op.cuenta_haber,
     descripcion: op.descripcion || "", referencia: op.referencia || "", tipo_cambio: op.tipo_cambio ? String(op.tipo_cambio) : "",
@@ -57,18 +82,43 @@ export default function CorregirOperacion({ op, cuentas = [], espejo = false, on
     ...(actual && !cuentas.some((c) => c.codigo === actual) ? [{ codigo: actual, nombre: actual }] : []),
   ];
 
+  const cambioQuien = valorQuien(quien) !== valorQuien(quienInicial);
+  const cambioResto = f.fecha !== op.fecha || leerImporte(f.total) !== Math.round((Number(op.total) || 0) * 100) / 100
+    || f.cuenta_debe !== op.cuenta_debe || f.cuenta_haber !== op.cuenta_haber || f.descripcion !== (op.descripcion || "")
+    || f.referencia !== (op.referencia || "") || (op.moneda === "USD" && leerImporte(f.tipo_cambio) !== Number(op.tipo_cambio));
+
+  // 07/12: repartir entre clientes (después de lo demás, si también cambió)
+  async function repartir() {
+    const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "repartir", id: op.id, partes: reparto.map((p) => ({ cliente_id: Number(p.cliente_id), pct: numeroPct(p.pct) })) }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || "No se pudo repartir");
+    toast.success(`✅ Repartido entre ${d.partes} clientes: queda un movimiento por cliente`);
+    onCorregida(d.operacion);
+  }
+
   async function guardar(confirmarRepetido = false) {
     const total = leerImporte(f.total);
     if (!(total > 0)) { toast.error("El importe tiene que ser mayor a cero"); return; }
+    if (reparto && problemaReparto(reparto)) { toast.error(problemaReparto(reparto)); return; }
     setGuardando(true);
     try {
+      if (reparto && !cambioResto) { await repartir(); return; }
       const cambios = { fecha: f.fecha, total, cuenta_debe: f.cuenta_debe, cuenta_haber: f.cuenta_haber, descripcion: f.descripcion, referencia: f.referencia };
       if (op.moneda === "USD") cambios.tipo_cambio = leerImporte(f.tipo_cambio);
+      if (cambioQuien && !reparto) {
+        cambios.quien = quien.cliente_id ? { cliente_id: quien.cliente_id } : quien.proveedor_id ? { proveedor_id: quien.proveedor_id } : valorQuien(quien) === "t" ? { entidad: quien.entidad } : {};
+      }
       const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify({ accion: "corregir", id: op.id, cambios, confirmar_repetido: confirmarRepetido }) });
       const d = await res.json().catch(() => ({}));
       const rep = repetidosDe(res.status, d);
       if (rep) { setRepetidos(rep); return; }
       if (!res.ok) throw new Error(d.error || "No se pudo corregir");
+      // Sin la 199 la corregida es otra operación: el reparto va sobre esa
+      if (reparto) {
+        if (d.operacion?.id && d.operacion.id !== op.id) throw new Error("Se corrigió, pero para repartirla abrí de nuevo el movimiento corregido.");
+        await repartir();
+        return;
+      }
       toast.success(d.en_su_lugar ? "✅ Corregida: el cambio queda en el historial" : "✅ Corregida: la anterior queda anulada");
       if (d.aviso) toast.info(d.aviso);
       onCorregida(d.operacion);
@@ -98,6 +148,22 @@ export default function CorregirOperacion({ op, cuentas = [], espejo = false, on
           </SelectBuscable>
         ))}
       </div>
+      {reparto ? (
+        <RepartoClientes importe={leerImporte(f.total) || 0} moneda={op.moneda || "ARS"} partes={reparto} clientes={clientes} onChange={setReparto} />
+      ) : (
+        <div className="flex flex-col gap-1">
+          {campo("Cliente o proveedor", (
+            <ElegirQuien aria-label="Cliente o proveedor" fila={{ ...quien, importe: ingreso ? 1 : -1 }} clientes={clientes} proveedores={proveedores}
+              onChange={setQuien} />
+          ))}
+          {sePuedeRepartir && (
+            <button type="button" className="g-btn g-btn-secondary self-start !py-0.5 !px-2 text-[12px]"
+              onClick={() => { const p = pctIguales(2); setReparto([{ cliente_id: quien.cliente_id ? String(quien.cliente_id) : "", pct: p[0] }, { cliente_id: "", pct: p[1] }]); }}>
+              ➗ Repartir entre clientes
+            </button>
+          )}
+        </div>
+      )}
       {campo("Descripción", <input className="g-input w-full" value={f.descripcion} maxLength={500} onChange={cambiar("descripcion")} />)}
       {campo("Referencia", <input className="g-input w-full" value={f.referencia} maxLength={120} onChange={cambiar("referencia")} />)}
       {(f.cuenta_debe !== op.cuenta_debe || f.cuenta_haber !== op.cuenta_haber) && (

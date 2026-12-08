@@ -37,6 +37,15 @@
 //       199, como antes (12/11): la anula ("corregida") y carga una nueva.
 //       Con el libro como copia completa de Gypi, también lo que vino del
 //       libro y los saldos iniciales.
+//       07/12: cambios.quien = { cliente_id } | { proveedor_id } | {} cambia
+//       también de quién es (el nombre sale de la lista).
+//   POST { accion: "repartir", id, partes: [{ cliente_id, pct }] } → (07/12)
+//       un ingreso ya cargado se reparte entre varios clientes: la misma
+//       operación queda con la parte del primero (historial) y las demás
+//       son operaciones nuevas (finanzasReparto.js). Solo ingresos sin IVA
+//       que se corrigen acá.
+//   GET ?quienes=1 → (07/12) clientes, proveedores y cajas, para elegir de
+//       quién es un movimiento desde cualquier pantalla.
 //   POST { accion: "imputar", ids, campo, valor } → (19/11, punto 13) a una o
 //       varias juntas les pone el cliente, el proveedor, la OT, el centro de
 //       costo, la cuenta, la caja, el vehículo o la máquina (vehículo y
@@ -91,6 +100,7 @@ import { CAMPOS_200, CAMPOS_IMPUTAR, MAX_IMPUTAR, imputacion, ladoDeGasto } from
 import { cuentasProveedores } from "../../../lib/finanzasProveedores";
 import { mesCerradoDeError, nombreMes } from "../../../lib/finanzasMeses";
 import { operacionDelPago } from "../../../lib/finanzasPagoJunto";
+import { partesDeLista, porQueNoRepartir, repartoDeOperacion } from "../../../lib/finanzasReparto";
 
 /** ¿Faltan vehiculo_id o maquina_id (migración 200)? */
 const falta200 = (err) => /vehiculo_id|maquina_id/.test(String(err?.message)) && /42703|does not exist|PGRST204|schema cache/.test(String(err?.message));
@@ -346,6 +356,19 @@ export async function GET(request) {
   const desde = FECHA.test(url.searchParams.get("desde") || "") ? url.searchParams.get("desde") : inicioMes(hoy);
   const hasta = FECHA.test(url.searchParams.get("hasta") || "") ? url.searchParams.get("hasta") : hoy;
   if (desde > hasta) return NextResponse.json({ error: "La fecha desde es posterior a la fecha hasta" }, { status: 400 });
+  // 07/12: las listas para corregir de quién es un movimiento
+  if (url.searchParams.get("quienes") === "1") {
+    try {
+      const l = await listas(sesion, { paraImputar: true });
+      return NextResponse.json({
+        clientes: (l.clientes || []).filter((c) => !c.unido_a),
+        proveedores: (l.proveedores || []).map((p) => ({ id: p.id, nombre: p.nombre, activo: p.activo })),
+        tesoreria: (l.tesoreria || []).map((t) => ({ cuenta: t.cuenta, nombre: t.nombre })),
+      });
+    } catch (err) {
+      return errorFinanzas(err, "operaciones GET quienes");
+    }
+  }
   // Punto 13: lo imputado a un vehículo o una máquina, para su ficha
   for (const [param, col] of [["vehiculo", "vehiculo_id"], ["maquina", "maquina_id"]]) {
     if (!url.searchParams.has(param)) continue;
@@ -532,7 +555,9 @@ export async function POST(request) {
       const espejo = await espejoCompleto(sesion);
       if (!puedeCorregir(op, { espejo })) return NextResponse.json({ error: "Esta operación sale de otra pantalla: se corrige desde ahí" }, { status: 400 });
       const cuentas = (await sbGetAll(`fin_cuentas?empresa_id=eq.${e}&select=codigo`, { sesion, maxFilas: 5000 })).data || [];
-      const { campos, detalle, nueva, errores } = operacionCorregida(op, d.cambios || {}, { cuentas, espejo });
+      // 07/12: si cambia de quién es, el nombre sale de la lista
+      const quienes = d.cambios?.quien !== undefined ? await listas(sesion, { paraImputar: true }) : {};
+      const { campos, detalle, nueva, errores } = operacionCorregida(op, d.cambios || {}, { cuentas, espejo, clientes: (quienes.clientes || []).filter((c) => !c.unido_a), proveedores: quienes.proveedores || [] });
       if (errores.length) return NextResponse.json({ error: errores.join(" "), errores }, { status: 400 });
       // Si cambia la fecha o el importe, que no quede igual a otra (la que se corrige no cuenta)
       if (d.confirmar_repetido !== true) {
@@ -567,6 +592,41 @@ export async function POST(request) {
       } catch (err) {
         // Si la nueva no se pudo guardar, la vieja vuelve a estar viva
         await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion, silent: true }).catch(() => null);
+        throw err;
+      }
+    }
+    if (d.accion === "repartir") {
+      const id = Number(d.id);
+      if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Falta la operación" }, { status: 400 });
+      const [op] = (await sbGet(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null&select=*&limit=1`, { sesion })) || [];
+      if (!op) return NextResponse.json({ error: "No encontré esa operación o ya está anulada" }, { status: 404 });
+      if (!puedeCorregir(op, { espejo: await espejoCompleto(sesion) })) return NextResponse.json({ error: "Esta operación sale de otra pantalla: se corrige desde ahí" }, { status: 400 });
+      const l = await listas(sesion, { paraImputar: true });
+      const no = porQueNoRepartir(op, (l.tesoreria || []).map((t) => t.cuenta));
+      if (no) return NextResponse.json({ error: no }, { status: 400 });
+      const { partes, error } = partesDeLista(d.partes, (l.clientes || []).filter((c) => !c.unido_a));
+      if (error || !partes) return NextResponse.json({ error: error || "Elegí al menos dos clientes" }, { status: 400 });
+      const { campos, detalle, nuevas } = repartoDeOperacion(op, partes);
+      const ahora = new Date().toISOString();
+      const quien = await nombreEmpleado(sesion);
+      // Primero la misma operación pasa a ser la parte del primer cliente (si nadie la tocó recién)
+      const mismaVersion = op.updated_at ? `&updated_at=eq.${encodeURIComponent(op.updated_at)}` : "";
+      const historial = "historial" in op ? { historial: conEntrada(op.historial, entradaCorreccion({ por: quien || "Dueño", at: ahora, cambios: detalle })) } : {};
+      const filas = await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null${mismaVersion}`, { ...campos, ...historial, updated_at: ahora }, { sesion });
+      if (!filas?.length) return NextResponse.json({ error: "Alguien la cambió o la anuló recién: cerrala y volvé a abrirla." }, { status: 409 });
+      // Si las otras partes no se pueden guardar, la operación vuelve a como estaba
+      const volver = () => sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}`, {
+        cliente_id: op.cliente_id ?? null, proveedor_id: op.proveedor_id ?? null, entidad: op.entidad ?? null,
+        neto: op.neto, total: op.total, total_ars: op.total_ars, descripcion: op.descripcion ?? null,
+        ...("historial" in op ? { historial: op.historial ?? null } : {}), updated_at: new Date().toISOString(),
+      }, { sesion, silent: true }).catch(() => null);
+      try {
+        const g = await registrarOperaciones(sesion, nuevas.map((o) => ({ ...o, created_at: ahora })), { quien });
+        if (g.respuesta) { await volver(); return g.respuesta; }
+        broadcastRefresh(e, "fin_operaciones");
+        return NextResponse.json({ ok: true, operacion: filas[0], nuevas: g.filas, partes: partes.length });
+      } catch (err) {
+        await volver();
         throw err;
       }
     }
