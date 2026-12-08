@@ -51,6 +51,7 @@ function tarjeta({ usuario = { rol: "gerencial" }, modulos = modulosEfectivos({ 
     if (u.startsWith("/api/stock/placas")) return Response.json({ placas: [{ sku: "P1" }] });
     if (u.startsWith("/api/stock/cerrados")) return Response.json({ cerrados: [{ sku: "A", sinConsumo: 1 }] });
     if (u.startsWith("/api/stock/canto")) return Response.json({ ots: [] });
+    if (u.startsWith("/api/stock/remitos")) return Response.json({ pendientes: [{ id: 1 }, { id: 2 }] });
     if (u.startsWith("/api/finanzas/inicio")) return Response.json({ pendientes: [{ id: "op_pagar", ir: "fin-pagos", texto: "1 orden de pago sin pagar", tono: "normal" }] });
     if (u === "/api/data") return Response.json({ data: [{ sku: "X" }, { sku: "Y" }] });
     return Response.json({});
@@ -82,4 +83,22 @@ test("tarjeta — el supervisor no ve Finanzas; sin pendientes dice que no hay n
   global.fetch = async () => Response.json({});
   render(<ParaDecidirHoy empresa={{ id: "e", modulos: modulosEfectivos({ plan: "planta_15" }) }} usuario={{ rol: "gerencial" }} permisos={0} atrasadas={0} goto={() => {}} />);
   await screen.findByText("✅ Nada esperando una decisión.");
+});
+
+test("K2 (07/12) — bandeja única: etapas por firmar, no conformes, remitos y pedidos, cada uno a su pantalla", () => {
+  const items = itemsParaDecidir({ porFirmar: 3, noConformes: 1, remitos: 2, pedidos: 0 });
+  assert.deepEqual(items.map((i) => [i.id, i.ir]), [
+    ["no_conformes", "proyectos:ot"], ["por_firmar", "proyectos:ot"], ["remitos", "inventario:movimientos"],
+  ]);
+  assert.equal(items[1].texto, "3 etapas terminadas esperando tu firma (Tablero)");
+});
+
+test("K2 — la tarjeta del Dueño suma lo que espera firma o revisión", async () => {
+  const { pedidos } = tarjeta();
+  const t = await screen.findByRole("region", { name: "Para decidir hoy" });
+  await within(t).findByText("2 etapas terminadas esperando tu firma (Tablero)");
+  assert.ok(within(t).getByText("2 piezas no conformes sin decidir (Tablero)"));
+  assert.ok(within(t).getByText("2 remitos con foto para revisar"));
+  assert.ok(within(t).getByText("2 pedidos de material esperando orden de compra"));
+  assert.ok(pedidos.some((p) => String(p).startsWith("avance_etapas?estado=eq.terminada")));
 });
