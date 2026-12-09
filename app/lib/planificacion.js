@@ -143,6 +143,8 @@ export const procesoActivo = (params, id) => !(Array.isArray(params?.sin_proceso
  * @param {Record<string, number|null>} codigos proceso → código de etapa (etapasPlanDe)
  */
 export function procesosDeEmpresa(etapas, codigos = {}, params = null) {
+  // Etapas configuradas (09/12): cada una con su nombre, en el orden de la línea
+  if (Array.isArray(params?.procesos) && params.procesos.length) return params.procesos.map((q) => ({ id: q.id, nombre: q.nombre, calculo: q.nombre }));
   const porCodigo = new Map((etapas || []).map((e) => [Number(e.codigo), e]));
   return ETAPAS_PLAN.filter((ep) => procesoActivo(params, ep.id)).map((ep) => {
     const e = porCodigo.get(Number(codigos?.[ep.id]));

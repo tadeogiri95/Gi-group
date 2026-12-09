@@ -54,11 +54,12 @@ import { diaLaborable, feriadosDe } from "../lib/secuencia";
 import { textoDias } from "../lib/instalacionPlan";
 import { finesVencidos, minutosArg } from "../lib/finProceso";
 import { ventanasDeGrilla } from "../lib/leadTimeHoras";
-import { itemsVigentes, itemsConFuera, otsFueraDelPlan, motivoSinDibujar, diasExtraVigentes, planVivo, etapasDelPlan, leerPlanesConfirmados, horasSemanaDeGrilla, personalGantt, planVigente, ultimaConfirmacion } from "../lib/ganttPlan";
-import { ETAPAS_PLAN, normalizarParametros, divisionPlan, buscarOts, procesosDeEmpresa } from "../lib/planificacion";
+import { itemsVigentes, itemsConFuera, otsFueraDelPlan, motivoSinDibujar, diasExtraVigentes, planVivo, etapasDelPlan, leerPlanesConfirmados, horasSemanaDeGrilla, personalGantt, planVigente, ultimaConfirmacion, paramsPlanta } from "../lib/ganttPlan";
+import { ETAPAS_PLAN, divisionPlan, buscarOts, procesosDeEmpresa } from "../lib/planificacion";
+import { procesosDe } from "../lib/etapasProduccion";
 import { MODO_POR_DEFECTO, normalizarModo } from "../lib/semanaObjetivo";
 import { planReordenado, baseGuardada, mover } from "../lib/reordenarPlan";
-import { modulosPorOt, leerPiezasPlan, panelesPorOt } from "../lib/cargaPlanta";
+import { modulosPorOt, leerPiezasPlan, panelesPorOt, usaPaneles } from "../lib/cargaPlanta";
 import { sbGetAll, apiFetch } from "../lib/supabase";
 import { hoyArg } from "../lib/dates";
 import { fechaCorta } from "../lib/ot";
@@ -84,6 +85,16 @@ const CAB = 44; // alto de la fila de las fechas
 const COLOR = { corte: "fill-proc-corte", canteado: "fill-proc-canteado", mecanizado: "fill-proc-mecanizado", armado: "fill-proc-armado" };
 const TRAZO = { corte: "stroke-proc-corte", canteado: "stroke-proc-canteado", mecanizado: "stroke-proc-mecanizado", armado: "stroke-proc-armado" };
 const MUESTRA = { corte: "bg-proc-corte", canteado: "bg-proc-canteado", mecanizado: "bg-proc-mecanizado", armado: "bg-proc-armado" };
+// Etapas nuevas (09/12, "e" + código): 4 colores más, según el código
+const EXTRA = {
+  COLOR: ["fill-proc-e1", "fill-proc-e2", "fill-proc-e3", "fill-proc-e4"],
+  TRAZO: ["stroke-proc-e1", "stroke-proc-e2", "stroke-proc-e3", "stroke-proc-e4"],
+  MUESTRA: ["bg-proc-e1", "bg-proc-e2", "bg-proc-e3", "bg-proc-e4"],
+};
+const deProceso = (mapa, extras, id) => mapa[id] || extras[(Number(String(id).replace(/\D/g, "")) || 0) % extras.length];
+const colorProc = (id) => deProceso(COLOR, EXTRA.COLOR, id);
+const trazoProc = (id) => deProceso(TRAZO, EXTRA.TRAZO, id);
+const muestraProc = (id) => deProceso(MUESTRA, EXTRA.MUESTRA, id);
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
 const SIN_EMPLEADOS = [];
@@ -139,8 +150,9 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   const empleados = planesProp !== undefined ? empleadosProp : leido?.empleados;
 
   // Reordenar (gerencia): la división de la planificación y su plan confirmado
-  const params = useMemo(() => normalizarParametros(cfgValor), [cfgValor]);
-  const modoCalculo = params.modo_calculo;
+  // Con las etapas de Configuración → Etapas, si alguna se planifica (09/12)
+  const params = useMemo(() => paramsPlanta(cfgValor, etapas, divisiones), [cfgValor, etapas, divisiones]);
+  const conPaneles = usaPaneles(params);
   // O2 (28/11): los procesos que hace la empresa, con el nombre de sus etapas
   const procesos = useMemo(() => procesosDeEmpresa(etapas, etapasDelPlan(cfgValor, etapas, divisiones), params), [etapas, cfgValor, divisiones, params]);
   const division = divisionPlan(divisiones, params.division_id);
@@ -158,10 +170,10 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   useEffect(() => {
     let vivo = true;
     // Con "Calcular por: Paneles" (02/12) también las piezas de cada OT
-    leerPiezasPlan(sbGetAll, empresaId ? `empresa_id=eq.${empresaId}&` : "", { modo_calculo: modoCalculo })
-      .then((data) => { if (vivo) { setModulos(modulosPorOt(data)); setPiezasPlan(modoCalculo === "paneles" ? data : []); } });
+    leerPiezasPlan(sbGetAll, empresaId ? `empresa_id=eq.${empresaId}&` : "", { modo_calculo: conPaneles ? "paneles" : "medidas" })
+      .then((data) => { if (vivo) { setModulos(modulosPorOt(data)); setPiezasPlan(conPaneles ? data : []); } });
     return () => { vivo = false; };
-  }, [empresaId, vuelta, modoCalculo]);
+  }, [empresaId, vuelta, conPaneles]);
   const paneles = useMemo(() => (piezasPlan.length ? panelesPorOt(piezasPlan, etapasDelPlan(cfgValor, etapas, divisiones)) : null),
     [piezasPlan, cfgValor, etapas, divisiones]);
   // "⏱ Faltan X h" y motivos de los corrimientos (145): gerencia, supervisores y administración
@@ -219,14 +231,14 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   const fueraSet = useMemo(() => new Set(fuera), [fuera]);
   const vivoCon = useMemo(() => {
     if (!planes) return null;
-    const items = itemsConFuera(itemsVigentes(planes), fuera, hoy);
+    const items = itemsConFuera(itemsVigentes(planes), fuera, hoy, params);
     const opciones = {
       proyectos: abiertasPorOt, modulos: modulos || SIN_MODULOS, paneles,
       etapasCodigo: etapasDelPlan(cfgValor, etapas, divisiones),
       avance: avanceHoras?.avance || [], piezas: avanceHoras?.piezas || [],
       terminadas: new Set(proyectos.filter((p) => p.terminado_planilla).map((p) => String(p.ot))), hoy,
       params, horasSemana: horasSemanaDeGrilla(empleados, divisiones, cfgValor),
-      personal: personalGantt(empleados, divisiones, cfgValor), diasExtra: diasExtraVigentes(planes), pausadas, noAntes,
+      personal: personalGantt(empleados, divisiones, params), diasExtra: diasExtraVigentes(planes), pausadas, noAntes,
       nombres: Object.fromEntries(procesos.map((q) => [q.id, q.nombre])),
     };
     return (m) => planVivo(items, { ...opciones, manual: m, retrabajo, retrabajoHecho });
@@ -297,9 +309,9 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
   // Orden de las OT que se pueden mover, como se ven ahora
   const ordenVisto = useMemo(() => (renglones || []).filter((r) => delPlan.has(r.ot)).map((r) => r.ot), [renglones, delPlan]);
   // Orden en que pasan por cada proceso, como se ven ahora
-  const ordenVistoEtapa = useMemo(() => Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, (renglones || [])
+  const ordenVistoEtapa = useMemo(() => Object.fromEntries(procesosDe(params).map(({ id }) => [id, (renglones || [])
     .filter((r) => delPlan.has(r.ot)).map((r) => ({ ot: r.ot, q: r.procesos.find((z) => z.etapa === id) })).filter((x) => x.q)
-    .sort((a, b) => a.q.t0 - b.q.t0).map((x) => x.ot)])), [renglones, delPlan]);
+    .sort((a, b) => a.q.t0 - b.q.t0).map((x) => x.ot)])), [renglones, delPlan, params]);
   const reordenar = puedeReordenar && ordenVisto.length > 1;
   const ordenOts = cambio?.ots || ordenVisto;
   const ordenDe = (etapa) => (etapa ? (cambio?.etapas || ordenVistoEtapa)[etapa] || [] : ordenOts);
@@ -499,9 +511,9 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
     const contorno = futuro.length ? futuro : tramosX(x0, Math.max(x0 + 3, x1));
     return (
       <>
-        {pasado.map(([a, b], i) => <rect key={`p${i}`} data-pasado={i === 0 ? etapa : undefined} x={a} y={BARRA.y + dy + (BARRA.alto - LINEA) / 2} width={Math.max(1, b - a)} height={LINEA} rx={2} className={COLOR[etapa]} />)}
-        {espera.map(([a, b], i) => <line key={`e${i}`} data-espera={i === 0 ? etapa : undefined} x1={a} x2={b} y1={BARRA.y + dy + BARRA.alto / 2} y2={BARRA.y + dy + BARRA.alto / 2} strokeWidth={LINEA} strokeDasharray="4 6" className={TRAZO[etapa]} />)}
-        {futuro.map(([a, b], i) => <rect key={`f${i}`} data-falta={i === 0 ? etapa : undefined} x={a} y={BARRA.y + dy} width={Math.max(3, b - a)} height={BARRA.alto} rx={3} className={COLOR[etapa]} />)}
+        {pasado.map(([a, b], i) => <rect key={`p${i}`} data-pasado={i === 0 ? etapa : undefined} x={a} y={BARRA.y + dy + (BARRA.alto - LINEA) / 2} width={Math.max(1, b - a)} height={LINEA} rx={2} className={colorProc(etapa)} />)}
+        {espera.map(([a, b], i) => <line key={`e${i}`} data-espera={i === 0 ? etapa : undefined} x1={a} x2={b} y1={BARRA.y + dy + BARRA.alto / 2} y2={BARRA.y + dy + BARRA.alto / 2} strokeWidth={LINEA} strokeDasharray="4 6" className={trazoProc(etapa)} />)}
+        {futuro.map(([a, b], i) => <rect key={`f${i}`} data-falta={i === 0 ? etapa : undefined} x={a} y={BARRA.y + dy} width={Math.max(3, b - a)} height={BARRA.alto} rx={3} className={colorProc(etapa)} />)}
         {(q.hechos || []).map((h, i) => {
           // Retrabajo terminado: de cuándo se cargó a cuándo se terminó
           const a = h.fecha < desde ? 0 : Math.min(finVentana, x(h.fecha) + h.frac * px);
@@ -689,7 +701,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
       {verControles && (
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[15px] text-gypi-text mb-2" aria-label="Colores del Gantt">
         {procesos.map((e) => (
-          <span key={e.id} className="flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block w-4 h-4 rounded-sm ${MUESTRA[e.id]}`} />{e.nombre}</span>
+          <span key={e.id} className="flex items-center gap-1.5"><span aria-hidden="true" className={`inline-block w-4 h-4 rounded-sm ${muestraProc(e.id)}`} />{e.nombre}</span>
         ))}
         <span className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-4 h-4 rounded-sm border-[3px] border-gypi-red" /><span className={tardes.length ? "text-gypi-red font-bold" : ""}>⚠ Termina después de su fecha límite {tardes.length}</span></span>
         <span className="flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-4 h-4 rounded-sm border-[3px] border-dashed border-proc-margen" /><span className={corridas.length ? "font-bold" : ""}>↪ Se corrió del plan {corridas.length}</span></span>
@@ -866,7 +878,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
               {forma === "ots" && porProceso(filas).map(({ etapa: e, filas: enProceso }) => (
                 <section key={e.id} aria-label={`${e.nombre}: ${enProceso.length} OT`} data-bloque={e.id}>
                   <div className="sticky left-0 w-[260px] px-2 pt-2 pb-1 flex items-center gap-1.5 text-[15px] font-bold text-gypi-text bg-gypi-bg">
-                    <span aria-hidden="true" className={`inline-block w-4 h-4 rounded-sm shrink-0 ${MUESTRA[e.id]}`} />{e.nombre} · {enProceso.length} OT
+                    <span aria-hidden="true" className={`inline-block w-4 h-4 rounded-sm shrink-0 ${muestraProc(e.id)}`} />{e.nombre} · {enProceso.length} OT
                   </div>
                   {enProceso.map(({ r, q }) => {
                     const p = r.proyecto;
@@ -938,7 +950,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
                     <div className="sticky left-[150px] z-10 w-[110px] shrink-0 bg-gypi-bg border-r border-gypi-border">
                       {procesos.map((e) => {
                         const q = r.procesos.find((z) => z.etapa === e.id);
-                        const nombre = <><span aria-hidden="true" className={`inline-block w-3 h-3 rounded-sm shrink-0 ${MUESTRA[e.id]}`} />{e.nombre}</>;
+                        const nombre = <><span aria-hidden="true" className={`inline-block w-3 h-3 rounded-sm shrink-0 ${muestraProc(e.id)}`} />{e.nombre}</>;
                         // ⏱ Faltan X h o 🔁 retrabajo: se toca el proceso (o su barra), también si está completo
                         return puedeAjustar && q ? (
                           <button key={e.id} type="button" onClick={() => abrirAjuste(r, q)} aria-label={q.completo || (q.pendiente ?? 1) <= 0 ? `🔁 ${e.nombre} de la OT ${r.ot}: retrabajo` : `⏱ ${e.nombre} de la OT ${r.ot}: cuánto falta`}

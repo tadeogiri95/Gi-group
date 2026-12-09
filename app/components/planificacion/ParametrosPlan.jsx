@@ -14,6 +14,11 @@ import { Chip } from "../ui";
 import { errorInstalacion } from "../../lib/instalacionPlan";
 import { CLASES_DT, errorDisenoTecnica } from "../../lib/disenoTecnicaPlan";
 import { conComa, Cargando } from "./comun";
+import { conProcesos, resumenPlanEtapa } from "../../lib/etapasProduccion";
+
+/** Con etapas configuradas (09/12) esto se carga en cada etapa de Configuración → Etapas. */
+const EN_CADA_ETAPA = new Set(["min_placa", "min_metro_canto", "min_mecanizado", "min_armado_gabinete", "min_panel_corte", "min_panel_canto",
+  "min_panel_mecanizado", "min_panel_armado", "maquinas_corte", "maquinas_cnc", "personas_canteadora", "pct_tiempo_canteadora_2", "max_armadores_ot", "ots_armado_paralelo"]);
 
 // ─── Parámetros ─────────────────────────────────────────────────────────────
 
@@ -119,7 +124,11 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
       ? "Escribí solo el número" : errorInstalacion("gab_por_dia", valoresInst.gab_por_dia[t.id])])),
   };
   const { valores: valoresDt, errores: erroresDt } = leerDisenoTecnica(textosDt);
-  const todosApagados = ETAPAS_PLAN.every((ep) => sinProceso.has(ep.id));
+  // Etapas de Configuración → Etapas con el tilde "Se planifica" (09/12): mandan sobre los 4 procesos de abajo
+  const conf = conProcesos(normalizarParametros({ ...cfg, division_id: division?.id || null }), etapas, divisiones);
+  const configuradas = !!conf?.procesos;
+  const conPaneles = configuradas ? conf.procesos.some((q) => q.calculo === "paneles") : modoCalc === "paneles";
+  const todosApagados = !configuradas && ETAPAS_PLAN.every((ep) => sinProceso.has(ep.id));
   const hayError = todosApagados || Object.values(errores).some(Boolean) || Object.values(erroresTipo).some(Boolean) || Object.values(erroresInst).some(Boolean)
     || Object.values(erroresDt).some(Boolean);
   const productivas = (etapas || []).filter((e) => e.codigo > 0);
@@ -155,6 +164,12 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
           <option value="">Elegí la división</option>
           {(divisiones || []).filter((d) => d.id).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
         </select>
+        {configuradas ? <>
+          <div className="text-xs text-gypi-dim mb-2">Gypi planifica con las etapas que tienen el tilde &quot;Se planifica&quot; en Configuración → Etapas, en este orden. Sus tiempos, máquinas y personas se cargan ahí.</div>
+          {conf.procesos.map((q, i) => (
+            <div key={q.id} className="text-[13px] mb-1.5"><b>{i + 1}. {q.icon ? `${q.icon} ` : ""}{q.nombre}</b><span className="block text-xs text-gypi-dim">{resumenPlanEtapa(q)}</span></div>
+          ))}
+        </> : <>
         <div className="text-xs text-gypi-dim mb-2">Gypi calcula las horas con cuatro procesos: {ETAPAS_PLAN.map((ep) => calculoProceso({ modo_calculo: modoCalc }, ep.id)).join(", ")}. Elegí cuál de tus etapas hace cada uno (se ve con su nombre en el plan y el Gantt), o marcá los que tu planta no hace.</div>
         {ETAPAS_PLAN.map((ep) => {
           const no = sinProceso.has(ep.id);
@@ -179,12 +194,13 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
           );
         })}
         {todosApagados && <div role="alert" className="text-[13px] text-gypi-red">Tiene que quedar al menos un proceso: si no, no hay nada que planificar.</div>}
+        </>}
       </div>
 
-      {GRUPOS_PARAMETROS.filter((g) => g.id !== "paneles" || modoCalc === "paneles").map((g) => (
+      {GRUPOS_PARAMETROS.filter((g) => (g.id !== "paneles" || conPaneles) && !(configuradas && g.id === "maquinas")).map((g) => (
         <div key={g.id} className="g-card mb-3.5">
           <div className="g-label mb-2">{g.titulo}</div>
-          {g.id === "tiempos" && (
+          {g.id === "tiempos" && !configuradas && (
             <div className="mb-3">
               <div className="text-[13px] font-bold mb-1">Calcular las horas por</div>
               <div className="flex gap-2 flex-wrap" role="group" aria-label="Cómo se calculan las horas">
@@ -193,7 +209,10 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
               <div className="text-xs text-gypi-dim mt-1">{MODOS_CALCULO.find((m) => m.id === modoCalc)?.ayuda}</div>
             </div>
           )}
-          {g.id === "paneles" && (
+          {g.id === "paneles" && configuradas && (
+            <div className="text-xs text-gypi-dim mb-3">Para las etapas que se calculan por paneles: cómo estimar los paneles de las OT sin despiece cargado.</div>
+          )}
+          {g.id === "paneles" && !configuradas && (
             <div className="mb-3">
               <div className="text-xs text-gypi-dim mb-2">Horas de cada proceso = paneles que pasan por él × tiempo por panel. Las máquinas de abajo (seccionadoras, CNC, canteadora con 2 personas) se siguen usando.</div>
               <div className="text-[13px] font-bold mb-1">Cargar los tiempos en</div>
@@ -202,7 +221,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
               </div>
             </div>
           )}
-          {g.id === "relaciones" && modoCalc !== "paneles" && (
+          {g.id === "relaciones" && (configuradas || modoCalc !== "paneles") && (
             <div className="mb-3">
               <div className="text-[13px] font-bold mb-1">Cómo se calculan los mecanizados</div>
               <div className="flex gap-2 flex-wrap" role="group" aria-label="Cálculo de los mecanizados">
@@ -211,7 +230,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
               <div className="text-xs text-gypi-dim mt-1">{MODOS_MECANIZADO.find((m) => m.id === modoMec)?.ayuda} Si la planilla trae MECANIZADOS, se usa ese número.</div>
             </div>
           )}
-          {PARAMETROS.filter((p) => p.grupo === g.id && (p.id !== "pct_mecanizado" || modoMec === "porcentaje") && (modoCalc !== "paneles" || !SOLO_MEDIDAS.has(p.id))).map((p) => (
+          {PARAMETROS.filter((p) => p.grupo === g.id && (p.id !== "pct_mecanizado" || modoMec === "porcentaje") && (configuradas ? !EN_CADA_ETAPA.has(p.id) : modoCalc !== "paneles" || !SOLO_MEDIDAS.has(p.id))).map((p) => (
             <div key={p.id} className="mb-3">
               <label htmlFor={`plan-${p.id}`} className="text-[13px] font-bold block mb-1">{p.label} <span className="font-normal text-gypi-dim">({p.panel ? (unidadPanel === "hora" ? "paneles por hora" : "min por panel") : p.unidad})</span></label>
               <input id={`plan-${p.id}`} className="g-input w-full" inputMode="decimal" value={textos[p.id]}
@@ -227,7 +246,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
             </label>
           )}
           {g.id === "relaciones" && <RelacionesPorTipo textos={textosTipo} errores={erroresTipo} onChange={setTextosTipo} />}
-          {g.id === "personal" && <PersonalPorPuesto empresaId={empresaId} divisiones={divisiones} division={division} valores={valores} />}
+          {g.id === "personal" && <PersonalPorPuesto empresaId={empresaId} divisiones={divisiones} division={division} valores={configuradas ? { ...valores, procesos: conf.procesos } : valores} />}
         </div>
       ))}
 
@@ -486,7 +505,10 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
           </tr>
         </thead>
         <tbody>
-          {PUESTOS_PLANTA.filter((x) => x.id !== "otra_linea" && x.id !== "armado").map((x) => fila(x.nombre, p.categorizados ? p.porPuesto[x.id] : "—", p.necesarios[x.id]))}
+          {valores.procesos
+            // Etapas configuradas (09/12): una fila por etapa de máquinas
+            ? valores.procesos.filter((q) => q.tipo_puesto === "maquina").map((q) => fila(q.nombre, p.categorizados && q.id in p.porPuesto ? p.porPuesto[q.id] : "—", p.necesarios[q.id]))
+            : PUESTOS_PLANTA.filter((x) => x.id !== "otra_linea" && x.id !== "armado").map((x) => fila(x.nombre, p.categorizados ? p.porPuesto[x.id] : "—", p.necesarios[x.id]))}
           {fila("Armado", p.armadores, null)}
           {p.categorizados && p.sinPuesto > 0 && fila("Sin puesto (arman)", p.sinPuesto, null)}
           {otraLinea > 0 && fila("Otra línea (no se planifica)", otraLinea, null)}

@@ -781,7 +781,8 @@ export const planProduccionBody = z.object({
   pendientes: z.array(z.object({ ot: otSuelto, horas: horasPlan }).strict()).max(500).default([]),
   items: z.array(z.object({
     ot: otSuelto,
-    etapa: z.enum(["corte", "canteado", "mecanizado", "armado"]),
+    // Las 4 de siempre o una etapa configurada ("e" + código, 231)
+    etapa: z.string().regex(/^(corte|canteado|mecanizado|armado|e\d{1,3})$/),
     fecha,
     horas: horasPlan,
     orden: z.number().int().min(0).max(100000),

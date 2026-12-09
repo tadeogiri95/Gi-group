@@ -21,6 +21,8 @@ const DIA_MS = 86400000;
 const sumarDias = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 const diaSemana = (iso) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 
+import { procesosDe } from "./etapasProduccion";
+
 export const MAQUINAS_PLAN = ["corte", "canteado", "mecanizado"];
 export const ETAPAS_SECUENCIA = [...MAQUINAS_PLAN, "armado"];
 
@@ -92,12 +94,15 @@ export function calendario(base, horasSemana, extras = null, feriados = null) {
   return { inicio, punto, reparto };
 }
 
-/** Horas de reloj que el proceso ocupa su línea (el plan guarda horas de gente). */
+/**
+ * Horas de reloj que el proceso ocupa su línea (el plan guarda horas de
+ * gente): se reparten entre sus máquinas y la gente de cada una (la
+ * canteadora con 2 personas, 2 CNC…). La gente (Armado) va aparte.
+ */
 export function duracion(etapa, horas, params) {
-  if (etapa === "canteado") return horas / (params?.personas_canteadora === 2 ? 2 : 1);
-  if (etapa === "mecanizado") return horas / (params?.maquinas_cnc || 1);
-  if (etapa === "corte") return horas / (params?.maquinas_corte || 1);
-  return horas;
+  const q = procesosDe(params).find((x) => x.id === etapa);
+  if (!q || q.tipo_puesto !== "maquina") return horas;
+  return horas / ((q.puestos || 1) * (q.personas_maquina || 1));
 }
 
 /**
@@ -157,38 +162,52 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
     if (!pos.size && !primero?.size) return ots;
     return [...ots].sort((a, b) => empezado(a) - empezado(b) || en(a) - en(b));
   };
-  // 1) Máquinas: una OT a la vez por máquina, en secuencia dentro de cada OT
+  // Las etapas en el orden de la línea (09/12: las de Configuración → Etapas;
+  // si no, Corte → Canteado → Mecanizado → Armado). Por cada máquina pasa una
+  // OT a la vez; las de gente (Armado…) reparten a su gente entre las OT.
+  const procesos = procesosDe(params);
   const libre = {}; // hasta cuándo está ocupada cada máquina
   const tramos = new Map(ots.map((o) => [o.clave, []]));
   const listoOt = new Map(); // cuándo terminó cada OT su último proceso
-  for (const id of MAQUINAS_PLAN) {
-    for (const o of enOrden(id)) {
-      const h = duracion(id, o.horas[id] || 0, params);
-      if (h <= 0) continue;
-      // No antes de lo que diga `inicio`, ni de que termine el anterior de la OT, ni de que se libere la máquina
-      const t0 = Math.max(listoOt.get(o.clave) || 0, libre[id] || 0, inicio(o, id));
-      libre[id] = t0 + h;
-      listoOt.set(o.clave, t0 + h);
-      tramos.get(o.clave).push({ etapa: id, t0, t1: t0 + h, horas: h, personas: null });
+  const maquinas = procesos.filter((q) => q.tipo_puesto === "maquina").map((q) => q.id);
+  // Armado: el de siempre, o la primera etapa de gente
+  const idArmado = (procesos.find((q) => q.id === "armado" && q.tipo_puesto === "gente") || procesos.find((q) => q.tipo_puesto === "gente"))?.id;
+  for (const q of procesos) {
+    const id = q.id;
+    if (q.tipo_puesto === "maquina") {
+      for (const o of enOrden(id)) {
+        const h = duracion(id, o.horas[id] || 0, params);
+        if (h <= 0) continue;
+        // No antes de lo que diga `inicio`, ni de que termine el anterior de la OT, ni de que se libere la máquina
+        const t0 = Math.max(listoOt.get(o.clave) || 0, libre[id] || 0, inicio(o, id));
+        libre[id] = t0 + h;
+        listoOt.set(o.clave, t0 + h);
+        tramos.get(o.clave).push({ etapa: id, t0, t1: t0 + h, horas: h, personas: null });
+      }
+      continue;
     }
-  }
-  // 2) Armado: con los armadores, y los de cada máquina cuando se queda sin trabajo
-  const ayudantes = Object.entries(personal?.ayudantes || {}).map(([id, n]) => ({ desde: libre[id] || 0, n: Number(n) || 0 })).filter((a) => a.n > 0);
-  const armadores = personal ? Math.max(0, Number(personal.armadores) || 0) : 1;
-  const armar = crearArmado({
-    armadores: armadores || (ayudantes.length ? 0 : 1),
-    maxPorOt: personal ? Math.max(1, Number(personal.maxPorOt) || 1) : 1,
-    ayudantes,
-    // OT a la vez en Armado (24/11): sin `personal`, una sola persona arma de a una
-    paralelo: personal ? Math.max(1, Number(personal.paralelo) || 1) : 1,
-  });
-  for (const o of enOrden("armado")) {
-    const G = o.horas.armado || 0;
-    if (G <= 0) continue;
-    const lista = tramos.get(o.clave);
-    const listo = Math.max(lista.length ? lista[lista.length - 1].t1 : 0, inicio(o, "armado"));
-    const { t0, t1, k } = armar(listo, G);
-    lista.push({ etapa: "armado", t0, t1, horas: t1 - t0, personas: personal ? k : null });
+    // Gente: con sus personas y, en Armado, los de cada máquina cuando se queda sin trabajo
+    const esArmado = id === idArmado;
+    const ayudantes = esArmado ? Object.entries(personal?.ayudantes || {}).filter(([m]) => maquinas.includes(m))
+      .map(([m, n]) => ({ desde: libre[m] || 0, n: Number(n) || 0 })).filter((a) => a.n > 0) : [];
+    const propios = esArmado ? personal?.armadores : personal?.porEtapa?.[id] ?? (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
+    const armadores = personal ? Math.max(0, Number(propios) || 0) : 1;
+    const armar = crearArmado({
+      armadores: armadores || (ayudantes.length ? 0 : 1),
+      maxPorOt: personal ? Math.max(1, Number(esArmado ? personal.maxPorOt : q.max_por_ot) || 1) : 1,
+      ayudantes,
+      // OT a la vez en Armado (24/11): sin `personal`, una sola persona arma de a una
+      paralelo: personal ? Math.max(1, Number(esArmado ? personal.paralelo : q.ot_a_la_vez) || 1) : 1,
+    });
+    for (const o of enOrden(id)) {
+      const G = o.horas[id] || 0;
+      if (G <= 0) continue;
+      const lista = tramos.get(o.clave);
+      const listo = Math.max(listoOt.get(o.clave) || 0, inicio(o, id));
+      const { t0, t1, k } = armar(listo, G);
+      listoOt.set(o.clave, t1);
+      lista.push({ etapa: id, t0, t1, horas: t1 - t0, personas: personal ? k : null });
+    }
   }
   return tramos;
 }
