@@ -142,6 +142,7 @@ export const MIGRACIONES = [
   { n: 228, archivo: "228_ot_correcciones_app.sql", nombre: "Correcciones de OT que la planilla no pisa", tablas: { proyectos: ["correcciones_app"] } },
   { n: 229, archivo: "229_correcciones_precio_articulos.sql", nombre: "Precio de OT y artículos que la planilla no pisa", tablas: { precios_ot: ["correccion_app"], articulos_stock: ["correcciones_app"] } },
   { n: 230, archivo: "230_op_id_finanzas.sql", nombre: "Finanzas sin cargas repetidas (número de operación)", tablas: { fin_operaciones: ["op_id"] } },
+  { n: 231, archivo: "231_etapas_planificacion.sql", nombre: "Etapas de producción configurables", tablas: { etapas: ["plan"] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */

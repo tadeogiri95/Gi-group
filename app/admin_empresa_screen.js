@@ -9,7 +9,10 @@ import CausasEditor from "./components/CausasEditor";
 import ChecklistEditor from "./components/ChecklistEditor";
 import DefectosEditor from "./components/DefectosEditor";
 import CostoEditor from "./components/CostoEditor";
-import { cambiosEtapa, formDeEtapa, ETAPA_NUEVA } from "./lib/etapasForm";
+import { cambiosEtapa, formDeEtapa, planDelForm, ETAPA_NUEVA } from "./lib/etapasForm";
+import { resumenPlanEtapa } from "./lib/etapasProduccion";
+import PlanEtapaCampos from "./components/PlanEtapaCampos";
+import LineaProduccion from "./components/LineaProduccion";
 import { useToast } from "./components/ui/Toast";
 import { useAuth } from "./context/AuthContext";
 import { comoDueno } from "./lib/menuGestion";
@@ -268,11 +271,16 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
     if (!etapaForm.nombre.trim()) return showToast("El nombre es requerido", "error");
     const codigoAntes = etapas.find((e) => e.id === editEtapaId)?.codigo;
     if (etapaForm.codigo !== codigoAntes && (!etapaForm.codigo || etapaForm.codigo < 1)) return showToast("El código debe ser un número positivo", "error");
+    // Cómo se planifica (231): se valida antes de mandar
+    const { plan, error: errorPlan } = planDelForm(etapaForm.plan);
+    if (errorPlan) return showToast(errorPlan, "error");
+    const sinPlan = { ...etapaForm };
+    delete sinPlan.plan;
     try {
       if (editEtapaId !== null) {
         const r = await apiFetch("/api/config-empresa", {
           method: "PATCH",
-          body: JSON.stringify({ action: "update_etapa", id: editEtapaId, ...cambiosEtapa(etapas.find((e) => e.id === editEtapaId), etapaForm) }),
+          body: JSON.stringify({ action: "update_etapa", id: editEtapaId, ...cambiosEtapa(etapas.find((e) => e.id === editEtapaId), sinPlan, plan) }),
         });
         if (!r.ok) throw new Error((await r.json()).error || "Error actualizando");
         const { etapa } = await r.json();
@@ -282,7 +290,7 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
       } else {
         const r = await apiFetch("/api/config-empresa", {
           method: "POST",
-          body: JSON.stringify({ action: "add_etapa", ...etapaForm }),
+          body: JSON.stringify({ action: "add_etapa", ...sinPlan, ...(plan?.planifica ? { plan } : {}) }),
         });
         if (!r.ok) throw new Error((await r.json()).error || "Error agregando");
         const { etapa } = await r.json();
@@ -508,6 +516,8 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
 
       case "etapas":
         return <>
+          <LineaProduccion etapas={etapas} divisiones={divisiones} avisar={showToast}
+            onEtapas={(lista) => { setEtapas(lista); onUpdate?.({}); }} />
           <div ref={formEtapaRef} className="g-card mb-3.5">
             <div className="g-label mb-1.5">{editEtapaId !== null ? "Editar etapa" : "Nueva etapa"}</div>
             <div className="flex flex-wrap gap-1.5 mb-3">
@@ -538,6 +548,7 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
               <div className="text-xs text-gypi-dim mb-2.5">Vacío: pasan todas las piezas. Si escribís nombres de columnas (separados por coma), pasan solo las piezas que tienen algo en alguna de esas columnas. Con los lados L1A, L1B, L2A, L2B (canto), cada pieza se escanea una vez por lado con canto (E y COLOR distintos de 0).</div>
             </>}
             <div className="text-xs text-gypi-dim mb-2.5">Las etapas que se escanean por pieza aparecen en 🧩 Escanear piezas. Cuando pasan todas las piezas de una OT, la etapa queda terminada.</div>
+            <PlanEtapaCampos plan={etapaForm.plan} onCambio={(plan) => setEtapaForm((f) => ({ ...f, plan }))} />
             <div className="g-label mb-1.5">Color</div>
             <div className="flex gap-2.5 mb-3.5">
               <input aria-label="Color" type="color" value={etapaForm.color} onChange={(e) => setEtapaForm((f) => ({ ...f, color: e.target.value }))} className="w-10 h-10 rounded-[10px] border border-gypi-border cursor-pointer bg-transparent p-0" />
@@ -556,6 +567,7 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] font-bold text-gypi-text truncate">{etapa.nombre}</div>
                   <div className="text-xs text-gypi-dim font-mono">{etapa.codigo}{etapa.unidad ? ` · en ${etapa.unidad}` : ""}{etapa.por_pieza ? ` · 🧩 por pieza${etapa.columna_pieza ? ` (${etapa.columna_pieza})` : ""}` : ""}</div>
+                  {resumenPlanEtapa(etapa.plan) && <div className="text-xs text-gypi-dim">📅 {resumenPlanEtapa(etapa.plan)}</div>}
                 </div>
                 <div className="w-4 h-4 rounded-full" style={{ background: etapa.color }} />
                 <button onClick={() => handleEditEtapa(etapa)} className="text-xs text-gypi-cyan bg-transparent border-none cursor-pointer">Editar</button>

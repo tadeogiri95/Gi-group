@@ -39,6 +39,13 @@ function faltaMigracion112(err) {
 function respuestaFalta112() {
   return NextResponse.json({ error: "Para elegir qué etapas se escanean por pieza falta correr la migración 112 en Supabase." }, { status: 409 });
 }
+// Sin la migración 231 no existe etapas.plan (etapas configurables, 09/12)
+function faltaMigracion231(err) {
+  return /\bplan\b/.test(String(err?.message));
+}
+function respuestaFalta231() {
+  return NextResponse.json({ error: "Para guardar cómo se planifica la etapa falta correr la migración 231 en Supabase." }, { status: 409 });
+}
 function respuestaFalta100() {
   return NextResponse.json({ error: "Para guardar la condición de cierre falta correr la migración 100 en Supabase." }, { status: 409 });
 }
@@ -162,7 +169,7 @@ export async function POST(request) {
     }
 
     if (action === "add_etapa") {
-      const { nombre, icon, color, orden, unidad, condicion_cierre, por_pieza, columna_pieza } = body;
+      const { nombre, icon, color, orden, unidad, condicion_cierre, por_pieza, columna_pieza, plan } = body;
       if (!nombre) return NextResponse.json({ error: "nombre requerido" }, { status: 400 });
       let { codigo } = body;
       if (codigo === undefined) {
@@ -179,6 +186,7 @@ export async function POST(request) {
           ...(condicion_cierre ? { condicion_cierre } : {}),
           ...(por_pieza ? { por_pieza } : {}),
           ...(columna_pieza ? { columna_pieza } : {}),
+          ...(plan?.planifica ? { plan } : {}),
         }, { sesion });
         return NextResponse.json({ etapa: result[0] });
       } catch (err) {
@@ -188,6 +196,7 @@ export async function POST(request) {
         if (unidad && faltaMigracion099(err)) return respuestaFalta099();
         if (condicion_cierre && faltaMigracion100(err)) return respuestaFalta100();
         if ((por_pieza || columna_pieza) && faltaMigracion112(err)) return respuestaFalta112();
+        if (plan?.planifica && faltaMigracion231(err)) return respuestaFalta231();
         throw err;
       }
     }
@@ -263,8 +272,9 @@ export async function PATCH(request) {
     if (action === "update_etapa") {
       if (!(await perteneceAEmpresa("etapas", id, sesion)))
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-      const { nombre, icon, color, codigo, orden, activa, unidad, condicion_cierre, por_pieza, columna_pieza } = body;
+      const { nombre, icon, color, codigo, orden, activa, unidad, condicion_cierre, por_pieza, columna_pieza, plan } = body;
       const updates = {};
+      if (plan !== undefined) updates.plan = plan;
       if (por_pieza !== undefined) updates.por_pieza = por_pieza;
       if (columna_pieza !== undefined) updates.columna_pieza = columna_pieza;
       if (unidad !== undefined) updates.unidad = unidad;
@@ -285,6 +295,7 @@ export async function PATCH(request) {
         if (updates.unidad !== undefined && faltaMigracion099(err)) return respuestaFalta099();
         if (updates.condicion_cierre !== undefined && faltaMigracion100(err)) return respuestaFalta100();
         if ((updates.por_pieza !== undefined || updates.columna_pieza !== undefined) && faltaMigracion112(err)) return respuestaFalta112();
+        if (updates.plan !== undefined && faltaMigracion231(err)) return respuestaFalta231();
         throw err;
       }
     }
