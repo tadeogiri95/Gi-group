@@ -859,6 +859,19 @@ const condicionCierre = z.string().trim().max(300).nullable().optional().transfo
 // vacío = pasan todas las piezas
 const porPieza = z.boolean().optional();
 const columnaPieza = z.string().trim().max(300).nullable().optional().transform((v) => (v === "" ? null : v));
+// Cómo se planifica la etapa (231, etapas configurables 09/12); null = no se planifica
+const planEtapa = z.object({
+  planifica: z.boolean(),
+  calculo: z.enum(["paneles", "placas", "metros_canto", "mecanizados", "gabinetes", "ot"]),
+  paneles: z.enum(["todos", "con_canto", "con_mecanizado", "modulo"]),
+  min_unidad: z.number().min(0).max(1440).nullable(),
+  tipo_puesto: z.enum(["maquina", "gente"]),
+  puestos: z.number().int().min(1).max(30),
+  personas_maquina: z.number().int().min(1).max(10),
+  max_por_ot: z.number().int().min(1).max(30),
+  ot_a_la_vez: z.number().int().min(1).max(10),
+  id_plan: z.enum(["corte", "canteado", "mecanizado", "armado"]).nullable(),
+}).strict().nullable().optional();
 
 export const configPostBody = z.discriminatedUnion("action", [
   z.object({
@@ -881,6 +894,7 @@ export const configPostBody = z.discriminatedUnion("action", [
     condicion_cierre: condicionCierre,
     por_pieza: porPieza,
     columna_pieza: columnaPieza,
+    plan: planEtapa,
   }),
   z.object({
     action: z.literal("save_logo"),
@@ -918,6 +932,7 @@ export const configPatchBody = z.discriminatedUnion("action", [
     condicion_cierre: condicionCierre,
     por_pieza: porPieza,
     columna_pieza: columnaPieza,
+    plan: planEtapa,
   }),
   z.object({
     // Checklist de liberación de la OT (100); [] = sin checklist
