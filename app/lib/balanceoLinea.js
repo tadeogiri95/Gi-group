@@ -14,10 +14,11 @@
 // carga (no por cada panel que pasa por ella: Canto ve solo el 76 %), así las
 // etapas se comparan entre sí. La línea va al ritmo de la más lenta (el cuello
 // de botella); las demás esperan.
-import { ETAPAS_PLAN, MIN_PANEL, procesoActivo } from "./planificacion";
+import { MIN_PANEL } from "./planificacion";
 import { panelesOt, horasOt, personalPlanta, ventanasSemana } from "./cargaPlanta";
+import { procesosDe } from "./etapasProduccion";
 
-/** Nombre del puesto de cada etapa (para los textos). */
+/** Nombre del puesto de cada etapa de siempre (para los textos). */
 export const PUESTO_ETAPA = {
   corte: { uno: "seccionadora", varios: "seccionadoras" },
   canteado: { uno: "canteadora", varios: "canteadoras" },
@@ -25,62 +26,82 @@ export const PUESTO_ETAPA = {
   armado: { uno: "armador", varios: "armadores" },
 };
 
+/** Etapas configuradas (09/12): qué paneles de la OT pasan por cada una. */
+const DE_PANELES = { todos: "corte", con_canto: "canteado", con_mecanizado: "mecanizado", modulo: "armado" };
+
+/** Nombre del puesto de una etapa del escenario: las de siempre o "máquina"/"persona". */
+export function puestoDe(e) {
+  if (e?.legacy !== false && PUESTO_ETAPA[e?.id]) return PUESTO_ETAPA[e.id];
+  return e?.tipo === "gente" ? { uno: "persona", varios: "personas" } : { uno: "máquina", varios: "máquinas" };
+}
+
 const n = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const MAX_PUESTOS = 30;
 
 /**
- * Escenario con los números de hoy.
+ * Escenario con los números de hoy. Las etapas son las de la línea
+ * (Configuración → Etapas con "Se planifica") o, sin ninguna, las 4 de siempre.
  * @param {{ proyectos: object[], params: object, operarios: object[], paneles?: object|null, avance?: object[], piezas?: object[], modulos?: Map<string, number>|null, nombres?: Record<string,string>|null }} p
  * @returns {{ horasDia: number, diasSemana: number, eficiencia: number, factorCanteadora: number, total: number, ots: number, sinDatos: number, etapas: object[] }}
  */
 export function escenarioActual({ proyectos = [], params = {}, operarios = [], paneles = null, avance = [], piezas = [], modulos = null, nombres = null }) {
   const factor = n(params.pct_tiempo_canteadora_2, 50) / 100 || 1;
-  const personasCant = params.personas_canteadora === 2 ? 2 : 1;
-  const acum = Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, { paneles: 0, minutos: 0 }]));
+  const procesos = procesosDe(params);
+  const dosPersonas = (q) => Boolean(q.legacy) && q.id === "canteado";
+  // Qué paneles pasan por cada etapa: las de siempre los suyos; las configuradas, los que elige la etapa
+  const clavePaneles = (q) => (q.legacy ? q.id : DE_PANELES[q.paneles] || "corte");
+  const acum = Object.fromEntries(procesos.map(({ id }) => [id, { paneles: 0, minutos: 0 }]));
   let total = 0, sinDatos = 0, ots = 0;
   for (const p of proyectos) {
     const pn = panelesOt(p, params, paneles);
     const h = horasOt(p, params, { modulosEtiquetas: modulos?.get(String(p.ot)) || null, avance, piezas, paneles });
-    const falta = Math.max(...ETAPAS_PLAN.map(({ id }) => h.etapas[id].pendiente));
+    const falta = Math.max(0, ...procesos.map(({ id }) => h.etapas[id]?.pendiente || 0));
     if (!(pn.total > 0)) { if (falta > 0) sinDatos += 1; continue; }
     if (falta <= 0) continue;
     ots += 1;
     total += pn.total * falta;
-    for (const { id } of ETAPAS_PLAN) {
-      const pend = h.etapas[id].pendiente;
-      acum[id].paneles += (pn[id] || 0) * pend;
-      // Minutos de máquina (o de puesto en Armado) que la OT pide a la etapa,
+    for (const q of procesos) {
+      const he = h.etapas[q.id];
+      if (!he) continue;
+      acum[q.id].paneles += (pn[clavePaneles(q)] || 0) * he.pendiente;
+      // Minutos de máquina (o de puesto en las etapas de gente) que la OT pide a la etapa,
       // con la canteadora pasados a 1 persona
-      const min = (id === "armado" ? h.etapas[id].gente : h.etapas[id].maquina) * 60;
-      acum[id].minutos += id === "canteado" && personasCant === 2 ? min / factor : min;
+      const min = (q.tipo_puesto === "gente" ? he.gente : he.maquina) * 60;
+      acum[q.id].minutos += dosPersonas(q) && q.personas_maquina === 2 ? min / factor : min;
     }
   }
   const pers = personalPlanta(operarios, params);
-  const puestos = {
-    corte: params.maquinas_corte || 1,
-    canteado: 1,
-    mecanizado: params.maquinas_cnc || 1,
-    armado: Math.max(1, Math.min((params.max_armadores_ot || 1) * (params.ots_armado_paralelo || 1), pers.armadores || 1)),
+  // Los armadores (las personas que no están en máquinas) van a Armado o a la primera etapa de gente
+  const deGente = procesos.filter((q) => q.tipo_puesto === "gente");
+  const armado = deGente.find((q) => q.id === "armado") || deGente[0];
+  const puestosDe = (q) => {
+    if (q.tipo_puesto === "maquina") return q.puestos || 1;
+    const tope = (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
+    return Math.max(1, q === armado ? Math.min(tope, pers.armadores || 1) : tope);
   };
-  const etapas = ETAPAS_PLAN.map(({ id, nombre }) => {
-    const deParametros = n(params[MIN_PANEL[id]]);
-    const derivado = acum[id].paneles > 0 ? acum[id].minutos / acum[id].paneles : 0;
+  const etapas = procesos.map((q) => {
+    const deParametros = q.legacy ? n(params[MIN_PANEL[q.id]]) : q.calculo === "paneles" ? n(q.min_unidad) : 0;
+    const derivado = acum[q.id].paneles > 0 ? acum[q.id].minutos / acum[q.id].paneles : 0;
     return {
-      id,
-      nombre: nombres?.[id] || nombre,
-      activo: procesoActivo(params, id),
-      paneles: acum[id].paneles,
+      id: q.id,
+      nombre: nombres?.[q.id] || q.nombre,
+      activo: q.activo !== false,
+      legacy: Boolean(q.legacy),
+      tipo: q.tipo_puesto === "gente" ? "gente" : "maquina",
+      clavePaneles: clavePaneles(q),
+      dosPersonas: dosPersonas(q),
+      paneles: acum[q.id].paneles,
       minPanel: redondear(deParametros > 0 ? deParametros : derivado, 2),
       origenTiempo: deParametros > 0 ? "parametros" : derivado > 0 ? "calculado" : "falta",
-      puestos: puestos[id],
-      personasPorPuesto: id === "canteado" ? personasCant : 1,
+      puestos: puestosDe(q),
+      personasPorPuesto: q.tipo_puesto === "maquina" ? q.personas_maquina || 1 : 1,
     };
   });
   const { horasDia, diasSemana } = jornadaPlanta(operarios);
   // Qué parte de los paneles pasa por cada etapa: la de la carga o, sin carga, la mezcla de Parámetros
   const pct = (v, d) => Math.max(0, Math.min(100, n(v, d))) / 100;
-  const mezcla = total > 0 ? Object.fromEntries(etapas.map((e) => [e.id, e.paneles / total]))
-    : { corte: 1, canteado: pct(params.pct_paneles_canto, 76), mecanizado: pct(params.pct_paneles_mecanizado, 67), armado: pct(params.pct_paneles_armado, 67) };
+  const deParams = { corte: 1, canteado: pct(params.pct_paneles_canto, 76), mecanizado: pct(params.pct_paneles_mecanizado, 67), armado: pct(params.pct_paneles_armado, 67) };
+  const mezcla = Object.fromEntries(etapas.map((e) => [e.id, total > 0 ? e.paneles / total : deParams[e.clavePaneles] ?? 1]));
   return { horasDia, diasSemana, eficiencia: n(params.eficiencia, 100) || 100, factorCanteadora: factor, total, ots, sinDatos, mezcla, etapas };
 }
 
@@ -107,8 +128,11 @@ export function simularBalanceo(esc, { metaDia = null } = {}) {
   const total = Math.max(0, n(esc.total));
   const activas = (esc.etapas || []).filter((e) => e.activo !== false && n(e.paneles) > 0 && n(e.puestos) > 0);
   const etapas = activas.map((e) => {
-    const personasPorPuesto = e.id === "canteado" && n(e.personasPorPuesto) === 2 ? 2 : 1;
-    const minEfectivo = n(e.minPanel) * (personasPorPuesto === 2 ? n(esc.factorCanteadora, 1) : 1);
+    // La canteadora de siempre con 2 personas tarda el % de Parámetros; en las
+    // etapas configuradas los minutos ya son de la máquina con toda su gente
+    const dos = esCanteadora(e);
+    const personasPorPuesto = dos ? (n(e.personasPorPuesto) === 2 ? 2 : 1) : Math.max(1, Math.round(n(e.personasPorPuesto, 1)));
+    const minEfectivo = n(e.minPanel) * (dos && personasPorPuesto === 2 ? n(esc.factorCanteadora, 1) : 1);
     const fraccion = total > 0 ? n(e.paneles) / total : 0;
     const ciclo = (minEfectivo * fraccion) / n(e.puestos) / ef;
     const horas = (n(e.paneles) * minEfectivo) / 60 / ef / n(e.puestos);
@@ -150,16 +174,24 @@ export function cambiarEtapa(esc, id, cambios) {
   return { ...esc, etapas: esc.etapas.map((e) => (e.id === id ? { ...e, ...cambios } : e)) };
 }
 
+/** La canteadora de las 4 de siempre (la única que pasa de 1 a 2 personas). Escenarios viejos sin legacy: por el id. */
+const esCanteadora = (e) => (e.dosPersonas ?? (e.legacy !== false && e.id === "canteado")) === true;
+/** Etapa de gente (Armado o una configurada de gente): su gente puede pasar a otra etapa. */
+const esDeGente = (e) => e.tipo === "gente" || (!e.tipo && e.id === "armado");
+
 /** Un puesto más (o una persona más en la canteadora, si tiene una sola). */
 function sumarPuesto(esc, e) {
-  if (e.id === "canteado" && n(e.personasPorPuesto) !== 2) return { esc: cambiarEtapa(esc, e.id, { personasPorPuesto: 2 }), texto: "una 2ª persona en la canteadora" };
-  const p = PUESTO_ETAPA[e.id] || { uno: "puesto", varios: "puestos" };
-  return { esc: cambiarEtapa(esc, e.id, { puestos: Math.min(MAX_PUESTOS, n(e.puestos) + 1) }), texto: e.id === "armado" ? "1 armador más" : `${e.id === "mecanizado" ? "un" : "una"} ${p.uno} más` };
+  if (esCanteadora(e) && n(e.personasPorPuesto) !== 2) return { esc: cambiarEtapa(esc, e.id, { personasPorPuesto: 2 }), texto: "una 2ª persona en la canteadora" };
+  const p = puestoDe(e);
+  const texto = e.id === "armado" && e.legacy !== false ? "1 armador más"
+    : esDeGente(e) ? "1 persona más"
+    : `${["mecanizado"].includes(e.id) && e.legacy !== false ? "un" : "una"} ${p.uno} más`;
+  return { esc: cambiarEtapa(esc, e.id, { puestos: Math.min(MAX_PUESTOS, n(e.puestos) + 1) }), texto };
 }
 
 /** Un puesto menos (o la canteadora con 1 persona); null si no se puede sacar. */
 function sacarPuesto(esc, e) {
-  if (e.id === "canteado" && n(e.personasPorPuesto) === 2) return cambiarEtapa(esc, e.id, { personasPorPuesto: 1 });
+  if (esCanteadora(e) && n(e.personasPorPuesto) === 2) return cambiarEtapa(esc, e.id, { personasPorPuesto: 1 });
   if (n(e.puestos) <= 1) return null;
   return cambiarEtapa(esc, e.id, { puestos: n(e.puestos) - 1 });
 }
@@ -178,8 +210,8 @@ export function sugerencia(esc, opts = {}) {
   // De dónde sacar a esa persona: la etapa que más espera y con la que la línea sigue mejor que hoy
   let de = null;
   for (const e of r.etapas.filter((x) => !x.esCuello).sort((a, b) => a.uso - b.uso)) {
-    // Solo los armadores (o la 2ª persona de la canteadora) pasan a otra etapa
-    if (e.id !== "armado" && !(e.id === "canteado" && e.personasPorPuesto === 2)) continue;
+    // Solo la gente de Armado (o de otra etapa de gente, o la 2ª persona de la canteadora) pasa a otra etapa
+    if (!esDeGente(e) && !(esCanteadora(e) && e.personasPorPuesto === 2)) continue;
     const sin = sacarPuesto(conMas, e);
     if (!sin) continue;
     const s = simularBalanceo(sin, opts);
@@ -203,7 +235,7 @@ export function limpiarEscenario(guardado, base) {
         ...e,
         minPanel: lim(g.minPanel, 0, 600, e.minPanel),
         puestos: Math.round(lim(g.puestos, 1, MAX_PUESTOS, e.puestos)),
-        personasPorPuesto: e.id === "canteado" ? (Number(g.personasPorPuesto) === 2 ? 2 : Number(g.personasPorPuesto) === 1 ? 1 : e.personasPorPuesto) : 1,
+        personasPorPuesto: esCanteadora(e) ? (Number(g.personasPorPuesto) === 2 ? 2 : Number(g.personasPorPuesto) === 1 ? 1 : e.personasPorPuesto) : e.personasPorPuesto,
       };
     }),
   };
@@ -213,5 +245,6 @@ export function limpiarEscenario(guardado, base) {
 /** Con otra cantidad de paneles: cada etapa en la misma proporción. */
 export function conTotal(esc, total) {
   const t = Math.max(0, n(total));
-  return { ...esc, total: t, totalManual: true, etapas: esc.etapas.map((e) => ({ ...e, paneles: t * n(esc.mezcla?.[e.id], e.id === "corte" ? 1 : 0) })) };
+  const primera = esc.etapas[0]?.id;
+  return { ...esc, total: t, totalManual: true, etapas: esc.etapas.map((e) => ({ ...e, paneles: t * n(esc.mezcla?.[e.id], e.id === primera ? 1 : 0) })) };
 }

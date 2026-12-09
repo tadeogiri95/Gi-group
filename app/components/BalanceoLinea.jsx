@@ -16,7 +16,8 @@ import { operariosDePlanta, leerPiezasPlan, panelesPorOt, modulosPorOt } from ".
 import {
   CLAVE_PLANIFICACION, normalizarParametros, divisionPlan, otsPlanificables, etapasPlanDe, procesosDeEmpresa, leerNumero,
 } from "../lib/planificacion";
-import { escenarioActual, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, PUESTO_ETAPA } from "../lib/balanceoLinea";
+import { conProcesos } from "../lib/etapasProduccion";
+import { escenarioActual, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe } from "../lib/balanceoLinea";
 import { Chip, Button } from "./ui";
 import { Cargando } from "./planificacion/comun";
 
@@ -56,7 +57,7 @@ function Numero({ label, valor, onCambiar, min = 0, max = 100000, unidad = "", i
 }
 
 function Puestos({ etapa, onCambiar }) {
-  const p = PUESTO_ETAPA[etapa.id] || { uno: "puesto", varios: "puestos" };
+  const p = puestoDe(etapa);
   return (
     <div className="flex items-center gap-2" role="group" aria-label={`Puestos de ${etapa.nombre}`}>
       <Button size="sm" variant="secondary" aria-label={`Un puesto menos en ${etapa.nombre}`} disabled={etapa.puestos <= 1} onClick={() => onCambiar({ puestos: etapa.puestos - 1 })}>−</Button>
@@ -129,12 +130,14 @@ export default function BalanceoLinea({ empresaId }) {
 
   const base = useMemo(() => {
     if (!datos) return null;
-    const { params } = datos;
+    // Con etapas configuradas (Configuración → Etapas, "Se planifica"), la línea es la de ellas
+    const params = conProcesos(datos.params, etapasEmpresa, divisiones);
+    const configurada = params !== datos.params;
     const division = divisionPlan(divisiones, params.division_id);
     const ots = otsPlanificables(datos.proyectos, divisiones, division)
       .filter((p) => !datos.pausadas.has(String(p.ot)) && (!soloConSemana || p.fecha_objetivo));
-    const codigos = etapasPlanDe(etapasEmpresa, division, params.etapas);
-    const nombres = Object.fromEntries(procesosDeEmpresa(etapasEmpresa, codigos, params).map((q) => [q.id, q.nombre]));
+    const codigos = configurada ? params.etapas : etapasPlanDe(etapasEmpresa, division, params.etapas);
+    const nombres = configurada ? null : Object.fromEntries(procesosDeEmpresa(etapasEmpresa, codigos, params).map((q) => [q.id, q.nombre]));
     return escenarioActual({
       proyectos: ots, params,
       operarios: operariosDePlanta(datos.empleados, divisiones, division),
@@ -199,7 +202,7 @@ export default function BalanceoLinea({ empresaId }) {
 
       {faltaTiempo.length > 0 && (
         <div role="alert" className="g-card mb-3 text-sm text-gypi-red">
-          Falta el tiempo por panel de {faltaTiempo.map((e) => e.nombre).join(", ")}: cargalo acá o en Planificación → ⚙ Parámetros.
+          Falta el tiempo por panel de {faltaTiempo.map((e) => e.nombre).join(", ")}: cargalo acá o en {faltaTiempo.some((e) => e.legacy) ? "Planificación → ⚙ Parámetros" : "Configuración → Etapas"}.
         </div>
       )}
 
@@ -236,7 +239,7 @@ export default function BalanceoLinea({ empresaId }) {
                 {r?.esCuello && <span className="text-xs font-bold text-gypi-red">⚠ cuello de botella</span>}
               </div>
               <div className="grid grid-cols-2 gap-2 mb-2">
-                <Numero id={`bal-min-${e.id}`} label={e.id === "canteado" ? "Minutos por panel (con 1 persona)" : "Minutos por panel"} unidad="min" min={0} max={600}
+                <Numero id={`bal-min-${e.id}`} label={e.dosPersonas ? "Minutos por panel (con 1 persona)" : "Minutos por panel"} unidad="min" min={0} max={600}
                   valor={e.minPanel} onCambiar={(v) => etapa(e.id, { minPanel: v })} />
                 <div className="text-xs text-gypi-dim">
                   Paneles que pasan
@@ -245,7 +248,7 @@ export default function BalanceoLinea({ empresaId }) {
               </div>
               <div className="flex items-center gap-3 flex-wrap mb-2">
                 <Puestos etapa={e} onCambiar={(c) => etapa(e.id, c)} />
-                {e.id === "canteado" && (
+                {e.dosPersonas && (
                   <div className="flex gap-2" role="group" aria-label="Personas en la canteadora">
                     <Chip active={e.personasPorPuesto !== 2} onClick={() => etapa(e.id, { personasPorPuesto: 1 })}>1 persona</Chip>
                     <Chip active={e.personasPorPuesto === 2} onClick={() => etapa(e.id, { personasPorPuesto: 2 })}>2 personas</Chip>
@@ -264,7 +267,7 @@ export default function BalanceoLinea({ empresaId }) {
                   <div className="text-xs text-gypi-dim mt-1">
                     {r.esCuello ? "Trabaja todo el tiempo: marca el ritmo de la línea."
                       : `Trabaja el ${pct(r.uso)} del tiempo y espera ${num(r.espera, 1)} h${e.puestos > 1 ? " entre todos sus puestos" : ""}.`}
-                    {r.llega === false && <span className="block text-gypi-red font-semibold">No llega a la meta: harían falta {r.puestosMeta} {r.puestosMeta === 1 ? PUESTO_ETAPA[e.id].uno : PUESTO_ETAPA[e.id].varios}{e.id === "canteado" && e.personasPorPuesto !== 2 ? " (o una 2ª persona)" : ""}.</span>}
+                    {r.llega === false && <span className="block text-gypi-red font-semibold">No llega a la meta: harían falta {r.puestosMeta} {r.puestosMeta === 1 ? puestoDe(e).uno : puestoDe(e).varios}{e.dosPersonas && e.personasPorPuesto !== 2 ? " (o una 2ª persona)" : ""}.</span>}
                     {r.llega === true && <span className="block text-gypi-green">Llega a la meta.</span>}
                   </div>
                 </>

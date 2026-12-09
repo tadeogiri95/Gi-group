@@ -23,7 +23,7 @@
 // por OT y proceso con su motivo. No cambia el % ni la nota.
 // Lead time (Tadeo, 30/10; app/lib/leadTimeHoras.js): los procesos y las OT
 // que terminaron en el período, en horas de trabajo.
-import { ETAPAS_PLAN } from "./planificacion";
+import { procesosDe } from "./etapasProduccion";
 import { hoyArg } from "./dates";
 import { textoMotivoRetrabajo } from "./retrabajo";
 import { enPausaElDia, textoMotivoPausa } from "./pausaOt";
@@ -89,8 +89,11 @@ export function notaInforme(s) {
  *   leadTime: leadTimeProcesos de todas las OT (cuentan las que terminaron algo en el período)
  *   pausas: pausas_ot (151): lo planificado los días en que la OT estuvo en pausa no cuenta
  */
-export function calcularInforme({ periodo, items = [], etapasCodigo = {}, piezas = [], pasos = [], manual = [], avance = [], proyectos = new Map(), vivo = new Map(), retrabajos = [], leadTime = null, pausas = [] }) {
+export function calcularInforme({ periodo, items = [], etapasCodigo = {}, piezas = [], pasos = [], manual = [], avance = [], proyectos = new Map(), vivo = new Map(), retrabajos = [], leadTime = null, pausas = [], procesos = null }) {
   const { desde, hasta } = periodo;
+  // Los procesos de la línea (Configuración → Etapas) o las 4 de siempre
+  const linea = (procesos || procesosDe({})).map(({ id, nombre }) => ({ id, nombre }));
+  const nombreDe = (id) => linea.find((x) => x.id === id)?.nombre || id;
   const k = (ot, etapa) => `${ot}|${etapa}`;
   // Horas del plan por proceso: todas y las del período (sin los días en pausa)
   const horas = new Map();
@@ -102,6 +105,8 @@ export function calcularInforme({ periodo, items = [], etapasCodigo = {}, piezas
     horas.set(c, h);
   }
   const etapaDeCodigo = new Map(Object.entries(etapasCodigo || {}).filter(([, c]) => c != null).map(([id, c]) => [Number(c), id]));
+  // Con etapas configuradas, cada código es del proceso de la línea (no del de siempre que comparte la etapa)
+  if (procesos) for (const { id } of [...linea].reverse()) if (etapasCodigo?.[id] != null) etapaDeCodigo.set(Number(etapasCodigo[id]), id);
   const filaPiezas = new Map((piezas || []).filter((f) => Number(f.total) > 0).map((f) => [k(String(f.ot), etapaDeCodigo.get(Number(f.etapa))), f]));
   // Escaneos en el período y después
   const escaneos = new Map();
@@ -166,16 +171,17 @@ export function calcularInforme({ periodo, items = [], etapasCodigo = {}, piezas
       if (m) { hecho = Math.max(0, m.fin - m.antes); alFinal = m.fin; fuente = "manual"; }
     }
     hecho = Math.min(100, hecho);
-    const q = { etapa, nombre: ETAPAS_PLAN.find((x) => x.id === etapa)?.nombre || etapa,
+    const q = { etapa, nombre: nombreDe(etapa),
       planificado: redondear(planificado), hecho: redondear(hecho), alFinal: redondear(Math.min(100, alFinal)), desvio: redondear(hecho - planificado),
       fuente, enPlan: h.total > 0, fueraDelPlan: !(planificado > 0) && hecho > 0 };
     if (!porOt.has(ot)) porOt.set(ot, []);
     porOt.get(ot).push(q);
   }
 
-  const orden = new Map(ETAPAS_PLAN.map((e, i) => [e.id, i]));
+  const orden = new Map(linea.map((e, i) => [e.id, i]));
+  const posicion = (id) => orden.get(id) ?? linea.length;
   const ots = [...porOt].map(([ot, procesos]) => {
-    procesos.sort((a, b) => orden.get(a.etapa) - orden.get(b.etapa));
+    procesos.sort((a, b) => posicion(a.etapa) - posicion(b.etapa));
     // De toda la OT: el promedio de sus procesos
     const prom = (campo) => redondear(procesos.reduce((t, q) => t + q[campo], 0) / procesos.length);
     const v = vivo?.get?.(ot);
@@ -204,7 +210,7 @@ export function calcularInforme({ periodo, items = [], etapasCodigo = {}, piezas
   // Retrabajo (147): las horas cargadas en el período, por proceso; no cambia la nota
   const rt = (retrabajos || []).filter((x) => { const d = diaDe(x.created_at); return !x.anulado_at && d >= desde && d <= hasta && Number(x.horas) > 0; })
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-    .map((x) => ({ ot: String(x.ot), etapa: x.etapa, nombre: ETAPAS_PLAN.find((e) => e.id === x.etapa)?.nombre || x.etapa,
+    .map((x) => ({ ot: String(x.ot), etapa: x.etapa, nombre: nombreDe(x.etapa),
       horas: redondear(Number(x.horas)), motivo: textoMotivoRetrabajo(x), terminado: !!x.terminado_at, ...datosOt(proyectos?.get?.(String(x.ot))) }));
   for (const o of ots) {
     const h = rt.filter((x) => x.ot === o.ot).reduce((t, x) => t + x.horas, 0);
@@ -223,10 +229,12 @@ export function calcularInforme({ periodo, items = [], etapasCodigo = {}, piezas
   }
   return {
     periodo: { tipo: periodo.tipo, desde, hasta },
+    // Los procesos de la línea, en orden (para las barras por proceso del PDF)
+    linea,
     ots,
     enPausa,
     retrabajos: rt,
-    leadTime: leadTimeDelPeriodo(leadTime, { desde, hasta }, proyectos),
+    leadTime: leadTimeDelPeriodo(leadTime, { desde, hasta }, proyectos, procesos),
     resumen: {
       ots: ots.length, procesosPlanificados: todos.filter((q) => q.planificado > 0).length,
       procesosCumplidos: todos.filter((q) => q.planificado > 0 && q.hecho >= q.planificado).length,

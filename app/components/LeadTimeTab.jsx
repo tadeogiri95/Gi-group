@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { sbGetAll } from "../lib/supabase";
 import { leadTimes, resumenLeadTime } from "../lib/leadTime";
 import { leadTimeProcesos, leadTimeDelPeriodo, ventanasDeGrilla, fmtHoras } from "../lib/leadTimeHoras";
-import { etapasDelPlan } from "../lib/ganttPlan";
+import { etapasDelPlan, paramsPlanta } from "../lib/ganttPlan";
 import { CLAVE_PLANIFICACION } from "../lib/planificacion";
 import { buscarDivision } from "../lib/rutas";
 import { fechaCorta } from "../lib/ot";
@@ -62,11 +62,13 @@ export default function LeadTimeTab({ fechaDesde, fechaHasta, labelPeriodo, empr
     return () => { vivo = false; };
   }, [empresaId]);
 
+  // Con etapas configuradas (Configuración → Etapas), los procesos de esa línea
+  const procesos = useMemo(() => (crudo ? paramsPlanta(crudo.cfgValor, crudo.etapas, divisiones)?.procesos || null : null), [crudo, divisiones]);
   const horas = useMemo(() => crudo && leadTimeProcesos({
     etapasCodigo: etapasDelPlan(crudo.cfgValor, crudo.etapas, divisiones), piezas: crudo.piezas, manual: crudo.manual,
     avance: crudo.avance, proyectos: crudo.proyectos, ventanas: ventanasDeGrilla(crudo.empleados, divisiones, crudo.cfgValor),
-    pausas: crudo.pausas,
-  }), [crudo, divisiones]);
+    pausas: crudo.pausas, procesos,
+  }), [crudo, divisiones, procesos]);
 
   const porOt = useMemo(() => mapaOts(crudo?.proyectos || []), [crudo]);
 
@@ -82,8 +84,8 @@ export default function LeadTimeTab({ fechaDesde, fechaHasta, labelPeriodo, empr
     const div = division === "todas" ? null : buscarDivision(divisiones, division);
     const datos = new Map(filas.map((f) => [f.ot, f]));
     const deLaDivision = div ? new Map([...horas].filter(([ot]) => buscarDivision(divisiones, datos.get(ot)?.division)?.id === div.id)) : horas;
-    return leadTimeDelPeriodo(deLaDivision, { desde: fechaDesde, hasta: fechaHasta }, datos);
-  }, [horas, filas, fechaDesde, fechaHasta, divisiones, division]);
+    return leadTimeDelPeriodo(deLaDivision, { desde: fechaDesde, hasta: fechaHasta }, datos, procesos);
+  }, [horas, filas, fechaDesde, fechaHasta, divisiones, division, procesos]);
 
   if (error) return <div role="alert" className="text-[13px] text-gypi-red">{error}</div>;
   if (!resumen) return <div className="gypi-dots" role="status" aria-label="Cargando"><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /></div>;

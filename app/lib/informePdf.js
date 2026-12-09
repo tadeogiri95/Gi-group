@@ -73,9 +73,16 @@ export function svgPorOt(ots) {
   </tbody></table>`;
 }
 
-/** Avance de cada proceso: promedio de lo planificado y de lo hecho en las OT que lo tienen. */
-export function avancePorProceso(ots) {
-  return ETAPAS_PLAN.map(({ id, nombre }) => {
+/**
+ * Avance de cada proceso: promedio de lo planificado y de lo hecho en las OT que lo tienen.
+ * linea: los procesos del informe (r.linea); un informe guardado antes no la trae: las 4 de siempre
+ * y, al final, cualquier otro proceso que tengan las OT.
+ */
+export function avancePorProceso(ots, linea = null) {
+  const base = Array.isArray(linea) && linea.length ? linea : ETAPAS_PLAN;
+  const lista = [...base.map(({ id, nombre }) => ({ id, nombre }))];
+  for (const o of ots || []) for (const q of o.procesos || []) if (!lista.some((x) => x.id === q.etapa)) lista.push({ id: q.etapa, nombre: q.nombre || q.etapa });
+  return lista.map(({ id, nombre }) => {
     const qs = ots.flatMap((o) => o.procesos.filter((q) => q.etapa === id));
     const prom = (campo) => (qs.length ? qs.reduce((t, q) => t + (Number(q[campo]) || 0), 0) / qs.length : 0);
     return { id, nombre, ots: qs.length, plan: prom("planificado"), hecho: prom("hecho") };
@@ -83,8 +90,8 @@ export function avancePorProceso(ots) {
 }
 
 /** Barras por proceso: % de avance planificado y hecho (promedio de sus OT). */
-function svgPorProceso(ots) {
-  const procs = avancePorProceso(ots);
+function svgPorProceso(ots, linea = null) {
+  const procs = avancePorProceso(ots, linea);
   if (!procs.length) return "";
   const alto = 22, x0 = 58, ancho = 82;
   return `<svg class="porproc" viewBox="0 0 200 ${procs.length * alto}" role="img" aria-label="Avance por proceso">
@@ -232,7 +239,7 @@ export function htmlInformePdf({ empresa = {}, informe: r, reporteDia = null, ah
   <div class="dos">
     <div><h2>Lo importante</h2>
       <ul class="puntos">${puntosClave(r, reporteDia).map((x) => `<li class="${x.tono}">${esc(x.texto)}</li>`).join("")}</ul></div>
-    ${r.ots.length ? `<div><h2>Avance por proceso</h2><div class="leyenda"><i class="l-plan"></i>planificado <i class="l-hecho"></i>hecho · promedio de sus OT</div>${svgPorProceso(r.ots)}</div>` : ""}
+    ${r.ots.length ? `<div><h2>Avance por proceso</h2><div class="leyenda"><i class="l-plan"></i>planificado <i class="l-hecho"></i>hecho · promedio de sus OT</div>${svgPorProceso(r.ots, r.linea)}</div>` : ""}
   </div>
 
   ${r.ots.length ? `

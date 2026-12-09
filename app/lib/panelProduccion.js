@@ -30,14 +30,15 @@
 // No hay OEE ni productividad por hora-hombre: sin "Iniciar Tarea" no se
 // registran las paradas cortas ni las horas por OT (Tadeo eligió el panel con
 // lo que ya hay, 23/11).
-import { ETAPAS_PLAN } from "./planificacion";
+import { procesosDe } from "./etapasProduccion";
 import { hoyArg } from "./dates";
 import { periodoDe, calcularInforme } from "./informeProduccion";
 import { tableroEtapas, instalacionPorOt, pctPorProceso, otsDelPlan } from "./tableroEtapas";
 import { leadTimeProcesos, ventanasDeGrilla } from "./leadTimeHoras";
 import { ventanasSemana, capacidadPlanta, operariosDePlanta, diasDelPeriodo, personasMaquinas } from "./cargaPlanta";
 import { piezasConManual } from "./avanceManual";
-import { normalizarParametros, divisionPlan } from "./planificacion";
+import { divisionPlan } from "./planificacion";
+import { paramsPlanta } from "./ganttPlan";
 import { ausenciasDe } from "./capacidadReal";
 import { feriadosDe } from "./secuencia";
 import { diasEntre } from "./semanaObjetivo";
@@ -201,16 +202,34 @@ export function itemsDelHistorial(planes = []) {
  */
 export function aLaVezPorEtapa(params = {}, personas = null) {
   const m = personasMaquinas(params);
-  const otsArmado = params.ots_armado_paralelo || 1;
-  const porOt = params.max_armadores_ot || 1;
-  const armado = Math.max(1, Math.min(porOt * otsArmado, personas || porOt * otsArmado));
   const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-  return {
-    corte: { personas: m.corte, que: plural(m.corte, "seccionadora", "seccionadoras") },
-    canteado: { personas: m.canteado, que: `la canteadora con ${plural(m.canteado, "persona", "personas")}` },
-    mecanizado: { personas: m.mecanizado, que: plural(m.mecanizado, "CNC", "CNC") },
-    armado: { personas: armado, que: `${plural(otsArmado, "OT", "OT")} a la vez con hasta ${porOt} armadores (${plural(armado, "persona", "personas")})` },
-  };
+  const procesos = procesosDe(params);
+  // La gente que sobra de las máquinas va a Armado (o a la primera etapa de gente)
+  const deGente = procesos.filter((q) => q.tipo_puesto === "gente");
+  const armado = deGente.find((q) => q.id === "armado") || deGente[0];
+  const out = {};
+  for (const q of procesos) {
+    if (q.tipo_puesto === "gente") {
+      const otsAVez = q.ot_a_la_vez || 1;
+      const porOt = q.max_por_ot || 1;
+      const tope = porOt * otsAVez;
+      const n = Math.max(1, q === armado ? Math.min(tope, personas || tope) : tope);
+      const quien = q.legacy ? "armadores" : "personas";
+      out[q.id] = { personas: n, que: `${plural(otsAVez, "OT", "OT")} a la vez con hasta ${porOt} ${quien} (${plural(n, "persona", "personas")})` };
+      continue;
+    }
+    const n = m[q.id] ?? (q.puestos || 1) * (q.personas_maquina || 1);
+    if (q.legacy) {
+      out[q.id] = q.id === "canteado" ? { personas: n, que: `la canteadora con ${plural(n, "persona", "personas")}` }
+        : q.id === "mecanizado" ? { personas: n, que: plural(n, "CNC", "CNC") }
+        : { personas: n, que: plural(n, "seccionadora", "seccionadoras") };
+      continue;
+    }
+    const puestos = q.puestos || 1;
+    const cada = (q.personas_maquina || 1) > 1 ? ` con ${plural(q.personas_maquina, "persona", "personas")} cada una` : "";
+    out[q.id] = { personas: n, que: `${plural(puestos, "máquina", "máquinas")}${cada}` };
+  }
+  return out;
 }
 
 /**
@@ -228,7 +247,8 @@ export function aLaVezPorEtapa(params = {}, personas = null) {
  * @param {object} [params]  parámetros de Planificación
  */
 export function cargaDeSemana(items, s, capacidad, params = {}) {
-  const porEtapa = Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, 0]));
+  const procesos = procesosDe(params);
+  const porEtapa = Object.fromEntries(procesos.map(({ id }) => [id, 0]));
   for (const i of items || []) if (enSemana(i.fecha, s) && i.etapa in porEtapa) porEtapa[i.etapa] += Number(i.horas) || 0;
   const horas = Object.values(porEtapa).reduce((a, b) => a + b, 0);
   const cap = capacidad != null && typeof capacidad === "object" ? capacidad : { gente: capacidad };
@@ -236,7 +256,7 @@ export function cargaDeSemana(items, s, capacidad, params = {}) {
   const pctGente = gente > 0 ? redondear((horas / gente) * 100) : null;
   const abierta = Number.isFinite(cap.maquina) ? cap.maquina : null;
   const aLaVez = aLaVezPorEtapa(params, cap.personas);
-  const filas = ETAPAS_PLAN.map(({ id, nombre }) => {
+  const filas = procesos.map(({ id, nombre }) => {
     const disp = abierta == null ? null : abierta * aLaVez[id].personas;
     return {
       etapa: id, nombre, horas: redondear(porEtapa[id]),
@@ -343,7 +363,8 @@ export function enProceso(columnas, precios = null, estimadas = new Set()) {
 }
 
 /** OT que según el plan vivo terminan después de su fecha límite. */
-export function atrasadasPlan(vivo, proyectos = new Map(), hoy = null) {
+export function atrasadasPlan(vivo, proyectos = new Map(), hoy = null, params = {}) {
+  const procesos = procesosDe(params);
   const tardes = [...(vivo?.values?.() || [])].filter((r) => r.tarde);
   const filas = tardes
     .map((r) => ({ ot: String(r.ot), ...datosOt(proyectos.get(String(r.ot))), diasTarde: r.diasTarde, objetivo: r.objetivo, fin: r.fin }))
@@ -351,16 +372,16 @@ export function atrasadasPlan(vivo, proyectos = new Map(), hoy = null) {
   const abiertas = [...(vivo?.values?.() || [])].filter((r) => (r.procesos || []).some((q) => !q.completo)).length;
   // Lo que les falta (Tadeo, 26/11): horas de cada proceso que el plan vivo
   // todavía tiene que hacer en las atrasadas, y cuándo termina la última
-  const porEtapa = Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, 0]));
+  const porEtapa = Object.fromEntries(procesos.map(({ id }) => [id, 0]));
   for (const r of tardes) for (const q of r.procesos || []) if (!q.completo && q.etapa in porEtapa) porEtapa[q.etapa] += Number(q.horas) || 0;
   const horasFalta = Object.values(porEtapa).reduce((a, b) => a + b, 0);
-  const masHoras = ETAPAS_PLAN.reduce((a, e) => (porEtapa[e.id] > (a ? porEtapa[a.id] : 0) ? e : a), null);
+  const masHoras = procesos.reduce((a, e) => (porEtapa[e.id] > (a ? porEtapa[a.id] : 0) ? e : a), null);
   const ultimoFin = tardes.reduce((a, r) => (r.fin && (!a || r.fin > a) ? r.fin : a), null);
   const semanasHastaUltima = ultimoFin && hoy ? Math.max(0, Math.ceil(diasEntre(hoy, ultimoFin) / 7)) : null;
   return {
     cantidad: filas.length, abiertas, diasPromedio: promedio(filas.map((f) => f.diasTarde)), ots: filas,
     horasFalta: redondear(horasFalta),
-    porEtapa: ETAPAS_PLAN.map(({ id, nombre }) => ({ etapa: id, nombre, horas: redondear(porEtapa[id]) })),
+    porEtapa: procesos.map(({ id, nombre }) => ({ etapa: id, nombre, horas: redondear(porEtapa[id]) })),
     masHoras: masHoras ? { etapa: masHoras.id, nombre: masHoras.nombre, horas: redondear(porEtapa[masHoras.id]) } : null,
     ultimoFin, semanasHastaUltima,
   };
@@ -391,9 +412,10 @@ export function armarPanel(d) {
   const { base, pasos = [], manual = [], cargas = [], bultos = [], reportes = [], actas = [], precios = null, estimadas = new Set(),
     noConformidades = [], defectos = null, pendientes = [],
     maquinas = [], tareasMaquinas = [], registrosMaquinas = [], fallas = [], solicitudes = [], fecha, hoy, ahora = new Date() } = d;
-  const { vivo, vigentes, planes = null, modulos = null, etapasCodigo, cfgValor, proyectos = [], divisiones = [], empleados = [], piezas = [], avance = [], retrabajos = [], pausas = [] } = base;
+  const { vivo, vigentes, planes = null, modulos = null, etapasCodigo, cfgValor, params: paramsBase = null, proyectos = [], divisiones = [], empleados = [], piezas = [], avance = [], retrabajos = [], pausas = [] } = base;
   const semanas = semanasPanel(fecha);
-  const params = normalizarParametros(cfgValor);
+  // Los de cargarPlanVivo (con la línea de Configuración → Etapas, si hay) o los de Parámetros
+  const params = paramsBase || paramsPlanta(cfgValor);
   const feriados = feriadosDe(params);
   const ventanas = ventanasDeGrilla(empleados, divisiones, cfgValor);
   const vInst = ventanasSemana((empleados || []).filter((e) => e.es_instalador));
@@ -418,7 +440,7 @@ export function armarPanel(d) {
   const ahoraMs = ahora.getTime();
 
   const filas = semanas.map((s) => {
-    const informe = calcularInforme({ periodo: { tipo: "semana", ...s }, items, etapasCodigo, piezas, pasos, manual, avance, proyectos: porOtProyecto, vivo, retrabajos, pausas });
+    const informe = calcularInforme({ periodo: { tipo: "semana", ...s }, items, etapasCodigo, piezas, pasos, manual, avance, proyectos: porOtProyecto, vivo, retrabajos, pausas, procesos: params.procesos || null });
     const produccion = produccionDeSemana(tablero.porOt, pasos, s, precios, estimadas);
     const capacidad = capacidadPlanta(planta, diasDelPeriodo(s.desde, s.hasta), { feriados, ausencias });
     return {
@@ -443,7 +465,7 @@ export function armarPanel(d) {
     conPrecios: !!precios,
     ahora: {
       enProceso: enProceso(tablero.columnas, precios, estimadas),
-      atrasadas: atrasadasPlan(vivo, porOtProyecto, hoy),
+      atrasadas: atrasadasPlan(vivo, porOtProyecto, hoy, params),
       pausadas: pausadasAhora(pausas, porOtProyecto),
       pendientesAbiertos: (pendientes || []).filter((p) => !p.resuelto).length,
     },

@@ -6,10 +6,10 @@ import { calcularInforme, periodoDe, informeVacio, explicacionNota, textoPushInf
 import { enviarPushLegajos } from "./pushGerencia";
 import { sendInformeProduccion } from "./email";
 import { logger } from "./logger";
-import { CLAVE_PLANIFICACION, normalizarParametros } from "./planificacion";
+import { CLAVE_PLANIFICACION } from "./planificacion";
 import { planDeEmpresa, noAntesDeTecnica } from "./planDisenoTecnica";
-import { itemsVigentes, diasExtraVigentes, planVivo, etapasDelPlan, horasSemanaDeGrilla, personalGantt } from "./ganttPlan";
-import { modulosPorOt, leerPiezasPlan, panelesPorOt } from "./cargaPlanta";
+import { itemsVigentes, diasExtraVigentes, planVivo, etapasDelPlan, horasSemanaDeGrilla, personalGantt, paramsPlanta } from "./ganttPlan";
+import { modulosPorOt, leerPiezasPlan, panelesPorOt, usaPaneles } from "./cargaPlanta";
 import { piezasConManual } from "./avanceManual";
 import { faltanManual } from "./ajustesTiempo";
 import { retrabajoPendiente } from "./retrabajo";
@@ -66,22 +66,23 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
   // Producción espera que termine Técnica, como en el Gantt (parte 49)
   const pausadas = otsEnPausa(pausas.data);
   const planDT = planDeEmpresa({ proyectos: proyectos.data, divisiones: divisiones.data, cfgValor, personal: personal.data, hoy, pausadas, ajustes: ajustes.data });
-  const params = normalizarParametros(cfgValor);
+  // Con etapas configuradas (Configuración → Etapas), el plan vivo va por esa línea, como el Gantt
+  const params = paramsPlanta(cfgValor, etapas.data, divisiones.data);
   const piezasPlan = await leerPiezasPlan(sbGetAll, `empresa_id=eq.${e}&`, params, opts);
   const modulos = modulosPorOt(piezasPlan);
-  const paneles = params.modo_calculo === "paneles" && piezasPlan.length ? panelesPorOt(piezasPlan, etapasCodigo) : null;
+  const paneles = usaPaneles(params) && piezasPlan.length ? panelesPorOt(piezasPlan, etapasCodigo) : null;
   const vivo = planVivo(vigentes, {
     proyectos: abiertas, modulos, paneles, etapasCodigo,
     avance: avance.data, piezas: conManual,
     terminadas: new Set(proyectos.data.filter((p) => p.terminado_planilla).map((p) => String(p.ot))), hoy,
     params, horasSemana: horasSemanaDeGrilla(emp.data, divisiones.data, cfgValor),
-    personal: personalGantt(emp.data, divisiones.data, cfgValor), diasExtra: diasExtraVigentes(conItems),
+    personal: personalGantt(emp.data, divisiones.data, cfgValor, etapas.data), diasExtra: diasExtraVigentes(conItems),
     manual: faltanManual(ajustes.data), retrabajo: retrabajoPendiente(retrabajos.data),
     pausadas, noAntes: noAntesDeTecnica(planDT.espera),
   });
   for (const [ot] of vivo) if (!abiertas.has(ot)) vivo.delete(ot);
   // planes: todos los confirmados con sus días (el Panel toma de cada semana el plan que valía, 24/11)
-  return { vivo, vigentes, planes: conItems, etapasCodigo, abiertas, cfgValor, proyectos: proyectos.data, divisiones: divisiones.data, modulos,
+  return { vivo, vigentes, planes: conItems, etapasCodigo, abiertas, cfgValor, params, proyectos: proyectos.data, divisiones: divisiones.data, modulos,
     empleados: emp.data, piezas: piezas.data, avance: avance.data, retrabajos: retrabajos.data, pausas: pausas.data };
 }
 
@@ -103,14 +104,16 @@ export async function informeDeEmpresa(empresaId, tipo, fecha, { sesion } = {}) 
     // Sin la 146 no hay historial del checkeo manual
     sbGetAll(`avance_manual_historial?empresa_id=eq.${e}&select=ot,etapa,pct,created_at&order=created_at.asc`, { ...opts, maxFilas: 50000 }).catch(vacio),
   ]);
-  const { vivo, vigentes, etapasCodigo, cfgValor, proyectos, divisiones, empleados, piezas, avance, retrabajos, pausas } = base;
+  const { vivo, vigentes, etapasCodigo, cfgValor, params, proyectos, divisiones, empleados, piezas, avance, retrabajos, pausas } = base;
   const todas = new Map(proyectos.map((p) => [String(p.ot), p]));
+  // Con etapas configuradas, los procesos de esa línea (sin: las 4 de siempre)
+  const procesos = params?.procesos || null;
   return calcularInforme({
-    periodo, items: vigentes, etapasCodigo,
+    periodo, items: vigentes, etapasCodigo, procesos,
     piezas, pasos: pasos.data, manual: manual.data, avance,
     proyectos: todas, vivo, retrabajos, pausas,
     // Lead time en horas de trabajo, con el horario de la planta y sin las pausas
-    leadTime: leadTimeProcesos({ etapasCodigo, piezas, manual: manual.data, avance, proyectos, pausas,
+    leadTime: leadTimeProcesos({ etapasCodigo, piezas, manual: manual.data, avance, proyectos, pausas, procesos,
       ventanas: ventanasDeGrilla(empleados, divisiones, cfgValor) }),
   });
 }

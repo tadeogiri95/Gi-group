@@ -11,7 +11,8 @@
 // sale el último de cada día), sin las horas en que la OT estuvo en pausa
 // (migración 151). Todo sale de lo que ya queda registrado
 // (escaneos, historial del checkeo manual de la 146 y firmas de etapa).
-import { ETAPAS_PLAN, divisionPlan, normalizarParametros } from "./planificacion";
+import { divisionPlan, normalizarParametros } from "./planificacion";
+import { procesosDe } from "./etapasProduccion";
 import { HORAS_SEMANA_POR_DEFECTO } from "./secuencia";
 import { operariosDePlanta, ventanasSemana } from "./cargaPlanta";
 import { intervalosPausa } from "./pausaOt";
@@ -86,7 +87,10 @@ const primero = (ts) => ts.filter((t) => Number.isFinite(ms(t))).sort((x, y) => 
  * @returns {Map<string, { ot, inicio, fin, horas, lleva, procesos: { etapa, nombre, inicio, fin, horas, lleva }[] }>}
  *   horas: de inicio a fin (null si no terminó); lleva: de inicio a ahora si no terminó
  */
-export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], manual = [], avance = [], proyectos = [], ventanas, pausas = [], feriados = null, ahora = new Date() }) {
+export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], manual = [], avance = [], proyectos = [], ventanas, pausas = [], feriados = null, ahora = new Date(), procesos: linea = null }) {
+  // Los procesos de la línea (Configuración → Etapas) o las 4 de siempre; la OT termina con el último
+  const etapasLinea = (linea || procesosDe({})).map(({ id, nombre }) => ({ id, nombre }));
+  const ultimo = etapasLinea[etapasLinea.length - 1]?.id;
   const k = (ot, codigo) => `${ot}|${Number(codigo)}`;
   const ini = new Map(), fin = new Map();
   const anotar = (m, c, t) => { if (Number.isFinite(ms(t)) && (!m.has(c) || ms(t) < ms(m.get(c)))) m.set(c, t); };
@@ -122,7 +126,7 @@ export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], m
     const tramos = intervalosPausa(pausas, ot, ahora);
     const hs = (a, b) => horasSinPausa(a, b, ventanas, tramos, feriados);
     const procesos = [];
-    for (const { id, nombre } of ETAPAS_PLAN) {
+    for (const { id, nombre } of etapasLinea) {
       const codigo = etapasCodigo?.[id];
       if (codigo == null) continue;
       const i = ini.get(k(ot, codigo)) || null;
@@ -134,7 +138,7 @@ export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], m
     }
     if (!procesos.length) continue;
     const inicio = primero(procesos.map((q) => q.inicio));
-    const armado = procesos.find((q) => q.etapa === "armado");
+    const armado = procesos.find((q) => q.etapa === ultimo);
     const terminada = armado?.fin || null;
     out.set(ot, { ot, inicio, fin: terminada, procesos,
       horas: terminada ? hs(inicio, terminada) : null, lleva: terminada ? null : hs(inicio, ahoraIso) });
@@ -152,7 +156,7 @@ const promedio = (xs) => (xs.length ? redondear(xs.reduce((s, x) => s + x, 0) / 
  * @returns {{ promedios: { etapa, nombre, cantidad, promedio }[], ots: object[] }}
  *   ots: las OT con algún proceso terminado en el período, con solo esos procesos
  */
-export function leadTimeDelPeriodo(lead, { desde, hasta }, otsPorCodigo = new Map()) {
+export function leadTimeDelPeriodo(lead, { desde, hasta }, otsPorCodigo = new Map(), linea = null) {
   const ots = [];
   for (const o of lead?.values?.() || []) {
     const procesos = o.procesos.filter((q) => q.horas != null && enPeriodo(q.fin, desde, hasta));
@@ -164,7 +168,7 @@ export function leadTimeDelPeriodo(lead, { desde, hasta }, otsPorCodigo = new Ma
   }
   ots.sort((a, b) => (b.horas != null) - (a.horas != null) || a.ot.localeCompare(b.ot, "es", { numeric: true }));
   const promedios = [
-    ...ETAPAS_PLAN.map(({ id, nombre }) => {
+    ...(linea || procesosDe({})).map(({ id, nombre }) => {
       const hs = ots.flatMap((o) => o.procesos.filter((q) => q.etapa === id).map((q) => q.horas));
       return { etapa: id, nombre, cantidad: hs.length, promedio: promedio(hs) };
     }),
