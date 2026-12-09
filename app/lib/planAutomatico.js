@@ -12,7 +12,7 @@
 //   más largo.
 // Las horas de las OT (horasOt) son efectivas; el plan las pasa a horas de
 // reloj con la eficiencia.
-import { ETAPAS_PLAN } from "./planificacion";
+import { procesosDe } from "./etapasProduccion";
 import { inicioDeSemana } from "./semanaObjetivo";
 import { calendario, feriadosDe, secuenciar } from "./secuencia";
 
@@ -38,7 +38,7 @@ export function horasSemanaDeDias(dias = []) {
 function programar(trabajos, { desde, params, horasSemana, personal, extras, ordenEtapa = null }) {
   const ef = (params.eficiencia || 100) / 100;
   const cal = calendario(desde, horasSemana, extras, feriadosDe(params));
-  const ots = trabajos.map((t) => ({ clave: t.id, horas: Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, (t.etapas?.[id]?.gente || 0) / ef])) }));
+  const ots = trabajos.map((t) => ({ clave: t.id, horas: Object.fromEntries(procesosDe(params).map(({ id }) => [id, (t.etapas?.[id]?.gente || 0) / ef])) }));
   const tramos = secuenciar(ots, { params, personal, ordenEtapa });
   const segmentos = [];
   for (const t of trabajos) {
@@ -61,7 +61,7 @@ function sinCapacidad(trabajos, params) {
   const ef = (params.eficiencia || 100) / 100;
   const pendientes = [];
   for (const t of trabajos) {
-    for (const { id } of ETAPAS_PLAN) {
+    for (const { id } of procesosDe(params)) {
       const e = t.etapas?.[id];
       if (e && e.gente > EPS) pendientes.push({ id: t.id, ot: t.ot, etapa: id, gente: e.gente / ef });
     }
@@ -193,12 +193,12 @@ export function planHorizonte({ trabajos, dias, params, base = "objetivo", modo,
  * @param {number} jornada  horas del día extra
  * @returns {{ fecha, horas, personas, procesos: { etapa, nombre, horas, personas }[] }[]}
  */
-export function genteHorasExtra(diasExtra = [], segmentos = [], jornada = 8) {
+export function genteHorasExtra(diasExtra = [], segmentos = [], jornada = 8, params = null) {
   const largo = jornada > EPS ? jornada : 8;
   return (diasExtra || []).map((d) => {
     const porEtapa = new Map();
     for (const s of segmentos || []) if (s.fecha === d.fecha) porEtapa.set(s.etapa, (porEtapa.get(s.etapa) || 0) + (Number(s.gente) || 0));
-    const procesos = ETAPAS_PLAN.filter(({ id }) => (porEtapa.get(id) || 0) > EPS).map(({ id, nombre }) => {
+    const procesos = procesosDe(params).filter(({ id }) => (porEtapa.get(id) || 0) > EPS).map(({ id, nombre }) => {
       const horas = porEtapa.get(id);
       return { etapa: id, nombre, horas, personas: Math.max(1, Math.ceil(horas / largo - 0.05)) };
     });
@@ -253,11 +253,12 @@ export function ordenEficiente({ trabajos, dias, params, horasSemana = null, per
  * Lo que el plan pone en un período (la semana o el mes elegidos), como una
  * OT más para cargaPeriodo: horas efectivas de gente y de máquina por etapa.
  */
-export function trabajoDelPeriodo(segmentos, desde, hasta, eficiencia = 100) {
+export function trabajoDelPeriodo(segmentos, desde, hasta, eficiencia = 100, params = null) {
   const ef = (eficiencia || 100) / 100;
-  const etapas = Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, { gente: 0, maquina: 0 }]));
+  const etapas = Object.fromEntries(procesosDe(params).map(({ id }) => [id, { gente: 0, maquina: 0 }]));
   for (const s of segmentos || []) {
     if (s.fecha < desde || s.fecha > hasta) continue;
+    if (!etapas[s.etapa]) etapas[s.etapa] = { gente: 0, maquina: 0 };
     etapas[s.etapa].gente += s.gente * ef;
     etapas[s.etapa].maquina += (s.maquina ?? s.gente) * ef;
   }

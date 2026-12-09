@@ -151,7 +151,8 @@ export default function PlanSemana({ divisiones, divisionUsuario = null, proyect
   }, [empresaId, otsPlan]);
 
   if (!plan || !planEsDeMiDivision(plan, divs, divisionUsuario)) return null;
-  const dias = planPorDia(plan.items).filter((d) => d.ots.length);
+  // Etapas configuradas (09/12): "e" + código → nombre de la etapa
+  const dias = planPorDia(plan.items, null, Object.fromEntries((etapas || []).map((e) => [`e${e.codigo}`, e.nombre]))).filter((d) => d.ots.length);
   if (!dias.length) return null;
   // Desde hoy en adelante; con "Ver todo" también los días que ya pasaron
   const vienen = dias.filter((d) => d.fecha >= hoy);
@@ -190,7 +191,7 @@ export default function PlanSemana({ divisiones, divisionUsuario = null, proyect
                   <NombreOt proyecto={otCompleta(o.ot, porOt)} className="text-gypi-text mr-2" />{" "}
                   {o.etapas.map((e) => (
                     <span key={e.id} className="inline-flex items-center gap-1 mr-2 text-gypi-dim">
-                      <span aria-hidden="true" className={`inline-block w-2.5 h-2.5 rounded-sm ${COLOR_ETAPA[e.id]}`} />{e.nombre} {fmtH(e.horas)}
+                      <span aria-hidden="true" className={`inline-block w-2.5 h-2.5 rounded-sm ${COLOR_ETAPA[e.id] || "bg-proc-e1"}`} />{e.nombre} {fmtH(e.horas)}
                     </span>
                   ))}
                 </li>

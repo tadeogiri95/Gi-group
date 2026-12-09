@@ -10,6 +10,7 @@ import { inicioDeSemana } from "../../lib/semanaObjetivo";
 import { TIPOS_PROYECTO, tipoDeOt, nombreTipo } from "../../lib/tipoProyecto";
 import { textoOt } from "../../lib/nombreOt";
 import { textoPeriodo } from "./comun";
+import { procesosDe } from "../../lib/etapasProduccion";
 
 // 💲 Valorización (142): precio de las OT tildadas y lo que el plan fabrica,
 // por semana o por mes según cómo se ve la planificación (Tadeo, 27/10): el
@@ -174,8 +175,14 @@ function textoSemanas(sem) {
 export function FrenoDelPlan({ carga, params, total = null }) {
   const c = carga.cuello;
   const pct = (u) => (Number.isFinite(u) ? `${Math.round(u * 100)} %` : "sin horas disponibles");
-  const porque = c.id === "armado"
-    ? `${carga.armado.ots > 1 ? `hasta ${carga.armado.ots} OT a la vez` : "va de a una OT por vez"}, con hasta ${carga.armado.personas === 1 ? "1 armador" : `${carga.armado.personas} armadores`} en total`
+  // Etapas de gente (Armado y las configuradas así, 09/12)
+  const gentes = carga.gentes || [carga.armado];
+  const g = gentes.find((x) => x.id === c.id);
+  const procesos = procesosDe(params);
+  const fila = procesos.filter((q) => q.activo !== false).map((q) => q.nombre).join(" → ");
+  const qc = procesos.find((q) => q.id === c.id);
+  const porque = g
+    ? `${g.ots > 1 ? `hasta ${g.ots} OT a la vez` : "va de a una OT por vez"}, con hasta ${g.personas === 1 ? `1 ${g.id === "armado" ? "armador" : "persona"}` : `${g.personas} ${g.id === "armado" ? "armadores" : "personas"}`} en total`
     : c.id === "gente" ? "no alcanzan las horas de los operarios"
       : `cada máquina hace una OT a la vez${carga.maquinas.find((m) => m.id === c.id)?.cantidad > 1 ? ` (hay ${carga.maquinas.find((m) => m.id === c.id).cantidad})` : ""}`;
   const libres = Math.max(0, carga.disponibles - carga.necesarias);
@@ -187,14 +194,16 @@ export function FrenoDelPlan({ carga, params, total = null }) {
         <div className="mt-1" aria-label="Lo que frena toda la carga">
           📦 En toda la carga ({carga.ots.length === 1 ? "1 OT tildada" : `${carga.ots.length} OT tildadas`}) frena: <b>{total.cuello.nombre}</b>, {textoSemanas(total.cuello.semanas)} de trabajo.
           <div className="text-xs text-gypi-dim">
-            {total.procesos.map((p) => `${p.nombre} ${textoSemanas(p.semanas)}${p.puestos > 1 ? ` (${p.puestos} ${p.id === "armado" ? "armadores" : "máquinas"})` : ""}`).join(" · ")}.
+            {total.procesos.map((p) => `${p.nombre} ${textoSemanas(p.semanas)}${p.puestos > 1 ? ` (${p.puestos} ${p.id === "armado" ? "armadores" : p.gente ? "personas" : "máquinas"})` : ""}`).join(" · ")}.
             {" "}Es la cuenta de tu archivo de capacidad: horas de cada proceso ÷ máquinas (o armadores), con todas las OT juntas. El de este período cambia según la semana que mirás, porque el plan arranca cada OT por el corte.
           </div>
         </div>
       )}
       {genteTraba && (
         <div className="text-gypi-dim mt-1">
-          La gente tiene {fmtH(libres)} libres, pero no se pueden usar para adelantar OT: el plan va en fila (Corte → Canteado → Mecanizado → Armado, una OT a la vez en cada máquina). Para que lleguen más OT hay que destrabar {c.nombre}{c.id === "armado" ? ` (por ejemplo, en ⚙ Parámetros subir el máximo de armadores por OT, hoy ${params.max_armadores_ot || 1}, o las OT a la vez en Armado, hoy ${params.ots_armado_paralelo || 1})` : ""}, no sumar gente.
+          La gente tiene {fmtH(libres)} libres, pero no se pueden usar para adelantar OT: el plan va en fila ({fila}, una OT a la vez en cada máquina). Para que lleguen más OT hay que destrabar {c.nombre}{g && qc ? (qc.legacy
+            ? ` (por ejemplo, en ⚙ Parámetros subir el máximo de armadores por OT, hoy ${params.max_armadores_ot || 1}, o las OT a la vez en Armado, hoy ${params.ots_armado_paralelo || 1})`
+            : ` (por ejemplo, en Configuración → Etapas subir el máximo de personas por OT, hoy ${qc.max_por_ot || 1}, o las OT a la vez, hoy ${qc.ot_a_la_vez || 1})`) : ""}, no sumar gente.
         </div>
       )}
     </div>
@@ -332,7 +341,8 @@ const CLASE_BORDE = { red: "border-gypi-red", amber: "border-gypi-amber", green:
 export function procesosLinea(carga) {
   const filas = [
     ...carga.maquinas.map((m) => ({ id: m.id, nombre: m.nombre, puestos: m.cantidad, paradas: m.paradas, necesarias: m.necesarias, disponibles: m.disponibles, extra: m.extra, uso: m.uso, tipo: "maquina" })),
-    ...(carga.armado.activo ? [{ id: "armado", nombre: carga.armado.nombre, puestos: carga.armado.personas, paradas: 0, necesarias: carga.armado.necesarias, disponibles: carga.armado.disponibles, extra: carga.armado.extra, uso: carga.armado.uso, tipo: "armado" }] : []),
+    // Armado y las etapas de gente configuradas (09/12)
+    ...(carga.gentes || [carga.armado]).filter((g) => g.activo).map((g) => ({ id: g.id, nombre: g.nombre, puestos: g.personas, paradas: 0, necesarias: g.necesarias, disponibles: g.disponibles, extra: g.extra, uso: g.uso, tipo: "armado" })),
   ];
   const linea = filas.reduce((a, b) => (!a || b.uso > a.uso ? b : a), null);
   return { filas, linea };
@@ -404,7 +414,7 @@ export function BarrasProcesos({ carga, horasMaquina }) {
             <li key={f.id} className="py-1.5 border-t border-gypi-border first:border-t-0" aria-label={`Carga de ${f.nombre}`}>
               <div className="flex items-baseline gap-2 text-[13px]">
                 <span className={`flex-1 ${f.id === linea?.id ? "font-bold" : ""}`}>
-                  <span>{f.nombre}</span>{f.puestos > 1 ? ` (${f.puestos}${f.tipo === "armado" ? " armadores" : ""})` : ""}
+                  <span>{f.nombre}</span>{f.puestos > 1 ? ` (${f.puestos}${f.tipo === "armado" ? (f.id === "armado" ? " armadores" : " personas") : ""})` : ""}
                   {f.id === linea?.id && <span className="ml-1 text-xs font-bold text-gypi-red">⚠ cuello</span>}
                   {f.paradas > 0 && <span className="block text-xs text-gypi-red">{f.paradas === 1 ? "1 parada" : `${f.paradas} paradas`}</span>}
                 </span>

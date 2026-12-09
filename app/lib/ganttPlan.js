@@ -19,7 +19,8 @@ import { pendienteEtapa, capacidadPlanta, operariosDePlanta, personalPlanta, hor
 import { hoyArg } from "./dates";
 import { diasEntre } from "./semanaObjetivo";
 import { porcentajeOt } from "./panelMantenimiento";
-import { HORAS_SEMANA_POR_DEFECTO, MAQUINAS_PLAN, calendario, duracion, feriadosDe, secuenciar } from "./secuencia";
+import { HORAS_SEMANA_POR_DEFECTO, calendario, duracion, feriadosDe, secuenciar } from "./secuencia";
+import { conProcesos, procesosDe } from "./etapasProduccion";
 import { horasManuales } from "./ajustesTiempo";
 import { limiteProduccion } from "./planInstalacion";
 
@@ -27,7 +28,18 @@ export { HORAS_SEMANA_POR_DEFECTO };
 const DIA_MS = 86400000;
 const sumarDias = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 
-const nombreEtapa = Object.fromEntries(ETAPAS_PLAN.map((e) => [e.id, e.nombre]));
+const nombreDe = (params, id) => procesosDe(params).find((q) => q.id === id)?.nombre || ETAPAS_PLAN.find((e) => e.id === id)?.nombre || id;
+
+/**
+ * Los parámetros normalizados sin perder las etapas configuradas (09/12): si
+ * ya vienen con procesos (conProcesos) se mantienen; si no, con `etapas` y
+ * `divisiones` se arman.
+ */
+export function paramsPlanta(valor, etapas = null, divisiones = null) {
+  const base = normalizarParametros(valor);
+  if (Array.isArray(valor?.procesos) && valor.procesos.length) return { ...base, procesos: valor.procesos, etapas: valor.etapas, sin_proceso: [] };
+  return etapas ? conProcesos(base, etapas, divisiones) : base;
+}
 const DIAS_JUSTO = 2; // con el anterior atrasado, si este arranca en 2 días o menos ya no hay margen
 
 /**
@@ -85,10 +97,10 @@ export function otsFueraDelPlan({ planes = [], proyectos = new Map(), pausadas =
  * datos de la OT y las pone al final de cada máquina, así no corren a ninguna
  * OT del plan.
  */
-export function itemsConFuera(items = [], fuera = [], hoy) {
+export function itemsConFuera(items = [], fuera = [], hoy, params = null) {
   if (!fuera.length) return items || [];
   const base = (items || []).reduce((m, i) => Math.max(m, Number(i.orden) || 0), 0) + 1;
-  return [...(items || []), ...fuera.flatMap((ot, k) => ETAPAS_PLAN.map(({ id }) => ({ ot: String(ot), etapa: id, fecha: hoy, horas: 0, orden: base + k })))];
+  return [...(items || []), ...fuera.flatMap((ot, k) => procesosDe(params).map(({ id }) => ({ ot: String(ot), etapa: id, fecha: hoy, horas: 0, orden: base + k })))];
 }
 
 /**
@@ -138,7 +150,8 @@ export function horasSemanaDeGrilla(empleados, divisiones, cfgValor) {
  * cada proceso, y el orden propio de cada proceso ("OT por proceso"; si no se
  * tocó, el de la OT).
  */
-function ordenDeItems(items) {
+function ordenDeItems(items, params = null) {
+  const procesos = procesosDe(params);
   const porOt = new Map();
   for (const i of items || []) {
     const ot = String(i.ot);
@@ -151,12 +164,12 @@ function ordenDeItems(items) {
   }
   // El lugar de la OT es el de su primer proceso (con un orden propio por proceso, cada uno tiene el suyo)
   for (const o of porOt.values()) {
-    const primera = ETAPAS_PLAN.find(({ id }) => id in o.enEtapa);
+    const primera = procesos.find(({ id }) => id in o.enEtapa);
     if (primera) o.orden = o.enEtapa[primera.id];
   }
   const ots = [...porOt.values()].sort((a, b) => a.orden - b.orden || a.primero.localeCompare(b.primero) || a.ot.localeCompare(b.ot, "es", { numeric: true }));
   const lugar = new Map(ots.map((o, i) => [o.ot, i]));
-  const ordenEtapa = Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, ots.filter((o) => id in o.enEtapa)
+  const ordenEtapa = Object.fromEntries(procesos.map(({ id }) => [id, ots.filter((o) => id in o.enEtapa)
     .sort((a, b) => a.enEtapa[id] - b.enEtapa[id] || lugar.get(a.ot) - lugar.get(b.ot)).map((o) => o.ot)]));
   return { ots, ordenEtapa };
 }
@@ -181,7 +194,7 @@ function ordenDeItems(items) {
  * @param {{ etapasCodigo: Record<string, number|null>, avance?: object[], piezas?: object[], terminadas?: Set<string>, hoy: string, params?: object, horasSemana?: number[], personal?: { armadores: number, maxPorOt: number, ayudantes?: Record<string, number> } }} opciones
  */
 export function procesosPlan(items = [], { etapasCodigo = {}, avance = [], piezas = [], terminadas = new Set(), hoy, params = null, horasSemana = HORAS_SEMANA_POR_DEFECTO, personal = null, diasExtra = null, nombres = null }) {
-  const { ots, ordenEtapa } = ordenDeItems(items);
+  const { ots, ordenEtapa } = ordenDeItems(items, params);
   const out = new Map();
   if (!ots.length) return out;
   const base = ots.reduce((m, o) => (o.primero < m ? o.primero : m), ots[0].primero);
@@ -200,7 +213,7 @@ export function procesosPlan(items = [], { etapasCodigo = {}, avance = [], pieza
       const completo = falta <= 0;
       const diasAtraso = completo ? 0 : Math.max(0, diasEntre(b.fecha, hoy));
       return {
-        etapa, nombre: nombres?.[etapa] || nombreEtapa[etapa], desde: a.fecha, hasta: b.fecha, ini: a.frac, fin: b.frac, t0, t1, horas: h, personas,
+        etapa, nombre: nombres?.[etapa] || nombreDe(params, etapa), desde: a.fecha, hasta: b.fecha, ini: a.frac, fin: b.frac, t0, t1, horas: h, personas,
         hecho: Math.round((1 - falta) * 100),
         // Lo que tenía que estar hecho al empezar hoy, en % del proceso
         esperado: Math.round(Math.min(1, Math.max(0, (tHoy - t0) / h)) * 100),
@@ -279,7 +292,7 @@ export function planVivo(items = [], opciones) {
   const confirmado = procesosPlan(items, { etapasCodigo, avance, piezas, terminadas, hoy, params, horasSemana, personal, diasExtra, nombres });
   const out = new Map();
   if (!confirmado.size) return out;
-  const { ots, ordenEtapa } = ordenDeItems(items);
+  const { ots, ordenEtapa } = ordenDeItems(items, params);
   const ef = (params?.eficiencia || 100) / 100;
   const falta = (ot, etapa) => (terminadas.has(ot) ? 0 : pendienteEtapa({ ot, codigo: etapasCodigo?.[etapa], avance, piezas }));
   // Lo que falta de cada proceso, en horas de reloj (como el plan)
@@ -291,7 +304,7 @@ export function planVivo(items = [], opciones) {
       // Con los parámetros de ahora; si un proceso no da horas (la OT sin datos
       // de la planilla o el parámetro sin cargar), lo que decía el plan por lo que falta
       const h = p && params ? horasOt(p, params, { modulosEtiquetas: modulos.get(o.ot) || null, avance, piezas, paneles }) : null;
-      horas = Object.fromEntries(ETAPAS_PLAN.map(({ id }) => {
+      horas = Object.fromEntries(procesosDe(params).map(({ id }) => {
         const vivo = (h?.etapas[id]?.gente || 0) / ef;
         return [id, vivo > 0 ? vivo : (o.horas[id] || 0) * falta(o.ot, id)];
       }));
@@ -304,7 +317,7 @@ export function planVivo(items = [], opciones) {
   // o de Armado con los armadores que le tocan); se pasan a horas de gente
   const manuales = [];
   for (const r of restantes) {
-    for (const { id } of ETAPAS_PLAN) {
+    for (const { id } of procesosDe(params)) {
       const m = manual?.get(`${r.clave}|${id}`);
       const resta = m && !terminadas.has(r.clave) ? falta(r.clave, id) : 0;
       if (m && resta > 0) manuales.push({ r, id, horas: horasManuales(m, resta) });
@@ -314,7 +327,7 @@ export function planVivo(items = [], opciones) {
   const retrabajos = [];
   for (const r of restantes) {
     if (terminadas.has(r.clave)) continue;
-    for (const { id } of ETAPAS_PLAN) {
+    for (const { id } of procesosDe(params)) {
       const h = Number(retrabajo?.get(`${r.clave}|${id}`)) || 0;
       if (h > 0) retrabajos.push({ r, id, horas: h });
     }
@@ -323,7 +336,7 @@ export function planVivo(items = [], opciones) {
   // en Canteado se veían 5 OT a la vez porque cada una se dibujaba desde su primer escaneo)
   const primero = new Set();
   for (const r of restantes) {
-    for (const { id } of ETAPAS_PLAN) {
+    for (const { id } of procesosDe(params)) {
       if (terminadas.has(r.clave)) continue;
       const fila = (piezas || []).find((x) => String(x.ot) === r.clave && Number(x.etapa) === Number(etapasCodigo?.[id]));
       if (fila?.primer_paso || falta(r.clave, id) < 1) primero.add(`${r.clave}|${id}`);
@@ -331,16 +344,18 @@ export function planVivo(items = [], opciones) {
   }
   // Diseño y Técnica (parte 49): una OT que todavía no arrancó en planta no
   // empieza antes del día hábil siguiente a que termina su Técnica
-  const empezoAlgo = (ot) => ETAPAS_PLAN.some(({ id }) => primero.has(`${ot}|${id}`));
+  const empezoAlgo = (ot) => procesosDe(params).some(({ id }) => primero.has(`${ot}|${id}`));
   const espera = new Map();
   for (const r of restantes) {
     const f = noAntes?.get(r.clave);
     if (f && f > hoy && !terminadas.has(r.clave) && !empezoAlgo(r.clave)) espera.set(r.clave, f);
   }
   const inicio = espera.size ? (o) => (espera.has(o.clave) ? cal.inicio(espera.get(o.clave)) : 0) : undefined;
-  const usaArmado = [...manuales, ...retrabajos].some((m) => m.id === "armado");
+  // Las etapas de gente (Armado…) muestran horas con la gente que les toca; las de máquina, horas de máquina
+  const deGente = new Set(procesosDe(params).filter((q) => q.tipo_puesto === "gente").map((q) => q.id));
+  const usaArmado = [...manuales, ...retrabajos].some((m) => deGente.has(m.id));
   const armadores = usaArmado ? secuenciar(restantes, { params, personal, ordenEtapa, primero, inicio }) : null;
-  const aGente = (r, id) => (id === "armado" ? (armadores.get(r.clave) || []).find((t) => t.etapa === "armado")?.personas || 1 : 1 / duracion(id, 1, params));
+  const aGente = (r, id) => (deGente.has(id) ? (armadores.get(r.clave) || []).find((t) => t.etapa === id)?.personas || 1 : 1 / duracion(id, 1, params));
   for (const { r, id, horas } of manuales) r.horas = { ...r.horas, [id]: horas * aGente(r, id) };
   for (const { r, id, horas } of retrabajos) r.horas = { ...r.horas, [id]: (r.horas[id] || 0) + horas * aGente(r, id) };
   const conRetrabajo = new Map(retrabajos.map((m) => [`${m.r.clave}|${m.id}`, m.horas]));
@@ -355,7 +370,7 @@ export function planVivo(items = [], opciones) {
     const objetivo = lim?.limite || null;
     const porEtapa = new Map((tramos.get(o.ot) || []).map((t) => [t.etapa, t]));
     const procesos = [];
-    for (const { id, nombre: nombreCalculo } of ETAPAS_PLAN) {
+    for (const { id, nombre: nombreCalculo } of procesosDe(params)) {
       const nombre = nombres?.[id] || nombreCalculo;
       const qc = c?.procesos.find((q) => q.etapa === id) || null;
       const tr = porEtapa.get(id);
@@ -440,8 +455,8 @@ export function planVivo(items = [], opciones) {
  * ⚙ Parámetros: los de Armado (y los sin puesto), hasta "máximo de armadores
  * por OT" en cada una, y los de cada máquina cuando se queda sin trabajo.
  */
-export function personalGantt(empleados, divisiones, cfgValor) {
-  const params = normalizarParametros(cfgValor);
+export function personalGantt(empleados, divisiones, cfgValor, etapas = null) {
+  const params = paramsPlanta(cfgValor, etapas, divisiones);
   const operarios = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, params.division_id));
   // Sin operarios en la grilla, armado en una sola línea como antes
   if (!operarios.length) return null;
@@ -450,16 +465,18 @@ export function personalGantt(empleados, divisiones, cfgValor) {
   // los operarios que hay (29/10: con 1 operario no arman 4)
   let quedan = p.total;
   const deMaquina = (m) => {
-    const n = p.categorizados ? p.porPuesto[m] : Math.min(p.necesarios[m], quedan);
+    const n = p.categorizados ? p.porPuesto[m] || 0 : Math.min(p.necesarios[m] || 0, quedan);
     quedan -= n;
     return n;
   };
+  const procesos = procesosDe(params);
+  const armado = procesos.find((q) => q.id === "armado" && q.tipo_puesto === "gente") || procesos.find((q) => q.tipo_puesto === "gente");
   return {
     armadores: p.armadores,
-    maxPorOt: params.max_armadores_ot || 1,
+    maxPorOt: (armado?.legacy ? params.max_armadores_ot : armado?.max_por_ot) || 1,
     // OT a la vez en Armado si sobran armadores (Tadeo, 24/11)
-    paralelo: params.ots_armado_paralelo || 1,
-    ayudantes: Object.fromEntries(MAQUINAS_PLAN.map((m) => [m, deMaquina(m)])),
+    paralelo: (armado?.legacy ? params.ots_armado_paralelo : armado?.ot_a_la_vez) || 1,
+    ayudantes: Object.fromEntries(procesos.filter((q) => q.tipo_puesto === "maquina").map((q) => [q.id, deMaquina(q.id)])),
   };
 }
 
@@ -485,6 +502,9 @@ export function otAtrasadasPlan(filas = [], procesos = new Map(), { porEscaneo =
 /** Etapa de Gypi de cada proceso del plan, según ⚙ Parámetros de la planificación. */
 export function etapasDelPlan(cfgValor, etapas, divisiones) {
   const cfg = normalizarParametros(cfgValor);
+  // Etapas configuradas (09/12): cada proceso es una etapa de la empresa
+  const conf = conProcesos(cfg, etapas, divisiones);
+  if (conf?.procesos) return conf.etapas;
   return etapasPlanDe(etapas, divisionPlan(divisiones, cfg.division_id), cfg.etapas);
 }
 

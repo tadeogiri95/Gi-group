@@ -36,6 +36,11 @@
   --color-proc-canteado: #F97316;
   --color-proc-mecanizado: #7C3AED;
   --color-proc-armado: #B08968;
+  /* Etapas nuevas de Configuración → Etapas (09/12): por el código de la etapa */
+  --color-proc-e1: #0D9488;
+  --color-proc-e2: #65A30D;
+  --color-proc-e3: #BE185D;
+  --color-proc-e4: #475569;
   --color-proc-margen: #FACC15;
   /* Gantt de Diseño y Técnica (parte 48): colores fijos de cada área */
   --color-area-diseno: #0EA5E9;

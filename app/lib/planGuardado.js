@@ -46,7 +46,10 @@ export function cuerpoPlan({ per, plan, carga, division, ots, estado, ordenEtapa
 }
 
 /** Lo que toca cada día: [{ fecha, ots: [{ ot, etapas: [{ id, nombre, horas }] }] }], ordenado. */
-export function planPorDia(items) {
+export function planPorDia(items, procesos = null, nombres = null) {
+  // Etapas configuradas (09/12): las de la línea; una etapa del plan que no está en la lista va al final con su id
+  const lista = procesos?.length ? procesos : ETAPAS_PLAN;
+  const conocidas = new Set(lista.map((e) => e.id));
   const dias = new Map();
   for (const i of items || []) {
     if (!dias.has(i.fecha)) dias.set(i.fecha, new Map());
@@ -59,7 +62,8 @@ export function planPorDia(items) {
     fecha,
     ots: [...dias.get(fecha).values()].sort((a, b) => a.orden - b.orden).map((o) => ({
       ot: o.ot,
-      etapas: ETAPAS_PLAN.filter((e) => o.etapas[e.id] > 0).map((e) => ({ id: e.id, nombre: e.nombre, horas: o.etapas[e.id] })),
+      etapas: [...lista, ...Object.keys(o.etapas).filter((id) => !conocidas.has(id)).map((id) => ({ id, nombre: nombres?.[id] || id }))]
+        .filter((e) => o.etapas[e.id] > 0).map((e) => ({ id: e.id, nombre: e.nombre, horas: o.etapas[e.id] })),
     })),
   }));
 }

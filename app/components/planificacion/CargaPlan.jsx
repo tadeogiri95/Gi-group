@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, periodoEntreFechas, sumarDias, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -105,7 +105,10 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
     return () => { vivo = false; };
   }, [verPrecios, empresaId]);
   const [manualAbierto, setManualAbierto] = useState(null);
-  const modoCalculo = params.modo_calculo;
+  // Paneles (02/12): con "Calcular por: Paneles" o con etapas configuradas por paneles (09/12)
+  const modoCalculo = usaPaneles(params) ? "paneles" : "medidas";
+  // Proceso → código de etapa: el de las etapas configuradas o el elegido/parecido de siempre
+  const codigosPlan = useMemo(() => (params.procesos ? params.etapas : etapasPlanDe(etapas, division, params.etapas)), [params, etapas, division]);
 
   useEffect(() => {
     if (!empresaId) return;
@@ -196,8 +199,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   // Escaneo de piezas, con el checkeo manual de cada OT en los procesos sin escaneo (141)
   const piezas = useMemo(() => piezasConManual(datos?.piezasEscaneo || [], datos?.proyectos || []), [datos]);
   // Equivalencia por paneles (02/12): las piezas del despiece de cada OT
-  const paneles = useMemo(() => (datos?.piezasPlan?.length ? panelesPorOt(datos.piezasPlan, etapasPlanDe(etapas, division, params.etapas)) : null),
-    [datos, etapas, division, params]);
+  const paneles = useMemo(() => (datos?.piezasPlan?.length ? panelesPorOt(datos.piezasPlan, codigosPlan) : null),
+    [datos, codigosPlan]);
   const horas = useMemo(() => new Map(ots.map((p) => [p.id, horasOt(p, params, {
     modulosEtiquetas: datos?.modulos.get(String(p.ot)) || null, avance: datos?.avance, piezas, paneles,
   })])), [ots, params, datos, piezas, paneles]);
@@ -241,9 +244,9 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
     cantidades: { corte: params.maquinas_corte || 1, canteado: 1, mecanizado: params.maquinas_cnc || 1 },
   })), [yaPaso, operarios, ausencias, desdeVisible, per.hasta, paradas, feriados, params]);
   // O2: cada proceso con el nombre de la etapa de la empresa
-  const nombres = useMemo(() => Object.fromEntries(procesosDeEmpresa(etapas, etapasPlanDe(etapas, division, params.etapas), params).map((q) => [q.id, q.nombre])), [etapas, division, params]);
+  const nombres = useMemo(() => Object.fromEntries(procesosDeEmpresa(etapas, codigosPlan, params).map((q) => [q.id, q.nombre])), [etapas, codigosPlan, params]);
   const carga = useMemo(() => ({
-    ...cargaPeriodo({ ots: plan ? [trabajoDelPeriodo(plan.segmentos, desdeVisible, per.hasta, params.eficiencia)] : [], params, capacidad, nombres }),
+    ...cargaPeriodo({ ots: plan ? [trabajoDelPeriodo(plan.segmentos, desdeVisible, per.hasta, params.eficiencia, params)] : [], params, capacidad, nombres }),
     ots: ots.filter((p) => elegidas?.has(p.id)).map((p) => horas.get(p.id)),
   }), [plan, desdeVisible, per.hasta, params, capacidad, ots, elegidas, horas, nombres]);
   // Qué frena toda la carga (02/12, como el archivo de capacidad de Tadeo): todas las OT tildadas
@@ -325,7 +328,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
     <section aria-label="Carga de la planta">
       <AvisosOt sinTiempos={sinTiempos} sinPrecio={sinPrecio} />
       {base === "objetivo" && plan?.diasExtra.length > 0 && (
-        <CartelHorasExtra dias={genteHorasExtra(plan.diasExtra, plan.segmentos, Math.max(0, ...(horasSemana || [])))} />
+        <CartelHorasExtra dias={genteHorasExtra(plan.diasExtra, plan.segmentos, Math.max(0, ...(horasSemana || [])), params)} />
       )}
 
       {faltan.length > 0 && (

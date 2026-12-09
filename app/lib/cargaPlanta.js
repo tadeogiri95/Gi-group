@@ -22,9 +22,10 @@
 // máquinas paradas no suman (auditoría 12/11, parte 7). La eficiencia se aplica
 // a las horas de trabajo: con 85 %, una hora de reloj rinde 51 minutos.
 import { buscarDivision } from "./rutas";
-import { ETAPAS_PLAN, MIN_PANEL, procesoActivo, relacionesTipo } from "./planificacion";
+import { ETAPAS_PLAN, MIN_PANEL, relacionesTipo } from "./planificacion";
 import { tipoDeOt } from "./tipoProyecto";
 import { materialProduccion } from "./materialMrp";
+import { procesosDe, personasProceso } from "./etapasProduccion";
 
 const DIAS_KEY = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"];
 const DIA = 86400000;
@@ -134,8 +135,9 @@ export function operariosDePlanta(empleados, divisiones, division) {
 /** Personas que necesita cada máquina: 1 por seccionadora, las de la canteadora y 1 por CNC. */
 export function personasMaquinas(params) {
   // O2: una máquina de un proceso que la empresa no hace no necesita a nadie
-  const si = (id, n) => (procesoActivo(params, id) ? n : 0);
-  return { corte: si("corte", params?.maquinas_corte || 1), canteado: si("canteado", params?.personas_canteadora || 1), mecanizado: si("mecanizado", params?.maquinas_cnc || 1) };
+  // Etapas configuradas (09/12): máquinas × personas por máquina de cada etapa de máquinas
+  return Object.fromEntries(procesosDe(params).filter((q) => q.tipo_puesto === "maquina")
+    .map((q) => [q.id, q.activo === false ? 0 : q.legacy && q.id === "canteado" ? params?.personas_canteadora || 1 : personasProceso(q)]));
 }
 
 /**
@@ -153,12 +155,13 @@ export function personalPlanta(operarios, params) {
     else sinPuesto += 1;
   }
   const necesarios = personasMaquinas(params);
-  const enMaquinas = necesarios.corte + necesarios.canteado + necesarios.mecanizado;
+  const enMaquinas = Object.values(necesarios).reduce((t, n) => t + n, 0);
   const categorizados = total - sinPuesto > 0;
   const armadores = categorizados ? porPuesto.armado + sinPuesto : Math.max(0, total - enMaquinas);
   const avisos = [];
   if (categorizados) {
-    for (const m of ["corte", "canteado", "mecanizado"]) {
+    // Solo los puestos que se pueden elegir en la ficha del operario (las etapas nuevas, desde la parte 5)
+    for (const m of Object.keys(necesarios).filter((id) => id in porPuesto)) {
       if (porPuesto[m] < necesarios[m]) avisos.push(`${PUESTOS_PLANTA.find((p) => p.id === m).nombre}: hacen falta ${necesarios[m]} y hay ${porPuesto[m]}`);
     }
   }
@@ -343,41 +346,70 @@ export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = []
   const { gabinetes, origen: origenGabinetes } = gabinetesOt(proyecto, params, { modulosEtiquetas });
   const sinDatos = mat.placas == null && mat.fondos == null && mat.metros == null;
 
-  const pend = (id) => pendienteEtapa({ ot: proyecto.ot, codigo: params.etapas?.[id], avance, piezas });
+  const procesos = procesosDe(params);
+  const configuradas = !procesos[0]?.legacy;
+  const pend = (q) => pendienteEtapa({ ot: proyecto.ot, codigo: q.codigo ?? params.etapas?.[q.id], avance, piezas });
   const doble = params.personas_canteadora === 2;
   const factorCanteadora = doble ? (params.pct_tiempo_canteadora_2 || 100) / 100 : 1;
-  const personasCanteadora = doble ? 2 : 1;
 
-  const porPaneles = params.modo_calculo === "paneles" ? panelesOt(proyecto, params, paneles) : null;
-  const base = porPaneles
-    ? Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, (porPaneles[id] || 0) * (params[MIN_PANEL[id]] || 0)]))
-    : {
-      corte: placas * (params.min_placa || 0),
-      canteado: metros * (params.min_metro_canto || 0),
-      mecanizado: mecanizados * (params.min_mecanizado || 0),
-      armado: gabinetes * (params.min_armado_gabinete || 0),
+  // Paneles (02/12): con "Calcular por: Paneles" o si alguna etapa configurada se calcula por paneles
+  const porPaneles = usaPaneles(params) ? panelesOt(proyecto, params, paneles) : null;
+  // Minutos de cada proceso (de máquina o de puesto), lo hecho y lo que falta
+  let base;
+  if (configuradas) {
+    // Etapas configuradas (09/12): unidades × minutos por unidad de cada etapa
+    const DE_PANELES = { todos: "corte", con_canto: "canteado", con_mecanizado: "mecanizado", modulo: "armado" };
+    const unidades = (q) => {
+      if (q.calculo === "paneles") return porPaneles?.[DE_PANELES[q.paneles] || "corte"] || 0;
+      if (q.calculo === "placas") return placas;
+      if (q.calculo === "metros_canto") return metros;
+      if (q.calculo === "mecanizados") return mecanizados;
+      if (q.calculo === "gabinetes") return gabinetes;
+      return 1; // tiempo fijo por OT
     };
-  // O2: lo que la empresa no hace no suma horas (y el plan lo saltea)
-  for (const id of Object.keys(base)) if (!procesoActivo(params, id)) base[id] = 0;
+    base = Object.fromEntries(procesos.map((q) => [q.id, unidades(q) * (q.min_unidad || 0)]));
+  } else {
+    base = params.modo_calculo === "paneles"
+      ? Object.fromEntries(ETAPAS_PLAN.map(({ id }) => [id, (porPaneles[id] || 0) * (params[MIN_PANEL[id]] || 0)]))
+      : {
+        corte: placas * (params.min_placa || 0),
+        canteado: metros * (params.min_metro_canto || 0),
+        mecanizado: mecanizados * (params.min_mecanizado || 0),
+        armado: gabinetes * (params.min_armado_gabinete || 0),
+      };
+  }
   const etapas = {};
   let completo = 0; // horas de gente de toda la OT, lo hecho y lo que falta (valorización, 142)
-  for (const { id } of ETAPAS_PLAN) {
-    const pendiente = pend(id);
-    completo += (id === "canteado" ? base[id] * factorCanteadora * personasCanteadora : base[id]) / 60;
-    // Minutos de máquina (o de puesto, en Armado) y de gente
-    const maquina = id === "canteado" ? base[id] * factorCanteadora * pendiente : base[id] * pendiente;
-    const gente = id === "canteado" ? maquina * personasCanteadora : maquina;
-    etapas[id] = { gente: gente / 60, maquina: maquina / 60, pendiente };
+  for (const q of procesos) {
+    // O2: lo que la empresa no hace no suma horas (y el plan lo saltea)
+    const b = q.activo === false ? 0 : (base[q.id] || 0) * (q.legacy && q.id === "canteado" ? factorCanteadora : 1);
+    // Las máquinas ocupan a sus personas (la canteadora con 2 personas: el doble de horas de gente)
+    const personas = q.tipo_puesto === "maquina" ? q.personas_maquina || 1 : 1;
+    const pendiente = pend(q);
+    completo += (b * personas) / 60;
+    const maquina = b * pendiente;
+    etapas[q.id] = { gente: (maquina * personas) / 60, maquina: maquina / 60, pendiente };
   }
   const total = Object.values(etapas).reduce((s, e) => s + e.gente, 0);
   return { ot: proyecto.ot, tipo, sinDatos: sinDatos && porPaneles?.origen !== "despiece", delMrp: mat.delMrp, algunoDelMrp: mat.algunoDelMrp, placas, metros, mecanizados, origenMecanizados, gabinetes, origenGabinetes, paneles: porPaneles, etapas, total, completo };
 }
 
-const MAQUINAS = [
-  { id: "corte", nombre: "Seccionadora", cantidad: (p) => p.maquinas_corte || 1 },
-  { id: "canteado", nombre: "Canteadora", cantidad: () => 1 },
-  { id: "mecanizado", nombre: "CNC", cantidad: (p) => p.maquinas_cnc || 1 },
-];
+/** Si el cálculo cuenta paneles: "Calcular por: Paneles" o alguna etapa configurada por paneles. */
+export const usaPaneles = (params) => params?.modo_calculo === "paneles" || procesosDe(params).some((q) => !q.legacy && q.calculo === "paneles");
+
+const NOMBRE_MAQUINA = { corte: "Seccionadora", canteado: "Canteadora", mecanizado: "CNC" };
+
+/** Procesos de máquinas que la empresa hace: { id, nombre, cantidad (máquinas) }. */
+function maquinasDe(params) {
+  return procesosDe(params).filter((q) => q.tipo_puesto === "maquina" && q.activo !== false)
+    .map((q) => ({ id: q.id, nombre: q.legacy ? NOMBRE_MAQUINA[q.id] : q.nombre, cantidad: q.puestos || 1 }));
+}
+
+/** Procesos que hace la gente (Armado y los que se configuren así), con cuántos pueden trabajar a la vez. */
+function gentesDe(params, personas) {
+  return procesosDe(params).filter((q) => q.tipo_puesto === "gente")
+    .map((q) => ({ q, puestos: Math.max(1, Math.min((q.max_por_ot || 1) * (q.ot_a_la_vez || 1), personas || 1)) }));
+}
 
 /**
  * Carga del período contra la capacidad, todo en horas de reloj.
@@ -387,19 +419,19 @@ const MAQUINAS = [
 export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
   const ef = (params.eficiencia || 100) / 100;
   const reloj = (h) => h / ef;
-  const porEtapa = Object.fromEntries(ETAPAS_PLAN.map(({ id, nombre }) => [id, {
-    id, nombre: nombres?.[id] || nombre, activo: procesoActivo(params, id),
-    gente: reloj(ots.reduce((s, o) => s + o.etapas[id].gente, 0)),
-    maquina: reloj(ots.reduce((s, o) => s + o.etapas[id].maquina, 0)),
+  const porEtapa = Object.fromEntries(procesosDe(params).map((q) => [q.id, {
+    id: q.id, nombre: nombres?.[q.id] || q.nombre, activo: q.activo !== false,
+    gente: reloj(ots.reduce((s, o) => s + (o.etapas[q.id]?.gente || 0), 0)),
+    maquina: reloj(ots.reduce((s, o) => s + (o.etapas[q.id]?.maquina || 0), 0)),
   }]));
   const necesarias = Object.values(porEtapa).reduce((s, e) => s + e.gente, 0);
   const disponibles = capacidad.gente;
   const extra = Math.max(0, necesarias - disponibles);
 
-  const maquinas = MAQUINAS.filter((m) => procesoActivo(params, m.id)).map((m) => {
+  const maquinas = maquinasDe(params).map((m) => {
     // Las máquinas paradas o fuera de servicio no trabajan (12/11, parte 7)
-    const paradas = Math.min(m.cantidad(params), capacidad.paradas?.[m.id] || 0);
-    const cantidad = m.cantidad(params) - paradas;
+    const paradas = Math.min(m.cantidad, capacidad.paradas?.[m.id] || 0);
+    const cantidad = m.cantidad - paradas;
     const disp = capacidad.maquina * cantidad;
     const nec = porEtapa[m.id].maquina;
     return { id: m.id, nombre: m.nombre, cantidad, paradas, necesarias: nec, disponibles: disp, extra: Math.max(0, nec - disp), uso: disp > 0 ? nec / disp : (nec > 0 ? Infinity : 0) };
@@ -407,25 +439,29 @@ export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
 
   // Armado (Tadeo, 24/11): va de a "OT a la vez en Armado" OT con hasta
   // "máximo de armadores por OT" cada una, así que a la vez arman como mucho
-  // esos (o los operarios que haya, si son menos), aunque sobre gente
-  const otsArmado = params.ots_armado_paralelo || 1;
-  const personasArmado = Math.max(1, Math.min((params.max_armadores_ot || 1) * otsArmado, capacidad.personas || 1));
-  const dispArmado = capacidad.maquina * personasArmado;
-  const necArmado = porEtapa.armado.gente;
-  const armado = { id: "armado", nombre: porEtapa.armado.nombre, activo: porEtapa.armado.activo, personas: personasArmado, ots: otsArmado, necesarias: necArmado, disponibles: dispArmado,
-    extra: Math.max(0, necArmado - dispArmado), uso: dispArmado > 0 ? necArmado / dispArmado : (necArmado > 0 ? Infinity : 0) };
+  // esos (o los operarios que haya, si son menos), aunque sobre gente.
+  // Lo mismo cada etapa que hace la gente (09/12).
+  const gentes = gentesDe(params, capacidad.personas).map(({ q, puestos }) => {
+    const disp = capacidad.maquina * puestos;
+    const nec = porEtapa[q.id].gente;
+    return { id: q.id, nombre: porEtapa[q.id].nombre, activo: porEtapa[q.id].activo, personas: puestos, ots: q.ot_a_la_vez || 1, necesarias: nec, disponibles: disp,
+      extra: Math.max(0, nec - disp), uso: disp > 0 ? nec / disp : (nec > 0 ? Infinity : 0) };
+  });
+  // El de Armado (o la primera etapa de gente): lo que muestran las pantallas de siempre
+  const armado = gentes.find((g) => g.id === "armado") || gentes[0]
+    || { id: "armado", nombre: "Armado", activo: false, personas: 0, ots: 1, necesarias: 0, disponibles: 0, extra: 0, uso: 0 };
 
-  // Cuello de botella: lo más cargado entre la gente, cada máquina y Armado
+  // Cuello de botella: lo más cargado entre la gente, cada máquina y cada etapa de gente
   const candidatos = [
     { id: "gente", nombre: "Gente", uso: disponibles > 0 ? necesarias / disponibles : (necesarias > 0 ? Infinity : 0), extra },
     ...maquinas.map((m) => ({ id: m.id, nombre: m.nombre, uso: m.uso, extra: m.extra })),
-    ...(armado.activo ? [{ id: armado.id, nombre: armado.nombre, uso: armado.uso, extra: armado.extra }] : []),
+    ...gentes.filter((g) => g.activo).map((g) => ({ id: g.id, nombre: g.nombre, uso: g.uso, extra: g.extra })),
   ];
   const cuello = candidatos.reduce((a, b) => (b.uso > a.uso ? b : a));
   const viable = candidatos.every((c) => c.extra <= 0.0001);
   // Qué parte de las horas de la gente usa el plan (0 a 1)
   const uso = disponibles > 0 ? necesarias / disponibles : null;
-  return { necesarias, disponibles, extra, viable, uso, porEtapa, maquinas, armado, cuello: cuello.uso > 0 ? cuello : null, ots };
+  return { necesarias, disponibles, extra, viable, uso, porEtapa, maquinas, armado, gentes, cuello: cuello.uso > 0 ? cuello : null, ots };
 }
 
 /**
@@ -441,13 +477,13 @@ export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
 export function cuelloTodaLaCarga({ ots, params, horasSemana, personas = 1, paradas = {}, nombres = null }) {
   const ef = (params.eficiencia || 100) / 100;
   const suma = (id, k) => (ots || []).reduce((s, o) => s + (o?.etapas?.[id]?.[k] || 0), 0) / ef;
-  const procesos = MAQUINAS.filter((m) => procesoActivo(params, m.id)).map((m) => {
-    const puestos = Math.max(0, m.cantidad(params) - Math.min(m.cantidad(params), paradas?.[m.id] || 0));
+  const procesos = maquinasDe(params).map((m) => {
+    const puestos = Math.max(0, m.cantidad - Math.min(m.cantidad, paradas?.[m.id] || 0));
     return { id: m.id, nombre: m.nombre, horas: suma(m.id, "maquina"), puestos };
   });
-  if (procesoActivo(params, "armado")) {
-    const puestos = Math.max(1, Math.min((params.max_armadores_ot || 1) * (params.ots_armado_paralelo || 1), personas || 1));
-    procesos.push({ id: "armado", nombre: nombres?.armado || "Armado", horas: suma("armado", "gente"), puestos });
+  for (const { q, puestos } of gentesDe(params, personas)) {
+    if (q.activo === false) continue;
+    procesos.push({ id: q.id, nombre: nombres?.[q.id] || q.nombre, horas: suma(q.id, "gente"), puestos, gente: true });
   }
   for (const p of procesos) {
     const porSemana = horasSemana * p.puestos;
@@ -471,9 +507,10 @@ export function preseleccion(ots, hasta = null) {
  * @returns {Promise<object[]>}
  */
 export async function leerPiezasPlan(leer, filtro, params, opts = {}) {
-  const o = { ...opts, maxFilas: params?.modo_calculo === "paneles" ? 100000 : 50000 };
+  const conPaneles = usaPaneles(params);
+  const o = { ...opts, maxFilas: conPaneles ? 100000 : 50000 };
   const vacio = () => ({ data: [] });
-  if (params?.modo_calculo !== "paneles") return ((await leer(`piezas_ot?${filtro}modulo=not.is.null&select=ot,modulo`, o).catch(vacio)).data) || [];
+  if (!conPaneles) return ((await leer(`piezas_ot?${filtro}modulo=not.is.null&select=ot,modulo`, o).catch(vacio)).data) || [];
   const r = await leer(`piezas_ot?${filtro}select=ot,modulo,etapas,lados`, o)
     .catch(() => leer(`piezas_ot?${filtro}select=ot,modulo,etapas`, o))
     .catch(vacio);

@@ -20,10 +20,11 @@
 // Desde el 29/11 (auditoría 28/11, C2) cada parte vive en su archivo, en
 // app/components/planificacion/: CargaPlan (📊 Carga), ResumenPlan (lo que
 // muestra el plan), PrioridadTildadas (② ordenar) y ParametrosPlan (⚙).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import { CLAVE_PLANIFICACION, normalizarParametros, divisionPlan } from "../lib/planificacion";
+import { conProcesos } from "../lib/etapasProduccion";
 import { Chip } from "./ui";
 import { Cargando } from "./planificacion/comun";
 import CargaPlan from "./planificacion/CargaPlan";
@@ -50,6 +51,8 @@ export default function PlanificacionScreen({ empresaId }) {
   useEffect(() => { cargarCfg(); }, [cargarCfg]);
 
   const division = divisionPlan(divisiones, cfg?.division_id);
+  // Con las etapas de Configuración → Etapas, si alguna se planifica (09/12)
+  const params = useMemo(() => (cfg ? conProcesos(cfg, etapas, divisiones) : cfg), [cfg, etapas, divisiones]);
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-24">
@@ -57,7 +60,7 @@ export default function PlanificacionScreen({ empresaId }) {
         {VISTAS.map((v) => <Chip key={v.id} active={vista === v.id} onClick={() => setVista(v.id)}>{v.label}</Chip>)}
       </div>
       {cfg === undefined ? <Cargando />
-        : vista === "carga" ? <CargaPlan empresaId={empresaId} divisiones={divisiones} etapas={etapas} division={division} params={cfg} onParametros={() => setVista("parametros")} />
+        : vista === "carga" ? <CargaPlan empresaId={empresaId} divisiones={divisiones} etapas={etapas} division={division} params={params} onParametros={() => setVista("parametros")} />
         : <ParametrosPlan empresaId={empresaId} cfg={cfg} divisiones={divisiones} etapas={etapas} onGuardado={setCfg} />}
     </div>
   );

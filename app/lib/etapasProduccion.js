@@ -223,3 +223,61 @@ export function etapasDePlanta(etapas, cfgValor, divisiones) {
     return { ...planes[ep.id], id: ep.id, codigo: codigos[ep.id] ?? null, nombre: e?.nombre || ep.nombre, icon: e?.icon || null, color: e?.color || null, configurada: false };
   });
 }
+
+// ─── Parte 2: el cálculo de horas y el plan leen las etapas de acá ─────────
+
+/**
+ * Las 4 de siempre como procesos, con lo de ⚙ Parámetros (para que el cálculo
+ * sea uno solo con o sin etapas configuradas). activo: false si la empresa no
+ * hace ese proceso (sin_proceso). puestos: máquinas (Armado: null);
+ * personas_maquina: la canteadora con 2 personas; factor: la canteadora con 2
+ * personas tarda el % de "Tiempo con 2 personas".
+ */
+export function procesosLegacy(params) {
+  const p = params || {};
+  const doble = p.personas_canteadora === 2;
+  const sin = Array.isArray(p.sin_proceso) ? p.sin_proceso : [];
+  const extra = {
+    corte: { tipo_puesto: "maquina", puestos: p.maquinas_corte || 1, personas_maquina: 1 },
+    canteado: { tipo_puesto: "maquina", puestos: 1, personas_maquina: doble ? 2 : 1 },
+    mecanizado: { tipo_puesto: "maquina", puestos: p.maquinas_cnc || 1, personas_maquina: 1 },
+    armado: { tipo_puesto: "gente", puestos: null, personas_maquina: 1 },
+  };
+  return ETAPAS_PLAN.map((ep) => ({
+    id: ep.id, nombre: ep.nombre, codigo: p.etapas?.[ep.id] ?? null, activo: !sin.includes(ep.id), legacy: true,
+    max_por_ot: p.max_armadores_ot || 1, ot_a_la_vez: p.ots_armado_paralelo || 1, ...extra[ep.id],
+  }));
+}
+
+/** Los procesos con que se calcula: los configurados (conProcesos) o las 4 de siempre. */
+export const procesosDe = (params) => (Array.isArray(params?.procesos) && params.procesos.length ? params.procesos : procesosLegacy(params));
+
+/** Ids de los procesos, en el orden de la línea. */
+export const idsProcesos = (params) => procesosDe(params).map((q) => q.id);
+
+/** proceso → nombre, para las pantallas. */
+export const nombresProcesos = (params) => Object.fromEntries(procesosDe(params).map((q) => [q.id, q.nombre]));
+
+/** Personas que ocupa a la vez un proceso de máquinas (todas sus máquinas con su gente). */
+export const personasProceso = (q) => (q.tipo_puesto === "maquina" ? (q.puestos || 1) * (q.personas_maquina || 1) : 1);
+
+/**
+ * Los parámetros con las etapas de Configuración → Etapas (si alguna tiene
+ * el tilde "Se planifica"): params.procesos = la línea y params.etapas =
+ * proceso → código de etapa (más corte/canteado/mecanizado/armado según qué
+ * paneles cuenta cada una, para contar paneles con canto o mecanizado por el
+ * escaneo). Sin etapas con tilde devuelve los mismos params: todo como antes.
+ */
+export function conProcesos(params, etapas, divisiones) {
+  if (!params || !etapas?.length) return params;
+  const linea = etapasDePlanta(etapas, params, divisiones);
+  if (!linea.some((e) => e.configurada)) return params;
+  const codigos = Object.fromEntries(linea.map((e) => [e.id, e.codigo]));
+  const porPaneles = { corte: "todos", canteado: "con_canto", mecanizado: "con_mecanizado", armado: "modulo" };
+  for (const [id, que] of Object.entries(porPaneles)) {
+    if (codigos[id] != null) continue;
+    const e = linea.find((x) => x.calculo === "paneles" && x.paneles === que);
+    if (e) codigos[id] = e.codigo;
+  }
+  return { ...params, procesos: linea.map((e) => ({ ...e, activo: true })), etapas: codigos, sin_proceso: [] };
+}
