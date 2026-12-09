@@ -5,8 +5,9 @@
 //   POST { empleado_id, fecha, ingreso, egreso?, motivo }
 //        → recalcula horas, tardanza y horas extra y guarda. { fichada }
 //
-// Solo gestión. Lee y escribe con la clave del servidor después de verificar
-// el rol, siempre filtrando por su empresa. Cada corrección queda en audit_log.
+// Solo gestión. Desde K3 (07/12) lee y escribe la persona y sus fichadas con
+// el pase del usuario ({ sesion }); el registro de correcciones (audit_log,
+// cerrado a los usuarios) y las reglas de la empresa, con la llave del servidor.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { safeErrorMessage } from "../../../lib/validate";
@@ -37,7 +38,7 @@ export async function GET(request) {
     const ids = [...new Set(filas.map((f) => f.actor_id).filter(Boolean))];
     const nombres = new Map();
     if (ids.length) {
-      const emps = (await sbGet(`empleados?empresa_id=eq.${e}&id=in.(${ids.join(",")})&select=id,nombre,apodo`, { silent: true, fallback: [] })) || [];
+      const emps = (await sbGet(`empleados?empresa_id=eq.${e}&id=in.(${ids.join(",")})&select=id,nombre,apodo`, { sesion, silent: true, fallback: [] })) || [];
       for (const x of emps) nombres.set(String(x.id), x.apodo || x.nombre);
     }
     const porFecha = correccionesPorFecha(filas, nombres);
@@ -61,15 +62,15 @@ export async function POST(request) {
     if (val.error) return NextResponse.json({ error: val.error }, { status: 400 });
     const { fecha, ingreso, egreso, motivo } = val.datos;
 
-    const [empleado] = (await sbGet(`empleados?empresa_id=eq.${e}&id=eq.${emp}&select=id,legajo,diagrama&limit=1`)) || [];
+    const [empleado] = (await sbGet(`empleados?empresa_id=eq.${e}&id=eq.${emp}&select=id,legajo,diagrama&limit=1`, { sesion })) || [];
     if (!empleado) return NextResponse.json({ error: "No encontré a esa persona" }, { status: 404 });
     const [empresa] = (await sbGet(`empresa?id=eq.${e}&select=reglas_asistencia&limit=1`, { silent: true, fallback: [] })) || [];
-    const [previa] = (await sbGet(`fichadas?empresa_id=eq.${e}&empleado_id=eq.${emp}&fecha=eq.${fecha}&select=*&limit=1`)) || [];
+    const [previa] = (await sbGet(`fichadas?empresa_id=eq.${e}&empleado_id=eq.${emp}&fecha=eq.${fecha}&select=*&limit=1`, { sesion })) || [];
 
     const campos = camposFichada({ fecha, ingreso, egreso, diagrama: empleado.diagrama, reglas: empresa?.reglas_asistencia });
     const filas = previa
-      ? await sbPatch(`fichadas?empresa_id=eq.${e}&id=eq.${previa.id}`, campos)
-      : await sbPost("fichadas", { empresa_id: e, empleado_id: emp, legajo: empleado.legajo, fecha, ...campos });
+      ? await sbPatch(`fichadas?empresa_id=eq.${e}&id=eq.${previa.id}`, campos, { sesion })
+      : await sbPost("fichadas", { empresa_id: e, empleado_id: emp, legajo: empleado.legajo, fecha, ...campos }, { sesion });
     const fichada = filas?.[0] || { ...previa, ...campos };
 
     await logAudit({

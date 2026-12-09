@@ -9,8 +9,9 @@
 //        sin el acta, solo el Dueño o un supervisor y con motivo. Devuelve
 //        { cerradas, rechazadas: [{ ot, error }] }.
 //
-// Solo gestión (los mismos que podían cerrar antes). Lee y escribe con la
-// clave del servidor después de verificarlo acá, filtrando por su empresa.
+// Solo gestión (los mismos que podían cerrar antes). Desde K3 (07/12) lee y
+// escribe con el pase del usuario ({ sesion }); solo el registro de cambios
+// (audit_log, que la 008 cierra a los usuarios) va con la llave del servidor.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { safeErrorMessage } from "../../../lib/validate";
@@ -37,23 +38,25 @@ async function sesionGestion(request) {
 }
 
 /** OT (de la lista) que tienen el acta de instalación firmada. */
-async function conActaFirmada(e, ots) {
+async function conActaFirmada(sesion, ots) {
+  const e = sesion.empresa_id;
   const out = new Set();
   for (let i = 0; i < ots.length; i += 100) {
     const tanda = ots.slice(i, i + 100);
-    const filas = (await sbGet(`actas_ot?empresa_id=eq.${e}&ot=in.(${lista(tanda)})&firmada_at=not.is.null&select=ot`, { silent: true, fallback: [] })) || [];
+    const filas = (await sbGet(`actas_ot?empresa_id=eq.${e}&ot=in.(${lista(tanda)})&firmada_at=not.is.null&select=ot`, { sesion, silent: true, fallback: [] })) || [];
     for (const f of filas) out.add(String(f.ot));
   }
   return out;
 }
 
-async function cierres(e) {
+async function cierres(sesion) {
+  const e = sesion.empresa_id;
   const filas = await sbGetAll(`audit_log?empresa_id=eq.${e}&accion=eq.${ACCION_CAMBIO_OT}&entidad=eq.proyectos&datos_despues->campos->>estado=eq.cerrado&select=created_at,actor_id,actor_rol,entidad_id,datos_despues&order=created_at.desc`, { maxFilas: 10000 });
   const porOt = cierresPorOt(filas);
   const ids = [...new Set([...porOt.values()].map((c) => c.actor_id).filter(Boolean))];
   const nombres = new Map();
   for (let i = 0; i < ids.length; i += 100) {
-    const emp = (await sbGet(`empleados?empresa_id=eq.${e}&id=in.(${ids.slice(i, i + 100).join(",")})&select=id,nombre`, { silent: true, fallback: [] })) || [];
+    const emp = (await sbGet(`empleados?empresa_id=eq.${e}&id=in.(${ids.slice(i, i + 100).join(",")})&select=id,nombre`, { sesion, silent: true, fallback: [] })) || [];
     for (const x of emp) nombres.set(String(x.id), x.nombre);
   }
   return [...porOt].map(([ot, c]) => ({
@@ -66,11 +69,10 @@ export async function GET(request) {
   try {
     const { sesion, response } = await sesionGestion(request);
     if (response) return response;
-    const e = sesion.empresa_id;
     const ot = new URL(request.url).searchParams.get("ot");
-    if (ot == null) return NextResponse.json({ cierres: await cierres(e) });
+    if (ot == null) return NextResponse.json({ cierres: await cierres(sesion) });
     if (!OT_VALIDA.test(ot)) return NextResponse.json({ error: "OT inválida" }, { status: 400 });
-    const firmada = (await conActaFirmada(e, [ot])).has(ot);
+    const firmada = (await conActaFirmada(sesion, [ot])).has(ot);
     return NextResponse.json({ firmada, puedeForzar: await comoDueno(sesion) });
   } catch (err) {
     logger.error("[proyectos/cerrar] GET", err);
@@ -88,9 +90,9 @@ export async function POST(request) {
     if (!ids.length || ids.length > MAX_OT_POR_VEZ || !ids.every((id) => ID_VALIDO.test(id))) {
       return NextResponse.json({ error: "OT inválidas" }, { status: 400 });
     }
-    const proyectos = (await sbGet(`proyectos?empresa_id=eq.${e}&id=in.(${ids.join(",")})&estado=neq.cerrado&select=*`)) || [];
+    const proyectos = (await sbGet(`proyectos?empresa_id=eq.${e}&id=in.(${ids.join(",")})&estado=neq.cerrado&select=*`, { sesion })) || [];
     if (!proyectos.length) return NextResponse.json({ cerradas: 0, rechazadas: [] });
-    const firmadas = await conActaFirmada(e, proyectos.map((p) => String(p.ot)));
+    const firmadas = await conActaFirmada(sesion, proyectos.map((p) => String(p.ot)));
     const dueno = await comoDueno(sesion);
     const cerrar = [], rechazadas = [];
     for (const p of proyectos) {
@@ -99,7 +101,7 @@ export async function POST(request) {
       else rechazadas.push({ ot: String(p.ot), error: r.error });
     }
     if (cerrar.length) {
-      await sbPatch(`proyectos?empresa_id=eq.${e}&id=in.(${cerrar.map((c) => c.p.id).join(",")})`, { estado: "cerrado" });
+      await sbPatch(`proyectos?empresa_id=eq.${e}&id=in.(${cerrar.map((c) => c.p.id).join(",")})`, { estado: "cerrado" }, { sesion });
       // La planilla dice que no está terminada: queda anotado que en Gypi sí
       // (228), así la próxima sincronización no la vuelve a abrir
       for (const { p } of cerrar) {
@@ -107,7 +109,7 @@ export async function POST(request) {
         await sbPatch(`proyectos?empresa_id=eq.${e}&id=eq.${p.id}`, {
           terminado_planilla: true,
           correcciones_app: anotarCorrecciones(p, { terminado_planilla: true }, { por: sesion.empleado_id || null }),
-        }, { silent: true });
+        }, { sesion, silent: true });
       }
       logAuditVarios(cerrar.map(({ p, campos }) => ({
         empresa_id: e,
