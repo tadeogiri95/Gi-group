@@ -78,6 +78,15 @@ export const BOTONES_GESTION = {
       { id: "log-lugares", label: "Lugares y obras", modulo: "logistica" },
     ],
   },
+  // Presupuestero (Tadeo, 10/12; 233): como la hoja "Computo" de los Excel.
+  // La oficina lo abre desde acá; el área Diseño, desde su Inicio.
+  presupuestos: {
+    label: "Presupuestos",
+    detalle: "Presupuestar con código, ítems y materiales",
+    opciones: [
+      { id: "presupuestar", label: "Presupuestar", modulo: "presupuestos" },
+    ],
+  },
   // Finanzas (F1, 171): solo el rol Dueño, ni el Supervisor (pedido 09/11).
   // Desde el 10/11 va en la barra de abajo del celular como un módulo más.
   finanzas: {
@@ -145,7 +154,7 @@ export function renglonDe(id) {
 /** El ícono de cada opción (menú de la izquierda y tarjetas del Inicio de Finanzas). */
 export const ICONO_GESTION = {
   vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", balanceo: "⚖️", minuta: "📝",
-  stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
+  presupuestar: "🧮", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
 };
 
 /** Pestañas de un botón para esta empresa: sin lo apagado, lo que pide el
@@ -192,6 +201,8 @@ const SECCIONES = [
   { id: "asistencia", grupo: "personas", icono: "⏱️", label: "Reglas de asistencia y permisos", detalle: "Tolerancia, bloqueos y tipos de permiso", config: true },
   { id: "proyectos", grupo: "planta", icono: "📋", label: "OT", detalle: "Órdenes de trabajo", soloSinProyectos: true },
   { id: "produccion", grupo: "planta", icono: "🏭", label: "Producción", detalle: "Divisiones, etapas, rutas, paradas, liberación, carga, defectos", config: true },
+  // Presupuestero (233): en el celular la barra de abajo ya está llena; se abre desde acá
+  { id: "presupuestos", pantalla: "presupuestos", grupo: "planta", icono: "🧮", label: "Presupuestos", detalle: "Presupuestar con código, ítems y materiales" },
   { id: "planificacion", grupo: "planta", icono: "📅", label: "Planificación", detalle: "Tiempos, máquinas, feriados y capacidad", conProyectos: true, soloGerencia: true, config: true },
   { id: "planillas", grupo: "planta", icono: "🔗", label: "Planillas conectadas", detalle: "Plan de trabajo, MRP y scripts, todo en un lugar", conProyectos: true, config: true },
   { id: "admin", grupo: "empresa", icono: "🏢", label: "Datos y apariencia", detalle: "Nombre, logo, colores y resumen semanal", config: true },

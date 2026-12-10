@@ -32,6 +32,8 @@ export const MODULOS = {
   maquinaria:    { id: "maquinaria",    nombre: "Maquinaria",            disponible: true,  descripcion: "Máquinas, plan de mantenimiento, checklists y alertas." },
   // Logística (203): viajes con remito firmado, recorrido y lugares
   logistica:     { id: "logistica",     nombre: "Logística",             disponible: true,  descripcion: "Viajes de abastecimiento, internos y de entrega, remitos firmados y recorridos." },
+  // Presupuestero (233): presupuestos con cómputo de materiales por ítem
+  presupuestos:  { id: "presupuestos",  nombre: "Presupuestero",         disponible: true,  descripcion: "Presupuestos con código correlativo, cómputo de materiales por ítem y exportes para el cliente." },
   minutas:       { id: "minutas",       nombre: "Minutas",               disponible: true,  descripcion: "Minuta de la reunión diaria, seguimiento de lo que se pide y reportes." },
   // Finanzas (F1, 171): solo la ve el rol Dueño
   finanzas:      { id: "finanzas",      nombre: "Finanzas",              disponible: true,  descripcion: "Cajas, bancos, cheques, cuentas corrientes y el libro de operaciones. Solo para el dueño." },
@@ -43,9 +45,9 @@ export const MODULOS = {
 };
 
 // Módulos que vienen con otro: Stock, Compras, Flota, Maquinaria (132) y
-// Minutas (150), Finanzas (171) y Logística (203) se contratan con las OT (plan Planta) y cada
+// Minutas (150), Finanzas (171), Logística (203) y Presupuestero (233) se contratan con las OT (plan Planta) y cada
 // uno se puede apagar por separado.
-export const INCLUIDOS_CON = { proyectos: ["stock", "compras", "flota", "maquinaria", "logistica", "minutas", "finanzas"] };
+export const INCLUIDOS_CON = { proyectos: ["stock", "compras", "flota", "maquinaria", "logistica", "presupuestos", "minutas", "finanzas"] };
 
 // Lo que la empresa no puede apagar. Fichaje sí se apaga (2026-10): hay
 // empresas con su propio control de acceso que no quieren que el personal
@@ -148,6 +150,7 @@ export const MODULO_SECCION_GESTION = {
   reportes: "reportes",
   reglas: "chat",
   finanzas: "finanzas",
+  presupuestos: "presupuestos",
 };
 
 /** ¿Esa sección de Gestión va con candado para esta empresa? */

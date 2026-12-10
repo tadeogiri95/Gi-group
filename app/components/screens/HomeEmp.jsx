@@ -8,6 +8,7 @@
 // PIN y salir en la pestaña "Mi cuenta" (revisión de la interfaz, 2026-10).
 // Sin estilos sueltos (R11).
 import { Children, cloneElement, isValidElement, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { fmtDate } from "../../lib/theme";
 import { hoyArg, ahoraArg } from "../../lib/dates";
 import BotonFichar from "../BotonFichar";
@@ -33,6 +34,9 @@ import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "../MisPlanil
 import { usePdfsOt } from "../../hooks/usePdfsOt";
 import { CAMPOS_VEHICULO, conResponsables, detalleMiMantenimiento, resumenMiMantenimiento } from "../../lib/mantenimiento";
 import { sb } from "../../lib/supabase";
+import { esDeDiseno } from "../../lib/presupuestos";
+// 🧮 Presupuestos (233): solo el área Diseño; se baja recién al abrirlo
+const PresupuestosScreen = dynamic(() => import("../PresupuestosScreen"), { ssr: false });
 
 // Botón de una acción del trabajo: se toca fácil con guantes o apurado.
 // 03/12 (parte 2): en tarjetas de a dos, con el ícono arriba; "ancha" ocupa
@@ -104,6 +108,9 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   // 📐 Mis planillas (parte 50): solo para las arquitectas de Diseño y Técnica
   const planillas = useMisPlanillas(conProyectos);
   const [verPlanillas, setVerPlanillas] = useState(false);
+  // 🧮 Presupuestos (Tadeo, 10/12; 233): las personas del área Diseño presupuestan
+  const conPresupuestos = !demo && tieneModulo(empresa, "presupuestos") && esDeDiseno(usuario?.area);
+  const [verPresupuestos, setVerPresupuestos] = useState(false);
   const [avisarFalla, setAvisarFalla] = useState(false);
   const conMiMant = !mant.cargando && (usuario?.es_mantenimiento || mant.items.length > 0);
   const resumenMant = resumenMiMantenimiento(mant.items);
@@ -244,6 +251,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
             {conTareas && !demo && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Cuántas van escaneadas" onClick={() => setElegirPiezas(true)} />}
             {conProyectos && pdfsOt && <BotonAccion icono="📄" titulo="Ver PDF de una OT" detalle="Escaneá su QR" onClick={() => setVerPdf(true)} />}
             {planillas && <BotonAccion icono="📐" titulo="Mis planillas" detalle={detalleMisPlanillas(planillas)} onClick={() => setVerPlanillas(true)} />}
+            {conPresupuestos && <BotonAccion icono="🧮" titulo="Presupuestos" detalle="Presupuestar ítems y materiales" onClick={() => setVerPresupuestos(true)} />}
           </Seccion>
           <Seccion titulo="Materiales">
             {/* S2 (07/12): un solo 📦 Mover stock (retiro, devolución, placas cortadas, material de una OT) */}
@@ -281,6 +289,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
       )}
       {piezasDe && <PiezasOtOperario empresaId={usuario.empresa_id || empresa?.id} ot={piezasDe} onClose={() => setPiezasDe(null)} />}
       {verPlanillas && <MisPlanillas datos={planillas} onClose={() => setVerPlanillas(false)} />}
+      {verPresupuestos && <PresupuestosScreen onCerrar={() => setVerPresupuestos(false)} />}
       {verPdf && <VerPdfOt onClose={() => setVerPdf(false)} />}
       {avisarFalla && <AvisarFalla onClose={() => { setAvisarFalla(false); mant.cargar(); }} />}
       {verViajes && <MisViajes empleadoId={usuario.id} empresaNombre={empresa?.nombre || ""} puedeCargar={viajes.maneja} onClose={() => { setVerViajes(false); viajes.cargar(); }} onCambio={viajes.cargar} />}
