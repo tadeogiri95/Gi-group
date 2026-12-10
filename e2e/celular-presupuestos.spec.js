@@ -5,7 +5,8 @@
 // de mano de obra con el valor hora de la empresa, otro ítem y un servicio
 // tercerizado con su rentabilidad, confirmar un precio y el total con IVA.
 // Parte 3: pasarlo a Enviado, bajar el cómputo en Excel y PDF y armar la
-// versión -1.
+// versión -1. Parte 4: dos mesadas como opciones y el resumen para el
+// cliente en PDF ("P-2026-226-Aguilar Cecilia").
 // Con CAPTURAS=<carpeta> deja las fotos de cada paso.
 import { test, expect } from "@playwright/test";
 import { CELULAR, entrar, persona, preparar, sinCorrerseALoAncho } from "./helpers/celular.js";
@@ -36,7 +37,7 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
         if (b.accion === "nueva_version") return { ok: true, presupuesto: { ...guardado, id: 8, codigo: "P-2026-226-1", version: 1, estado: "borrador" } };
         if (url.searchParams.get("id") === "8") return { ok: true, presupuesto: { ...guardado, id: 8, codigo: "P-2026-226-1", version: 1, estado: "borrador" } };
         if (b.accion === "confirmar_precio") return { ok: true, sku: b.sku, precio: b.precio, fecha: "2026-12-10" };
-        if (url.searchParams.get("id")) return { ok: true, presupuesto: guardado };
+        if (url.searchParams.get("id")) return { ok: true, presupuesto: guardado, empresa: { nombre: "GI Amoblamientos", cuit: "30714467073" } };
         if (b.numero) return { ok: true, presupuesto: { ...guardado, cliente: b.cliente } };
         if (b.items) { Object.assign(guardado, b); return { ok: true, presupuesto: guardado }; }
         return { ok: true, presupuestos: [{ id: 3, codigo: "P-2026-225", cliente: "Gastaudo Fernando", fecha: "2026-11-27", estado: "enviado", total: 9876543.21 }], siguiente: { anio: 2026, numero: 226 } };
@@ -114,7 +115,7 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
   expect(patch.body.items[0]).toMatchObject({ horas_produccion: 10, horas_instalacion: 4 });
   expect(patch.body.items[0].otros.map((r) => [r.nombre, r.precio])).toEqual([["Mesada granito gris perla", 1209510]]);
   expect(patch.body.items[0].tercerizados.map((r) => [r.nombre, r.precio])).toEqual([["Lustrado", 50000]]);
-  expect(patch.body.ajustes).toEqual({ valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35 });
+  expect(patch.body.ajustes).toEqual({ valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35, condiciones: expect.stringContaining("validez de 5 días"), contacto: "" });
   await pantalla.getByLabel("Total del presupuesto").scrollIntoViewIfNeeded();
   await foto(page, "cel-6-total");
 
@@ -125,11 +126,41 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
   expect(enviados.filter((e) => e.ruta === "presupuestos" && e.body.items).at(-1).body.estado).toBe("enviado");
   await pantalla.getByLabel("Estado").scrollIntoViewIfNeeded();
   await foto(page, "cel-7-exportar");
-  const [excel] = await Promise.all([page.waitForEvent("download"), pantalla.getByRole("button", { name: "⬇ Excel" }).click()]);
+  const [excel] = await Promise.all([page.waitForEvent("download"), pantalla.getByRole("button", { name: "⬇ Cómputo Excel" }).click()]);
   expect(excel.suggestedFilename()).toBe("P-2026-226 - Aguilar Cecilia - Computo.xlsx");
-  const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), pantalla.getByRole("button", { name: "⬇ PDF" }).click()]);
+  const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), pantalla.getByRole("button", { name: "⬇ Cómputo PDF" }).click()]);
   expect(pdf.suggestedFilename()).toBe("P-2026-226 - Aguilar Cecilia - Computo.pdf");
   if (process.env.CAPTURAS) await pdf.saveAs(`${process.env.CAPTURAS}/computo-ejemplo.pdf`);
+
+  // ─── Parte 4: dos mesadas alternativas y el resumen para el cliente ───
+  await pantalla.getByRole("button", { name: /1\. Cocina/ }).click();
+  for (const [nombre, precio] of [["Mesada Op 01", "1209510"], ["Mesada Op 02", "1327146"]]) {
+    await pantalla.getByRole("button", { name: "＋ Nuevo ítem" }).click();
+    await page.getByPlaceholder("Cocina, Vestidor suite, Lavadero…").fill(nombre);
+    await page.getByRole("button", { name: "Agregar ítem" }).click();
+    await pantalla.getByLabel(`Opción de ${nombre}`).fill("Mesada");
+    await pantalla.getByLabel("Descripción para el cliente").fill(`${nombre === "Mesada Op 01" ? "Granito Gris Perla" : "Granito Negro Boreal"} Leather. Frentes simples, e=20mm. Incluye apertura para bacha y anafe.`);
+    await pantalla.getByLabel(`Agregar a Otros ítems`).fill(`Granito ${nombre}`);
+    await pantalla.getByRole("button", { name: new RegExp(`Agregar «Granito ${nombre}» escrito a mano`) }).click();
+    await pantalla.getByLabel(`Cantidad de Granito ${nombre}`).fill("1");
+    await pantalla.getByLabel(`Precio unitario de Granito ${nombre}`).fill(precio);
+    await pantalla.getByRole("button", { name: new RegExp(`${nombre}.*Opción: Mesada`) }).click();
+  }
+  // 1.209.510 × 1,35 × 1,21 = 1.975.734,59 → Op 1 suma eso; Op 2 = 1.327.146 × 1,35 × 1,21 = 2.167.889,99
+  await expect(pantalla.getByText("Total con Mesada Op 01")).toBeVisible();
+  await expect(pantalla.getByText("$ 5.244.837,28").first()).toBeVisible();
+  await expect(pantalla.getByText("Total con Mesada Op 02")).toBeVisible();
+  await pantalla.getByLabel(/^Contacto/).fill("Tel: 351-153471822\nMail: gi.amoblamientos@ejemplo.com");
+  await pantalla.getByLabel("Resumen para el cliente").scrollIntoViewIfNeeded();
+  await foto(page, "cel-8-resumen");
+  const [resumen] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), pantalla.getByRole("button", { name: "⬇ P-2026-226-Aguilar Cecilia.pdf" }).click()]);
+  expect(resumen.suggestedFilename()).toBe("P-2026-226-Aguilar Cecilia.pdf");
+  if (process.env.CAPTURAS) await resumen.saveAs(`${process.env.CAPTURAS}/resumen-cliente-ejemplo.pdf`);
+  await pantalla.getByRole("button", { name: "Guardar" }).click();
+  await expect(pantalla.getByRole("button", { name: "Guardado ✓" })).toBeVisible();
+  const conOpciones = enviados.filter((e) => e.ruta === "presupuestos" && e.body.items).at(-1).body;
+  expect(conOpciones.items.map((it) => it.opcion)).toEqual(["", "Mesada", "Mesada"]);
+  expect(conOpciones.ajustes.contacto).toContain("Tel: 351-153471822");
 
   await pantalla.getByRole("button", { name: "⧉ Nueva versión" }).click();
   await page.getByRole("button", { name: "Armar versión" }).click();

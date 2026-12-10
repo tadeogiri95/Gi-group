@@ -6,7 +6,8 @@
 // familia (cantidad × precio unitario, el precio viene solo y se puede
 // cambiar). Parte 2: mano de obra, otros ítems, servicios tercerizados,
 // rentabilidad, descuento, IVA y confirmar precios. Parte 3: estados en la
-// lista, versiones nuevas (-1, -2…) y el cómputo en PDF y Excel. Reglas en
+// lista, versiones nuevas (-1, -2…) y el cómputo en PDF y Excel. Parte 4:
+// ítems alternativos (opciones) y el resumen para el cliente en PDF. Reglas en
 // app/lib/presupuestos.js; datos de /api/presupuestos.
 // La usan la oficina (Presupuestos en el menú) y el área Diseño (botón en el
 // Inicio del operario, con onCerrar).
@@ -22,7 +23,8 @@ import { hoyArg } from "../lib/dates";
 import {
   ESTADOS, codigoPresupuesto, porFamilia, totalesItem, totalesPresupuesto, totalRenglon, itemNuevo,
   renglonDeArticulo, renglonAMano, precioCambiado, faltantes, pesos, numeroTexto, leerNumero, fechaTexto,
-  buscarPresupuestos, ajustesDe, aplicarGeneral, cuentaPorEstado, filtrarPorEstado, LISTAS, SIN_FAMILIA,
+  buscarPresupuestos, ajustesDe, aplicarGeneral, cuentaPorEstado, filtrarPorEstado, gruposDeOpciones, opcionDe,
+  LISTAS, SIN_FAMILIA, MAX_CONDICIONES, MAX_CONTACTO,
 } from "../lib/presupuestos";
 
 async function pedir(url, opciones) {
@@ -162,7 +164,7 @@ const Cuenta = ({ texto, valor, fuerte = false }) => (
 );
 
 /** Un ítem del presupuesto ("Cocina"): datos, materiales por familia, mano de obra, otros, tercerizados y sus cuentas. */
-function Item({ item, numero, articulos, familias, aj, abierto, onAbrir, onCambio, onQuitar, onConfirmar }) {
+function Item({ item, numero, articulos, familias, opciones = [], aj, abierto, onAbrir, onCambio, onQuitar, onConfirmar }) {
   const t = totalesItem(item, aj);
   const grupos = porFamilia(item.materiales);
   const lista = (nombre) => item[nombre] || [];
@@ -196,6 +198,7 @@ function Item({ item, numero, articulos, familias, aj, abierto, onAbrir, onCambi
         className="w-full min-h-[52px] flex items-center gap-2 px-3 bg-transparent border-none cursor-pointer text-left text-gypi-text font-body">
         <span aria-hidden="true">{abierto ? "▾" : "▸"}</span>
         <span className="flex-1 font-bold text-[15px]">{numero}. {item.nombre || "Ítem sin nombre"}{t.cantidad !== 1 ? ` × ${numeroTexto(t.cantidad)}` : ""}</span>
+        {opcionDe(item) && <Badge variant="info">Opción: {opcionDe(item)}</Badge>}
         <span className="font-bold text-[15px]">{pesos(t.total)}</span>
       </button>
       {abierto && (
@@ -208,6 +211,11 @@ function Item({ item, numero, articulos, familias, aj, abierto, onAbrir, onCambi
               <CampoNumero valor={item.cantidad} etiqueta={`Cantidad del ítem ${item.nombre}`} onCambio={(n) => onCambio({ cantidad: n && n > 0 ? n : 1 })} />
             </label>
           </div>
+          <label className="flex flex-col gap-1 mt-2 text-[12px] text-gypi-dim">Es una opción de… (vacío = el ítem va siempre)
+            <input className="g-input" list={`opciones-${item.id}`} value={item.opcion || ""} maxLength={60} placeholder="Ej.: Mesada (sus ítems salen como Op 1, Op 2 con un total cada una)"
+              aria-label={`Opción de ${item.nombre}`} onChange={(e) => onCambio({ opcion: e.target.value })} />
+            <datalist id={`opciones-${item.id}`}>{opciones.map((o) => <option key={o} value={o} />)}</datalist>
+          </label>
           <label className="flex flex-col gap-1 mt-2 text-[12px] text-gypi-dim">Descripción para el cliente
             <textarea className="g-input min-h-[72px]" value={item.descripcion} maxLength={3000}
               placeholder="Muebles de cocina según diseño. Frentes en melamina…" onChange={(e) => onCambio({ descripcion: e.target.value })} />
@@ -328,7 +336,7 @@ function Editor({ id, articulos, costoHora, onVolver, onAbrir, onSucio, onPrecio
   const [guardando, setGuardando] = useState(false);
   const [abierto, setAbierto] = useState(null);
   const [nuevoItem, setNuevoItem] = useState(null);
-  const [empresa, setEmpresa] = useState("");
+  const [empresa, setEmpresa] = useState(null);
   const [ocupado, setOcupado] = useState(null);
 
   const datosDe = useCallback((pr) => ({ cliente: pr.cliente || "", fecha: pr.fecha, estado: pr.estado || "borrador", items: pr.items || [], ajustes: ajustesDe(pr.ajustes, costoHora) }), [costoHora]);
@@ -340,7 +348,7 @@ function Editor({ id, articulos, costoHora, onVolver, onAbrir, onSucio, onPrecio
         const datos = datosDe(d.presupuesto);
         setOriginal({ ...d.presupuesto, ...datos });
         setP(datos);
-        setEmpresa(d.empresa || "");
+        setEmpresa(d.empresa || null);
         setAbierto(datos.items[0]?.id || null);
       })
       .catch((e) => vivo && setError(e.message));
@@ -357,6 +365,7 @@ function Editor({ id, articulos, costoHora, onVolver, onAbrir, onSucio, onPrecio
     return () => window.removeEventListener("beforeunload", avisar);
   }, [sucio]);
 
+  const opciones = useMemo(() => (p ? gruposDeOpciones(p.items).map((g) => g.nombre) : []), [p]);
   const familias = useMemo(() => [...new Set(articulos.map((a) => a.familia).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [articulos]);
   const totales = useMemo(() => (p ? totalesPresupuesto(p, costoHora) : null), [p, costoHora]);
   const avisos = useMemo(() => (p ? faltantes(p, costoHora) : []), [p, costoHora]);
@@ -413,10 +422,15 @@ function Editor({ id, articulos, costoHora, onVolver, onAbrir, onSucio, onPrecio
     setOcupado(formato);
     setError(null);
     try {
-      const { descargarComputo } = await import("../lib/presupuestoExportar");
-      await descargarComputo({ ...p, codigo: original.codigo }, formato, { costoHora, empresa });
+      if (formato === "resumen") {
+        const { descargarResumen } = await import("../lib/presupuestoResumen");
+        await descargarResumen({ ...p, codigo: original.codigo }, { costoHora, empresa });
+      } else {
+        const { descargarComputo } = await import("../lib/presupuestoExportar");
+        await descargarComputo({ ...p, codigo: original.codigo }, formato, { costoHora, empresa: empresa?.nombre_corto || empresa?.nombre || "" });
+      }
     } catch (e) {
-      setError(`No se pudo armar el ${formato === "pdf" ? "PDF" : "Excel"}: ${e.message}`);
+      setError(`No se pudo armar el ${formato === "xlsx" ? "Excel" : "PDF"}: ${e.message}`);
     } finally {
       setOcupado(null);
     }
@@ -469,28 +483,49 @@ function Editor({ id, articulos, costoHora, onVolver, onAbrir, onSucio, onPrecio
               {Object.entries(ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.texto}</option>)}
             </select>
           </label>
-          <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("pdf")}>{ocupado === "pdf" ? "Armando…" : "⬇ PDF"}</button>
-          <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("xlsx")}>{ocupado === "xlsx" ? "Armando…" : "⬇ Excel"}</button>
+          <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("pdf")}>{ocupado === "pdf" ? "Armando…" : "⬇ Cómputo PDF"}</button>
+          <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("xlsx")}>{ocupado === "xlsx" ? "Armando…" : "⬇ Cómputo Excel"}</button>
           <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={nuevaVersion}>{ocupado === "version" ? "Armando…" : "⧉ Nueva versión"}</button>
+          <button type="button" className="g-btn g-btn-primary" disabled={!!ocupado} onClick={() => exportar("resumen")}>{ocupado === "resumen" ? "Armando…" : "⬇ Resumen para el cliente"}</button>
         </div>
         <ValoresGenerales aj={totales.ajustes} costoHora={costoHora} items={p.items} onCambio={cambiarAjustes} onAplicar={aplicarATodos} />
 
         {!p.items.length && <p className="text-[14px] text-gypi-dim">Empezá con ＋ Nuevo ítem: cada ambiente o mueble (Cocina, Vestidor suite…) es un ítem con sus materiales.</p>}
         {p.items.map((it, i) => (
-          <Item key={it.id} item={it} numero={i + 1} articulos={articulos} familias={familias} aj={totales.ajustes} abierto={abierto === it.id}
+          <Item key={it.id} item={it} numero={i + 1} articulos={articulos} familias={familias} opciones={opciones} aj={totales.ajustes} abierto={abierto === it.id}
             onAbrir={() => setAbierto(abierto === it.id ? null : it.id)} onCambio={(c) => cambiarItem(it.id, c)} onQuitar={() => quitarItem(it)} onConfirmar={confirmarPrecio} />
         ))}
         <button type="button" className="g-btn g-btn-secondary w-full" onClick={() => setNuevoItem("")}>＋ Nuevo ítem</button>
 
         <div className="mt-4 p-3 rounded-[12px] bg-gypi-surf-lo border border-gypi-border" aria-label="Total del presupuesto">
           {totales.items.map((it, i) => (
-            <Cuenta key={it.id} texto={`${i + 1}. ${it.nombre || "Ítem sin nombre"}`} valor={pesos(it.total)} />
+            <Cuenta key={it.id} texto={`${i + 1}. ${it.nombre || "Ítem sin nombre"}${it.opcion ? ` (opción: ${it.opcion})` : ""}`} valor={pesos(it.total)} />
           ))}
+          {totales.opciones.length > 0 && <p className="m-0 mt-1 text-[12px] text-gypi-dim">Con opciones, el total cuenta la primera de cada una.</p>}
           <Cuenta texto="Subtotal sin IVA" valor={pesos(totales.neto)} fuerte />
           <Cuenta texto={`IVA ${numeroTexto(totales.ajustes.iva)} %`} valor={pesos(totales.iva)} />
           <Cuenta texto="Total del presupuesto" valor={pesos(totales.total)} fuerte />
+          {totales.opciones.length > 1 && totales.opciones.map((o) => (
+            <Cuenta key={o.ids.join("|")} texto={`Total con ${o.nombres.join(" + ")}`} valor={pesos(o.total)} />
+          ))}
           <p className="m-0 mt-1 text-[12px] text-gypi-dim">Costo directo {pesos(totales.costo)} · ganancia {pesos(totales.ganancia)} (sin IVA).</p>
         </div>
+
+        <section aria-label="Resumen para el cliente" className="mt-4 p-3 rounded-[12px] border border-gypi-border bg-gypi-surface">
+          <h3 className="m-0 mb-1 text-[14px] font-bold">Resumen para el cliente</h3>
+          <p className="m-0 mb-2 text-[12px] text-gypi-dim">El PDF lleva cada ítem con su descripción y su precio final (con IVA), sin costos ni rentabilidad. El contacto y las condiciones pasan solos al próximo presupuesto.</p>
+          <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Contacto (un dato por renglón; el CUIT de la empresa va solo)
+            <textarea className="g-input min-h-[64px]" value={p.ajustes.contacto ?? ""} maxLength={MAX_CONTACTO} placeholder={"Tel: 351…\nMail: …"}
+              onChange={(e) => cambiarAjustes({ contacto: e.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1 mt-2 text-[12px] text-gypi-dim">Condiciones (un renglón cada una)
+            <textarea className="g-input min-h-[80px]" value={p.ajustes.condiciones ?? ""} maxLength={MAX_CONDICIONES}
+              onChange={(e) => cambiarAjustes({ condiciones: e.target.value })} />
+          </label>
+          <button type="button" className="g-btn g-btn-primary mt-2" disabled={!!ocupado} onClick={() => exportar("resumen")}>
+            {ocupado === "resumen" ? "Armando…" : `⬇ ${original.codigo}-${p.cliente.trim() || "Cliente"}.pdf`}
+          </button>
+        </section>
         {avisos.length > 0 && (
           <ul aria-label="Lo que falta completar" className="mt-3 pl-5 text-[13px] text-gypi-amber-ink">
             {avisos.map((a) => <li key={a}>{a}</li>)}

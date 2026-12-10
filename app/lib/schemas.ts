@@ -1660,6 +1660,8 @@ const itemPpto = z.object({
   descuento: z.number().min(0).max(100).nullable().optional(),
   otros: z.array(renglonPpto).max(200).optional(),
   tercerizados: z.array(renglonPpto).max(200).optional(),
+  // Parte 4: ítems alternativos ("Mesada" → Op 1 / Op 2); vacío = ítem fijo
+  opcion: z.string().trim().max(60).nullable().optional(),
 }).strict();
 const ajustesPpto = z.object({
   valor_hora: montoPpto.nullable().optional(),
@@ -1667,6 +1669,9 @@ const ajustesPpto = z.object({
   descuento: z.number().min(0).max(100).nullable().optional(),
   iva: z.number().min(0).max(100).nullable().optional(),
   rentabilidad_otros: pctPpto.nullable().optional(),
+  // Parte 4: el pie del resumen para el cliente
+  condiciones: z.string().max(2000).nullable().optional(),
+  contacto: z.string().max(500).nullable().optional(),
 }).strict();
 export const presupuestoCrearBody = z.object({
   numero: z.number().int().min(1).max(999999),
