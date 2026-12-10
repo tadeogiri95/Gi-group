@@ -100,7 +100,7 @@ export default function CerradosSinConsumo() {
                   <span className="flex-1 min-w-0">
                     <b>{c.nombre}</b>
                     <span className="block text-xs text-gypi-dim">
-                      ✂ {NOMBRE_ETAPA_FUSIBLE[c.etapa]} terminado · necesitaba {num(c.necesario)}, retirado {num(c.retirado)}
+                      ✂ {c.nombreEtapa || NOMBRE_ETAPA_FUSIBLE[c.etapa]} terminado · necesitaba {num(c.necesario)}, retirado {num(c.retirado)}
                     </span>
                   </span>
                   <span className="font-bold whitespace-nowrap">{num(c.sinConsumo)}{c.unidad ? ` ${c.unidad}` : ""}</span>
