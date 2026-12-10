@@ -22,6 +22,7 @@
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
+import { detallesPorOperacion, leerContextoDetalle } from "../../../lib/finanzasDetallePagoServidor";
 import { randomUUID } from "node:crypto";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
@@ -112,7 +113,10 @@ export async function GET(request) {
     const operaciones = prov.length
       ? await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${prov.join(",")}),cuenta_haber.in.(${prov.join(",")}))&select=${COLUMNAS}&order=fecha.asc,id.asc`, 50000)
       : [];
-    return NextResponse.json({ cuentas, proveedores, tesoreria, operaciones, cuentas_proveedores: prov, cuentas_guardadas: await leerGuardadas(sesion) });
+    // La forma de pago con detalle de cada pago (10/12): cheques, dólares
+    const [guardadas, ctx] = await Promise.all([leerGuardadas(sesion), leerContextoDetalle(sesion, { tesoreria, cuentas })]);
+    const detalles_pago = detallesPorOperacion(operaciones, ctx);
+    return NextResponse.json({ cuentas, proveedores, tesoreria, operaciones, detalles_pago, cuentas_proveedores: prov, cuentas_guardadas: guardadas });
   } catch (err) {
     return errorFinanzas(err, "proveedores GET");
   }

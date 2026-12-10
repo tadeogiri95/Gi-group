@@ -23,11 +23,12 @@ const F = (v) => (FECHA.test(String(v || "")) && v !== "0000-00-00" ? { v, estil
 
 /** Los movimientos de una cuenta (cliente o proveedor), con su saldo. */
 function movimientos(titulo, s, { desde }) {
-  const filas = [[B(titulo)], ["Fecha", "Concepto", "Detalle", s.columnas.cargo, s.columnas.abono, "Saldo"].map(B)];
-  if (desde) filas.push([F(desde), "Saldo anterior", "", "", "", NB(s.anterior)]);
-  for (const m of s.movimientos) filas.push([F(m.fecha), m.concepto, m.detalle, m.cargo ? N(m.cargo) : "", m.abono ? N(m.abono) : "", N(m.saldo)]);
+  // "Forma de pago" en su columna (10/12), para poder filtrar
+  const filas = [[B(titulo)], ["Fecha", "Concepto", "Detalle", "Forma de pago", s.columnas.cargo, s.columnas.abono, "Saldo"].map(B)];
+  if (desde) filas.push([F(desde), "Saldo anterior", "", "", "", "", NB(s.anterior)]);
+  for (const m of s.movimientos) filas.push([F(m.fecha), m.concepto, m.ref ?? m.detalle, m.medio || "", m.cargo ? N(m.cargo) : "", m.abono ? N(m.abono) : "", N(m.saldo)]);
   if (!s.movimientos.length) filas.push(["", `Sin movimientos${desde ? " en el período" : ""}.`]);
-  filas.push(["", B(`Totales${desde ? " del período" : ""}`), "", NB(s.cargos), NB(s.abonos), NB(s.saldo)]);
+  filas.push(["", B(`Totales${desde ? " del período" : ""}`), "", "", NB(s.cargos), NB(s.abonos), NB(s.saldo)]);
   filas.push([]);
   return filas;
 }
@@ -93,11 +94,11 @@ export function xlsxEstadoCuenta({ empresa = {}, nombre, cuit = "", cliente = nu
     [],
     ...(cliente ? movimientos(ambos ? "Como cliente" : "Movimientos", cliente, { desde }) : []),
     ...(proveedor ? movimientos(ambos ? "Como proveedor" : "Movimientos", proveedor, { desde }) : []),
-    ...(ambos ? [[B("Como cliente: " + textoSaldo("cliente", cliente.saldo).toLowerCase()), "", "", "", "", NB(Math.abs(cliente.saldo))],
-      [B("Como proveedor: " + textoSaldo("proveedor", proveedor.saldo).toLowerCase()), "", "", "", "", NB(Math.abs(proveedor.saldo))]] : []),
+    ...(ambos ? [[B("Como cliente: " + textoSaldo("cliente", cliente.saldo).toLowerCase()), "", "", "", "", "", NB(Math.abs(cliente.saldo))],
+      [B("Como proveedor: " + textoSaldo("proveedor", proveedor.saldo).toLowerCase()), "", "", "", "", "", NB(Math.abs(proveedor.saldo))]] : []),
   ];
   return armarXlsx([
-    { nombre: "Estado de cuenta", filas: principal, anchos: [14, 34, 44, 16, 16, 16] },
+    { nombre: "Estado de cuenta", filas: principal, anchos: [14, 34, 40, 44, 16, 16, 16] },
     ...(cliente ? [{ nombre: "OT por obra", filas: hojaObras(cliente, { desde, corte }), anchos: [30, 12, 50, 16, 16, 16, 8] }] : []),
     ...(proveedor ? [{ nombre: "Pendiente de pago", filas: hojaPendientesProveedor(proveedor, { corte }), anchos: [12, 50, 16, 16, 8] }] : []),
   ]);

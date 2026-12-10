@@ -387,6 +387,8 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
   const porOt = useMemo(() => saldoPorOt(movimientos), [movimientos]);
   const ots = useMemo(() => new Map(datos.proyectos.map((p) => [Number(p.id), p])), [datos.proyectos]);
   const ctxMedio = useMemo(() => ({ tesoreria: datos.tesoreria || [], cuentas: datos.cuentas || [] }), [datos.tesoreria, datos.cuentas]);
+  // Con detalle (10/12): dólares con cantidad y cambio, cheques con banco y número
+  const medioDe = useMemo(() => (op) => datos.detalles_pago?.[op.id] || medioDePago(op, ctxMedio), [datos.detalles_pago, ctxMedio]);
   // La lista ya leyó la cuenta por OT y la pasa (05/12); sola, la lee la ficha
   const otPropio = useOtClientes(!otDePadre);
   const otClientes = otDePadre || otPropio;
@@ -403,9 +405,9 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
     lado: (m) => (m.venta ? "venta" : "cobro"),
     texto: (m) => {
       const ot = m.op.proyecto_id && ots.get(Number(m.op.proyecto_id));
-      return [m.op.tipo, m.op.descripcion, m.op.referencia, ot ? `OT ${ot.ot} ${nombreOt(ot)}` : "", medioDePago(m.op, ctxMedio)].join(" ");
+      return [m.op.tipo, m.op.descripcion, m.op.referencia, ot ? `OT ${ot.ot} ${nombreOt(ot)}` : "", medioDe(m.op)].join(" ");
     },
-  }) : movimientos), [filtrando, movimientos, filtros, ots, ctxMedio]);
+  }) : movimientos), [filtrando, movimientos, filtros, ots, medioDe]);
 
   async function anular(grupo) {
     setError(null);
@@ -545,7 +547,7 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
                           <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anularElDescuento(m.op.id)}>Anular el descuento</button>
                         </span>
                       )}
-                      {m.cobro > 0 && !esDescuento(m.op) && medioDePago(m.op, ctxMedio) && <span className="block text-[12px] text-gypi-dim">Medio de pago: {medioDePago(m.op, ctxMedio)}</span>}
+                      {m.cobro > 0 && !esDescuento(m.op) && medioDe(m.op) && <span className="block text-[12px] text-gypi-dim">Forma de pago: {medioDe(m.op)}</span>}
                       {grupo && (
                         <span className="flex flex-wrap gap-3">
                           <button type="button" className="text-[12px] text-gypi-text underline bg-transparent border-none p-0 cursor-pointer" onClick={() => abrirCorregir(grupo)}>✏ Corregir el cobro</button>

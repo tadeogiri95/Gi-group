@@ -34,6 +34,7 @@
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import { detallesPorOperacion, leerContextoDetalle } from "../../../lib/finanzasDetallePagoServidor";
 import { unirClientesEnBase } from "../../../lib/unirServidor";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
@@ -85,9 +86,11 @@ export async function GET(request) {
     const operaciones = deu.length
       ? await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${lista(deu)}),cuenta_haber.in.(${lista(deu)}))&select=${COLUMNAS}&order=fecha.asc,id.asc`, 60000)
       : [];
-    const ventasOt = await configVentas(e);
+    const [ventasOt, ctx] = await Promise.all([configVentas(e), leerContextoDetalle(sesion, { tesoreria, cuentas })]);
     const faltanCuentas = cuentasVentas(cuentas).error || null;
-    return NextResponse.json({ cuentas, clientes, tesoreria, proyectos, operaciones, cuentas_deudores: deu, ventas_ot: { ...ventasOt, error: faltanCuentas } });
+    // La forma de pago con detalle de cada cobro (10/12): dólares con cantidad y cambio, cheques
+    const detalles_pago = detallesPorOperacion(operaciones, ctx);
+    return NextResponse.json({ cuentas, clientes, tesoreria, proyectos, operaciones, detalles_pago, cuentas_deudores: deu, ventas_ot: { ...ventasOt, error: faltanCuentas } });
   } catch (err) {
     if (falta177(err)) return NextResponse.json({ error: FALTA_177, falta_migracion: true }, { status: 409 });
     return errorFinanzas(err, "clientes GET");

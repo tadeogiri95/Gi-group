@@ -379,6 +379,8 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
   const [errorAjuste, setErrorAjuste] = useState(null);
   const [reimputar, setReimputar] = useState(false);
   const ctxMedio = useMemo(() => ({ tesoreria: datos.tesoreria || [], cuentas: datos.cuentas || [] }), [datos.tesoreria, datos.cuentas]);
+  // Con detalle (10/12): dólares con cantidad y cambio, cheques con banco y número
+  const medioDe = useMemo(() => (op) => datos.detalles_pago?.[op.id] || medioDePago(op, ctxMedio), [datos.detalles_pago, ctxMedio]);
   async function anularElAjuste(id) {
     setErrorAjuste(null);
     try {
@@ -413,8 +415,8 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
     fecha: (m) => m.op.fecha,
     monto: (m) => m.compra || m.pago,
     lado: (m) => (m.compra ? "compra" : "pago"),
-    texto: (m) => [m.op.tipo, m.op.descripcion, m.op.referencia, medioDePago(m.op, ctxMedio)].join(" "),
-  }) : movimientos), [filtrando, movimientos, filtros, ctxMedio]);
+    texto: (m) => [m.op.tipo, m.op.descripcion, m.op.referencia, medioDe(m.op)].join(" "),
+  }) : movimientos), [filtrando, movimientos, filtros, medioDe]);
   const s = textoSaldo(saldo.deuda);
   return (
     <Modal open onClose={onCerrar} title={saldo.nombre || "Proveedor"} maxWidth={1080}>
@@ -497,7 +499,7 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
                   <td className="py-1">
                     <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(m.op.fecha)}</span> {m.op.tipo}
                     {m.op.descripcion && <span className="block text-[12px] text-gypi-dim break-words">{m.op.descripcion}</span>}
-                    {m.pago > 0 && medioDePago(m.op, ctxMedio) && <span className="block text-[12px] text-gypi-dim">Medio de pago: {medioDePago(m.op, ctxMedio)}</span>}
+                    {m.pago > 0 && medioDe(m.op) && <span className="block text-[12px] text-gypi-dim">Forma de pago: {medioDe(m.op)}</span>}
                     {m.op.origen === ORIGEN_AJUSTE_SALDO && <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anularElAjuste(m.op.id)}>Anular el ajuste</button>}
                   </td>
                   <td className="py-1 text-right font-mono">{m.compra ? plata(m.compra, "ARS") : ""}</td>
