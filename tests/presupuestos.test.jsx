@@ -9,8 +9,10 @@ import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   codigoPresupuesto, leerCodigo, siguienteNumero, esDeDiseno, puedePresupuestar, porFamilia, totalRenglon,
   totalesItem, totalesPresupuesto, totalMateriales, ajustesDe, aplicarGeneral, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
-  buscarPresupuestos, SIN_FAMILIA,
+  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, SIN_FAMILIA,
 } from "../app/lib/presupuestos.js";
+import { datosComputo, xlsxComputo, htmlComputo, nombreArchivo } from "../app/lib/presupuestoExportar.js";
+import { unzipSync, strFromU8 } from "fflate";
 import { MODULOS, INCLUIDOS_CON } from "../app/lib/modulos.js";
 import { BOTONES_GESTION, seccionesMas } from "../app/lib/menuGestion.js";
 
@@ -120,6 +122,46 @@ test("módulo — viene con las OT, se apaga aparte y tiene su botón y su rengl
 
 // ─── Ruta ───
 
+test("versiones y estados — la versión que sigue, cuántos hay en cada estado y el filtro", () => {
+  assert.equal(siguienteVersion([{ version: 0 }]), 1, "la primera copia es la -1");
+  assert.equal(siguienteVersion([{ version: 0 }, { version: 2 }, { version: 1 }]), 3);
+  const lista = [{ estado: "borrador" }, { estado: "enviado" }, { estado: "enviado" }, { estado: "aprobado" }, { estado: null }];
+  assert.deepEqual(cuentaPorEstado(lista), { todos: 5, borrador: 2, enviado: 2, aprobado: 1, rechazado: 0 });
+  assert.equal(filtrarPorEstado(lista, "enviado").length, 2);
+  assert.equal(filtrarPorEstado(lista, "borrador").length, 2, "sin estado cuenta como borrador");
+  assert.equal(filtrarPorEstado(lista, "todos").length, 5);
+});
+
+const PPTO = {
+  codigo: "P-2026-225-1", cliente: "Aguilar Cecilia", fecha: "2026-12-10", estado: "enviado",
+  ajustes: { valor_hora: 26000 },
+  items: [{
+    id: "a", nombre: "Cocina", descripcion: "Muebles bajo mesada", cantidad: 1, horas_produccion: 10, horas_instalacion: 4, descuento: 10,
+    materiales: [{ id: "r1", sku: "1.1", nombre: "MELAMINA <BLANCA>", familia: "PLACAS", unidad: "UN", cantidad: 1, precio: 237643.43 }],
+    otros: [{ id: "o1", nombre: "Granito Gris Perla", cantidad: 1, precio: 1209510 }],
+    tercerizados: [{ id: "t1", nombre: "Lustrado", cantidad: 1, precio: 100000, rentabilidad: 50 }],
+  }],
+};
+
+test("cómputo en Excel y PDF — mismas cuentas que la pantalla, por familia, con otros y tercerizados", () => {
+  const d = datosComputo(PPTO);
+  assert.equal(d.totales.total, 3120852.57, "las mismas cuentas que totalesItem");
+  assert.equal(d.items[0].otros[0].venta, 1632838.5);
+  assert.equal(d.items[0].tercerizados[0].rentabilidad, 50);
+  assert.equal(nombreArchivo(d), "P-2026-225-1 - Aguilar Cecilia - Computo");
+  assert.equal(nombreArchivo({ codigo: "P-2026-1", cliente: "A/B: C" }), "P-2026-1 - A B C - Computo", "sin caracteres raros en el nombre del archivo");
+  const zip = unzipSync(xlsxComputo(d, { empresa: "GI" }));
+  const hoja1 = strFromU8(zip["xl/worksheets/sheet1.xml"]);
+  const hoja2 = strFromU8(zip["xl/worksheets/sheet2.xml"]);
+  assert.match(strFromU8(zip["xl/workbook.xml"]), /name="Computo".*name="Resumen"/);
+  for (const t of ["Cómputo P-2026-225-1", "MELAMINA &lt;BLANCA&gt;", "PLACAS", "Granito Gris Perla", "TERCERIZADOS", "Total Cocina"]) assert.ok(hoja1.includes(t), t);
+  assert.ok(hoja1.includes("<v>260000</v>") && hoja1.includes("<v>3120852.57</v>"), "mano de obra y total como números");
+  assert.ok(hoja2.includes("<v>3120852.57</v>"), "el resumen con el total");
+  const html = htmlComputo(d, { empresa: "GI" });
+  assert.ok(html.includes("MELAMINA &lt;BLANCA&gt;"), "escapa el HTML");
+  for (const t of ["Cómputo P-2026-225-1", "Aguilar Cecilia", "Enviado", "Servicios tercerizados", "Descuento 10 %", "$ 3.120.852,57"]) assert.ok(html.includes(t), t);
+});
+
 async function token(rol) {
   return (await signAccessToken({ empleadoId: EMP, empresaId: E, legajo: 1, rol })).token;
 }
@@ -220,6 +262,30 @@ test("/api/presupuestos — guardar recalcula el total en el servidor y valida l
   assert.equal(malo.status, 400);
 });
 
+test("/api/presupuestos — nueva versión: copia todo con la versión que sigue, en borrador", async () => {
+  const items = [{ id: "a", nombre: "Cocina", descripcion: "", cantidad: 1, materiales: [] }];
+  const presupuestos = [
+    { id: 7, anio: 2026, numero: 225, version: 0, codigo: "P-2026-225", cliente: "Aguilar", estado: "enviado", items, ajustes: { valor_hora: 20000 }, total: 10 },
+    { id: 8, anio: 2026, numero: 225, version: 1, codigo: "P-2026-225-1" },
+  ];
+  const escritos = mockApi({ presupuestos });
+  const res = await pedido("POST", "operativo", { body: { accion: "nueva_version", id: 7 } });
+  assert.equal(res.status, 200);
+  const post = escritos.find((e) => e.metodo === "POST");
+  assert.deepEqual([post.body.codigo, post.body.version, post.body.numero, post.body.estado, post.body.cliente], ["P-2026-225-2", 2, 225, "borrador", "Aguilar"]);
+  assert.deepEqual(post.body.items, items);
+  assert.equal(post.body.ajustes.valor_hora, 20000, "conserva el valor hora del presupuesto");
+  assert.ok(escritos.filter((e) => e.metodo === "GET").every((e) => e.url.includes(`empresa_id=eq.${E}`)));
+});
+
+test("/api/presupuestos — guardar el estado (Enviado, Aprobado…); uno inventado no", async () => {
+  const escritos = mockApi();
+  const base = { id: 7, cliente: "Gastaudo", fecha: "2026-12-10", items: [] };
+  assert.equal((await pedido("PATCH", "gerencial", { body: { ...base, estado: "aprobado" } })).status, 200);
+  assert.equal(escritos.find((e) => e.metodo === "PATCH").body.estado, "aprobado");
+  assert.equal((await pedido("PATCH", "gerencial", { body: { ...base, estado: "perdido" } })).status, 400);
+});
+
 // ─── Pantalla ───
 
 test("Presupuestar — lista, nuevo con el número que sigue y el código armado", async () => {
@@ -232,4 +298,22 @@ test("Presupuestar — lista, nuevo con el número que sigue y el código armado
   assert.ok(screen.getByText("$ 3.530.659,95"));
   fireEvent.click(screen.getByRole("button", { name: /Nuevo presupuesto/ }));
   await waitFor(() => assert.ok(screen.getByText(/P-\d{4}-226/)));
+});
+
+test("Presupuestar — filtro por estado con cuántos hay en cada uno", async () => {
+  global.fetch = createFetchMock([
+    ...authPassHandlers(),
+    { match: (u) => u.includes("/api/presupuestos"), respond: () => ({ status: 200, body: { ok: true, presupuestos: [
+      { id: 2, codigo: "P-2026-225-1", version: 1, cliente: "Aguilar Cecilia", fecha: "2026-12-10", estado: "enviado", total: 10 },
+      { id: 1, codigo: "P-2026-225", version: 0, cliente: "Aguilar Cecilia", fecha: "2026-11-27", estado: "borrador", total: 5 },
+    ], siguiente: { anio: 2026, numero: 226 } } }) },
+  ]);
+  render(<PresupuestosScreen />);
+  await screen.findByText(/P-2026-225-1 · Aguilar Cecilia/);
+  assert.ok(screen.getByText(/versión 1/));
+  fireEvent.click(screen.getByRole("button", { name: "Enviado (1)" }));
+  await waitFor(() => assert.equal(screen.queryByText(/P-2026-225 · Aguilar/), null));
+  assert.ok(screen.getByText(/P-2026-225-1 · Aguilar/));
+  fireEvent.click(screen.getByRole("button", { name: "Rechazado (0)" }));
+  await screen.findByText("No hay presupuestos en ese estado.");
 });

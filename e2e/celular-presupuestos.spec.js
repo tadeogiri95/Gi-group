@@ -4,6 +4,8 @@
 // su último precio, la cantidad con coma, el total y Guardar. Parte 2: horas
 // de mano de obra con el valor hora de la empresa, otro ítem y un servicio
 // tercerizado con su rentabilidad, confirmar un precio y el total con IVA.
+// Parte 3: pasarlo a Enviado, bajar el cómputo en Excel y PDF y armar la
+// versión -1.
 // Con CAPTURAS=<carpeta> deja las fotos de cada paso.
 import { test, expect } from "@playwright/test";
 import { CELULAR, entrar, persona, preparar, sinCorrerseALoAncho } from "./helpers/celular.js";
@@ -17,6 +19,7 @@ const foto = async (page, nombre) => {
 };
 
 test("área Diseño: nuevo presupuesto → ítem → artículo con su último precio → guardar", async ({ page }) => {
+  test.setTimeout(120_000);
   const guardado = { id: 7, codigo: "P-2026-226", anio: 2026, numero: 226, version: 0, cliente: "Aguilar Cecilia", fecha: "2026-12-10", estado: "borrador", items: [], total: 0 };
   const { enviados } = await preparar(page, {
     usuario: ARQUITECTA,
@@ -30,6 +33,8 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
             { sku: "3.1", nombre: "BISAGRA 35 CODO 0 CIERRE SUAVE-S/Marca-S/COLOR-1 PZ", familia: "HERRAJES", unidad: "UN", activo: true, ultimo: { precio: 1372, fecha: "2026-10-02" } },
           ], costo_hora: 26000 };
         }
+        if (b.accion === "nueva_version") return { ok: true, presupuesto: { ...guardado, id: 8, codigo: "P-2026-226-1", version: 1, estado: "borrador" } };
+        if (url.searchParams.get("id") === "8") return { ok: true, presupuesto: { ...guardado, id: 8, codigo: "P-2026-226-1", version: 1, estado: "borrador" } };
         if (b.accion === "confirmar_precio") return { ok: true, sku: b.sku, precio: b.precio, fecha: "2026-12-10" };
         if (url.searchParams.get("id")) return { ok: true, presupuesto: guardado };
         if (b.numero) return { ok: true, presupuesto: { ...guardado, cliente: b.cliente } };
@@ -112,4 +117,22 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
   expect(patch.body.ajustes).toEqual({ valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35 });
   await pantalla.getByLabel("Total del presupuesto").scrollIntoViewIfNeeded();
   await foto(page, "cel-6-total");
+
+  // ─── Parte 3: estado, cómputo en Excel y PDF, versión nueva ───
+  await pantalla.getByLabel("Estado").selectOption("enviado");
+  await pantalla.getByRole("button", { name: "Guardar" }).click();
+  await expect(pantalla.getByRole("button", { name: "Guardado ✓" })).toBeVisible();
+  expect(enviados.filter((e) => e.ruta === "presupuestos" && e.body.items).at(-1).body.estado).toBe("enviado");
+  await pantalla.getByLabel("Estado").scrollIntoViewIfNeeded();
+  await foto(page, "cel-7-exportar");
+  const [excel] = await Promise.all([page.waitForEvent("download"), pantalla.getByRole("button", { name: "⬇ Excel" }).click()]);
+  expect(excel.suggestedFilename()).toBe("P-2026-226 - Aguilar Cecilia - Computo.xlsx");
+  const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), pantalla.getByRole("button", { name: "⬇ PDF" }).click()]);
+  expect(pdf.suggestedFilename()).toBe("P-2026-226 - Aguilar Cecilia - Computo.pdf");
+  if (process.env.CAPTURAS) await pdf.saveAs(`${process.env.CAPTURAS}/computo-ejemplo.pdf`);
+
+  await pantalla.getByRole("button", { name: "⧉ Nueva versión" }).click();
+  await page.getByRole("button", { name: "Armar versión" }).click();
+  await expect(pantalla.getByRole("heading", { name: "P-2026-226-1" })).toBeVisible();
+  expect(enviados.find((e) => e.body.accion === "nueva_version").body).toEqual({ accion: "nueva_version", id: 7 });
 });

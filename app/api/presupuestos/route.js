@@ -3,7 +3,8 @@
 //
 //   GET              → { presupuestos, siguiente: { anio, numero } } la lista
 //                      (sin los ítems) y el número que sigue en el año.
-//   GET ?id=N        → { presupuesto } entero, con sus ítems.
+//   GET ?id=N        → { presupuesto, empresa } entero, con sus ítems, y el
+//                      nombre de la empresa (para el PDF y el Excel).
 //   GET ?articulos=1 → { articulos, costo_hora } los artículos del MRP con su
 //                      familia, unidad y último precio, y el valor hora de la
 //                      empresa (Más → Producción → Costo) para computar.
@@ -12,7 +13,9 @@
 //   POST  { accion: "confirmar_precio", presupuesto_id, sku, precio } → el
 //         precio cambiado queda en el historial del artículo como el más
 //         reciente (precios_articulos, origen 'presupuesto', migración 234).
-//   PATCH { id, cliente, fecha, items, ajustes } → guarda el presupuesto entero.
+//   POST  { accion: "nueva_version", id } → copia el presupuesto como la
+//         versión que sigue (P-2026-225 → P-2026-225-1 → -2…), en Borrador.
+//   PATCH { id, cliente, fecha, items, ajustes, estado } → guarda el presupuesto entero.
 //
 // Entran la oficina (Dueño, Supervisor y Administración) y las personas del
 // área Diseño, que pueden ser operarios. Por eso todo va con la clave del
@@ -22,7 +25,7 @@
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
-import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody } from "../../lib/schemas";
+import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody, presupuestoNuevaVersionBody } from "../../lib/schemas";
 import { sbGet, sbGetAll, sbPost, sbPatch, sbHeaders } from "../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
@@ -30,7 +33,7 @@ import { ultimosPrecios } from "../../lib/preciosArticulos";
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 import {
-  puedePresupuestar, codigoPresupuesto, siguienteNumero, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234,
+  puedePresupuestar, codigoPresupuesto, siguienteNumero, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234,
 } from "../../lib/presupuestos";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -96,9 +99,10 @@ export async function GET(request) {
       if (id) {
         const [p] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
         if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
-        return json({ ok: true, presupuesto: p });
+        const [emp] = (await sbGet(`empresas?id=eq.${e}&select=nombre,nombre_corto&limit=1`, { silent: true, fallback: [] })) || [];
+        return json({ ok: true, presupuesto: p, empresa: emp?.nombre_corto || emp?.nombre || "" });
       }
-      const { data } = await sbGetAll(`presupuestos?empresa_id=eq.${e}&select=${CAMPOS_LISTA}&order=fecha.desc,id.desc`, { maxFilas: 20000 });
+      const { data } = await sbGetAll(`presupuestos?empresa_id=eq.${e}&select=${CAMPOS_LISTA}&order=anio.desc,numero.desc,version.desc`, { maxFilas: 20000 });
       const anio = Number(hoyArg().slice(0, 4));
       return json({ ok: true, presupuestos: data || [], siguiente: { anio, numero: siguienteNumero(data || [], anio) } });
     } catch (err) {
@@ -117,6 +121,7 @@ export async function POST(request) {
     if (response) return response;
     const raw = await request.json().catch(() => null);
     if (raw?.accion === "confirmar_precio") return confirmarPrecio(sesion, yo, raw);
+    if (raw?.accion === "nueva_version") return nuevaVersion(sesion, yo, raw);
     const parsed = validateBody(presupuestoCrearBody, raw);
     if (parsed.response) return parsed.response;
     const { numero, cliente, fecha } = parsed.data;
@@ -150,12 +155,13 @@ export async function PATCH(request) {
     if (response) return response;
     const parsed = validateBody(presupuestoGuardarBody, await request.json().catch(() => null));
     if (parsed.response) return parsed.response;
-    const { id, cliente, fecha, items } = parsed.data;
+    const { id, cliente, fecha, items, estado } = parsed.data;
     const e = sesion.empresa_id;
     const ajustes = ajustesDe(parsed.data.ajustes || {}, parsed.data.ajustes?.valor_hora != null ? null : await costoHora(e));
     try {
       const filas = await sbPatch(`presupuestos?id=eq.${id}&empresa_id=eq.${e}`, {
         cliente: cliente || null, fecha, items, ajustes,
+        ...(estado ? { estado } : {}),
         total: totalesPresupuesto({ items, ajustes }).total,
         actualizado_nombre: yo?.nombre || null, updated_at: new Date().toISOString(),
       });
@@ -205,4 +211,31 @@ async function confirmarPrecio(sesion, yo, raw) {
   }
   logger.info(`[presupuestos] ${yo?.nombre || "?"} confirmó ${sku} a ${precio} en ${p.codigo}`);
   return json({ ok: true, sku, precio, fecha });
+}
+
+/**
+ * "Nueva versión": copia el presupuesto entero (cliente, ítems, valores
+ * generales) con el número de versión que sigue. La anterior queda como estaba.
+ */
+async function nuevaVersion(sesion, yo, raw) {
+  const parsed = validateBody(presupuestoNuevaVersionBody, raw);
+  if (parsed.response) return parsed.response;
+  const e = sesion.empresa_id;
+  const [p] = (await sbGet(`presupuestos?id=eq.${parsed.data.id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
+  if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
+  const hermanas = (await sbGet(`presupuestos?empresa_id=eq.${e}&anio=eq.${p.anio}&numero=eq.${p.numero}&select=version`)) || [];
+  const version = siguienteVersion(hermanas);
+  const codigo = codigoPresupuesto({ anio: p.anio, numero: p.numero, version });
+  try {
+    const [nuevo] = await sbPost("presupuestos", {
+      empresa_id: e, anio: p.anio, numero: p.numero, version, codigo, cliente: p.cliente, fecha: hoyArg(),
+      estado: "borrador", items: p.items || [], ajustes: p.ajustes || {}, total: p.total,
+      creado_por: yo?.id || null, creado_nombre: yo?.nombre || null, actualizado_nombre: yo?.nombre || null,
+    });
+    logger.info(`[presupuestos] ${yo?.nombre || "?"} armó ${codigo} desde ${p.codigo}`);
+    return json({ ok: true, presupuesto: nuevo });
+  } catch (err) {
+    if (/23505|duplicate key/i.test(String(err?.message))) return json({ error: "Otra persona armó una versión recién. Probá de nuevo." }, 409);
+    throw err;
+  }
 }
