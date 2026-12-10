@@ -19,11 +19,12 @@ import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { CLASES_COMPRA, ORIGEN_COMPRA_MANUAL, cuentasProveedores, movimientosProveedor } from "../../../lib/finanzasProveedores";
 import { cuentasPorOt } from "../../../lib/finanzasOtClientes";
 import { leerEntregasOt, leerModoSemana, leerPreciosOt, leerProyectosCc } from "../../../lib/finanzasMaterialesOt";
-import { medioDePago } from "../../../lib/finanzasTipos";
+import { detalleDePago } from "../../../lib/finanzasDetallePago";
+import { leerContextoDetalle } from "../../../lib/finanzasDetallePagoServidor";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
 
-const COLS_CLI = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,anulada_at";
-const COLS_PROV = "id,fecha,tipo,proveedor_id,entidad,total_ars,cuenta_debe,cuenta_haber,descripcion,referencia,origen,anulada_at";
+const COLS_CLI = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total,moneda,tipo_cambio,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,origen_id,anulada_at";
+const COLS_PROV = "id,fecha,tipo,proveedor_id,entidad,total,moneda,tipo_cambio,total_ars,cuenta_debe,cuenta_haber,descripcion,referencia,origen,origen_id,anulada_at";
 const CLAVE = /^[ce][A-Za-z0-9]{1,200}$/;
 const CLAVE_PROV = /^[pe][A-Za-z0-9]{1,200}$/;
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
@@ -46,9 +47,11 @@ async function datosCliente(sesion, clave) {
   const ops = deu.length
     ? await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${deu.join(",")}),cuenta_haber.in.(${deu.join(",")}))&select=${COLS_CLI}&order=fecha.asc,id.asc`, 60000)
     : [];
+  // La forma de pago con detalle (10/12): dólares con cantidad y cambio, cheques
+  const ctx = await leerContextoDetalle(sesion, { tesoreria, cuentas });
   // Sin materiales: una OT sin PRECIO queda sin valor (nunca se manda el estimado)
   const c = cuentasPorOt({
-    proyectos, precios, materiales: new Map(), ops, cuentasDeu, clientes, entregas, medioDe: (op) => medioDePago(op, { tesoreria, cuentas }),
+    proyectos, precios, materiales: new Map(), ops, cuentasDeu, clientes, entregas, medioDe: (op) => detalleDePago(op, ctx),
     hoy: hoyAr(), modo: await leerModoSemana(sesion, e),
   }).find((x) => x.clave === clave);
   const fila = clave.startsWith("c") ? clientes.find((x) => `c${x.id}` === clave) : null;
@@ -59,7 +62,7 @@ async function datosCliente(sesion, clave) {
       proyecto_id: o.proyecto_id, ot: texto(o.ot, 40), obra: texto(o.obra, 120), descripcion: texto(o.descripcion, 160), fecha: o.fecha || "",
       valor: o.estimado ? 0 : o.valor, sin_valor: Boolean(o.estimado || o.sin_valor), lleva_iva: Boolean(o.lleva_iva), entregada: Boolean(o.entregada), entrega: o.entrega || "",
     })),
-    cobros: (c?.cobros || []).map((x) => ({ fecha: x.fecha, importe: x.importe, proyecto_id: x.proyecto_id || null, medio: texto(x.medio, 60), ...(x.descuento ? { descuento: true } : {}) })),
+    cobros: (c?.cobros || []).map((x) => ({ fecha: x.fecha, importe: x.importe, proyecto_id: x.proyecto_id || null, medio: texto(x.medio, 120), ...(x.descuento ? { descuento: true } : {}) })),
   };
 }
 
@@ -76,6 +79,7 @@ async function datosProveedor(sesion, clave) {
     ? await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${prov.join(",")}),cuenta_haber.in.(${prov.join(",")}))&select=${COLS_PROV}&order=fecha.asc,id.asc`, 50000)
     : [];
   const movs = movimientosProveedor(ops, clave, cuentasProv);
+  const ctx = await leerContextoDetalle(sesion, { tesoreria, cuentas });
   const fila = clave.startsWith("p") ? proveedores.find((x) => `p${x.id}` === clave) : null;
   return {
     nombre: texto(fila?.nombre || movs[0]?.op.entidad, 120),
@@ -87,8 +91,9 @@ async function datosProveedor(sesion, clave) {
         descripcion: m.op.origen === ORIGEN_COMPRA_MANUAL && String(m.op.descripcion || "").startsWith(CLASES_COMPRA.nota_credito) ? CLASES_COMPRA.nota_credito : "",
       },
       compra: m.compra, pago: m.pago,
-      // Cómo se pagó (22/11): "Transferencia · Galicia", "Cheque o e-cheq"…
-      medio: m.pago > 0 ? texto(medioDePago(m.op, { tesoreria, cuentas }), 60) : "",
+      // Cómo se pagó (22/11), con detalle (10/12): "Transferencia · Galicia",
+      // "E-cheq de pago diferido · Galicia N° 123 · vence 15/01/27", dólares…
+      medio: m.pago > 0 ? texto(detalleDePago(m.op, ctx), 120) : "",
     })),
   };
 }

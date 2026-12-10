@@ -61,7 +61,8 @@ function conSaldo(eventos, { desde, hasta }) {
     saldo = centavos(saldo + efecto);
     cargos = centavos(cargos + (ev.cargo || 0));
     abonos = centavos(abonos + (ev.abono || 0));
-    movimientos.push({ fecha: ev.fecha, concepto: ev.concepto, detalle: ev.detalle || "", cargo: ev.cargo || 0, abono: ev.abono || 0, saldo });
+    // medio y ref (10/12): la forma de pago y el resto del detalle por separado, para el Excel
+    movimientos.push({ fecha: ev.fecha, concepto: ev.concepto, detalle: ev.detalle || "", medio: ev.medio || "", ref: ev.ref ?? ev.detalle ?? "", cargo: ev.cargo || 0, abono: ev.abono || 0, saldo });
   }
   return { anterior, cargos, abonos, saldo: centavos(anterior + cargos - abonos), movimientos };
 }
@@ -89,7 +90,8 @@ export function estadoCliente(c, { desde = "", hasta = "", hoy }) {
       const ot = x.proyecto_id ? porId.get(x.proyecto_id) : null;
       const deOt = ot ? [ot.concepto, ot.detalle].filter(Boolean).join(" · ") : "";
       // 10/12: los descuentos salen como "Descuento", no como pago
-      return { fecha: x.fecha, orden: x.orden, concepto: x.descuento ? "Descuento" : "Pago recibido", detalle: [x.descuento ? "" : x.medio, deOt].filter(Boolean).join(" · "), abono: x.importe };
+      const medio = x.descuento ? "" : x.medio || "";
+      return { fecha: x.fecha, orden: x.orden, concepto: x.descuento ? "Descuento" : "Pago recibido", detalle: [medio, deOt].filter(Boolean).join(" · "), medio, ref: deOt, abono: x.importe };
     }),
   ];
   const cuenta = conSaldo(eventos, { desde, hasta });
@@ -171,7 +173,7 @@ export function conceptoProveedor(op, efecto) {
 export function estadoProveedor(movs, { desde = "", hasta = "", hoy }) {
   const eventos = (movs || []).map((m, i) => {
     const { concepto, detalle } = conceptoProveedor(m.op, m.compra - m.pago);
-    return { fecha: m.op.fecha, orden: i, concepto, detalle: [detalle, m.medio].filter(Boolean).join(" · "), cargo: m.compra, abono: m.pago };
+    return { fecha: m.op.fecha, orden: i, concepto, detalle: [detalle, m.medio].filter(Boolean).join(" · "), medio: m.medio || "", ref: detalle || "", cargo: m.compra, abono: m.pago };
   });
   const cuenta = conSaldo(eventos, { desde, hasta });
   const corte = hasta || hoy;
