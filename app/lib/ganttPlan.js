@@ -483,7 +483,7 @@ export function personalGantt(empleados, divisiones, cfgValor, etapas = null) {
   // Vacaciones y ausencias aprobadas (Tadeo, 10/12): los armadores que no
   // vienen cada día (dias_fuera, de conDiasFuera). Sin puestos, los que faltan
   // salen de Armado (las máquinas primero).
-  const esArmador = (e) => !p.categorizados || e.puesto_planta === p.idArmado || !(e.puesto_planta in p.porPuesto);
+  const esArmador = (e) => !p.categorizados || [p.idArmado, null, undefined].includes(p.puestoDe.get(e));
   const ausentes = new Map();
   for (const e of operarios) {
     if (!e.dias_fuera?.length || !esArmador(e)) continue;
@@ -536,7 +536,9 @@ export function etapasDelPlan(cfgValor, etapas, divisiones) {
  */
 export function leerOperariosPlanta(filtro = "", campos = "id,rol,division,diagrama,activo") {
   const leer = (extra) => sbGetAll(`empleados?${filtro}activo=eq.true&rol=eq.operativo&select=${campos}${extra}`, { maxFilas: 5000 });
-  return leer(",es_instalador,puesto_planta").catch(() => leer(",es_instalador")).catch(() => leer(""));
+  // Sin la 236 no hay 2° y 3° puesto
+  return leer(",es_instalador,puesto_planta,puesto_planta_2,puesto_planta_3").catch(() => leer(",es_instalador,puesto_planta"))
+    .catch(() => leer(",es_instalador")).catch(() => leer(""));
 }
 
 /** Vacaciones, ausencias y faltas justificadas aprobadas de hoy en adelante (navegador). filtro: como leerOperariosPlanta. */

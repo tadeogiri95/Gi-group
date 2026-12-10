@@ -166,12 +166,37 @@ export function personalPlanta(operarios, params) {
   const deGente = procesosDe(params).filter((q) => q.tipo_puesto === "gente");
   const idArmado = (deGente.find((q) => q.id === "armado") || deGente[0])?.id || "armado";
   let sinPuesto = 0;
-  for (const e of operarios || []) {
-    // Un puesto que no está en la línea (por ejemplo, una etapa que se sacó) cuenta como sin puesto
-    if (e.puesto_planta && e.puesto_planta in porPuesto) porPuesto[e.puesto_planta] += 1;
-    else sinPuesto += 1;
-  }
   const necesarios = personasMaquinas(params);
+  // Puesto con que cuenta cada operario (null = sin puesto, hace de todo)
+  const puestoDe = new Map();
+  // Un puesto que no está en la línea (por ejemplo, una etapa que se sacó) cuenta como sin puesto
+  const valido = (id) => Boolean(id) && id in porPuesto;
+  const alternativas = (e) => [e.puesto_planta_2, e.puesto_planta_3].filter((id) => valido(id) && id !== e.puesto_planta);
+  const deMaquina = new Map(); // máquina → sus operarios de 1° puesto
+  for (const e of operarios || []) {
+    const id = e.puesto_planta;
+    if (!valido(id)) { sinPuesto += 1; puestoDe.set(e, null); continue; }
+    if (id in necesarios) {
+      if (!deMaquina.has(id)) deMaquina.set(id, []);
+      deMaquina.get(id).push(e);
+    } else { porPuesto[id] += 1; puestoDe.set(e, id); }
+  }
+  // 2° y 3° puesto (Tadeo, 10/12): en cada máquina se quedan los que hacen
+  // falta (primero los que no tienen otro puesto); los que sobran pasan a su
+  // puesto secundario y, si ahí tampoco hace falta, al terciario. Sin otro
+  // puesto que los necesite, se quedan en su máquina como antes.
+  const sobran = [];
+  for (const [id, lista] of deMaquina) {
+    const orden = [...lista].sort((a, b) => (alternativas(a).length ? 1 : 0) - (alternativas(b).length ? 1 : 0));
+    orden.forEach((e, i) => { if (i < necesarios[id] || !alternativas(e).length) { porPuesto[id] += 1; puestoDe.set(e, id); } else sobran.push(e); });
+  }
+  const movidos = [];
+  for (const e of sobran) {
+    const destino = alternativas(e).find((id) => !(id in necesarios) || porPuesto[id] < necesarios[id]) || e.puesto_planta;
+    porPuesto[destino] += 1;
+    puestoDe.set(e, destino);
+    if (destino !== e.puesto_planta) movidos.push({ operario: e, de: e.puesto_planta, a: destino });
+  }
   const enMaquinas = Object.values(necesarios).reduce((t, n) => t + n, 0);
   const categorizados = total - sinPuesto > 0;
   const armadores = categorizados ? (porPuesto[idArmado] || 0) + sinPuesto : Math.max(0, total - enMaquinas);
@@ -186,7 +211,7 @@ export function personalPlanta(operarios, params) {
     avisos.push(`Las máquinas (${enMaquinas})${categorizados ? ` más los armadores (${porPuesto[idArmado] || 0})` : ""} suman más que los ${total} operarios de la grilla de horarios`);
   }
   if (!armadores) avisos.push("No queda nadie para Armado");
-  return { total, porPuesto, sinPuesto, necesarios, enMaquinas, armadores, categorizados, avisos, idArmado };
+  return { total, porPuesto, sinPuesto, necesarios, enMaquinas, armadores, categorizados, avisos, idArmado, puestoDe, movidos };
 }
 
 /**

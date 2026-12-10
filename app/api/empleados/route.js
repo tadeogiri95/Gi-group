@@ -217,7 +217,7 @@ export async function PATCH(request) {
   // Campos permitidos — rol y "Supervisor" (solo_su_division) solo el dueño.
   // Desde el 05/11 el supervisor gestiona a toda la empresa como el dueño.
   const CAMPOS_EDITABLES = ["nombre", "apodo", "email", "area", "diagrama", "activo",
-    "division", "planta_id", "es_instalador", "es_mantenimiento", "puesto_planta"];
+    "division", "planta_id", "es_instalador", "es_mantenimiento", "puesto_planta", "puesto_planta_2", "puesto_planta_3"];
   if (sesion.rol === "gerencial") CAMPOS_EDITABLES.push("rol", "solo_su_division");
   for (const campo of ["solo_su_division", "es_instalador", "es_mantenimiento"]) {
     if (body[campo] !== undefined && typeof body[campo] !== "boolean") {
@@ -228,6 +228,13 @@ export async function PATCH(request) {
   // Puesto en la planta (migración 140): uno de PUESTOS_PLANTA o vacío
   if (body.puesto_planta !== undefined && body.puesto_planta !== null && !esPuestoPlanta(body.puesto_planta)) {
     return NextResponse.json({ error: "puesto_planta inválido" }, { status: 400 });
+  }
+  // 2° y 3° puesto (migración 236): uno de la línea (no "otra línea") o vacío
+  for (const campo of ["puesto_planta_2", "puesto_planta_3"]) {
+    const v = body[campo];
+    if (v !== undefined && v !== null && (!esPuestoPlanta(v) || v === "otra_linea")) {
+      return NextResponse.json({ error: `${campo} inválido` }, { status: 400 });
+    }
   }
 
   const updates = {};

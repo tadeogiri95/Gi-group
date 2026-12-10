@@ -116,3 +116,52 @@ test("personalGantt — cuenta los armadores ausentes por día (no los de máqui
   assert.deepEqual([...g.ausentes], [["2026-12-14", 1], ["2026-12-15", 1]], "el de Corte no cuenta; la pendiente tampoco");
   assert.equal(personalGantt([op(1, "armado")], DIVS, normalizarParametros({})).ausentes, undefined);
 });
+
+// ─── 2° y 3° puesto (10/12, migración 236) ─────────────────────────────────
+const op3 = (id, p1, p2 = null, p3 = null) => ({ ...op(id, p1), puesto_planta_2: p2, puesto_planta_3: p3 });
+
+test("2° puesto — 2 CNC y 3 operarios de CNC: el que tiene secundario pasa a él", () => {
+  const P = normalizarParametros({ maquinas_cnc: 2, personas_canteadora: 1 });
+  const ops = [op3(1, "corte"), op3(2, "canteado"), op3(3, "mecanizado", "armado"), op3(4, "mecanizado"), op3(5, "mecanizado")];
+  const p = personalPlanta(ops, P);
+  assert.equal(p.porPuesto.mecanizado, 2, "se quedan los 2 que no tienen otro puesto");
+  assert.equal(p.porPuesto.armado, 1);
+  assert.equal(p.puestoDe.get(ops[2]), "armado");
+  assert.deepEqual(p.movidos.map((m) => [m.operario.id, m.de, m.a]), [[3, "mecanizado", "armado"]]);
+  assert.equal(personalGantt(ops, [], P).ayudantes.mecanizado, 2, "solo los 2 de la CNC pasan a Armado cuando se libera");
+});
+
+test("3° puesto — si en el secundario tampoco hace falta, va al terciario", () => {
+  const P = normalizarParametros({ maquinas_cnc: 1, maquinas_corte: 1, personas_canteadora: 2 });
+  const ops = [op3(1, "corte"), op3(2, "mecanizado"), op3(3, "mecanizado", "corte", "canteado"), op3(4, "canteado"), op3(5, "armado")];
+  const p = personalPlanta(ops, P);
+  assert.equal(p.puestoDe.get(ops[2]), "canteado", "Corte ya tiene a su operario; a la canteadora le faltaba 1");
+  assert.equal(p.porPuesto.canteado, 2);
+  assert.equal(p.porPuesto.corte, 1);
+  assert.deepEqual(p.avisos, []);
+});
+
+test("Sin otro puesto que lo necesite, se queda en su máquina como antes", () => {
+  const P = normalizarParametros({ maquinas_cnc: 1, maquinas_corte: 1, personas_canteadora: 1 });
+  const ops = [op3(1, "corte"), op3(2, "canteado"), op3(3, "mecanizado"), op3(4, "mecanizado", "corte")];
+  const p = personalPlanta(ops, P);
+  assert.equal(p.porPuesto.mecanizado, 2);
+  assert.deepEqual(p.movidos, []);
+});
+
+test("La máquina que falta se cubre con el que sobra en otra", () => {
+  const P = normalizarParametros({ maquinas_cnc: 2, maquinas_corte: 1, personas_canteadora: 1 });
+  const ops = [op3(1, "corte"), op3(2, "corte", "mecanizado"), op3(3, "canteado"), op3(4, "mecanizado")];
+  const out = conPersonalDisponible(P, ops);
+  assert.equal(out.maquinas_cnc, 2, "el segundo de Corte maneja la otra CNC");
+});
+
+test("Ficha y API — 2° y 3° puesto con la migración 236", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ficha = readFileSync("app/gestion_personal_screen.jsx", "utf8");
+  assert.match(ficha, /puesto_planta_2/);
+  assert.match(ficha, /Puesto terciario/);
+  const api = readFileSync("app/api/empleados/route.js", "utf8");
+  assert.match(api, /"puesto_planta_2", "puesto_planta_3"/);
+  assert.match(readFileSync("supabase/migrations/236_puestos_secundarios.sql", "utf8"), /add column if not exists puesto_planta_3/);
+});

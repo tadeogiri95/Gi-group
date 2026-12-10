@@ -40,7 +40,7 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
     sbGetAll(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor`, opts).catch(vacio),
     // Sin la migración 138 no hay plan: el informe sale sin lo planificado
     sbGetAll(`planes_produccion?empresa_id=eq.${e}&estado=eq.confirmado&hasta=gte.${limite}&select=id,tipo,desde,hasta,division_id,dias_extra,confirmado_at&order=desde.asc`, opts).catch(vacio),
-    operarios(",es_instalador,puesto_planta").catch(() => operarios(",es_instalador")).catch(() => operarios("")).catch(vacio),
+    operarios(",es_instalador,puesto_planta,puesto_planta_2,puesto_planta_3").catch(() => operarios(",es_instalador,puesto_planta")).catch(() => operarios(",es_instalador")).catch(() => operarios("")).catch(vacio),
     sbGetAll(`v_avance_piezas?empresa_id=eq.${e}&select=ot,etapa,total,pasaron,primer_paso,ultimo_paso`, { ...opts, maxFilas: 20000 }).catch(vacio),
     sbGetAll(`avance_etapas?empresa_id=eq.${e}&select=ot,etapa,estado,terminada_at,aprobada_at`, opts).catch(vacio),
     // Sin la 145 no hay "Faltan X h"
