@@ -3,13 +3,16 @@
 //
 //   GET              → { presupuestos, siguiente: { anio, numero } } la lista
 //                      (sin los ítems) y el número que sigue en el año.
-//   GET ?id=N        → { presupuesto, empresa } entero, con sus ítems, y el
-//                      nombre de la empresa (para el PDF y el Excel).
+//   GET ?id=N        → { presupuesto, empresa } entero, con sus ítems, y los
+//                      datos de la empresa (nombre, razón social, CUIT, logo)
+//                      para el cómputo y el resumen del cliente.
 //   GET ?articulos=1 → { articulos, costo_hora } los artículos del MRP con su
 //                      familia, unidad y último precio, y el valor hora de la
 //                      empresa (Más → Producción → Costo) para computar.
 //   POST  { numero, cliente, fecha } → crea P-AAAA-numero (409 si ya existe)
-//         con los valores generales de arranque (el valor hora de hoy).
+//         con los valores generales de arranque (el valor hora de hoy) y el
+//         contacto y las condiciones del último presupuesto (para no
+//         escribirlos cada vez).
 //   POST  { accion: "confirmar_precio", presupuesto_id, sku, precio } → el
 //         precio cambiado queda en el historial del artículo como el más
 //         reciente (precios_articulos, origen 'presupuesto', migración 234).
@@ -99,8 +102,8 @@ export async function GET(request) {
       if (id) {
         const [p] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
         if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
-        const [emp] = (await sbGet(`empresas?id=eq.${e}&select=nombre,nombre_corto&limit=1`, { silent: true, fallback: [] })) || [];
-        return json({ ok: true, presupuesto: p, empresa: emp?.nombre_corto || emp?.nombre || "" });
+        const [emp] = (await sbGet(`empresa?id=eq.${e}&select=nombre,nombre_corto,razon_social,cuit,logo_url&limit=1`, { silent: true, fallback: [] })) || [];
+        return json({ ok: true, presupuesto: p, empresa: emp || null });
       }
       const { data } = await sbGetAll(`presupuestos?empresa_id=eq.${e}&select=${CAMPOS_LISTA}&order=anio.desc,numero.desc,version.desc`, { maxFilas: 20000 });
       const anio = Number(hoyArg().slice(0, 4));
@@ -131,10 +134,12 @@ export async function POST(request) {
     try {
       const [ya] = (await sbGet(`presupuestos?empresa_id=eq.${e}&anio=eq.${anio}&numero=eq.${numero}&select=id&limit=1`)) || [];
       if (ya) return json({ error: `El número ${codigo} ya está usado. Elegí otro.` }, 409);
+      const [ultimo] = (await sbGet(`presupuestos?empresa_id=eq.${e}&select=ajustes&order=id.desc&limit=1`, { silent: true, fallback: [] })) || [];
+      const pie = { condiciones: ultimo?.ajustes?.condiciones ?? null, contacto: ultimo?.ajustes?.contacto ?? null };
       const [nuevo] = await sbPost("presupuestos", {
         empresa_id: e, anio, numero, version: 0, codigo, cliente: cliente || null, fecha,
         // El valor hora queda fijo en el presupuesto: si la empresa lo cambia, los viejos no se mueven
-        ajustes: ajustesDe({}, await costoHora(e)),
+        ajustes: ajustesDe(pie, await costoHora(e)),
         creado_por: yo?.id || null, creado_nombre: yo?.nombre || null, actualizado_nombre: yo?.nombre || null,
       });
       return json({ ok: true, presupuesto: nuevo });

@@ -9,8 +9,9 @@ import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   codigoPresupuesto, leerCodigo, siguienteNumero, esDeDiseno, puedePresupuestar, porFamilia, totalRenglon,
   totalesItem, totalesPresupuesto, totalMateriales, ajustesDe, aplicarGeneral, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
-  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, SIN_FAMILIA,
+  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA,
 } from "../app/lib/presupuestos.js";
+import { datosResumen, htmlResumen, nombreResumen } from "../app/lib/presupuestoResumen.js";
 import { datosComputo, xlsxComputo, htmlComputo, nombreArchivo } from "../app/lib/presupuestoExportar.js";
 import { unzipSync, strFromU8 } from "fflate";
 import { MODULOS, INCLUIDOS_CON } from "../app/lib/modulos.js";
@@ -75,7 +76,7 @@ test("cómputo — cantidad × precio, agrupado por familia en el orden de la ho
 
 test("cuentas del ítem — materiales + mano de obra con rentabilidad, otros y tercerizados con la suya, descuento e IVA", () => {
   const aj = ajustesDe({ valor_hora: 26000 });
-  assert.deepEqual(aj, { valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35 });
+  assert.deepEqual(aj, { valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35, condiciones: CONDICIONES_DEFECTO, contacto: "" });
   const item = {
     id: "a", cantidad: 1, horas_produccion: 10, horas_instalacion: 4, descuento: 10,
     materiales: [{ cantidad: 1, precio: 237643.43 }],
@@ -162,6 +163,44 @@ test("cómputo en Excel y PDF — mismas cuentas que la pantalla, por familia, c
   for (const t of ["Cómputo P-2026-225-1", "Aguilar Cecilia", "Enviado", "Servicios tercerizados", "Descuento 10 %", "$ 3.120.852,57"]) assert.ok(html.includes(t), t);
 });
 
+// Como el RESUMEN de P-2026-225: cocina, especiero y la mesada en dos opciones
+const CECILIA = {
+  codigo: "P-2026-225-1", cliente: "Aguilar Cecilia", fecha: "2026-11-27",
+  ajustes: { valor_hora: 26000, contacto: "Tel: 351-153471822\nMail: gi@ejemplo.com" },
+  items: [
+    { id: "c", nombre: "COCINA", descripcion: "Muebles de cocina según diseño.", cantidad: 1, materiales: [{ cantidad: 1, precio: 1000 }] },
+    { id: "e", nombre: "ACCESORIO COCINA - Especiero", descripcion: "", cantidad: 2, materiales: [{ cantidad: 1, precio: 100 }] },
+    { id: "m1", nombre: "MESADA COCINA Op 01", opcion: "Mesada", descripcion: "Granito Gris Perla", cantidad: 1, materiales: [{ cantidad: 1, precio: 500 }] },
+    { id: "m2", nombre: "MESADA COCINA Op 02", opcion: " mesada ", descripcion: "Granito Negro Boreal", cantidad: 1, materiales: [{ cantidad: 1, precio: 600 }] },
+  ],
+};
+
+test("opciones — numeración 3.1 / 3.2, el total cuenta la primera y hay un total por opción", () => {
+  assert.deepEqual([...numeracionResumen(CECILIA.items).values()], ["1", "2", "3.1", "3.2"]);
+  assert.equal(combinacionesOpciones(CECILIA.items).length, 2);
+  const t = totalesPresupuesto(CECILIA);
+  // (1000 + 200 + 500) × 1,8 × 1,21
+  assert.equal(t.total, 3702.6, "con la Op 1");
+  assert.deepEqual(t.opciones.map((o) => [o.nombres.at(-1), o.total]), [["MESADA COCINA Op 01", 3702.6], ["MESADA COCINA Op 02", 3920.4]]);
+  const dos = [...CECILIA.items, { id: "x1", nombre: "Frente A", opcion: "Frentes", cantidad: 1, materiales: [] }, { id: "x2", nombre: "Frente B", opcion: "Frentes", cantidad: 1, materiales: [] }];
+  assert.equal(combinacionesOpciones(dos).length, 4, "dos grupos de dos: cuatro combinaciones");
+  assert.deepEqual(totalesPresupuesto({ items: [CECILIA.items[0]] }).opciones, [], "sin opciones, un solo total");
+});
+
+test("resumen para el cliente — precios finales con IVA, sin costos, un total por opción, contacto, CUIT y condiciones", () => {
+  const d = datosResumen(CECILIA);
+  assert.equal(nombreResumen(d), "P-2026-225-1-Aguilar Cecilia");
+  assert.deepEqual(d.items.map((it) => [it.numero, it.unitario, it.cantidad, it.total]), [["1", 2178, 1, 2178], ["2", 217.8, 2, 435.6], ["3.1", 1089, 1, 1089], ["3.2", 1306.8, 1, 1306.8]]);
+  assert.deepEqual(d.totales, [{ texto: "con MESADA COCINA Op 01", total: 3702.6 }, { texto: "con MESADA COCINA Op 02", total: 3920.4 }]);
+  assert.deepEqual(d.condiciones, ["Forma de pago a convenir", "Este presupuesto tiene una validez de 5 días", "Mano de obra de instalación incluida en cada ítem"]);
+  const html = htmlResumen(d, { nombre: "GI Amoblamientos", cuit: "30714467073", logo_url: "javascript:alert(1)" });
+  for (const t of ["GI Amoblamientos", "P-2026-225-1", "Aguilar Cecilia", "27/11/2026", "3.2", "Granito Negro Boreal", "con MESADA COCINA Op 02", "$ 3.920,40", "Tel: 351-153471822", "CUIT: 30-71446707-3", "validez de 5 días", "IVA incluido"]) assert.ok(html.includes(t), t);
+  assert.ok(!html.includes("javascript:"), "solo logos por https");
+  assert.ok(!/Rentabilidad|Costo|valor hora/i.test(html), "el cliente no ve costos ni rentabilidad");
+  const simple = datosResumen({ ...CECILIA, items: CECILIA.items.slice(0, 1) });
+  assert.deepEqual(simple.totales, [{ texto: "", total: 2178 }]);
+});
+
 async function token(rol) {
   return (await signAccessToken({ empleadoId: EMP, empresaId: E, legajo: 1, rol })).token;
 }
@@ -173,6 +212,7 @@ function mockApi({ area = "diseño", presupuestos = [], falta234 = false } = {})
   const escritos = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
+    { match: (u) => u.includes("/rest/v1/empresa?id=eq.") && u.includes("logo_url"), respond: () => ({ status: 200, body: [{ nombre: "GI Amoblamientos", cuit: "30714467073" }] }) },
     { match: (u) => u.includes("/rest/v1/empresa?id=eq.") && !u.includes("email_verificado"), respond: () => ({ status: 200, body: [{ plan_activo: "planta_40", plan_vence: "2099-01-01", addons: [] }] }) },
     { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
     { match: (u) => u.includes("/rest/v1/empleados?id=eq."), respond: () => ({ status: 200, body: [{ id: EMP, nombre: "Arquitecta Uno", rol: "operativo", area }] }) },
@@ -256,7 +296,7 @@ test("/api/presupuestos — guardar recalcula el total en el servidor y valida l
   assert.equal(res.status, 200);
   const patch = escritos.find((e) => e.metodo === "PATCH");
   assert.equal(patch.body.total, 4356, "2.000 de materiales + 80 % + 21 % de IVA");
-  assert.deepEqual(patch.body.ajustes, { valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35 }, "el valor hora de la empresa");
+  assert.deepEqual(patch.body.ajustes, { valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35, condiciones: CONDICIONES_DEFECTO, contacto: "" }, "el valor hora de la empresa");
   assert.ok(patch.url.includes(`empresa_id=eq.${E}`));
   const malo = await pedido("PATCH", "administrativo", { body: { id: 7, cliente: "", fecha: "2026-12-10", items: [{ ...items[0], materiales: [{ ...items[0].materiales[0], precio: -5 }] }] } });
   assert.equal(malo.status, 400);
@@ -276,6 +316,16 @@ test("/api/presupuestos — nueva versión: copia todo con la versión que sigue
   assert.deepEqual(post.body.items, items);
   assert.equal(post.body.ajustes.valor_hora, 20000, "conserva el valor hora del presupuesto");
   assert.ok(escritos.filter((e) => e.metodo === "GET").every((e) => e.url.includes(`empresa_id=eq.${E}`)));
+});
+
+test("/api/presupuestos — abrir trae los datos de la empresa; uno nuevo hereda contacto y condiciones del último", async () => {
+  let escritos = mockApi({ presupuestos: [{ id: 7, codigo: "P-2026-226", anio: 2026, numero: 226, ajustes: { contacto: "Tel: 351", condiciones: "Pago contado" } }] });
+  const d = await (await pedido("GET", "operativo", { query: "?id=7" })).json();
+  assert.deepEqual(d.empresa, { nombre: "GI Amoblamientos", cuit: "30714467073" });
+  escritos = mockApi({ presupuestos: [{ id: 7, codigo: "P-2026-226", anio: 2026, numero: 226, ajustes: { contacto: "Tel: 351", condiciones: "Pago contado" } }] });
+  assert.equal((await pedido("POST", "gerencial", { body: { numero: 227, cliente: "Gastaudo", fecha: "2026-12-10" } })).status, 200);
+  const post = escritos.find((e) => e.metodo === "POST");
+  assert.deepEqual([post.body.ajustes.contacto, post.body.ajustes.condiciones, post.body.ajustes.valor_hora], ["Tel: 351", "Pago contado", 26000]);
 });
 
 test("/api/presupuestos — guardar el estado (Enviado, Aprobado…); uno inventado no", async () => {

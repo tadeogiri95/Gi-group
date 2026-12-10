@@ -21,6 +21,9 @@
 //     versiones nuevas de un presupuesto (-1, -2…, copia para cambiar sin
 //     perder la anterior) y el cómputo en PDF y Excel
 //     (app/lib/presupuestoExportar.js).
+//   - Parte 4: el resumen para el cliente en PDF (app/lib/presupuestoResumen.js),
+//     con ítems alternativos ("Mesada Op 1 / Op 2": ítems con la misma
+//     "opción"), un total por cada opción, contacto y condiciones.
 
 export const PREFIJO = "P";
 export const MAX_ITEMS = 60;
@@ -149,6 +152,11 @@ const pct = (n) => (n === null || n === undefined || n === "" || !Number.isFinit
 export const RENTABILIDAD_DEFECTO = 80;
 export const RENTABILIDAD_OTROS_DEFECTO = 35;
 export const IVA_DEFECTO = 21;
+// El pie de los resúmenes de GI
+export const CONDICIONES_DEFECTO = "Forma de pago a convenir\nEste presupuesto tiene una validez de 5 días\nMano de obra de instalación incluida en cada ítem";
+export const MAX_CONDICIONES = 2000;
+export const MAX_CONTACTO = 500;
+const textoDe = (v, max) => (typeof v === "string" ? v.slice(0, max) : null);
 
 /**
  * Los valores generales del presupuesto, con los que faltan completados.
@@ -165,7 +173,64 @@ export function ajustesDe(ajustes = {}, costoHora = null) {
     descuento: pct(a.descuento) ?? 0,
     iva: pct(a.iva) ?? IVA_DEFECTO,
     rentabilidad_otros: pct(a.rentabilidad_otros) ?? RENTABILIDAD_OTROS_DEFECTO,
+    // Para el resumen del cliente (parte 4)
+    condiciones: textoDe(a.condiciones, MAX_CONDICIONES) ?? CONDICIONES_DEFECTO,
+    contacto: textoDe(a.contacto, MAX_CONTACTO) ?? "",
   };
+}
+
+/** El grupo de opciones de un ítem ("Mesada"); "" = ítem fijo, va siempre. */
+export const opcionDe = (item) => String(item?.opcion || "").trim();
+const claveOpcion = (item) => opcionDe(item).toLowerCase();
+
+/**
+ * Los grupos de ítems alternativos, en el orden en que aparecen.
+ * @returns {{ nombre: string, items: object[] }[]}
+ */
+export function gruposDeOpciones(items = []) {
+  const grupos = new Map();
+  for (const it of items || []) {
+    const k = claveOpcion(it);
+    if (!k) continue;
+    if (!grupos.has(k)) grupos.set(k, { nombre: opcionDe(it), items: [] });
+    grupos.get(k).items.push(it);
+  }
+  return [...grupos.values()];
+}
+
+export const MAX_COMBINACIONES = 6;
+/**
+ * Las combinaciones de opciones para los totales del resumen: una por cada
+ * opción si hay un solo grupo; con varios grupos, todas las combinaciones
+ * (hasta MAX_COMBINACIONES).
+ * @returns {object[][]} los ítems elegidos de cada combinación (uno por grupo)
+ */
+export function combinacionesOpciones(items = []) {
+  let combos = [[]];
+  for (const g of gruposDeOpciones(items)) {
+    combos = combos.flatMap((c) => g.items.map((it) => [...c, it])).slice(0, MAX_COMBINACIONES);
+  }
+  return combos;
+}
+
+/**
+ * La numeración del resumen: los ítems fijos 1, 2, 3…; un grupo de opciones
+ * toma un número y sus ítems van 3.1, 3.2 (como en los Excel de GI).
+ * @returns {Map<string, string>} id del ítem → "3.1"
+ */
+export function numeracionResumen(items = []) {
+  const out = new Map();
+  const deGrupo = new Map();
+  let n = 0;
+  for (const it of items || []) {
+    const k = claveOpcion(it);
+    if (!k) { out.set(it.id, String(++n)); continue; }
+    if (!deGrupo.has(k)) deGrupo.set(k, { numero: ++n, cuantos: 0 });
+    const g = deGrupo.get(k);
+    g.cuantos += 1;
+    out.set(it.id, `${g.numero}.${g.cuantos}`);
+  }
+  return out;
 }
 
 /** Renglones de "Otros ítems" o "Servicios tercerizados": costo, venta con su rentabilidad. */
@@ -218,14 +283,28 @@ export function totalesItem(item, aj = ajustesDe()) {
   };
 }
 
-/** Cuentas del presupuesto: cada ítem, el neto, el IVA y el total. */
+/**
+ * Cuentas del presupuesto: cada ítem, el neto, el IVA y el total. Con ítems
+ * alternativos (opciones), el total cuenta la primera opción de cada grupo y
+ * `opciones` trae el total con cada combinación.
+ */
 export function totalesPresupuesto(p, costoHora = null) {
   const aj = ajustesDe(p?.ajustes, costoHora);
-  const items = (p?.items || []).map((it) => ({ id: it.id, nombre: it.nombre, ...totalesItem(it, aj) }));
-  const neto = suma(items.map((it) => it.neto));
-  const iva = suma(items.map((it) => it.iva));
-  const costo = suma(items.map((it) => it.costo));
-  return { ajustes: aj, items, materiales: suma(items.map((it) => it.materiales * it.cantidad)), neto, iva, total: centavos(neto + iva), costo, ganancia: centavos(neto - costo) };
+  const items = (p?.items || []).map((it) => ({ id: it.id, nombre: it.nombre, opcion: opcionDe(it), ...totalesItem(it, aj) }));
+  const porId = new Map(items.map((it) => [it.id, it]));
+  const fijos = items.filter((it) => !it.opcion);
+  const cuentas = (lista) => {
+    const neto = suma(lista.map((it) => it.neto));
+    const iva = suma(lista.map((it) => it.iva));
+    const costo = suma(lista.map((it) => it.costo));
+    return { materiales: suma(lista.map((it) => it.materiales * it.cantidad)), neto, iva, total: centavos(neto + iva), costo, ganancia: centavos(neto - costo) };
+  };
+  const combos = combinacionesOpciones(p?.items || []);
+  const opciones = combos[0].length
+    ? combos.map((c) => ({ ids: c.map((it) => it.id), nombres: c.map((it) => it.nombre || "Ítem sin nombre"), ...cuentas([...fijos, ...c.map((it) => porId.get(it.id))]) }))
+    : [];
+  const base = opciones.length ? cuentas([...fijos, ...combos[0].map((it) => porId.get(it.id))]) : cuentas(items);
+  return { ajustes: aj, items, ...base, opciones };
 }
 
 /** "Aplicar a todos los ítems": los ítems dejan su rentabilidad o descuento propio y usan el general. */
@@ -242,7 +321,7 @@ export function idNuevo() {
 
 /** Un ítem vacío. */
 export const itemNuevo = (nombre = "") => ({
-  id: idNuevo(), nombre, descripcion: "", cantidad: 1, materiales: [],
+  id: idNuevo(), nombre, descripcion: "", cantidad: 1, opcion: "", materiales: [],
   horas_produccion: null, horas_instalacion: null, rentabilidad: null, descuento: null, otros: [], tercerizados: [],
 });
 
