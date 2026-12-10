@@ -28,12 +28,19 @@ import { horasSinPausa } from "./leadTimeHoras";
 import { intervalosPausa } from "./pausaOt";
 import { lustradoPorOt, estadoLustrado, lustradoAtrasado, diasEnLustrador, DIAS_PREVISTOS_LUSTRADO } from "./lustradoOt";
 
-export const COLUMNAS_TABLERO = [
-  ...ETAPAS_PLAN.map(({ id, nombre }) => ({ id, nombre })),
+/** Columnas después de los procesos de producción. */
+const COLUMNAS_FINALES = [
   { id: "lustrador", nombre: "🎨 Lustrador" },
   { id: "instalacion", nombre: "Instalación" },
   { id: "terminadas", nombre: "Terminadas" },
 ];
+
+/** Los procesos de producción del tablero: los de la línea (Configuración → Etapas, 09/12) o las 4 de siempre. */
+const lineaDe = (procesos) => (Array.isArray(procesos) && procesos.length ? procesos : ETAPAS_PLAN).map(({ id, nombre }) => ({ id, nombre }));
+
+/** Las columnas del tablero: un proceso por columna, más Lustrador, Instalación y Terminadas. */
+export const columnasTablero = (procesos = null) => [...lineaDe(procesos), ...COLUMNAS_FINALES];
+export const COLUMNAS_TABLERO = columnasTablero();
 
 /** Días hacia atrás que se ven en Terminadas. */
 export const DIAS_TERMINADAS = 30;
@@ -100,15 +107,17 @@ export function pctPorProceso(piezas = []) {
 export function tableroEtapas({
   proyectos = [], lead = new Map(), pct = new Map(), instalacion = new Map(), etapasCodigo = {}, divisiones = [],
   ventanas, ventanasInstalacion, feriados = null, pausas = [], planProduccion = null, planInstalacion = null,
-  ahora = new Date(), diasTerminadas = DIAS_TERMINADAS, lustrados = [],
+  ahora = new Date(), diasTerminadas = DIAS_TERMINADAS, lustrados = [], procesos: lineaProcesos = null,
 }) {
+  // lineaProcesos: params.procesos (con etapas configuradas); leadTimeProcesos tiene que usar los mismos
+  const linea = lineaDe(lineaProcesos);
   const lustradoDe = lustradoPorOt(lustrados);
   const ahoraIso = ahora.toISOString();
   const desdeTerminadas = ahora.getTime() - diasTerminadas * DIA;
-  const columnas = COLUMNAS_TABLERO.map((c) => ({ ...c, tarjetas: [] }));
+  const columnas = columnasTablero(lineaProcesos).map((c) => ({ ...c, tarjetas: [] }));
   const col = Object.fromEntries(columnas.map((c) => [c.id, c]));
   const porOt = new Map();
-  const conCodigo = ETAPAS_PLAN.filter(({ id }) => etapasCodigo?.[id] != null);
+  const conCodigo = linea.filter(({ id }) => etapasCodigo?.[id] != null);
 
   for (const p of proyectos || []) {
     const ot = String(p.ot);
@@ -208,16 +217,16 @@ export function tableroEtapas({
     else if (c.id === "lustrador") c.tarjetas.sort((a, b) => (a.estado === "esperando") - (b.estado === "esperando") || (b.lustrado?.atrasado - a.lustrado?.atrasado) || (b.lustrado?.dias ?? 0) - (a.lustrado?.dias ?? 0));
     else c.tarjetas.sort((a, b) => (a.estado === "esperando") - (b.estado === "esperando") || (b.lleva ?? 0) - (a.lleva ?? 0));
   }
-  col.terminadas.promedios = promediosTerminadas(col.terminadas.tarjetas);
+  col.terminadas.promedios = promediosTerminadas(col.terminadas.tarjetas, lineaProcesos);
   return { columnas, porOt };
 }
 
 const promedio = (xs) => (xs.length ? redondear(xs.reduce((s, x) => s + x, 0) / xs.length) : null);
 
 /** Promedio de horas de cada etapa y de la OT completa entre las terminadas. */
-export function promediosTerminadas(tarjetas = []) {
+export function promediosTerminadas(tarjetas = [], procesos = null) {
   return [
-    ...ETAPAS_PLAN.map(({ id, nombre }) => {
+    ...lineaDe(procesos).map(({ id, nombre }) => {
       const hs = tarjetas.flatMap((t) => t.procesos.filter((q) => q.etapa === id && q.horas != null).map((q) => q.horas));
       return { etapa: id, nombre, cantidad: hs.length, promedio: promedio(hs) };
     }),

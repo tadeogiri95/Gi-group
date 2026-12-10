@@ -12,7 +12,9 @@ import { useConfirm } from "./components/ui/ConfirmDialog";
 import { useEscape } from "./hooks/useEscape";
 import { tieneModulo } from "./lib/modulos";
 import { leToca } from "./lib/mantenimiento";
-import { PUESTOS_PLANTA } from "./lib/cargaPlanta";
+import { puestosPlanta } from "./lib/cargaPlanta";
+import { conProcesos } from "./lib/etapasProduccion";
+import { normalizarParametros } from "./lib/planificacion";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
 // responsable o suplente. Se asigna desde Mantenimiento.
@@ -89,7 +91,7 @@ function legajoProvisorio() {
 }
 
 /* ═══ MODAL EMPLEADO ═══ */
-function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [] }) {
+function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [], puestos = puestosPlanta() }) {
   useEscape(onClose);
   const [form, setForm] = useState(initialData);
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
@@ -187,9 +189,11 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
             <label htmlFor="emp-puesto-planta" className="text-[13px] font-bold text-gypi-text block mb-1">Puesto en la planta</label>
             <select id="emp-puesto-planta" className="g-input w-full" value={form.puesto_planta || ""} onChange={e => set("puesto_planta", e.target.value || null)}>
               <option value="">Sin puesto (hace de todo)</option>
-              {PUESTOS_PLANTA.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              {puestos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              {/* Un puesto que ya no está en la línea (una etapa que se sacó): se ve, para poder cambiarlo */}
+              {form.puesto_planta && !puestos.some((p) => p.id === form.puesto_planta) && <option value={form.puesto_planta}>{form.puesto_planta} (ya no está en la línea)</option>}
             </select>
-            <div className="text-xs text-gypi-dim mt-1">Se usa en Producción → Planificación para saber cuántos armadores hay. Los de otra línea no cuentan.</div>
+            <div className="text-xs text-gypi-dim mt-1">Se usa en Producción → Planificación para saber cuánta gente hay en cada etapa. Los de otra línea no cuentan.</div>
           </div>
         )}
 
@@ -418,8 +422,10 @@ function ModalPin({ datos, empresa, onClose }) {
 }
 
 export default function GestionPersonalScreen({ empresaId }) {
-  const { divisiones: divisionesCtx, usuario: sesion, empresa, plantas: plantasCtx } = useAuth();
+  const { divisiones: divisionesCtx, usuario: sesion, empresa, plantas: plantasCtx, etapas: etapasCtx } = useAuth();
   const plantas = ordenarPlantas(plantasCtx);
+  // Puestos de la planta: con etapas configuradas (Configuración → Etapas), uno por etapa de la línea
+  const puestos = puestosPlanta(conProcesos(normalizarParametros(null), etapasCtx || [], divisionesCtx || [])?.procesos);
   // Un administrativo (o supervisor) no puede crear/asignar rol gerencial (misma regla que /api/empleados)
   const rolesPermitidos = sesion?.rol === "gerencial" ? ROLES : ROLES.filter(r => r !== "gerencial");
   const DIVISIONES = getDivisionesConSinAsignar(divisionesCtx);
@@ -956,6 +962,7 @@ export default function GestionPersonalScreen({ empresaId }) {
           puedeMarcarSupervisor={sesion?.rol === "gerencial"}
           rolesPermitidos={rolesPermitidos}
           plantas={plantas}
+          puestos={puestos}
           onClose={() => setModalEditar(null)}
           onSave={handleEditar}
           saving={saving}

@@ -9,8 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { leadTimeProcesos, ventanasDeGrilla, fmtHoras } from "../lib/leadTimeHoras";
-import { etapasDelPlan, itemsVigentes, leerPlanesConfirmados } from "../lib/ganttPlan";
-import { normalizarParametros } from "../lib/planificacion";
+import { etapasDelPlan, itemsVigentes, leerPlanesConfirmados, paramsPlanta } from "../lib/ganttPlan";
 import { feriadosDe } from "../lib/secuencia";
 import { ventanasSemana } from "../lib/cargaPlanta";
 import { piezasConManual } from "../lib/avanceManual";
@@ -28,6 +27,9 @@ const COLOR_COLUMNA = {
   corte: "bg-proc-corte", canteado: "bg-proc-canteado", mecanizado: "bg-proc-mecanizado", armado: "bg-proc-armado",
   lustrador: "bg-pink-500", instalacion: "bg-gypi-cyan", terminadas: "bg-gypi-green",
 };
+// Etapas nuevas ("e" + código): los 4 colores de más del Gantt, según el código
+const COLOR_EXTRA = ["bg-proc-e1", "bg-proc-e2", "bg-proc-e3", "bg-proc-e4"];
+const colorColumna = (id) => COLOR_COLUMNA[id] || COLOR_EXTRA[(Number(String(id).replace(/\D/g, "")) || 0) % COLOR_EXTRA.length];
 
 /** "18/11 10:30", en hora de Argentina. */
 export function fechaHora(iso) {
@@ -181,14 +183,16 @@ export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], 
 
   const tablero = useMemo(() => {
     if (!datos) return null;
-    const params = normalizarParametros(datos.cfgValor);
+    // Con etapas configuradas (Configuración → Etapas), una columna por cada etapa de la línea
+    const params = paramsPlanta(datos.cfgValor, etapas, divisiones);
+    const procesos = params.procesos || null;
     const feriados = feriadosDe(params);
     const etapasCodigo = etapasDelPlan(datos.cfgValor, etapas, divisiones);
     const ventanas = ventanasDeGrilla(datos.empleados, divisiones, datos.cfgValor);
     const vInst = ventanasSemana((datos.empleados || []).filter((e) => e.es_instalador));
     const lead = leadTimeProcesos({
       etapasCodigo, piezas: datos.piezas, manual: datos.manual, avance: datos.avance,
-      proyectos: datos.proyectosManual, ventanas, pausas, feriados,
+      proyectos: datos.proyectosManual, ventanas, pausas, feriados, procesos,
     });
     const planInst = otsDelPlan(datos.planesInstalacion.flatMap((p) => p.items || []));
     return tableroEtapas({
@@ -196,7 +200,7 @@ export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], 
       instalacion: instalacionPorOt(datos), etapasCodigo, divisiones, ventanas,
       ventanasInstalacion: vInst.some(Boolean) ? vInst : ventanas, feriados, pausas,
       planProduccion: otsDelPlan(itemsVigentes(datos.planes)),
-      planInstalacion: planInst.size ? planInst : null, lustrados,
+      planInstalacion: planInst.size ? planInst : null, lustrados, procesos,
     });
   }, [datos, proyectos, etapas, divisiones, pausas, lustrados]);
 
@@ -222,7 +226,7 @@ export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], 
           <section key={c.id} role="listitem" aria-label={c.nombre} data-columna={c.id}
             className="snap-start shrink-0 w-[78vw] max-w-[280px] md:shrink md:flex-1 md:w-auto md:min-w-[170px] md:max-w-none min-w-0 bg-gypi-surf-lo rounded-2xl border border-gypi-border p-2 flex flex-col">
             <div className="flex items-center gap-1.5 mb-2 px-0.5">
-              <span className={`w-2.5 h-2.5 rounded-full ${COLOR_COLUMNA[c.id]}`} aria-hidden="true" />
+              <span className={`w-2.5 h-2.5 rounded-full ${colorColumna(c.id)}`} aria-hidden="true" />
               <h3 className="m-0 text-[14px] font-bold text-gypi-text font-heading flex-1">{c.nombre}</h3>
               <span className="text-xs font-bold text-gypi-dim" data-cantidad>{c.tarjetas.length}</span>
             </div>

@@ -471,12 +471,16 @@ export function personalGantt(empleados, divisiones, cfgValor, etapas = null) {
   };
   const procesos = procesosDe(params);
   const armado = procesos.find((q) => q.id === "armado" && q.tipo_puesto === "gente") || procesos.find((q) => q.tipo_puesto === "gente");
+  // Las otras etapas de gente (09/12): los operarios con ese puesto; sin nadie, las de la etapa (máximo por OT × OT a la vez)
+  const porEtapa = Object.fromEntries(procesos.filter((q) => q.tipo_puesto === "gente" && q !== armado && p.categorizados && p.porPuesto[q.id] > 0)
+    .map((q) => [q.id, p.porPuesto[q.id]]));
   return {
     armadores: p.armadores,
     maxPorOt: (armado?.legacy ? params.max_armadores_ot : armado?.max_por_ot) || 1,
     // OT a la vez en Armado si sobran armadores (Tadeo, 24/11)
     paralelo: (armado?.legacy ? params.ots_armado_paralelo : armado?.ot_a_la_vez) || 1,
     ayudantes: Object.fromEntries(procesos.filter((q) => q.tipo_puesto === "maquina").map((q) => [q.id, deMaquina(q.id)])),
+    ...(Object.keys(porEtapa).length ? { porEtapa } : {}),
   };
 }
 

@@ -423,12 +423,14 @@ export function armarPanel(d) {
 
   // El tablero de etapas (el 🗂️ Trello) de ahora: de ahí salen fin de cada
   // proceso, de la producción y de la OT, y lo que está en proceso
-  const lead = leadTimeProcesos({ etapasCodigo, piezas, manual, avance, proyectos, ventanas, pausas, feriados, ahora });
+  // Con etapas configuradas, el tablero y su lead time van por la línea
+  const procesos = params.procesos || null;
+  const lead = leadTimeProcesos({ etapasCodigo, piezas, manual, avance, proyectos, ventanas, pausas, feriados, ahora, procesos });
   const tablero = tableroEtapas({
     proyectos, lead, pct: pctPorProceso(piezasConManual(piezas, proyectos)),
     instalacion: instalacionPorOt({ cargas, bultos, reportes, actas }), etapasCodigo, divisiones, ventanas,
     ventanasInstalacion: vInst.some(Boolean) ? vInst : ventanas, feriados, pausas,
-    planProduccion: otsDelPlan(vigentes || []), planInstalacion: null, ahora, diasTerminadas: 3650,
+    planProduccion: otsDelPlan(vigentes || []), planInstalacion: null, ahora, diasTerminadas: 3650, procesos,
   });
 
   // Lo planificado de cada semana: el plan que valía en cada día (24/11)

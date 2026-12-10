@@ -5,10 +5,11 @@
 // (Tadeo, 30/10; migración 147): horas que se suman al proceso, aunque ya
 // estuviera completo, hasta que se marca terminado; uno mal cargado se
 // elimina (148).
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { sb } from "../lib/supabase";
-import { MOTIVOS_TIEMPO, validarAjuste, textoMotivo, AVISO_MIGRACION_145, NOMBRE_ETAPA, textoValor } from "../lib/ajustesTiempo";
-import { MOTIVOS_RETRABAJO, validarRetrabajo, textoMotivoRetrabajo, AVISO_MIGRACION_147, AVISO_MIGRACION_148 } from "../lib/retrabajo";
+import { AuthContext } from "../context/AuthContext";
+import { MOTIVOS_TIEMPO, validarAjuste, textoMotivo, AVISO_MIGRACION_145, nombreEtapa, textoValor } from "../lib/ajustesTiempo";
+import { MOTIVOS_RETRABAJO, validarRetrabajo, textoMotivoRetrabajo, AVISO_MIGRACION_147, AVISO_MIGRACION_148, AVISO_MIGRACION_232 } from "../lib/retrabajo";
 import { fmtH } from "../lib/cargaPlanta";
 import Modal from "./ui/Modal";
 import { Chip } from "./ui";
@@ -50,7 +51,10 @@ export default function AjusteTiempo({ ot, etapa, nombre, horas, pendiente = nul
       const r = await sb.post("retrabajos_ot", fila);
       onRetrabajo?.({ ...fila, ...(Array.isArray(r) ? r[0] : r || {}), created_at: new Date().toISOString(), terminado_at: null });
     } catch (e) {
-      setError(/retrabajos_ot/.test(String(e?.message)) ? AVISO_MIGRACION_147 : `No se pudo guardar: ${e?.message || e}`);
+      const msg = String(e?.message);
+      // El control viejo de la 147 no acepta las etapas nuevas (lo cambia la 232)
+      setError(/check constraint/i.test(msg) && /etapa/i.test(msg) ? AVISO_MIGRACION_232
+        : /retrabajos_ot/.test(msg) ? AVISO_MIGRACION_147 : `No se pudo guardar: ${e?.message || e}`);
       setGuardando(false);
     }
   };
@@ -183,6 +187,8 @@ export default function AjusteTiempo({ ot, etapa, nombre, horas, pendiente = nul
  * nuevo primero (para analizar después por qué se atrasan las OT).
  */
 export function CambiosTiempoOt({ ot }) {
+  // Las etapas de la empresa, para el nombre de las etapas configuradas (sin sesión, los nombres de siempre)
+  const etapasEmpresa = useContext(AuthContext)?.etapas || [];
   const [filas, setFilas] = useState(null);
   useEffect(() => {
     if (!ot) return;
@@ -200,7 +206,7 @@ export function CambiosTiempoOt({ ot }) {
         {filas.map((a) => (
           <li key={a.id ?? a.created_at} className="bg-gypi-surface rounded-xl p-3 border border-gypi-border text-[13px]">
             <div className="font-bold">
-              {NOMBRE_ETAPA[a.etapa] || a.etapa} · {a.tipo === "faltan" ? `⏱ faltan ${textoValor(a.horas, a.etapa)}` : `↪ se corrió ${dias(Number(a.dias) || 0)}`}
+              {nombreEtapa(a.etapa, etapasEmpresa)} · {a.tipo === "faltan" ? `⏱ faltan ${textoValor(a.horas, a.etapa)}` : `↪ se corrió ${dias(Number(a.dias) || 0)}`}
             </div>
             <div>{textoMotivo(a)}</div>
             <div className="text-xs text-gypi-dim">{fechaHora(a.created_at)}{a.creado_nombre ? ` · ${a.creado_nombre}` : ""}</div>

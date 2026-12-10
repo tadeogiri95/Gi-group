@@ -39,14 +39,23 @@ export const MOTIVOS_INSTALACION = [
   M("obra_no_lista", "La obra no estaba lista"), M("falta_material", "Falta de material"), M("cambios_cliente", "Cambios del cliente"),
   M("clima", "Clima"), SUBESTIMADO, M("interrupcion", "Interrupción del trabajo"), OTROS,
 ];
-const PRODUCCION = new Set(["corte", "canteado", "mecanizado", "armado"]);
-const ETAPAS = new Set([...PRODUCCION, "diseno", "tecnica", "instalacion"]);
+const PRODUCCION_FIJA = new Set(["corte", "canteado", "mecanizado", "armado"]);
+const AREAS = new Set(["diseno", "tecnica", "instalacion"]);
+// Producción: los 4 procesos de siempre o una etapa configurada ("e" + código, 09/12)
+const PRODUCCION = { has: (id) => PRODUCCION_FIJA.has(id) || /^e\d{1,3}$/.test(String(id)) };
+const ETAPAS = { has: (id) => PRODUCCION.has(id) || AREAS.has(id) };
 /** Los motivos que se pueden elegir en un proceso o área. */
 export const motivosDe = (etapa) => (etapa === "diseno" || etapa === "tecnica" ? MOTIVOS_DISENO : etapa === "instalacion" ? MOTIVOS_INSTALACION : MOTIVOS_TIEMPO);
 /** "h" (horas) o "dias" (días hábiles): Diseño e Instalación van en días. */
 export const unidadDe = (etapa) => (etapa === "diseno" || etapa === "instalacion" ? "dias" : "h");
 /** Nombre del proceso o área. */
 export const NOMBRE_ETAPA = { corte: "Corte", canteado: "Canteado", mecanizado: "Mecanizado", armado: "Armado", diseno: "Diseño", tecnica: "Técnica", instalacion: "Instalación" };
+/**
+ * Nombre de un proceso o área. lista: params.procesos o las etapas de la
+ * empresa, para las etapas configuradas ("e" + código → su nombre).
+ */
+export const nombreEtapa = (etapa, lista = null) => NOMBRE_ETAPA[etapa]
+  || (lista || []).find((q) => q.id === etapa || (q.codigo != null && `e${q.codigo}` === etapa))?.nombre || etapa;
 /** "12 h", "medio día", "3 días". */
 export function textoValor(n, etapa) {
   const v = Math.round((Number(n) || 0) * 10) / 10;

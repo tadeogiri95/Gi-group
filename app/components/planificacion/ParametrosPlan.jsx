@@ -506,10 +506,11 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
         </thead>
         <tbody>
           {valores.procesos
-            // Etapas configuradas (09/12): una fila por etapa de máquinas
-            ? valores.procesos.filter((q) => q.tipo_puesto === "maquina").map((q) => fila(q.nombre, p.categorizados && q.id in p.porPuesto ? p.porPuesto[q.id] : "—", p.necesarios[q.id]))
+            // Etapas configuradas (09/12): una fila por etapa; la de Armado (o la primera de gente) con los que arman
+            ? valores.procesos.map((q) => (q.id === p.idArmado ? fila(q.nombre, p.armadores, null)
+              : fila(q.nombre, p.categorizados && q.id in p.porPuesto ? p.porPuesto[q.id] : "—", q.tipo_puesto === "maquina" ? p.necesarios[q.id] : null)))
             : PUESTOS_PLANTA.filter((x) => x.id !== "otra_linea" && x.id !== "armado").map((x) => fila(x.nombre, p.categorizados ? p.porPuesto[x.id] : "—", p.necesarios[x.id]))}
-          {fila("Armado", p.armadores, null)}
+          {(!valores.procesos || !valores.procesos.some((q) => q.id === p.idArmado)) && fila("Armado", p.armadores, null)}
           {p.categorizados && p.sinPuesto > 0 && fila("Sin puesto (arman)", p.sinPuesto, null)}
           {otraLinea > 0 && fila("Otra línea (no se planifica)", otraLinea, null)}
         </tbody>

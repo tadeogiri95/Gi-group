@@ -774,7 +774,7 @@ test("migración 140 — puesto en la planta de cada operario", () => {
 test("ficha del operario — elige el puesto y lo manda al guardar", () => {
   const ficha = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
   assert.match(ficha, /id="emp-puesto-planta"/);
-  assert.match(ficha, /PUESTOS_PLANTA\.map/);
+  assert.match(ficha, /puestos\.map/, "los puestos de la línea (o los de siempre)");
   assert.match(ficha, /puesto_planta: form\.puesto_planta \|\| null/);
 });
 

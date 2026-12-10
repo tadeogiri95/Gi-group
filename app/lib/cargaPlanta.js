@@ -123,7 +123,18 @@ export const PUESTOS_PLANTA = [
   { id: "armado", nombre: "Armado" },
   { id: "otra_linea", nombre: "Otra línea (no se planifica)" },
 ];
-export const esPuestoPlanta = (id) => PUESTOS_PLANTA.some((p) => p.id === id);
+/** Uno de los de siempre o una etapa configurada ("e" + código, 09/12; la 231 acepta cualquier id). */
+export const esPuestoPlanta = (id) => PUESTOS_PLANTA.some((p) => p.id === id) || /^e\d{1,3}$/.test(String(id ?? ""));
+
+/**
+ * Puestos que se pueden elegir en la ficha del operario: con etapas
+ * configuradas (params.procesos), uno por cada etapa de la línea; si no, los
+ * de siempre. Siempre con "Otra línea" al final.
+ */
+export function puestosPlanta(procesos = null) {
+  if (!Array.isArray(procesos) || !procesos.length) return PUESTOS_PLANTA;
+  return [...procesos.map((q) => ({ id: q.id, nombre: q.nombre })), PUESTOS_PLANTA.find((p) => p.id === "otra_linea")];
+}
 
 /** Operarios que suman capacidad: activos, rol operativo, no instaladores, de la división y no de otra línea. */
 export function operariosDePlanta(empleados, divisiones, division) {
@@ -148,28 +159,34 @@ export function personasMaquinas(params) {
  */
 export function personalPlanta(operarios, params) {
   const total = (operarios || []).length;
-  const porPuesto = Object.fromEntries(PUESTOS_PLANTA.filter((p) => p.id !== "otra_linea").map((p) => [p.id, 0]));
+  // Etapas configuradas (09/12): un puesto por etapa de la línea
+  const lista = puestosPlanta(params?.procesos);
+  const porPuesto = Object.fromEntries(lista.filter((p) => p.id !== "otra_linea").map((p) => [p.id, 0]));
+  // La gente que no está en máquinas arma: Armado o la primera etapa de gente
+  const deGente = procesosDe(params).filter((q) => q.tipo_puesto === "gente");
+  const idArmado = (deGente.find((q) => q.id === "armado") || deGente[0])?.id || "armado";
   let sinPuesto = 0;
   for (const e of operarios || []) {
-    if (esPuestoPlanta(e.puesto_planta) && e.puesto_planta !== "otra_linea") porPuesto[e.puesto_planta] += 1;
+    // Un puesto que no está en la línea (por ejemplo, una etapa que se sacó) cuenta como sin puesto
+    if (e.puesto_planta && e.puesto_planta in porPuesto) porPuesto[e.puesto_planta] += 1;
     else sinPuesto += 1;
   }
   const necesarios = personasMaquinas(params);
   const enMaquinas = Object.values(necesarios).reduce((t, n) => t + n, 0);
   const categorizados = total - sinPuesto > 0;
-  const armadores = categorizados ? porPuesto.armado + sinPuesto : Math.max(0, total - enMaquinas);
+  const armadores = categorizados ? (porPuesto[idArmado] || 0) + sinPuesto : Math.max(0, total - enMaquinas);
   const avisos = [];
   if (categorizados) {
     // Solo los puestos que se pueden elegir en la ficha del operario (las etapas nuevas, desde la parte 5)
     for (const m of Object.keys(necesarios).filter((id) => id in porPuesto)) {
-      if (porPuesto[m] < necesarios[m]) avisos.push(`${PUESTOS_PLANTA.find((p) => p.id === m).nombre}: hacen falta ${necesarios[m]} y hay ${porPuesto[m]}`);
+      if (porPuesto[m] < necesarios[m]) avisos.push(`${lista.find((p) => p.id === m).nombre}: hacen falta ${necesarios[m]} y hay ${porPuesto[m]}`);
     }
   }
-  if (enMaquinas + (categorizados ? porPuesto.armado : 0) > total) {
-    avisos.push(`Las máquinas (${enMaquinas})${categorizados ? ` más los armadores (${porPuesto.armado})` : ""} suman más que los ${total} operarios de la grilla de horarios`);
+  if (enMaquinas + (categorizados ? porPuesto[idArmado] || 0 : 0) > total) {
+    avisos.push(`Las máquinas (${enMaquinas})${categorizados ? ` más los armadores (${porPuesto[idArmado] || 0})` : ""} suman más que los ${total} operarios de la grilla de horarios`);
   }
   if (!armadores) avisos.push("No queda nadie para Armado");
-  return { total, porPuesto, sinPuesto, necesarios, enMaquinas, armadores, categorizados, avisos };
+  return { total, porPuesto, sinPuesto, necesarios, enMaquinas, armadores, categorizados, avisos, idArmado };
 }
 
 /**
