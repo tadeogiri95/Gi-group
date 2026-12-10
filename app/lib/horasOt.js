@@ -1,7 +1,8 @@
 // app/lib/horasOt.js — Horas-persona presupuestadas contra reales de una OT
 // (costo de OT, parte E; migración 166; diseño en notes/diseno-costo-ot.md).
 //
-// Por proceso del plan (Corte, Canteado, Mecanizado, Armado) y en total.
+// Por proceso del plan (Corte, Canteado, Mecanizado, Armado, o las etapas de
+// Configuración → Etapas con "Se planifica", 09/12) y en total.
 // Cada número puede ser automático o escrito a mano (horas_ot; null = auto):
 //   - Presupuestadas automáticas: la estimación del Gantt (horasOt de
 //     cargaPlanta: placas, cantos, mecanizados, gabinetes y ⚙ Parámetros),
@@ -15,10 +16,14 @@
 
 import { ETAPAS_PLAN } from "./planificacion";
 import { horasOt as estimacionGantt } from "./cargaPlanta";
+import { procesosDe } from "./etapasProduccion";
 
 export const ETAPAS_HORAS = [...ETAPAS_PLAN.map(({ id, nombre }) => ({ id, nombre })), { id: "total", nombre: "Total" }];
 const IDS = new Set(ETAPAS_HORAS.map((e) => e.id));
-export const esEtapaHoras = (id) => IDS.has(id);
+/** Las 4 de siempre, Total o una etapa configurada ("e" + código, 09/12). */
+export const esEtapaHoras = (id) => IDS.has(id) || /^e\d{1,3}$/.test(String(id));
+/** Los procesos de la tabla: los de la línea (Configuración → Etapas) o las 4 de siempre. */
+const lineaDe = (procesos) => (Array.isArray(procesos) && procesos.length ? procesos : ETAPAS_PLAN).map(({ id, nombre }) => ({ id, nombre }));
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const numero = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -30,7 +35,7 @@ export function presupuestoAutomatico(proyecto, params) {
   if (h.sinDatos) return null;
   const ef = (Number(params.eficiencia) || 100) / 100;
   const out = {};
-  for (const { id } of ETAPAS_PLAN) out[id] = r1((h.etapas[id]?.gente || 0) / ef);
+  for (const { id } of procesosDe(params)) out[id] = r1((h.etapas[id]?.gente || 0) / ef);
   return out;
 }
 
@@ -43,10 +48,10 @@ export function presupuestoAutomatico(proyecto, params) {
  *   tareasMin: minutos de tareas viejas por código de etapa (resumirOp)
  * @returns {Record<string, { horas: number|null, personas: number, tareas: number, total: number, terminado: boolean }>}
  */
-export function realesAutomaticas({ etapasCodigo = {}, leadTime = null, pasos = [], manual = [], tareasMin = {} }) {
+export function realesAutomaticas({ etapasCodigo = {}, leadTime = null, pasos = [], manual = [], tareasMin = {}, procesos: linea = null }) {
   const procesos = new Map((leadTime?.procesos || []).map((p) => [p.etapa, p]));
   const out = {};
-  for (const { id } of ETAPAS_PLAN) {
+  for (const { id } of lineaDe(linea)) {
     const codigo = etapasCodigo?.[id];
     if (codigo == null) continue;
     const quienes = new Set();
@@ -75,7 +80,7 @@ function lado(auto, mano) {
  * @returns {{ filas: object[], total: object }}
  *   cada fila: { etapa, nombre, presupuestadas: {valor, auto, aMano}, reales: {...}, diferencia, pct, cambiadoPor, detalle }
  */
-export function tablaHoras({ presupuesto = null, reales = {}, manuales = [] }) {
+export function tablaHoras({ presupuesto = null, reales = {}, manuales = [], procesos = null }) {
   const mano = new Map(manuales.map((m) => [m.etapa, m]));
   const fila = (id, nombre, autoP, autoR, detalle = null) => {
     const m = mano.get(id);
@@ -85,7 +90,7 @@ export function tablaHoras({ presupuesto = null, reales = {}, manuales = [] }) {
     const pct = p.valor > 0 && r.valor != null ? Math.round((r.valor / p.valor) * 100) : null;
     return { etapa: id, nombre, presupuestadas: p, reales: r, diferencia, pct, cambiadoPor: m?.cambiado_por_nombre || null, detalle };
   };
-  const filas = ETAPAS_PLAN.map(({ id, nombre }) => fila(id, nombre, presupuesto?.[id] ?? null, reales[id]?.total ?? null, reales[id] || null));
+  const filas = lineaDe(procesos).map(({ id, nombre }) => fila(id, nombre, presupuesto?.[id] ?? null, reales[id]?.total ?? null, reales[id] || null));
   const suma = (lado) => {
     const vals = filas.map((f) => f[lado].valor).filter((v) => v != null);
     return vals.length ? r1(vals.reduce((s, v) => s + v, 0)) : null;

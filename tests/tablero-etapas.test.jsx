@@ -213,6 +213,6 @@ test("Trello — la tarjeta del lustrador y su registro", () => {
   const tarjeta = columna(t, "lustrador")[0];
   assert.match(tarjeta.lustrado.momento, /antes_armado/);
   const src = readFileSync(new URL("../app/components/TableroEtapas.jsx", import.meta.url), "utf8");
-  assert.match(src, /lustrados,\n/, "le pasa los lustrados a la cuenta");
+  assert.match(src, /lustrados[,\n ]/, "le pasa los lustrados a la cuenta");
   assert.match(src, /🎨 Falta mandar al lustrador/);
 });

@@ -3,7 +3,8 @@
 // /api/horas-ot (y el cierre del costo, parte C). Va con la clave del
 // servidor: la ruta ya verificó el permiso y todo se filtra por la empresa.
 import { sbGet, sbGetAll } from "./sbHelpers";
-import { CLAVE_PLANIFICACION, divisionPlan, etapasPlanDe, normalizarParametros } from "./planificacion";
+import { CLAVE_PLANIFICACION } from "./planificacion";
+import { etapasDelPlan, paramsPlanta } from "./ganttPlan";
 import { leadTimeProcesos, ventanasDeGrilla } from "./leadTimeHoras";
 import { resumirOp } from "./detalleOp";
 import { presupuestoAutomatico, realesAutomaticas, tablaHoras } from "./horasOt";
@@ -45,8 +46,10 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date(), ses
     operarios(",puesto_planta").catch(() => operarios("")).catch(vacio),
   ]);
   const cfgValor = cfg.data[0]?.valor || null;
-  const params = normalizarParametros(cfgValor);
-  const etapasCodigo = etapasPlanDe(etapas.data, divisionPlan(divisiones.data, params.division_id), params.etapas);
+  // Con etapas configuradas (Configuración → Etapas), una fila por cada etapa de la línea
+  const params = paramsPlanta(cfgValor, etapas.data, divisiones.data);
+  const procesos = params.procesos || null;
+  const etapasCodigo = etapasDelPlan(cfgValor, etapas.data, divisiones.data);
   const ventanas = ventanasDeGrilla(emp.data, divisiones.data, cfgValor);
 
   for (let i = 0; i < proyectos.length; i += MAX_LOTE) {
@@ -65,7 +68,7 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date(), ses
     ]);
     const lt = leadTimeProcesos({
       ots, etapasCodigo, piezas: piezas.data, manual: manual.data, avance: avance.data,
-      proyectos: grupo, ventanas, pausas: pausas.data, ahora,
+      proyectos: grupo, ventanas, pausas: pausas.data, ahora, procesos,
     });
     const pasosDe = porOt(pasos.data), manualDe = porOt(manual.data), tareasDe = porOt(tareas.data, "codigo_proyecto"), manualesDe = porOt(manuales.data);
     for (const proyecto of grupo) {
@@ -73,8 +76,8 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date(), ses
       const tareasMin = {};
       for (const et of resumirOp(tareasDe.get(ot) || [], { etapas: etapas.data, ahora: ahora.getTime() }).etapas || []) tareasMin[et.codigo] = et.min;
       const presupuesto = presupuestoAutomatico(proyecto, params);
-      const reales = realesAutomaticas({ etapasCodigo, leadTime: lt.get(ot) || null, pasos: pasosDe.get(ot) || [], manual: manualDe.get(ot) || [], tareasMin });
-      out.set(ot, { ot, ...tablaHoras({ presupuesto, reales, manuales: manualesDe.get(ot) || [] }), sinGantt: presupuesto === null });
+      const reales = realesAutomaticas({ etapasCodigo, leadTime: lt.get(ot) || null, pasos: pasosDe.get(ot) || [], manual: manualDe.get(ot) || [], tareasMin, procesos });
+      out.set(ot, { ot, ...tablaHoras({ presupuesto, reales, manuales: manualesDe.get(ot) || [], procesos }), sinGantt: presupuesto === null });
     }
   }
   return out;

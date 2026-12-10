@@ -23,7 +23,9 @@ export const MOTIVOS_RETRABAJO = [
   { id: "otros", label: "Otros" },
 ];
 const IDS = new Set(MOTIVOS_RETRABAJO.map((m) => m.id));
+// Los 4 procesos de siempre o una etapa configurada ("e" + código, 09/12; la 231 acepta cualquier id)
 const ETAPAS = new Set(["corte", "canteado", "mecanizado", "armado"]);
+const esProceso = (id) => ETAPAS.has(id) || /^e\d{1,3}$/.test(String(id));
 export const AVISO_MIGRACION_147 = "Para guardar el retrabajo falta correr la migración 147 en Supabase.";
 export const AVISO_MIGRACION_148 = "Para eliminar un retrabajo falta correr la migración 148 en Supabase.";
 const vigente = (r) => !r?.anulado_at;
@@ -39,7 +41,7 @@ export function textoMotivoRetrabajo(r) {
 export function validarRetrabajo(r) {
   if (!r || typeof r !== "object") return "Faltan los datos";
   if (typeof r.ot !== "string" || !r.ot.trim() || r.ot.length > 40) return "Falta la OT";
-  if (!ETAPAS.has(r.etapa)) return "Proceso inválido";
+  if (!esProceso(r.etapa)) return "Proceso inválido";
   if (typeof r.horas !== "number" || !Number.isFinite(r.horas) || r.horas <= 0 || r.horas > 9999) return "Escribí cuántas horas de retrabajo";
   if (!IDS.has(r.motivo)) return "Elegí el motivo";
   const detalle = typeof r.detalle === "string" ? r.detalle.trim() : "";
