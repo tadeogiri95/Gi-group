@@ -4,7 +4,9 @@
 // Excel de GI: la lista de presupuestos, ＋ Nuevo presupuesto con código
 // correlativo y, adentro, los ítems con sus materiales del MRP agrupados por
 // familia (cantidad × precio unitario, el precio viene solo y se puede
-// cambiar). Reglas en app/lib/presupuestos.js; datos de /api/presupuestos.
+// cambiar). Parte 2: mano de obra, otros ítems, servicios tercerizados,
+// rentabilidad, descuento, IVA y confirmar precios. Reglas en
+// app/lib/presupuestos.js; datos de /api/presupuestos.
 // La usan la oficina (Presupuestos en el menú) y el área Diseño (botón en el
 // Inicio del operario, con onCerrar).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +21,7 @@ import { hoyArg } from "../lib/dates";
 import {
   ESTADOS, codigoPresupuesto, porFamilia, totalesItem, totalesPresupuesto, totalRenglon, itemNuevo,
   renglonDeArticulo, renglonAMano, precioCambiado, faltantes, pesos, numeroTexto, leerNumero, fechaTexto,
-  buscarPresupuestos, SIN_FAMILIA,
+  buscarPresupuestos, ajustesDe, aplicarGeneral, LISTAS, SIN_FAMILIA,
 } from "../lib/presupuestos";
 
 async function pedir(url, opciones) {
@@ -48,12 +50,24 @@ function CampoNumero({ valor, onCambio, etiqueta, className = "", placeholder = 
   );
 }
 
-/** Un renglón de material: nombre, cantidad, precio unitario y total. */
-function Renglon({ r, onCambio, onQuitar }) {
+/**
+ * Un renglón: nombre, cantidad, precio unitario y total. En Otros ítems y
+ * Servicios tercerizados (rentDefecto) suma su rentabilidad y el precio de venta.
+ */
+function Renglon({ r, onCambio, onQuitar, rentDefecto = null, onConfirmar = null }) {
   const cambiado = precioCambiado(r);
+  const [confirmando, setConfirmando] = useState(false);
+  const conRent = rentDefecto !== null;
+  const costo = totalRenglon(r);
+  const rent = r.rentabilidad ?? rentDefecto;
+  const columnas = conRent ? "md:grid-cols-[1fr_90px_130px_80px_130px_44px]" : "md:grid-cols-[1fr_100px_140px_130px_44px]";
+  const confirmar = async () => {
+    setConfirmando(true);
+    try { await onConfirmar(r); } finally { setConfirmando(false); }
+  };
   return (
     <li className="py-2 border-b border-gypi-border last:border-b-0">
-      <div className="grid grid-cols-[1fr_44px] md:grid-cols-[1fr_100px_140px_130px_44px] gap-2 items-center">
+      <div className={`grid grid-cols-[1fr_44px] ${columnas} gap-2 items-center`}>
         <div className="min-w-0">
           <div className="text-[14px] font-semibold break-words">{r.nombre}</div>
           <div className="text-[12px] text-gypi-dim">
@@ -62,21 +76,33 @@ function Renglon({ r, onCambio, onQuitar }) {
             {r.sku && r.precio_sugerido == null && " · sin precio cargado"}
             {cambiado && <span className="text-gypi-amber-ink font-semibold"> · precio cambiado</span>}
           </div>
+          {r.sku && onConfirmar && r.precio > 0 && (cambiado || r.precio_sugerido == null) && (
+            <button type="button" className="g-btn g-btn-secondary mt-1 text-[13px]" disabled={confirmando} onClick={confirmar}>
+              {confirmando ? "Confirmando…" : "✓ Confirmar precio para el artículo"}
+            </button>
+          )}
         </div>
         <button type="button" onClick={onQuitar} aria-label={`Quitar ${r.nombre}`}
           className="md:order-last w-11 h-11 rounded-lg bg-transparent border border-gypi-border cursor-pointer text-gypi-text">🗑</button>
-        <div className="col-span-2 md:col-span-3 grid grid-cols-3 md:grid-cols-[100px_140px_130px] gap-2 items-center">
+        <div className={`col-span-2 ${conRent ? "md:col-span-4 grid-cols-2 md:grid-cols-[90px_130px_80px_130px]" : "md:col-span-3 grid-cols-3 md:grid-cols-[100px_140px_130px]"} grid gap-2 items-center`}>
           <label className="flex flex-col text-[12px] text-gypi-dim md:contents">
             <span className="md:hidden">Cantidad</span>
             <CampoNumero valor={r.cantidad} etiqueta={`Cantidad de ${r.nombre}`} placeholder="0" onCambio={(n) => onCambio({ cantidad: n })} />
           </label>
           <label className="flex flex-col text-[12px] text-gypi-dim md:contents">
-            <span className="md:hidden">Precio unit.</span>
+            <span className="md:hidden">{conRent ? "Costo unit." : "Precio unit."}</span>
             <CampoNumero valor={r.precio} etiqueta={`Precio unitario de ${r.nombre}`} placeholder="$" onCambio={(n) => onCambio({ precio: n })} />
           </label>
+          {conRent && (
+            <label className="flex flex-col text-[12px] text-gypi-dim md:contents">
+              <span className="md:hidden">Rentabilidad %</span>
+              <CampoNumero valor={r.rentabilidad} etiqueta={`Rentabilidad de ${r.nombre}`} placeholder={numeroTexto(rentDefecto)} onCambio={(n) => onCambio({ rentabilidad: n })} />
+            </label>
+          )}
           <div className="flex flex-col text-[12px] text-gypi-dim md:block">
-            <span className="md:hidden">Total</span>
-            <span className="text-[14px] font-bold text-gypi-text text-right block">{pesos(totalRenglon(r))}</span>
+            <span className="md:hidden">{conRent ? "Venta" : "Total"}</span>
+            <span className="text-[14px] font-bold text-gypi-text text-right block">{pesos(conRent ? Math.round(costo * (1 + rent / 100) * 100) / 100 : costo)}</span>
+            {conRent && <span className="text-[12px] text-right block">costo {pesos(costo)}</span>}
           </div>
         </div>
       </div>
@@ -84,18 +110,26 @@ function Renglon({ r, onCambio, onQuitar }) {
   );
 }
 
-/** Agregar un artículo: el buscador del MRP o, si no está, escrito a mano. */
-function AgregarArticulo({ articulos, familias, onAgregar }) {
+/** Agregar un renglón: el buscador del MRP o, si no está, escrito a mano. Con soloAMano, solo el nombre. */
+function AgregarArticulo({ articulos, familias = [], onAgregar, soloAMano = false, etiqueta = "Buscar artículo para agregar", placeholder = "＋ Agregar artículo: nombre o código", conFamilia = true }) {
   const [texto, setTexto] = useState("");
   const [aMano, setAMano] = useState(null);
-  const hay = useMemo(() => sugerirArticulos(articulos, texto, 1).lista.length > 0, [articulos, texto]);
+  const hay = useMemo(() => !soloAMano && sugerirArticulos(articulos, texto, 1).lista.length > 0, [articulos, texto, soloAMano]);
+  if (soloAMano) {
+    return (
+      <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (texto.trim()) { onAgregar(renglonAMano(texto)); setTexto(""); } }}>
+        <input className="g-input flex-1" aria-label={etiqueta} placeholder={placeholder} value={texto} maxLength={200} onChange={(e) => setTexto(e.target.value)} />
+        <button type="submit" className="g-btn g-btn-secondary" disabled={!texto.trim()}>Agregar</button>
+      </form>
+    );
+  }
   return (
     <div className="mt-2">
-      <BuscadorArticulo articulos={articulos} texto={texto} onTexto={setTexto} etiqueta="Buscar artículo para agregar"
-        placeholder="＋ Agregar artículo: nombre o código" titulo="Artículos del MRP"
+      <BuscadorArticulo articulos={articulos} texto={texto} onTexto={setTexto} etiqueta={etiqueta}
+        placeholder={placeholder} titulo="Artículos del MRP"
         onElegir={(a) => { onAgregar(renglonDeArticulo(a, a.ultimo)); setTexto(""); }} />
       {texto.trim().length >= 3 && !hay && !aMano && (
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setAMano({ nombre: texto.trim(), familia: "" })}>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => (conFamilia ? setAMano({ nombre: texto.trim(), familia: "" }) : (onAgregar(renglonAMano(texto)), setTexto("")))}>
           ＋ Agregar «{texto.trim()}» escrito a mano
         </button>
       )}
@@ -119,11 +153,42 @@ function AgregarArticulo({ articulos, familias, onAgregar }) {
   );
 }
 
-/** Un ítem del presupuesto ("Cocina"): nombre, cantidad, descripción y materiales por familia. */
-function Item({ item, numero, articulos, familias, abierto, onAbrir, onCambio, onQuitar }) {
-  const t = totalesItem(item);
+/** Un renglón de las cuentas: texto a la izquierda, plata a la derecha. */
+const Cuenta = ({ texto, valor, fuerte = false }) => (
+  <div className={`flex justify-between gap-2 py-0.5 ${fuerte ? "text-[15px] font-bold border-t border-gypi-border mt-1 pt-1" : "text-[13px]"}`}>
+    <span>{texto}</span><span className="whitespace-nowrap">{valor}</span>
+  </div>
+);
+
+/** Un ítem del presupuesto ("Cocina"): datos, materiales por familia, mano de obra, otros, tercerizados y sus cuentas. */
+function Item({ item, numero, articulos, familias, aj, abierto, onAbrir, onCambio, onQuitar, onConfirmar }) {
+  const t = totalesItem(item, aj);
   const grupos = porFamilia(item.materiales);
-  const cambiarRenglon = (id, campos) => onCambio({ materiales: item.materiales.map((r) => (r.id === id ? { ...r, ...campos } : r)) });
+  const lista = (nombre) => item[nombre] || [];
+  const cambiarRenglon = (nombre, id, campos) => onCambio({ [nombre]: lista(nombre).map((r) => (r.id === id ? { ...r, ...campos } : r)) });
+  const quitarRenglon = (nombre, id) => onCambio({ [nombre]: lista(nombre).filter((x) => x.id !== id) });
+  const confirmarEn = (nombre) => async (r) => {
+    const fecha = await onConfirmar(r);
+    if (fecha) cambiarRenglon(nombre, r.id, { precio_sugerido: r.precio, fecha_precio: fecha });
+  };
+  // Función (no componente): así los campos no se vuelven a crear en cada tecla
+  const seccionConRent = ({ nombre, titulo, ayuda, soloAMano = false, placeholder }) => (
+    <>
+      <h3 className="mt-5 mb-1 text-[14px] font-bold">{titulo}</h3>
+      <p className="m-0 text-[12px] text-gypi-dim">{ayuda} Rentabilidad vacía = {numeroTexto(aj.rentabilidad_otros)} %.</p>
+      <div className="hidden md:grid grid-cols-[1fr_90px_130px_80px_130px_44px] gap-2 text-[12px] text-gypi-dim font-semibold uppercase mt-1">
+        <span>Detalle</span><span className="text-right">Cant.</span><span className="text-right">Costo unit.</span><span className="text-right">Rent. %</span><span className="text-right">Venta</span><span />
+      </div>
+      <ul className="list-none p-0 m-0">
+        {lista(nombre).map((r) => (
+          <Renglon key={r.id} r={r} rentDefecto={aj.rentabilidad_otros} onCambio={(c) => cambiarRenglon(nombre, r.id, c)}
+            onQuitar={() => quitarRenglon(nombre, r.id)} onConfirmar={confirmarEn(nombre)} />
+        ))}
+      </ul>
+      <AgregarArticulo articulos={articulos} soloAMano={soloAMano} conFamilia={false} etiqueta={`Agregar a ${titulo}`} placeholder={placeholder}
+        onAgregar={(r) => onCambio({ [nombre]: [...lista(nombre), r] })} />
+    </>
+  );
   return (
     <section aria-label={`Ítem ${numero}: ${item.nombre || "sin nombre"}`} className="mb-3 rounded-[12px] border border-gypi-border bg-gypi-surface">
       <button type="button" onClick={onAbrir} aria-expanded={abierto}
@@ -160,16 +225,54 @@ function Item({ item, numero, articulos, familias, abierto, onAbrir, onCambio, o
               </div>
               <ul className="list-none p-0 m-0">
                 {g.renglones.map((r) => (
-                  <Renglon key={r.id} r={r} onCambio={(c) => cambiarRenglon(r.id, c)}
-                    onQuitar={() => onCambio({ materiales: item.materiales.filter((x) => x.id !== r.id) })} />
+                  <Renglon key={r.id} r={r} onCambio={(c) => cambiarRenglon("materiales", r.id, c)}
+                    onQuitar={() => quitarRenglon("materiales", r.id)} onConfirmar={confirmarEn("materiales")} />
                 ))}
               </ul>
             </div>
           ))}
           <AgregarArticulo articulos={articulos} familias={familias} onAgregar={(r) => onCambio({ materiales: [...item.materiales, r] })} />
-          <div className="mt-3 flex items-center justify-between text-[14px]">
-            <span className="text-gypi-dim">Total materiales{t.cantidad !== 1 ? ` (por unidad ${pesos(t.materiales)})` : ""}</span>
-            <b>{pesos(t.total)}</b>
+
+          <h3 className="mt-5 mb-1 text-[14px] font-bold">Mano de obra</h3>
+          <div className="grid grid-cols-2 md:grid-cols-[1fr_1fr_2fr] gap-2 items-end">
+            <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Horas de producción
+              <CampoNumero valor={item.horas_produccion} etiqueta={`Horas de producción de ${item.nombre}`} placeholder="0" onCambio={(n) => onCambio({ horas_produccion: n })} />
+            </label>
+            <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Horas de instalación
+              <CampoNumero valor={item.horas_instalacion} etiqueta={`Horas de instalación de ${item.nombre}`} placeholder="0" onCambio={(n) => onCambio({ horas_instalacion: n })} />
+            </label>
+            <div className="col-span-2 md:col-span-1 text-[13px]">
+              <Cuenta texto={`Producción: ${numeroTexto(t.horas_produccion) || 0} h × ${pesos(aj.valor_hora)}`} valor={pesos(t.mo_produccion)} />
+              <Cuenta texto={`Instalación: ${numeroTexto(t.horas_instalacion) || 0} h × ${pesos(aj.valor_hora)}`} valor={pesos(t.mo_instalacion)} />
+            </div>
+          </div>
+
+          {seccionConRent({ nombre: "otros", titulo: "Otros ítems", placeholder: "＋ Agregar otro ítem: del MRP o escrito a mano",
+            ayuda: "Artículos puntuales que van aparte por su valor o particularidad (mesadas, accesorios especiales…)." })}
+          {seccionConRent({ nombre: "tercerizados", titulo: "Servicios tercerizados", soloAMano: true, placeholder: "Lustrado, pintura epoxi, anodizado, tapizado…",
+            ayuda: "Trabajos que se mandan a hacer afuera, con su costo." })}
+
+          <h3 className="mt-5 mb-1 text-[14px] font-bold">Rentabilidad y descuento del ítem</h3>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Rentabilidad % (vacía = la general, {numeroTexto(aj.rentabilidad)} %)
+              <CampoNumero valor={item.rentabilidad} etiqueta={`Rentabilidad de ${item.nombre}`} placeholder={numeroTexto(aj.rentabilidad)} onCambio={(n) => onCambio({ rentabilidad: n })} />
+            </label>
+            <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Descuento % (vacío = el general, {numeroTexto(aj.descuento)} %)
+              <CampoNumero valor={item.descuento} etiqueta={`Descuento de ${item.nombre}`} placeholder={numeroTexto(aj.descuento)} onCambio={(n) => onCambio({ descuento: n === null ? null : Math.min(n, 100) })} />
+            </label>
+          </div>
+
+          <div className="mt-3 p-3 rounded-[10px] bg-gypi-surf-lo border border-gypi-border" aria-label={`Cuentas de ${item.nombre || "el ítem"}`}>
+            <Cuenta texto="Materiales" valor={pesos(t.materiales)} />
+            <Cuenta texto="Mano de obra" valor={pesos(t.mano_obra)} />
+            <Cuenta texto={`Rentabilidad ${numeroTexto(t.rentabilidad)} %${t.rentabilidad_propia ? " (del ítem)" : ""}`} valor={pesos(t.ganancia)} />
+            {lista("otros").length > 0 && <Cuenta texto="Otros ítems (con su rentabilidad)" valor={pesos(t.otros.venta)} />}
+            {lista("tercerizados").length > 0 && <Cuenta texto="Servicios tercerizados (con su rentabilidad)" valor={pesos(t.tercerizados.venta)} />}
+            <Cuenta texto="Subtotal" valor={pesos(t.subtotal)} fuerte />
+            {t.descuento > 0 && <Cuenta texto={`Descuento ${numeroTexto(t.descuento_pct)} %${t.descuento_propio ? " (del ítem)" : ""}`} valor={`− ${pesos(t.descuento)}`} />}
+            {t.cantidad !== 1 && <Cuenta texto={`× ${numeroTexto(t.cantidad)} unidades`} valor={pesos(t.neto)} />}
+            <Cuenta texto={`IVA ${numeroTexto(aj.iva)} %`} valor={pesos(t.iva)} />
+            <Cuenta texto="Total del ítem" valor={pesos(t.total)} fuerte />
           </div>
           <button type="button" className="g-btn g-btn-ghost mt-2 text-gypi-red" onClick={onQuitar}>Quitar este ítem</button>
         </div>
@@ -178,8 +281,45 @@ function Item({ item, numero, articulos, familias, abierto, onAbrir, onCambio, o
   );
 }
 
-/** El presupuesto abierto: datos, ítems y Guardar. */
-function Editor({ id, articulos, onVolver, onSucio }) {
+/** Valores generales del presupuesto: valor hora, rentabilidad, descuento, IVA y la rentabilidad de otros/tercerizados. */
+function ValoresGenerales({ aj, costoHora, items, onCambio, onAplicar }) {
+  const conPropia = (campo) => items.some((it) => it[campo] !== null && it[campo] !== undefined);
+  return (
+    <section aria-label="Valores generales" className="mb-3 p-3 rounded-[12px] border border-gypi-border bg-gypi-surface">
+      <h3 className="m-0 mb-2 text-[14px] font-bold">Valores generales</h3>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+        <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Valor hora $
+          <CampoNumero valor={aj.valor_hora} etiqueta="Valor hora" placeholder="$" onCambio={(n) => onCambio({ valor_hora: n })} />
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Rentabilidad %
+          <CampoNumero valor={aj.rentabilidad} etiqueta="Rentabilidad general" onCambio={(n) => onCambio({ rentabilidad: n ?? 0 })} />
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Descuento %
+          <CampoNumero valor={aj.descuento} etiqueta="Descuento general" onCambio={(n) => onCambio({ descuento: Math.min(n ?? 0, 100) })} />
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">IVA %
+          <CampoNumero valor={aj.iva} etiqueta="IVA" onCambio={(n) => onCambio({ iva: Math.min(n ?? 0, 100) })} />
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] text-gypi-dim col-span-2 md:col-span-1">Rent. otros y tercerizados %
+          <CampoNumero valor={aj.rentabilidad_otros} etiqueta="Rentabilidad de otros ítems y tercerizados" onCambio={(n) => onCambio({ rentabilidad_otros: n ?? 0 })} />
+        </label>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-gypi-dim">
+        {costoHora != null && aj.valor_hora !== costoHora && (
+          <button type="button" className="g-btn g-btn-ghost text-[13px]" onClick={() => onCambio({ valor_hora: costoHora })}>
+            Usar el de la empresa ({pesos(costoHora)})
+          </button>
+        )}
+        {costoHora == null && <span>La empresa no tiene cargado el valor de la hora (Más → Producción → Costo).</span>}
+        {conPropia("rentabilidad") && <button type="button" className="g-btn g-btn-ghost text-[13px]" onClick={() => onAplicar("rentabilidad")}>Rentabilidad general a todos los ítems</button>}
+        {conPropia("descuento") && <button type="button" className="g-btn g-btn-ghost text-[13px]" onClick={() => onAplicar("descuento")}>Descuento general a todos los ítems</button>}
+      </div>
+    </section>
+  );
+}
+
+/** El presupuesto abierto: valores generales, ítems, cuentas y Guardar. */
+function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmado }) {
   const toast = useToast();
   const [original, setOriginal] = useState(null);
   const [p, setP] = useState(null);
@@ -188,21 +328,22 @@ function Editor({ id, articulos, onVolver, onSucio }) {
   const [abierto, setAbierto] = useState(null);
   const [nuevoItem, setNuevoItem] = useState(null);
 
+  const datosDe = useCallback((pr) => ({ cliente: pr.cliente || "", fecha: pr.fecha, items: pr.items || [], ajustes: ajustesDe(pr.ajustes, costoHora) }), [costoHora]);
   useEffect(() => {
     let vivo = true;
     pedir(`/api/presupuestos?id=${id}`)
       .then((d) => {
         if (!vivo) return;
-        const datos = { cliente: d.presupuesto.cliente || "", fecha: d.presupuesto.fecha, items: d.presupuesto.items || [] };
+        const datos = datosDe(d.presupuesto);
         setOriginal({ ...d.presupuesto, ...datos });
         setP(datos);
         setAbierto(datos.items[0]?.id || null);
       })
       .catch((e) => vivo && setError(e.message));
     return () => { vivo = false; };
-  }, [id]);
+  }, [id, datosDe]);
 
-  const sucio = useMemo(() => !!(p && original) && JSON.stringify(p) !== JSON.stringify({ cliente: original.cliente, fecha: original.fecha, items: original.items }), [p, original]);
+  const sucio = useMemo(() => !!(p && original) && JSON.stringify(p) !== JSON.stringify({ cliente: original.cliente, fecha: original.fecha, items: original.items, ajustes: original.ajustes }), [p, original]);
   useEffect(() => { onSucio?.(sucio); }, [sucio, onSucio]);
   // Que no se pierda lo cargado al cerrar la pestaña
   useEffect(() => {
@@ -213,12 +354,19 @@ function Editor({ id, articulos, onVolver, onSucio }) {
   }, [sucio]);
 
   const familias = useMemo(() => [...new Set(articulos.map((a) => a.familia).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [articulos]);
-  const totales = useMemo(() => (p ? totalesPresupuesto(p) : null), [p]);
-  const avisos = useMemo(() => (p ? faltantes(p) : []), [p]);
+  const totales = useMemo(() => (p ? totalesPresupuesto(p, costoHora) : null), [p, costoHora]);
+  const avisos = useMemo(() => (p ? faltantes(p, costoHora) : []), [p, costoHora]);
 
   const cambiarItem = (itemId, campos) => setP((prev) => ({ ...prev, items: prev.items.map((it) => (it.id === itemId ? { ...it, ...campos } : it)) }));
+  const cambiarAjustes = (campos) => setP((prev) => ({ ...prev, ajustes: { ...prev.ajustes, ...campos } }));
+  const aplicarATodos = async (campo) => {
+    const nombre = campo === "rentabilidad" ? "la rentabilidad" : "el descuento";
+    if (!(await confirmar(`Los ítems que tienen ${nombre} propio pasan a usar ${nombre} general. ¿Seguir?`, { titulo: "Aplicar a todos los ítems", boton: "Aplicar" }))) return;
+    setP((prev) => ({ ...prev, items: aplicarGeneral(prev.items, campo) }));
+  };
   const quitarItem = async (it) => {
-    if (!(await confirmar(`¿Quitar el ítem "${it.nombre || "sin nombre"}" con sus ${it.materiales.length} artículos?`, { titulo: "Quitar ítem", boton: "Quitar", peligro: true }))) return;
+    const cuantos = LISTAS.reduce((s, l) => s + (it[l]?.length || 0), 0);
+    if (!(await confirmar(`¿Quitar el ítem "${it.nombre || "sin nombre"}" con sus ${cuantos} renglones?`, { titulo: "Quitar ítem", boton: "Quitar", peligro: true }))) return;
     setP((prev) => ({ ...prev, items: prev.items.filter((x) => x.id !== it.id) }));
   };
   const agregarItem = () => {
@@ -227,13 +375,26 @@ function Editor({ id, articulos, onVolver, onSucio }) {
     setAbierto(it.id);
     setNuevoItem(null);
   };
+  // ✓ Confirmar precio: queda como el último precio del artículo
+  const confirmarPrecio = async (r) => {
+    if (!(await confirmar(`${pesos(r.precio)} va a quedar como el último precio de "${r.nombre}" para toda la empresa (Stock, costo de las OT nuevas y próximos presupuestos). ¿Confirmar?`, { titulo: "Confirmar precio", boton: "Confirmar" }))) return null;
+    try {
+      const d = await pedir("/api/presupuestos", conCuerpo("POST", { accion: "confirmar_precio", presupuesto_id: id, sku: r.sku, precio: r.precio }));
+      onPrecioConfirmado?.(r.sku, { precio: d.precio, fecha: d.fecha });
+      toast.success(`Precio de ${r.sku} confirmado`);
+      return d.fecha;
+    } catch (e) {
+      setError(e.message);
+      return null;
+    }
+  };
 
   const guardar = async () => {
     setGuardando(true);
     setError(null);
     try {
-      const d = await pedir("/api/presupuestos", conCuerpo("PATCH", { id, cliente: p.cliente.trim(), fecha: p.fecha, items: p.items.map((it) => ({ ...it, nombre: it.nombre.trim() })) }));
-      const datos = { cliente: d.presupuesto.cliente || "", fecha: d.presupuesto.fecha, items: d.presupuesto.items || [] };
+      const d = await pedir("/api/presupuestos", conCuerpo("PATCH", { id, cliente: p.cliente.trim(), fecha: p.fecha, ajustes: p.ajustes, items: p.items.map((it) => ({ ...it, nombre: it.nombre.trim() })) }));
+      const datos = datosDe(d.presupuesto);
       setOriginal({ ...d.presupuesto, ...datos });
       setP(datos);
       toast.success(`${d.presupuesto.codigo} guardado`);
@@ -272,20 +433,23 @@ function Editor({ id, articulos, onVolver, onSucio }) {
             <input className="g-input" type="date" value={p.fecha} onChange={(e) => e.target.value && setP({ ...p, fecha: e.target.value })} />
           </label>
         </div>
+        <ValoresGenerales aj={totales.ajustes} costoHora={costoHora} items={p.items} onCambio={cambiarAjustes} onAplicar={aplicarATodos} />
 
         {!p.items.length && <p className="text-[14px] text-gypi-dim">Empezá con ＋ Nuevo ítem: cada ambiente o mueble (Cocina, Vestidor suite…) es un ítem con sus materiales.</p>}
         {p.items.map((it, i) => (
-          <Item key={it.id} item={it} numero={i + 1} articulos={articulos} familias={familias} abierto={abierto === it.id}
-            onAbrir={() => setAbierto(abierto === it.id ? null : it.id)} onCambio={(c) => cambiarItem(it.id, c)} onQuitar={() => quitarItem(it)} />
+          <Item key={it.id} item={it} numero={i + 1} articulos={articulos} familias={familias} aj={totales.ajustes} abierto={abierto === it.id}
+            onAbrir={() => setAbierto(abierto === it.id ? null : it.id)} onCambio={(c) => cambiarItem(it.id, c)} onQuitar={() => quitarItem(it)} onConfirmar={confirmarPrecio} />
         ))}
         <button type="button" className="g-btn g-btn-secondary w-full" onClick={() => setNuevoItem("")}>＋ Nuevo ítem</button>
 
-        <div className="mt-4 p-3 rounded-[12px] bg-gypi-surf-lo border border-gypi-border">
+        <div className="mt-4 p-3 rounded-[12px] bg-gypi-surf-lo border border-gypi-border" aria-label="Total del presupuesto">
           {totales.items.map((it, i) => (
-            <div key={it.id} className="flex justify-between text-[13px] py-0.5"><span>{i + 1}. {it.nombre || "Ítem sin nombre"}</span><span>{pesos(it.total)}</span></div>
+            <Cuenta key={it.id} texto={`${i + 1}. ${it.nombre || "Ítem sin nombre"}`} valor={pesos(it.total)} />
           ))}
-          <div className="flex justify-between text-[16px] font-bold mt-1 pt-1 border-t border-gypi-border"><span>Total materiales</span><span>{pesos(totales.total)}</span></div>
-          <p className="m-0 mt-1 text-[12px] text-gypi-dim">Sin mano de obra, rentabilidad ni IVA: se suman en la próxima parte del Presupuestero.</p>
+          <Cuenta texto="Subtotal sin IVA" valor={pesos(totales.neto)} fuerte />
+          <Cuenta texto={`IVA ${numeroTexto(totales.ajustes.iva)} %`} valor={pesos(totales.iva)} />
+          <Cuenta texto="Total del presupuesto" valor={pesos(totales.total)} fuerte />
+          <p className="m-0 mt-1 text-[12px] text-gypi-dim">Costo directo {pesos(totales.costo)} · ganancia {pesos(totales.ganancia)} (sin IVA).</p>
         </div>
         {avisos.length > 0 && (
           <ul aria-label="Lo que falta completar" className="mt-3 pl-5 text-[13px] text-gypi-amber-ink">
@@ -355,7 +519,7 @@ export default function PresupuestosScreen({ onCerrar = null }) {
   const [buscar, setBuscar] = useState("");
   const [nuevo, setNuevo] = useState(false);
   const [abierto, setAbierto] = useState(null);
-  const [articulos, setArticulos] = useState(null);
+  const [datos, setDatos] = useState(null);
   // ¿El presupuesto abierto tiene cambios sin guardar? (para no cerrar la ventana sin avisar)
   const sucioRef = useRef(false);
   const marcarSucio = useCallback((v) => { sucioRef.current = v; }, []);
@@ -378,16 +542,20 @@ export default function PresupuestosScreen({ onCerrar = null }) {
   useEffect(() => { cargar(); }, [cargar]);
   // Los artículos con su último precio se bajan una vez, al abrir el primer presupuesto
   useEffect(() => {
-    if (abierto === null || articulos) return;
-    pedir("/api/presupuestos?articulos=1").then((d) => setArticulos(d.articulos || [])).catch((e) => setError(e.message));
-  }, [abierto, articulos]);
+    if (abierto === null || datos) return;
+    pedir("/api/presupuestos?articulos=1").then((d) => setDatos({ articulos: d.articulos || [], costoHora: d.costo_hora ?? null })).catch((e) => setError(e.message));
+  }, [abierto, datos]);
+  // Un precio confirmado pasa a ser el último del artículo también acá
+  const precioConfirmado = useCallback((sku, ultimo) => {
+    setDatos((prev) => prev && ({ ...prev, articulos: prev.articulos.map((a) => (a.sku === sku ? { ...a, ultimo } : a)) }));
+  }, []);
 
   const visibles = useMemo(() => buscarPresupuestos(lista || [], buscar), [lista, buscar]);
 
   let cuerpo;
   if (abierto !== null) {
-    cuerpo = articulos
-      ? <Editor id={abierto} articulos={articulos} onSucio={marcarSucio} onVolver={() => { marcarSucio(false); setAbierto(null); cargar(); }} />
+    cuerpo = datos
+      ? <Editor id={abierto} articulos={datos.articulos} costoHora={datos.costoHora} onPrecioConfirmado={precioConfirmado} onSucio={marcarSucio} onVolver={() => { marcarSucio(false); setAbierto(null); cargar(); }} />
       : <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
   } else {
     cuerpo = (

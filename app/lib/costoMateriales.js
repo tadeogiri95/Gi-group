@@ -50,7 +50,7 @@ export function filaPrecioFijo(empresaId, ot, sku, p) {
     moneda: p.moneda === "USD" ? "USD" : "ARS",
     tipo_cambio: p.moneda === "USD" && p.tipo_cambio ? Number(p.tipo_cambio) : null,
     precio_ars: Number(p.precio_ars),
-    origen: ["mrp", "oc", "factura"].includes(p.origen) ? p.origen : "mrp",
+    origen: ["mrp", "oc", "factura", "presupuesto"].includes(p.origen) ? p.origen : "mrp",
     referencia: p.referencia ? String(p.referencia).slice(0, 200) : null,
     proveedor: p.proveedor ? String(p.proveedor).slice(0, 120) : null,
     comprobante: p.comprobante ? String(p.comprobante).slice(0, 60) : null,

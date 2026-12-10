@@ -19,6 +19,8 @@ export const ORIGENES_PRECIO = {
   mrp: { icono: "📗", texto: "Planilla MRP" },
   oc: { icono: "🧾", texto: "Factura de OC" },
   factura: { icono: "📄", texto: "Factura suelta" },
+  // Precio confirmado al presupuestar (🧮 Presupuestero, 234)
+  presupuesto: { icono: "🧮", texto: "Presupuesto" },
 };
 
 // Hoja fact_ingresos_stock: ID_INGRESO, ID_SKU, ID_PROVEEDOR, FECHA CARGA,

@@ -104,7 +104,7 @@ const fechaHora = (iso) => {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 const fechaCorta = (f) => (f ? String(f).split("-").reverse().join("/") : "");
-const ORIGEN = { mrp: "Planilla MRP", oc: "Factura de OC", factura: "Factura suelta" };
+const ORIGEN = { mrp: "Planilla MRP", oc: "Factura de OC", factura: "Factura suelta", presupuesto: "Presupuesto" };
 
 /** Hoja imprimible de la constancia (de ahí se guarda como PDF). */
 export function htmlConstancia({ costo, otTexto = "", empresa = "" }) {
