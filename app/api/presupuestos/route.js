@@ -4,10 +4,15 @@
 //   GET              → { presupuestos, siguiente: { anio, numero } } la lista
 //                      (sin los ítems) y el número que sigue en el año.
 //   GET ?id=N        → { presupuesto } entero, con sus ítems.
-//   GET ?articulos=1 → { articulos } los artículos del MRP con su familia,
-//                      unidad y último precio (para computar).
-//   POST  { numero, cliente, fecha } → crea P-AAAA-numero (409 si ya existe).
-//   PATCH { id, cliente, fecha, items } → guarda el presupuesto entero.
+//   GET ?articulos=1 → { articulos, costo_hora } los artículos del MRP con su
+//                      familia, unidad y último precio, y el valor hora de la
+//                      empresa (Más → Producción → Costo) para computar.
+//   POST  { numero, cliente, fecha } → crea P-AAAA-numero (409 si ya existe)
+//         con los valores generales de arranque (el valor hora de hoy).
+//   POST  { accion: "confirmar_precio", presupuesto_id, sku, precio } → el
+//         precio cambiado queda en el historial del artículo como el más
+//         reciente (precios_articulos, origen 'presupuesto', migración 234).
+//   PATCH { id, cliente, fecha, items, ajustes } → guarda el presupuesto entero.
 //
 // Entran la oficina (Dueño, Supervisor y Administración) y las personas del
 // área Diseño, que pueden ser operarios. Por eso todo va con la clave del
@@ -17,15 +22,15 @@
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
-import { presupuestoCrearBody, presupuestoGuardarBody } from "../../lib/schemas";
-import { sbGet, sbGetAll, sbPost, sbPatch } from "../../lib/sbHelpers";
+import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody } from "../../lib/schemas";
+import { sbGet, sbGetAll, sbPost, sbPatch, sbHeaders } from "../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
 import { ultimosPrecios } from "../../lib/preciosArticulos";
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 import {
-  puedePresupuestar, codigoPresupuesto, siguienteNumero, totalesPresupuesto, AVISO_MIGRACION_233,
+  puedePresupuestar, codigoPresupuesto, siguienteNumero, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234,
 } from "../../lib/presupuestos";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -50,6 +55,15 @@ async function permiso(request) {
   return { sesion, yo: yo || null };
 }
 
+/** El valor de la hora completa de la empresa (102; null si no está cargado o falta la migración). */
+async function costoHora(e) {
+  const [fila] = (await sbGet(`costos_empresa?empresa_id=eq.${e}&select=costo_hora&limit=1`, { silent: true, fallback: [] })) || [];
+  return fila && Number.isFinite(Number(fila.costo_hora)) ? Number(fila.costo_hora) : null;
+}
+
+/** ¿Falta la migración 234 (origen 'presupuesto' en los precios)? */
+const falta234 = (err) => /origen_check|23514|check constraint/i.test(String(err?.message));
+
 /** Artículos del MRP con su último precio (compra más nueva o el de la planilla). */
 async function articulosConPrecio(e) {
   const [arts, precios] = await Promise.all([
@@ -73,7 +87,10 @@ export async function GET(request) {
     if (response) return response;
     const e = sesion.empresa_id;
     const url = new URL(request.url);
-    if (url.searchParams.get("articulos")) return json({ ok: true, articulos: await articulosConPrecio(e) });
+    if (url.searchParams.get("articulos")) {
+      const [articulos, hora] = await Promise.all([articulosConPrecio(e), costoHora(e)]);
+      return json({ ok: true, articulos, costo_hora: hora });
+    }
     try {
       const id = Number(url.searchParams.get("id"));
       if (id) {
@@ -98,7 +115,9 @@ export async function POST(request) {
   try {
     const { sesion, yo, response } = await permiso(request);
     if (response) return response;
-    const parsed = validateBody(presupuestoCrearBody, await request.json().catch(() => null));
+    const raw = await request.json().catch(() => null);
+    if (raw?.accion === "confirmar_precio") return confirmarPrecio(sesion, yo, raw);
+    const parsed = validateBody(presupuestoCrearBody, raw);
     if (parsed.response) return parsed.response;
     const { numero, cliente, fecha } = parsed.data;
     const e = sesion.empresa_id;
@@ -109,6 +128,8 @@ export async function POST(request) {
       if (ya) return json({ error: `El número ${codigo} ya está usado. Elegí otro.` }, 409);
       const [nuevo] = await sbPost("presupuestos", {
         empresa_id: e, anio, numero, version: 0, codigo, cliente: cliente || null, fecha,
+        // El valor hora queda fijo en el presupuesto: si la empresa lo cambia, los viejos no se mueven
+        ajustes: ajustesDe({}, await costoHora(e)),
         creado_por: yo?.id || null, creado_nombre: yo?.nombre || null, actualizado_nombre: yo?.nombre || null,
       });
       return json({ ok: true, presupuesto: nuevo });
@@ -131,10 +152,11 @@ export async function PATCH(request) {
     if (parsed.response) return parsed.response;
     const { id, cliente, fecha, items } = parsed.data;
     const e = sesion.empresa_id;
+    const ajustes = ajustesDe(parsed.data.ajustes || {}, parsed.data.ajustes?.valor_hora != null ? null : await costoHora(e));
     try {
       const filas = await sbPatch(`presupuestos?id=eq.${id}&empresa_id=eq.${e}`, {
-        cliente: cliente || null, fecha, items,
-        total: totalesPresupuesto({ items }).total,
+        cliente: cliente || null, fecha, items, ajustes,
+        total: totalesPresupuesto({ items, ajustes }).total,
         actualizado_nombre: yo?.nombre || null, updated_at: new Date().toISOString(),
       });
       if (!filas?.length) return json({ error: "No encontré ese presupuesto" }, 404);
@@ -147,4 +169,40 @@ export async function PATCH(request) {
     logger.error("[presupuestos] PATCH", err);
     return json({ error: safeErrorMessage(err) }, 500);
   }
+}
+
+/**
+ * "Confirmar precio": el precio que se puso en el presupuesto pasa a ser el
+ * último del artículo (lo ven Stock, la ficha, el costo de las OT nuevas y el
+ * próximo presupuesto). Uno por artículo y presupuesto: confirmar de nuevo lo
+ * reemplaza.
+ */
+async function confirmarPrecio(sesion, yo, raw) {
+  const parsed = validateBody(presupuestoConfirmarPrecioBody, raw);
+  if (parsed.response) return parsed.response;
+  const { presupuesto_id, sku, precio } = parsed.data;
+  const e = sesion.empresa_id;
+  const [p] = (await sbGet(`presupuestos?id=eq.${presupuesto_id}&empresa_id=eq.${e}&select=id,codigo&limit=1`)) || [];
+  if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
+  const [art] = (await sbGet(`articulos_stock?empresa_id=eq.${e}&sku=eq.${encodeURIComponent(sku)}&select=sku,nombre&limit=1`)) || [];
+  if (!art) return json({ error: "Ese artículo no está en el MRP" }, 404);
+  const fecha = hoyArg();
+  const fila = {
+    empresa_id: e, sku, fecha, precio, moneda: "ARS", tipo_cambio: null, precio_ars: precio,
+    origen: "presupuesto", referencia: `${p.codigo}|${sku}`, proveedor: null,
+    comprobante: p.codigo, cantidad: null, nombre: art.nombre ? String(art.nombre).slice(0, 200) : null,
+    sincronizado_at: new Date().toISOString(),
+  };
+  const r = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/precios_articulos?on_conflict=empresa_id,origen,referencia`, {
+    method: "POST",
+    headers: await sbHeaders({}, { Prefer: "resolution=merge-duplicates,return=minimal" }),
+    body: JSON.stringify(fila),
+  });
+  if (!r.ok) {
+    const texto = await r.text();
+    if (falta234({ message: texto })) return json({ error: AVISO_MIGRACION_234 }, 503);
+    throw new Error(`POST precios_articulos: ${texto}`);
+  }
+  logger.info(`[presupuestos] ${yo?.nombre || "?"} confirmó ${sku} a ${precio} en ${p.codigo}`);
+  return json({ ok: true, sku, precio, fecha });
 }

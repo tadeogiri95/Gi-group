@@ -1,7 +1,9 @@
 // e2e/celular-presupuestos.spec.js — 🧮 Presupuestero, parte 1 (Tadeo,
 // 10/12): una persona del área Diseño (operaria) arma un presupuesto desde
 // el celular: nuevo con el número que sigue, un ítem, un artículo del MRP con
-// su último precio, la cantidad con coma, el total y Guardar.
+// su último precio, la cantidad con coma, el total y Guardar. Parte 2: horas
+// de mano de obra con el valor hora de la empresa, otro ítem y un servicio
+// tercerizado con su rentabilidad, confirmar un precio y el total con IVA.
 // Con CAPTURAS=<carpeta> deja las fotos de cada paso.
 import { test, expect } from "@playwright/test";
 import { CELULAR, entrar, persona, preparar, sinCorrerseALoAncho } from "./helpers/celular.js";
@@ -28,8 +30,9 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
             { sku: "1.1", nombre: "MELAMINA SOBRE MDF 18MM-Egger-ROBLE KENDAL NATURAL-4,7M2", familia: "PLACAS", unidad: "UN", activo: true, ultimo: { precio: 113049.76, fecha: "2026-11-20" } },
             { sku: "2.1", nombre: "CANTO ABS 22/045 LISO SIN COLA-Rehau-BLANCO-1 MT", familia: "CANTOS", unidad: "MT", activo: true, ultimo: { precio: 263.19, fecha: "2026-11-18" } },
             { sku: "3.1", nombre: "BISAGRA 35 CODO 0 CIERRE SUAVE-S/Marca-S/COLOR-1 PZ", familia: "HERRAJES", unidad: "UN", activo: true, ultimo: { precio: 1372, fecha: "2026-10-02" } },
-          ] };
+          ], costo_hora: 26000 };
         }
+        if (b.accion === "confirmar_precio") return { ok: true, sku: b.sku, precio: b.precio, fecha: "2026-12-10" };
         if (url.searchParams.get("id")) return { ok: true, presupuesto: guardado };
         if (b.numero) return { ok: true, presupuesto: { ...guardado, cliente: b.cliente } };
         if (b.items) { Object.assign(guardado, b); return { ok: true, presupuesto: guardado }; }
@@ -72,11 +75,41 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
   await sinCorrerseALoAncho(page);
   await foto(page, "cel-3-computo");
 
+  // ─── Parte 2: confirmar el precio nuevo de la bisagra ───
+  await pantalla.getByRole("button", { name: "✓ Confirmar precio para el artículo" }).click();
+  await page.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await expect(pantalla.getByText("precio cambiado")).toHaveCount(0);
+  expect(enviados.find((e) => e.body.accion === "confirmar_precio").body).toMatchObject({ presupuesto_id: 7, sku: "3.1", precio: 1400 });
+
+  // Mano de obra: un solo valor hora, el de la empresa
+  await pantalla.getByLabel("Horas de producción de Cocina").fill("10");
+  await pantalla.getByLabel("Horas de instalación de Cocina").fill("4");
+  await expect(pantalla.getByText("$ 260.000,00")).toBeVisible();
+  // Otro ítem escrito a mano y un tercerizado, con el 35 % general
+  await pantalla.getByLabel("Agregar a Otros ítems").fill("Mesada granito gris perla");
+  await pantalla.getByRole("button", { name: /Agregar «Mesada granito gris perla» escrito a mano/ }).click();
+  await pantalla.getByLabel("Cantidad de Mesada granito gris perla").fill("1");
+  await pantalla.getByLabel("Precio unitario de Mesada granito gris perla").fill("1209510");
+  await pantalla.getByLabel("Agregar a Servicios tercerizados").fill("Lustrado");
+  await pantalla.getByRole("button", { name: "Agregar", exact: true }).click();
+  await pantalla.getByLabel("Cantidad de Lustrado").fill("1");
+  await pantalla.getByLabel("Precio unitario de Lustrado").fill("50000");
+  // (192.332,92 + 364.000) × 1,8 + 1.209.510 × 1,35 + 50.000 × 1,35 = 2.701.737,76 + 21 % de IVA
+  await expect(pantalla.getByText("$ 2.701.737,76").first()).toBeVisible();
+  await expect(pantalla.getByText("$ 3.269.102,69").first()).toBeVisible();
+  await sinCorrerseALoAncho(page);
+  await pantalla.getByText("Rentabilidad y descuento del ítem").scrollIntoViewIfNeeded();
+  await foto(page, "cel-5-cuentas");
+
   await pantalla.getByRole("button", { name: "Guardar" }).click();
   await expect(pantalla.getByRole("button", { name: "Guardado ✓" })).toBeVisible();
   const patch = enviados.find((e) => e.ruta === "presupuestos" && e.body.items);
   expect(patch.body.items[0].nombre).toBe("Cocina");
   expect(patch.body.items[0].materiales.map((r) => [r.sku, r.cantidad, r.precio])).toEqual([["1.1", 1.5, 113049.76], ["3.1", 14, 1400], ["2.1", 12, 263.19]]);
-  await pantalla.evaluate((el) => el.querySelector(".overflow-y-auto")?.scrollTo(0, 0));
-  await foto(page, "cel-4-guardado");
+  expect(patch.body.items[0]).toMatchObject({ horas_produccion: 10, horas_instalacion: 4 });
+  expect(patch.body.items[0].otros.map((r) => [r.nombre, r.precio])).toEqual([["Mesada granito gris perla", 1209510]]);
+  expect(patch.body.items[0].tercerizados.map((r) => [r.nombre, r.precio])).toEqual([["Lustrado", 50000]]);
+  expect(patch.body.ajustes).toEqual({ valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35 });
+  await pantalla.getByLabel("Total del presupuesto").scrollIntoViewIfNeeded();
+  await foto(page, "cel-6-total");
 });

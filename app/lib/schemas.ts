@@ -1632,6 +1632,8 @@ export const avisosEmpresaBody = z.discriminatedUnion("accion", [
 
 // ── /api/presupuestos (233): 🧮 Presupuestero ───────────────────────────────
 const montoPpto = z.number().min(0).max(9999999999);
+const pctPpto = z.number().min(0).max(1000);
+const horasPpto = z.number().min(0).max(100000);
 const cantidadPpto = z.number().min(0).max(9999999);
 const renglonPpto = z.object({
   id: z.string().trim().min(1).max(40),
@@ -1643,6 +1645,7 @@ const renglonPpto = z.object({
   precio: montoPpto.nullable(),
   precio_sugerido: montoPpto.nullable(),
   fecha_precio: fecha.nullable(),
+  rentabilidad: pctPpto.nullable().optional(),
 }).strict();
 const itemPpto = z.object({
   id: z.string().trim().min(1).max(40),
@@ -1650,6 +1653,20 @@ const itemPpto = z.object({
   descripcion: z.string().max(3000),
   cantidad: z.number().min(0.01).max(100000),
   materiales: z.array(renglonPpto).max(400),
+  // Parte 2: mano de obra, rentabilidad y descuento propios, otros ítems y tercerizados
+  horas_produccion: horasPpto.nullable().optional(),
+  horas_instalacion: horasPpto.nullable().optional(),
+  rentabilidad: pctPpto.nullable().optional(),
+  descuento: z.number().min(0).max(100).nullable().optional(),
+  otros: z.array(renglonPpto).max(200).optional(),
+  tercerizados: z.array(renglonPpto).max(200).optional(),
+}).strict();
+const ajustesPpto = z.object({
+  valor_hora: montoPpto.nullable().optional(),
+  rentabilidad: pctPpto.nullable().optional(),
+  descuento: z.number().min(0).max(100).nullable().optional(),
+  iva: z.number().min(0).max(100).nullable().optional(),
+  rentabilidad_otros: pctPpto.nullable().optional(),
 }).strict();
 export const presupuestoCrearBody = z.object({
   numero: z.number().int().min(1).max(999999),
@@ -1661,4 +1678,11 @@ export const presupuestoGuardarBody = z.object({
   cliente: z.string().trim().max(120),
   fecha,
   items: z.array(itemPpto).max(60),
+  ajustes: ajustesPpto.optional(),
+}).strict();
+export const presupuestoConfirmarPrecioBody = z.object({
+  accion: z.literal("confirmar_precio"),
+  presupuesto_id: z.number().int().positive(),
+  sku: z.string().trim().min(1).max(60),
+  precio: z.number().positive().max(9999999999),
 }).strict();

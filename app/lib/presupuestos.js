@@ -12,13 +12,17 @@
 //     (Placas, Cantos, Herrajes, Perfiles…): cantidad × precio unitario. El
 //     precio viene solo (el último cargado del artículo) y se puede cambiar.
 //
-// Parte 1: código, ítems y materiales. Las partes siguientes suman otros
-// ítems, servicios tercerizados, mano de obra, rentabilidad, descuento e IVA.
+//   - Parte 2: cada ítem suma "Otros ítems" y "Servicios tercerizados" (cada
+//     renglón con su rentabilidad), horas de mano de obra de producción y de
+//     instalación × el valor hora de la empresa, rentabilidad y descuento (del
+//     ítem o los generales del presupuesto) e IVA. El precio cambiado de un
+//     artículo se puede confirmar: queda en su historial de precios (234).
 
 export const PREFIJO = "P";
 export const MAX_ITEMS = 60;
 export const MAX_RENGLONES = 400;
 export const SIN_FAMILIA = "Sin familia";
+export const AVISO_MIGRACION_234 = "Para confirmar precios desde el presupuesto falta correr la migración 234 en Supabase.";
 export const AVISO_MIGRACION_233 = "Para usar el Presupuestero falta correr la migración 233 en Supabase.";
 
 export const ESTADOS = {
@@ -108,21 +112,100 @@ export function porFamilia(renglones = []) {
 
 /** Total de materiales de un ítem (una unidad del ítem). */
 export function totalMateriales(item) {
-  return Math.round((item?.materiales || []).reduce((s, r) => s + totalRenglon(r), 0) * 100) / 100;
+  return suma((item?.materiales || []).map(totalRenglon));
 }
 
-/** Totales de un ítem: materiales por unidad y por la cantidad del ítem. */
-export function totalesItem(item) {
+const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const suma = (lista) => centavos(lista.reduce((s, n) => s + (Number(n) || 0), 0));
+const pct = (n) => (n === null || n === undefined || n === "" || !Number.isFinite(Number(n)) ? null : Number(n));
+
+// Valores por defecto, los de los Excel de GI: 80 % de rentabilidad sobre
+// materiales + mano de obra, 35 % a los otros ítems y tercerizados, IVA 21 %.
+export const RENTABILIDAD_DEFECTO = 80;
+export const RENTABILIDAD_OTROS_DEFECTO = 35;
+export const IVA_DEFECTO = 21;
+
+/**
+ * Los valores generales del presupuesto, con los que faltan completados.
+ * El valor hora es el de la empresa (Más → Producción → Costo) salvo que el
+ * presupuesto tenga el suyo.
+ * @param {object} ajustes presupuestos.ajustes
+ * @param {number|null} costoHora costos_empresa.costo_hora
+ */
+export function ajustesDe(ajustes = {}, costoHora = null) {
+  const a = ajustes && typeof ajustes === "object" ? ajustes : {};
+  return {
+    valor_hora: pct(a.valor_hora) ?? pct(costoHora),
+    rentabilidad: pct(a.rentabilidad) ?? RENTABILIDAD_DEFECTO,
+    descuento: pct(a.descuento) ?? 0,
+    iva: pct(a.iva) ?? IVA_DEFECTO,
+    rentabilidad_otros: pct(a.rentabilidad_otros) ?? RENTABILIDAD_OTROS_DEFECTO,
+  };
+}
+
+/** Renglones de "Otros ítems" o "Servicios tercerizados": costo, venta con su rentabilidad. */
+function conRentabilidad(renglones = [], rentDefecto) {
+  const filas = (renglones || []).map((r) => {
+    const costo = totalRenglon(r);
+    const rent = pct(r?.rentabilidad) ?? rentDefecto;
+    return { id: r?.id, costo, rentabilidad: rent, venta: centavos(costo * (1 + rent / 100)) };
+  });
+  return { filas, costo: suma(filas.map((f) => f.costo)), venta: suma(filas.map((f) => f.venta)) };
+}
+
+/**
+ * Las cuentas de un ítem, como en la hoja Computo:
+ *   materiales + mano de obra (horas × valor hora), más la rentabilidad del
+ *   ítem (o la general); más los otros ítems y los tercerizados, cada uno con
+ *   su rentabilidad; menos el descuento del ítem (o el general); por la
+ *   cantidad del ítem; más el IVA.
+ * @param {object} item
+ * @param {ReturnType<typeof ajustesDe>} [aj]
+ */
+export function totalesItem(item, aj = ajustesDe()) {
   const materiales = totalMateriales(item);
+  const valorHora = Number(aj.valor_hora) || 0;
+  const horasProduccion = Number(item?.horas_produccion) || 0;
+  const horasInstalacion = Number(item?.horas_instalacion) || 0;
+  const moProduccion = centavos(horasProduccion * valorHora);
+  const moInstalacion = centavos(horasInstalacion * valorHora);
+  const manoObra = centavos(moProduccion + moInstalacion);
+  const rentabilidad = pct(item?.rentabilidad) ?? aj.rentabilidad;
+  const base = centavos(materiales + manoObra);
+  const ganancia = centavos(base * rentabilidad / 100);
+  const otros = conRentabilidad(item?.otros, aj.rentabilidad_otros);
+  const tercerizados = conRentabilidad(item?.tercerizados, aj.rentabilidad_otros);
+  const subtotal = suma([base, ganancia, otros.venta, tercerizados.venta]);
+  const descuentoPct = pct(item?.descuento) ?? aj.descuento;
+  const descuento = centavos(subtotal * descuentoPct / 100);
+  const unitario = centavos(subtotal - descuento);
   const cantidad = Number(item?.cantidad) > 0 ? Number(item.cantidad) : 1;
-  return { materiales, cantidad, total: Math.round(materiales * cantidad * 100) / 100 };
+  const neto = centavos(unitario * cantidad);
+  const iva = centavos(neto * aj.iva / 100);
+  const costo = centavos((base + otros.costo + tercerizados.costo) * cantidad);
+  return {
+    materiales, horas_produccion: horasProduccion, horas_instalacion: horasInstalacion,
+    mo_produccion: moProduccion, mo_instalacion: moInstalacion, mano_obra: manoObra,
+    rentabilidad, rentabilidad_propia: pct(item?.rentabilidad) !== null, ganancia,
+    otros, tercerizados, subtotal,
+    descuento_pct: descuentoPct, descuento_propio: pct(item?.descuento) !== null, descuento,
+    unitario, cantidad, neto, iva, total: centavos(neto + iva), costo,
+  };
 }
 
-/** Totales del presupuesto (parte 1: los materiales de todos los ítems). */
-export function totalesPresupuesto(p) {
-  const items = (p?.items || []).map((it) => ({ id: it.id, nombre: it.nombre, ...totalesItem(it) }));
-  const total = Math.round(items.reduce((s, it) => s + it.total, 0) * 100) / 100;
-  return { items, materiales: total, total };
+/** Cuentas del presupuesto: cada ítem, el neto, el IVA y el total. */
+export function totalesPresupuesto(p, costoHora = null) {
+  const aj = ajustesDe(p?.ajustes, costoHora);
+  const items = (p?.items || []).map((it) => ({ id: it.id, nombre: it.nombre, ...totalesItem(it, aj) }));
+  const neto = suma(items.map((it) => it.neto));
+  const iva = suma(items.map((it) => it.iva));
+  const costo = suma(items.map((it) => it.costo));
+  return { ajustes: aj, items, materiales: suma(items.map((it) => it.materiales * it.cantidad)), neto, iva, total: centavos(neto + iva), costo, ganancia: centavos(neto - costo) };
+}
+
+/** "Aplicar a todos los ítems": los ítems dejan su rentabilidad o descuento propio y usan el general. */
+export function aplicarGeneral(items = [], campo) {
+  return (items || []).map((it) => ({ ...it, [campo]: null }));
 }
 
 let contador = 0;
@@ -133,7 +216,13 @@ export function idNuevo() {
 }
 
 /** Un ítem vacío. */
-export const itemNuevo = (nombre = "") => ({ id: idNuevo(), nombre, descripcion: "", cantidad: 1, materiales: [] });
+export const itemNuevo = (nombre = "") => ({
+  id: idNuevo(), nombre, descripcion: "", cantidad: 1, materiales: [],
+  horas_produccion: null, horas_instalacion: null, rentabilidad: null, descuento: null, otros: [], tercerizados: [],
+});
+
+/** Las listas de renglones de un ítem: materiales, otros ítems y servicios tercerizados. */
+export const LISTAS = ["materiales", "otros", "tercerizados"];
 
 /**
  * Un renglón de material a partir de un artículo del MRP y su último precio.
@@ -153,26 +242,32 @@ export function renglonDeArticulo(articulo, ultimo = null) {
     // El último precio cuando se eligió: para mostrar si se cambió
     precio_sugerido: precio,
     fecha_precio: ultimo?.fecha || null,
+    // Solo cuenta en Otros ítems y Servicios tercerizados (vacío = la general)
+    rentabilidad: null,
   };
 }
 
 /** Un renglón escrito a mano (un artículo que no está en el MRP). */
 export function renglonAMano(nombre, familia = null) {
-  return { id: idNuevo(), sku: null, nombre: String(nombre || "").trim(), familia: String(familia || "").trim() || null, unidad: null, cantidad: null, precio: null, precio_sugerido: null, fecha_precio: null };
+  return { id: idNuevo(), sku: null, nombre: String(nombre || "").trim(), familia: String(familia || "").trim() || null, unidad: null, cantidad: null, precio: null, precio_sugerido: null, fecha_precio: null, rentabilidad: null };
 }
 
 /** ¿El precio del renglón es distinto del último cargado? */
 export const precioCambiado = (r) => r?.precio_sugerido != null && r?.precio != null && Math.abs(Number(r.precio) - Number(r.precio_sugerido)) > 0.004;
 
 /** Lo que le falta a un presupuesto para quedar completo (avisos, no impide guardar). */
-export function faltantes(p) {
+export function faltantes(p, costoHora = null) {
   const out = [];
+  const aj = ajustesDe(p?.ajustes, costoHora);
+  const conHoras = (p?.items || []).some((it) => Number(it.horas_produccion) > 0 || Number(it.horas_instalacion) > 0);
+  if (conHoras && !(aj.valor_hora > 0)) out.push("Falta el valor hora (cargalo en Valores generales o en Más → Producción → Costo).");
   if (!String(p?.cliente || "").trim()) out.push("Falta el cliente.");
   if (!(p?.items || []).length) out.push("Todavía no tiene ítems.");
   for (const it of p?.items || []) {
     const nombre = it.nombre || "Ítem sin nombre";
-    const sinCant = (it.materiales || []).filter((r) => !(Number(r.cantidad) > 0)).length;
-    const sinPrecio = (it.materiales || []).filter((r) => r.precio == null).length;
+    const renglones = LISTAS.flatMap((l) => it[l] || []);
+    const sinCant = renglones.filter((r) => !(Number(r.cantidad) > 0)).length;
+    const sinPrecio = renglones.filter((r) => r.precio == null).length;
     if (sinCant) out.push(`${nombre}: ${sinCant === 1 ? "1 artículo sin cantidad" : `${sinCant} artículos sin cantidad`}.`);
     if (sinPrecio) out.push(`${nombre}: ${sinPrecio === 1 ? "1 artículo sin precio" : `${sinPrecio} artículos sin precio`}.`);
   }

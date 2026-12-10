@@ -8,7 +8,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   codigoPresupuesto, leerCodigo, siguienteNumero, esDeDiseno, puedePresupuestar, porFamilia, totalRenglon,
-  totalesItem, totalesPresupuesto, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
+  totalesItem, totalesPresupuesto, totalMateriales, ajustesDe, aplicarGeneral, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
   buscarPresupuestos, SIN_FAMILIA,
 } from "../app/lib/presupuestos.js";
 import { MODULOS, INCLUIDOS_CON } from "../app/lib/modulos.js";
@@ -68,11 +68,31 @@ test("cómputo — cantidad × precio, agrupado por familia en el orden de la ho
   assert.equal(totalRenglon(items[0].materiales[0]), 195074.01);
   const grupos = porFamilia(items[0].materiales);
   assert.deepEqual(grupos.map((g) => [g.familia, g.renglones.length, g.total]), [["PLACAS", 2, 224378.67], ["CANTOS", 1, 2631.9], [SIN_FAMILIA, 1, 10632.86]]);
-  assert.equal(totalesItem(items[0]).total, 237643.43);
-  items.push({ id: "b", nombre: "Placard", descripcion: "", cantidad: 2, materiales: [{ id: "4", nombre: "Bisagra", familia: "HERRAJES", cantidad: 4, precio: 1000 }] });
-  const t = totalesPresupuesto({ items });
-  assert.deepEqual(t.items.map((i) => i.total), [237643.43, 8000]);
-  assert.equal(t.total, 245643.43);
+  assert.equal(totalMateriales(items[0]), 237643.43);
+});
+
+test("cuentas del ítem — materiales + mano de obra con rentabilidad, otros y tercerizados con la suya, descuento e IVA", () => {
+  const aj = ajustesDe({ valor_hora: 26000 });
+  assert.deepEqual(aj, { valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35 });
+  const item = {
+    id: "a", cantidad: 1, horas_produccion: 10, horas_instalacion: 4, descuento: 10,
+    materiales: [{ cantidad: 1, precio: 237643.43 }],
+    otros: [{ nombre: "Granito Gris Perla", cantidad: 1, precio: 1209510 }],
+    tercerizados: [{ nombre: "Lustrado", cantidad: 1, precio: 100000, rentabilidad: 50 }],
+  };
+  const t = totalesItem(item, aj);
+  assert.deepEqual([t.mo_produccion, t.mo_instalacion, t.mano_obra], [260000, 104000, 364000], "un solo valor hora para las dos");
+  assert.equal(t.ganancia, 481314.74, "80 % sobre materiales + mano de obra");
+  assert.equal(t.otros.venta, 1632838.5, "otros con el 35 % general");
+  assert.equal(t.tercerizados.venta, 150000, "tercerizado con su propio 50 %");
+  assert.equal(t.subtotal, 2865796.67);
+  assert.deepEqual([t.descuento_pct, t.descuento_propio, t.descuento], [10, true, 286579.67], "el descuento va después de la rentabilidad");
+  assert.deepEqual([t.neto, t.iva, t.total], [2579217, 541635.57, 3120852.57], "y el IVA al final");
+  const p = totalesPresupuesto({ items: [item, { id: "b", cantidad: 2, rentabilidad: 50, materiales: [{ cantidad: 4, precio: 1000 }] }], ajustes: { valor_hora: 26000 } });
+  assert.deepEqual(p.items.map((i) => i.total), [3120852.57, 14520], "ítem × 2 con su rentabilidad propia");
+  assert.deepEqual([p.neto, p.iva, p.total], [2591217, 544155.57, 3135372.57]);
+  assert.equal(totalesPresupuesto({ items: [item], ajustes: {} }, 30000).ajustes.valor_hora, 30000, "sin valor propio: el de la empresa");
+  assert.deepEqual(aplicarGeneral([{ id: "x", rentabilidad: 50, descuento: 5 }], "rentabilidad"), [{ id: "x", rentabilidad: null, descuento: 5 }]);
 });
 
 test("precio cambiado, faltantes y números con coma", () => {
@@ -107,13 +127,18 @@ const pedido = async (metodo, rol, { query = "", body } = {}) => api[metodo](new
   method: metodo, headers: { Authorization: `Bearer ${await token(rol)}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
 }));
 
-function mockApi({ area = "diseño", presupuestos = [] } = {}) {
+function mockApi({ area = "diseño", presupuestos = [], falta234 = false } = {}) {
   const escritos = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
     { match: (u) => u.includes("/rest/v1/empresa?id=eq.") && !u.includes("email_verificado"), respond: () => ({ status: 200, body: [{ plan_activo: "planta_40", plan_vence: "2099-01-01", addons: [] }] }) },
     { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
     { match: (u) => u.includes("/rest/v1/empleados?id=eq."), respond: () => ({ status: 200, body: [{ id: EMP, nombre: "Arquitecta Uno", rol: "operativo", area }] }) },
+    { match: (u) => u.includes("/rest/v1/costos_empresa"), respond: () => ({ status: 200, body: [{ costo_hora: 26000 }] }) },
+    {
+      match: (u) => u.includes("/rest/v1/precios_articulos"),
+      respond: (u, o) => { escritos.push({ metodo: "POST", url: decodeURIComponent(u), body: JSON.parse(o.body), headers: o.headers }); return falta234 ? { status: 400, body: { code: "23514", message: "violates check constraint \"precios_articulos_origen_check\"" } } : { status: 201 }; },
+    },
     { match: (u) => u.includes("/rest/v1/articulos_stock"), respond: () => ({ status: 200, body: [{ sku: "1.1", nombre: "MELAMINA", familia: "PLACAS", unidad: "UN", activo: true, ultimo_precio: 50 }, { sku: "9.9", nombre: "SIN PRECIO", familia: "OTROS", activo: true }] }) },
     { match: (u) => u.includes("/rest/v1/v_precios_articulos"), respond: () => ({ status: 200, body: [{ sku: "1.1", fecha: "2026-11-20", precio: 86699.56, moneda: "ARS", precio_ars: 86699.56, origen: "mrp" }] }) },
     {
@@ -151,6 +176,21 @@ test("/api/presupuestos — artículos con el último precio (la compra más nue
   assert.deepEqual(de("1.1").ultimo, { precio: 86699.56, fecha: "2026-11-20" });
   assert.equal(de("9.9").ultimo, null);
   assert.equal(de("1.1").familia, "PLACAS");
+  assert.equal(d.costo_hora, 26000, "el valor hora de Más → Producción → Costo");
+});
+
+test("/api/presupuestos — confirmar precio: queda en el historial del artículo con origen presupuesto", async () => {
+  let escritos = mockApi({ presupuestos: [{ id: 7, codigo: "P-2026-226" }] });
+  const res = await pedido("POST", "operativo", { body: { accion: "confirmar_precio", presupuesto_id: 7, sku: "1.1", precio: 120000 } });
+  assert.equal(res.status, 200);
+  const fila = escritos.find((e) => e.url.includes("precios_articulos"));
+  assert.ok(fila.url.includes("on_conflict=empresa_id,origen,referencia"));
+  assert.match(fila.headers.Prefer, /merge-duplicates/);
+  assert.deepEqual([fila.body.empresa_id, fila.body.sku, fila.body.precio_ars, fila.body.origen, fila.body.comprobante, fila.body.referencia], [E, "1.1", 120000, "presupuesto", "P-2026-226", "P-2026-226|1.1"]);
+  escritos = mockApi({ presupuestos: [{ id: 7, codigo: "P-2026-226" }], falta234: true });
+  const sin = await pedido("POST", "operativo", { body: { accion: "confirmar_precio", presupuesto_id: 7, sku: "1.1", precio: 120000 } });
+  assert.equal(sin.status, 503);
+  assert.match((await sin.json()).error, /migración 234/);
 });
 
 test("/api/presupuestos — crear con código del año; número usado = 409", async () => {
@@ -173,7 +213,8 @@ test("/api/presupuestos — guardar recalcula el total en el servidor y valida l
   const res = await pedido("PATCH", "administrativo", { body: { id: 7, cliente: "Gastaudo", fecha: "2026-12-10", items } });
   assert.equal(res.status, 200);
   const patch = escritos.find((e) => e.metodo === "PATCH");
-  assert.equal(patch.body.total, 2000);
+  assert.equal(patch.body.total, 4356, "2.000 de materiales + 80 % + 21 % de IVA");
+  assert.deepEqual(patch.body.ajustes, { valor_hora: 26000, rentabilidad: 80, descuento: 0, iva: 21, rentabilidad_otros: 35 }, "el valor hora de la empresa");
   assert.ok(patch.url.includes(`empresa_id=eq.${E}`));
   const malo = await pedido("PATCH", "administrativo", { body: { id: 7, cliente: "", fecha: "2026-12-10", items: [{ ...items[0], materiales: [{ ...items[0].materiales[0], precio: -5 }] }] } });
   assert.equal(malo.status, 400);

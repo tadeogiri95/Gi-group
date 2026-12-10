@@ -75,7 +75,7 @@ export function ultimoPrecioHasta(precios = [], fecha) {
   return elegido;
 }
 
-const ORIGEN = { mrp: "Ingreso en la planilla", oc: "Orden de compra", factura: "Factura" };
+const ORIGEN = { mrp: "Ingreso en la planilla", oc: "Orden de compra", factura: "Factura", presupuesto: "Presupuesto" };
 
 /**
  * Arma el inventario valorizado.
