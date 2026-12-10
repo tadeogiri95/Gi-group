@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, periodoEntreFechas, sumarDias, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -66,13 +66,16 @@ function textoPaneles(pn) {
   return `${redondo(pn.total)} paneles (${pn.origen === "despiece" ? "despiece" : "estimados"}): ${redondo(pn.canteado)} con canto · ${redondo(pn.mecanizado)} mec. · ${redondo(pn.armado)} a armado`;
 }
 
-export default function CargaPlan({ empresaId, divisiones, etapas, division, params, onParametros }) {
+export default function CargaPlan({ empresaId, divisiones, etapas, division, params: paramsCfg, onParametros }) {
   const [tipo, setTipo] = useState("semana");
   const [paso, setPaso] = useState(0);
   const [rango, setRango] = useState(() => { const h = hoyArg(); return { desde: h, hasta: sumarDias(h, 27) }; });
   const [modo, setModo] = useState("semana_domingo");
   const [modoEmpresa, setModoEmpresa] = useState("semana_domingo"); // para cambiar la semana de una OT (144)
   const [datos, setDatos] = useState(null);
+  // Tadeo, 10/12: cada máquina se usa solo si hay operarios de su puesto (de esta división y línea)
+  const params = useMemo(() => conPersonalDisponible(paramsCfg, operariosDePlanta(datos?.empleados, divisiones, division)),
+    [paramsCfg, datos, divisiones, division]);
   const [error, setError] = useState(null);
   const [elegidas, setElegidas] = useState(null);
   // Switch del plan: según la capacidad (por defecto) o según las fechas objetivo (SEMANA, con horas extra)

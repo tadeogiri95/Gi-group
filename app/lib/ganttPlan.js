@@ -15,7 +15,7 @@
 //  - el anterior está atrasado y este arranca en 2 días o menos (o ya arrancó).
 import { apiFetch, sb, sbGetAll } from "./supabase";
 import { CLAVE_PLANIFICACION, ETAPAS_PLAN, divisionPlan, etapasPlanDe, normalizarParametros, ordenarPorPrioridad } from "./planificacion";
-import { pendienteEtapa, capacidadPlanta, operariosDePlanta, personalPlanta, horasOt } from "./cargaPlanta";
+import { pendienteEtapa, capacidadPlanta, operariosDePlanta, personalPlanta, horasOt, conPersonalDisponible, personasEtapaGente } from "./cargaPlanta";
 import { hoyArg } from "./dates";
 import { diasEntre } from "./semanaObjetivo";
 import { porcentajeOt } from "./panelMantenimiento";
@@ -35,10 +35,14 @@ const nombreDe = (params, id) => procesosDe(params).find((q) => q.id === id)?.no
  * ya vienen con procesos (conProcesos) se mantienen; si no, con `etapas` y
  * `divisiones` se arman.
  */
-export function paramsPlanta(valor, etapas = null, divisiones = null) {
+export function paramsPlanta(valor, etapas = null, divisiones = null, empleados = null) {
   const base = normalizarParametros(valor);
-  if (Array.isArray(valor?.procesos) && valor.procesos.length) return { ...base, procesos: valor.procesos, etapas: valor.etapas, sin_proceso: [] };
-  return etapas ? conProcesos(base, etapas, divisiones) : base;
+  const armados = Array.isArray(valor?.procesos) && valor.procesos.length
+    ? { ...base, procesos: valor.procesos, etapas: valor.etapas, sin_proceso: [] }
+    : etapas ? conProcesos(base, etapas, divisiones) : base;
+  // Con los operarios (Tadeo, 10/12): las máquinas que alcanzan a manejar los de cada puesto
+  if (!empleados) return armados;
+  return conPersonalDisponible(armados, operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, armados.division_id)));
 }
 const DIAS_JUSTO = 2; // con el anterior atrasado, si este arranca en 2 días o menos ya no hay margen
 
@@ -471,9 +475,10 @@ export function personalGantt(empleados, divisiones, cfgValor, etapas = null) {
   };
   const procesos = procesosDe(params);
   const armado = procesos.find((q) => q.id === "armado" && q.tipo_puesto === "gente") || procesos.find((q) => q.tipo_puesto === "gente");
-  // Las otras etapas de gente (09/12): los operarios con ese puesto; sin nadie, las de la etapa (máximo por OT × OT a la vez)
-  const porEtapa = Object.fromEntries(procesos.filter((q) => q.tipo_puesto === "gente" && q !== armado && p.categorizados && p.porPuesto[q.id] > 0)
-    .map((q) => [q.id, p.porPuesto[q.id]]));
+  // Las otras etapas de gente (09/12): los operarios con ese puesto; sin nadie,
+  // los sin puesto fijo (10/12: nunca gente que no existe)
+  const porEtapa = Object.fromEntries(procesos.filter((q) => q.tipo_puesto === "gente" && q !== armado)
+    .map((q) => [q.id, personasEtapaGente(p, q.id)]));
   return {
     armadores: p.armadores,
     maxPorOt: (armado?.legacy ? params.max_armadores_ot : armado?.max_por_ot) || 1,

@@ -15,7 +15,7 @@
 // etapas se comparan entre sí. La línea va al ritmo de la más lenta (el cuello
 // de botella); las demás esperan.
 import { MIN_PANEL } from "./planificacion";
-import { panelesOt, horasOt, personalPlanta, ventanasSemana } from "./cargaPlanta";
+import { panelesOt, horasOt, personalPlanta, ventanasSemana, conPersonalDisponible, personasEtapaGente } from "./cargaPlanta";
 import { procesosDe } from "./etapasProduccion";
 
 /** Nombre del puesto de cada etapa de siempre (para los textos). */
@@ -44,7 +44,9 @@ const MAX_PUESTOS = 30;
  * @param {{ proyectos: object[], params: object, operarios: object[], paneles?: object|null, avance?: object[], piezas?: object[], modulos?: Map<string, number>|null, nombres?: Record<string,string>|null }} p
  * @returns {{ horasDia: number, diasSemana: number, eficiencia: number, factorCanteadora: number, total: number, ots: number, sinDatos: number, etapas: object[] }}
  */
-export function escenarioActual({ proyectos = [], params = {}, operarios = [], paneles = null, avance = [], piezas = [], modulos = null, nombres = null }) {
+export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operarios = [], paneles = null, avance = [], piezas = [], modulos = null, nombres = null }) {
+  // Tadeo, 10/12: las máquinas que alcanzan a manejar los operarios de cada puesto
+  const params = conPersonalDisponible(paramsCfg, operarios) || {};
   const factor = n(params.pct_tiempo_canteadora_2, 50) / 100 || 1;
   const procesos = procesosDe(params);
   const dosPersonas = (q) => Boolean(q.legacy) && q.id === "canteado";
@@ -77,7 +79,8 @@ export function escenarioActual({ proyectos = [], params = {}, operarios = [], p
   const puestosDe = (q) => {
     if (q.tipo_puesto === "maquina") return q.puestos || 1;
     const tope = (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
-    return Math.max(1, q === armado ? Math.min(tope, pers.armadores || 1) : tope);
+    // Solo la gente que hay (10/12): las otras etapas de gente, los de su puesto o los sin puesto
+    return Math.max(1, Math.min(tope, personasEtapaGente(pers, q === armado ? pers.idArmado : q.id) || 1));
   };
   const etapas = procesos.map((q) => {
     const deParametros = q.legacy ? n(params[MIN_PANEL[q.id]]) : q.calculo === "paneles" ? n(q.min_unidad) : 0;

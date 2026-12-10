@@ -190,6 +190,66 @@ export function personalPlanta(operarios, params) {
 }
 
 /**
+ * Personas que pueden hacer una etapa de gente (Tadeo, 10/12: solo la gente
+ * que hay). Armado: los armadores (los de Armado y los sin puesto). Otra etapa
+ * de gente (Embalaje…): los que tienen ese puesto o, sin nadie, los sin puesto
+ * fijo. Sin puestos cargados, los que no están en máquinas.
+ * @param {ReturnType<typeof personalPlanta>} p
+ */
+export function personasEtapaGente(p, id) {
+  if (!p) return null;
+  if (id === p.idArmado || !p.categorizados) return p.armadores;
+  return p.porPuesto[id] > 0 ? p.porPuesto[id] : p.sinPuesto;
+}
+
+/**
+ * Los parámetros con las máquinas que de verdad se pueden usar (Tadeo, 10/12):
+ * con puestos cargados en las fichas, cada etapa de máquinas usa solo las
+ * máquinas que alcanzan a manejar los operarios con ese puesto. Por ejemplo,
+ * 2 CNC y 1 operario de CNC → 1 CNC; la canteadora de 2 personas con 1 → 1
+ * persona. Sin nadie en el puesto queda 1 máquina (y el aviso de Parámetros),
+ * para que el plan no se trabe. Sin puestos cargados, como antes.
+ * operarios: los de operariosDePlanta (división del plan, sin otra línea).
+ */
+export function conPersonalDisponible(params, operarios) {
+  if (!params || !operarios?.length) return params;
+  const p = personalPlanta(operarios, params);
+  if (!p.categorizados) return params;
+  const ajuste = (q) => {
+    if (q.tipo_puesto !== "maquina" || q.activo === false || !(q.id in p.porPuesto)) return null;
+    const hay = p.porPuesto[q.id];
+    const legacyCant = q.legacy && q.id === "canteado";
+    const pm = legacyCant ? params.personas_canteadora || 1 : q.personas_maquina || 1;
+    const maquinas = legacyCant ? 1 : q.puestos || 1;
+    if (hay >= maquinas * pm) return null;
+    const alcanzan = Math.floor(hay / pm);
+    return alcanzan >= 1 ? { puestos: alcanzan, personas_maquina: pm } : { puestos: 1, personas_maquina: Math.max(1, Math.min(pm, hay)) };
+  };
+  if (Array.isArray(params.procesos) && params.procesos.length) {
+    let cambio = false;
+    const procesos = params.procesos.map((q) => {
+      const a = ajuste(q);
+      if (!a) return q;
+      cambio = true;
+      return { ...q, ...a };
+    });
+    return cambio ? { ...params, procesos } : params;
+  }
+  // Las 4 de siempre: se ajustan las claves de ⚙ Parámetros
+  const out = { ...params };
+  let cambio = false;
+  for (const q of procesosDe(params)) {
+    const a = ajuste(q);
+    if (!a) continue;
+    cambio = true;
+    if (q.id === "corte") out.maquinas_corte = a.puestos;
+    else if (q.id === "mecanizado") out.maquinas_cnc = a.puestos;
+    else if (q.id === "canteado") out.personas_canteadora = a.personas_maquina;
+  }
+  return cambio ? out : params;
+}
+
+/**
  * Capacidad del período en horas de reloj.
  * gente: suma de los turnos de cada operario (sin los feriados ni los días que
  * cada uno está de vacaciones o ausente con aviso aprobado).
