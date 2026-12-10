@@ -1686,16 +1686,30 @@ const ajustesPpto = z.object({
 export const presupuestoCrearBody = z.object({
   numero: z.number().int().min(1).max(999999),
   cliente: z.string().trim().max(120),
+  // 235: el cliente de la agenda (fin_clientes)
+  cliente_id: z.number().int().positive().nullable().optional(),
   fecha,
 }).strict();
 export const presupuestoGuardarBody = z.object({
   id: z.number().int().positive(),
   cliente: z.string().trim().max(120),
+  cliente_id: z.number().int().positive().nullable().optional(),
   fecha,
   items: z.array(itemPpto).max(60),
   ajustes: ajustesPpto.optional(),
   // Parte 3: el estado se cambia desde el presupuesto abierto
   estado: z.enum(["borrador", "enviado", "aprobado", "rechazado"]).optional(),
+}).strict();
+const textoCliente = (n: number) => z.string().max(n).nullable().optional();
+export const presupuestoClienteBody = z.object({
+  accion: z.literal("cliente"),
+  clave: z.string().trim().min(1).max(40).optional(),
+  es_otro: z.boolean().optional(),
+  editar: z.boolean().optional(),
+  datos: z.object({
+    nombre: textoCliente(120), cuit: textoCliente(20), telefono: textoCliente(60), email: textoCliente(160),
+    direccion: textoCliente(200), contacto: textoCliente(200), notas: textoCliente(500),
+  }).strict().optional(),
 }).strict();
 export const presupuestoNuevaVersionBody = z.object({
   accion: z.literal("nueva_version"),

@@ -30,6 +30,7 @@ export const MAX_ITEMS = 60;
 export const MAX_RENGLONES = 400;
 export const SIN_FAMILIA = "Sin familia";
 export const AVISO_MIGRACION_234 = "Para confirmar precios desde el presupuesto falta correr la migración 234 en Supabase.";
+export const AVISO_MIGRACION_235 = "El cliente se guardó solo con el nombre: falta correr la migración 235 en Supabase para enlazarlo con la agenda.";
 export const AVISO_MIGRACION_233 = "Para usar el Presupuestero falta correr la migración 233 en Supabase.";
 
 // variante = el color del cartelito (Badge)
@@ -400,4 +401,26 @@ export function buscarPresupuestos(lista = [], texto = "") {
   const t = String(texto || "").trim().toLowerCase();
   if (!t) return lista;
   return lista.filter((p) => `${p.codigo} ${p.cliente || ""}`.toLowerCase().includes(t));
+}
+
+// ── Cliente de la agenda (235) ─────────────────────────────────────────────
+const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+export const MAX_CLIENTES_BUSCADOS = 8;
+
+/** Busca en la agenda por nombre, CUIT, teléfono o email (todas las palabras). */
+export function buscarClientes(clientes = [], texto = "") {
+  const palabras = sinTildes(texto).split(/\s+/).filter(Boolean);
+  if (!palabras.length) return [];
+  const soloNumeros = (s) => String(s || "").replace(/\D/g, "");
+  return (clientes || []).filter((c) => {
+    const donde = sinTildes(`${c.nombre} ${c.email || ""} ${c.contacto || ""}`);
+    const numeros = `${soloNumeros(c.cuit)} ${soloNumeros(c.telefono)}`;
+    return palabras.every((p) => donde.includes(p) || (soloNumeros(p).length >= 3 && numeros.includes(soloNumeros(p))));
+  }).slice(0, MAX_CLIENTES_BUSCADOS);
+}
+
+/** "CUIT 30-71446707-3 · Tel 351… · mail · dirección" (lo que haya). */
+export function datosCliente(c) {
+  if (!c) return "";
+  return [c.cuit && `CUIT ${c.cuit}`, c.telefono && `Tel ${c.telefono}`, c.email, c.direccion].filter(Boolean).join(" · ");
 }
