@@ -25,9 +25,9 @@ const OPS = [
 
 test("saldo del título — con OT manda el saldo por OT; sin OT, el del libro", () => {
   const libro = { saldo: -1499.84, vendido: 0, cobrado: 1499.84 };
-  assert.deepEqual(saldoDelTitulo(libro, null), { porOt: false, saldo: -1499.84, vendido: 0, cobrado: 1499.84, difiere: false });
+  assert.deepEqual(saldoDelTitulo(libro, null), { porOt: false, saldo: -1499.84, vendido: 0, cobrado: 1499.84, descontado: 0, difiere: false });
   const t = saldoDelTitulo(libro, { saldo: 0.16, valor: 1500, cobrado: 1499.84 });
-  assert.deepEqual(t, { porOt: true, saldo: 0.16, vendido: 1500, cobrado: 1499.84, difiere: true });
+  assert.deepEqual(t, { porOt: true, saldo: 0.16, vendido: 1500, cobrado: 1499.84, descontado: 0, difiere: true });
   assert.equal(saldoDelTitulo({ saldo: 0.16, vendido: 1500, cobrado: 1499.84 }, { saldo: 0.16, valor: 1500, cobrado: 1499.84 }).difiere, false);
 });
 

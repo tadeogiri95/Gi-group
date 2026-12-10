@@ -12,6 +12,7 @@
 // "🧾 Ventas de las OT" prende la venta y la entrega automática de cada OT
 // (F4b, app/lib/finanzasVentas.js). Plan del 09/11: "📋 Cuenta por OT"
 // (parte 6, FinanzasOtClientes.jsx) y "🔗 Cliente y proveedor" (parte 5).
+// 10/12: 🏷 Descuento (FinanzasDescuento.jsx), con OT o a la cuenta en general.
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { medioDePago } from "../lib/finanzasTipos";
@@ -37,6 +38,8 @@ import FinanzasOtClientes, { ComposicionOt, resumenOtDe, textoIva, useOtClientes
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
 import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
+import { esDescuento } from "../lib/finanzasDescuentos";
+import Descuento from "./FinanzasDescuento";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -71,8 +74,8 @@ export function saldosSegunOt(saldos, otDatos) {
  * @param {{ saldo: number, valor: number, cobrado: number } | null} r resumen por OT (resumirCliente)
  */
 export function saldoDelTitulo(libro, r) {
-  if (!r) return { porOt: false, saldo: libro.saldo, vendido: libro.vendido, cobrado: libro.cobrado, difiere: false };
-  return { porOt: true, saldo: r.saldo, vendido: r.valor, cobrado: r.cobrado, difiere: Math.abs(r.saldo - libro.saldo) >= 0.01 };
+  if (!r) return { porOt: false, saldo: libro.saldo, vendido: libro.vendido, cobrado: libro.cobrado, descontado: 0, difiere: false };
+  return { porOt: true, saldo: r.saldo, vendido: r.valor, cobrado: r.cobrado, descontado: r.descontado || 0, difiere: Math.abs(r.saldo - libro.saldo) >= 0.01 };
 }
 
 async function postClientes(body) {
@@ -427,6 +430,18 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
       setError(e.message);
     }
   }
+  // 🏷 Descuentos (10/12): corregir abre el formulario con lo cargado; anular, como cualquier operación
+  const [corrigiendoDescuento, setCorrigiendoDescuento] = useState(null);
+  async function anularElDescuento(id) {
+    setError(null);
+    try {
+      await anularAjuste(id);
+      toast.success("Descuento anulado");
+      onCambio();
+    } catch (e) {
+      setError(e.message.replace("el ajuste", "el descuento"));
+    }
+  }
   async function anularElAjuste(id) {
     setError(null);
     try {
@@ -443,7 +458,7 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <p className={`m-0 text-[18px] font-bold ${s.clase}`}>{s.texto}</p>
         <p className="m-0 text-[13px] text-gypi-dim">
-          {titulo.porOt ? `Según sus OT${textoIva(resumenOt)}: ` : ""}Vendido {plata(titulo.vendido, "ARS")} · Cobrado {plata(titulo.cobrado, "ARS")}{cliente?.telefono ? ` · Tel. ${cliente.telefono}` : ""}
+          {titulo.porOt ? `Según sus OT${textoIva(resumenOt)}: ` : ""}Vendido {plata(titulo.vendido, "ARS")} · Cobrado {plata(titulo.cobrado, "ARS")}{titulo.descontado > 0 ? ` · Descuentos ${plata(titulo.descontado, "ARS")}` : ""}{cliente?.telefono ? ` · Tel. ${cliente.telefono}` : ""}
         </p>
         {titulo.difiere && (
           <p role="note" className="m-0 text-[12px] text-gypi-dim">
@@ -453,6 +468,7 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
         {cliente ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("cobrar")}>💵 Cobrar</button>
+            <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("descuento")}>🏷 Descuento</button>
             {/* C4 (07/12): el mismo ➕ Cargar de todo Finanzas, con el cliente puesto. C6: sin el cobro, que ya es 💵 Cobrar */}
             <BotonCargar documentos={DOCUMENTOS_CLIENTE.filter((d) => d !== "cobro")} contexto={{ cliente: { id: cliente.id, nombre: cliente.nombre } }} onHecho={onCambio} className="g-btn g-btn-secondary">➕ Otro</BotonCargar>
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("datos")}>✏ Datos y otros nombres</button>
@@ -523,7 +539,13 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
                       <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(m.op.fecha)}</span> {m.op.tipo}
                       {m.op.descripcion && <span className="block text-[12px] text-gypi-dim break-words">{m.op.descripcion}</span>}
                       {m.op.proyecto_id && ots.get(Number(m.op.proyecto_id)) && <span className="block text-[12px] text-gypi-dim">OT {ots.get(Number(m.op.proyecto_id)).ot}</span>}
-                      {m.cobro > 0 && medioDePago(m.op, ctxMedio) && <span className="block text-[12px] text-gypi-dim">Medio de pago: {medioDePago(m.op, ctxMedio)}</span>}
+                      {esDescuento(m.op) && (
+                        <span className="flex flex-wrap gap-3">
+                          <button type="button" className="text-[12px] text-gypi-text underline bg-transparent border-none p-0 cursor-pointer" onClick={() => setCorrigiendoDescuento(m.op)}>✏ Corregir el descuento</button>
+                          <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anularElDescuento(m.op.id)}>Anular el descuento</button>
+                        </span>
+                      )}
+                      {m.cobro > 0 && !esDescuento(m.op) && medioDePago(m.op, ctxMedio) && <span className="block text-[12px] text-gypi-dim">Medio de pago: {medioDePago(m.op, ctxMedio)}</span>}
                       {grupo && (
                         <span className="flex flex-wrap gap-3">
                           <button type="button" className="text-[12px] text-gypi-text underline bg-transparent border-none p-0 cursor-pointer" onClick={() => abrirCorregir(grupo)}>✏ Corregir el cobro</button>
@@ -533,7 +555,10 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
                       {m.op.origen === ORIGEN_AJUSTE_SALDO && <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anularElAjuste(m.op.id)}>Anular el ajuste</button>}
                     </td>
                     <td className="py-1 text-right font-mono">{m.venta ? plata(m.venta, "ARS") : ""}</td>
-                    <td className="py-1 text-right font-mono">{m.cobro ? plata(m.cobro, "ARS") : ""}</td>
+                    <td className="py-1 text-right font-mono">
+                      {m.cobro ? plata(m.cobro, "ARS") : ""}
+                      {m.cobro > 0 && esDescuento(m.op) && <span className="block text-[12px] text-gypi-dim">🏷 Descuento</span>}
+                    </td>
                     <td className="py-1 text-right font-mono font-semibold">{plata(m.saldo, "ARS")}</td>
                   </tr>
                 );
@@ -546,6 +571,8 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
       </div>
       {modal === "cobrar" && cliente && <Cobrar datos={datos} cliente={cliente} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}
       {corrigiendo && cliente && <Cobrar datos={datos} cliente={cliente} corregir={corrigiendo} onCerrar={() => setCorrigiendo(null)} onHecho={() => { setCorrigiendo(null); onCambio(); }} />}
+      {modal === "descuento" && cliente && <Descuento cliente={cliente} datos={datos} ots={resumenOt?.ots || []} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}
+      {corrigiendoDescuento && cliente && <Descuento cliente={cliente} datos={datos} ots={resumenOt?.ots || []} corregir={corrigiendoDescuento} onCerrar={() => setCorrigiendoDescuento(null)} onHecho={() => { setCorrigiendoDescuento(null); onCambio(); }} />}
       {modal === "datos" && cliente && <DatosCliente cliente={cliente} onCerrar={() => setModal(null)} onGuardado={() => { setModal(null); onCambio(); }} />}
       {modal === "ajuste" && <AjusteSaldo lado="cliente" clave={saldo.clave} nombre={saldo.nombre} saldo={saldo.saldo} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}
       {modal === "unir" && cliente && <Unir cliente={cliente} datos={datos} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); onCambio(); }} />}

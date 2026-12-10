@@ -59,7 +59,7 @@ async function datosCliente(sesion, clave) {
       proyecto_id: o.proyecto_id, ot: texto(o.ot, 40), obra: texto(o.obra, 120), descripcion: texto(o.descripcion, 160), fecha: o.fecha || "",
       valor: o.estimado ? 0 : o.valor, sin_valor: Boolean(o.estimado || o.sin_valor), lleva_iva: Boolean(o.lleva_iva), entregada: Boolean(o.entregada), entrega: o.entrega || "",
     })),
-    cobros: (c?.cobros || []).map((x) => ({ fecha: x.fecha, importe: x.importe, proyecto_id: x.proyecto_id || null, medio: texto(x.medio, 60) })),
+    cobros: (c?.cobros || []).map((x) => ({ fecha: x.fecha, importe: x.importe, proyecto_id: x.proyecto_id || null, medio: texto(x.medio, 60), ...(x.descuento ? { descuento: true } : {}) })),
   };
 }
 
