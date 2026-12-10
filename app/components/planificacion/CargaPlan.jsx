@@ -30,7 +30,7 @@ import {
 import { Chip } from "../ui";
 import { limiteProduccion } from "../../lib/planInstalacion";
 import { feriadosDe } from "../../lib/secuencia";
-import { TIPOS_FUERA, ausenciasDe, avisosCapacidad, maquinasParadas } from "../../lib/capacidadReal";
+import { TIPOS_FUERA, ausenciasDe, avisosCapacidad, maquinasParadas, conDiasFuera } from "../../lib/capacidadReal";
 import NombreOt from "../NombreOt";
 import SeleccionarTodos from "../ui/SeleccionarTodos";
 import { Cargando, textoPeriodo } from "./comun";
@@ -136,7 +136,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
         // Igual que el Gantt: la semana arranca el domingo, salvo que la empresa cuente de lunes
         setModo(normalizarModo(cfgModo?.[0]?.valor?.modo) === "semana_domingo" ? "semana_domingo" : "semana_lunes");
         setModoEmpresa(normalizarModo(cfgModo?.[0]?.valor?.modo));
-        setDatos({ proyectos: proy.data || [], pausadas: otsEnPausa(paus.data), empleados: emp.data || [], avance: av.avance || [], piezasEscaneo: av.piezasEscaneo || av.piezas || [], modulos: modulosPorOt(pz.data), piezasPlan: modoCalculo === "paneles" ? pz.data : [], solicitudes: sols.data || [], maquinas: maqs.data || [] });
+        setDatos({ proyectos: proy.data || [], pausadas: otsEnPausa(paus.data), empleados: conDiasFuera(emp.data || [], sols.data || []), avance: av.avance || [], piezasEscaneo: av.piezasEscaneo || av.piezas || [], modulos: modulosPorOt(pz.data), piezasPlan: modoCalculo === "paneles" ? pz.data : [], solicitudes: sols.data || [], maquinas: maqs.data || [] });
       } catch (e) {
         if (vivo) setError(e.message || "No se pudieron leer los datos.");
       }

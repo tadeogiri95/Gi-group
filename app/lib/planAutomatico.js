@@ -39,7 +39,7 @@ function programar(trabajos, { desde, params, horasSemana, personal, extras, ord
   const ef = (params.eficiencia || 100) / 100;
   const cal = calendario(desde, horasSemana, extras, feriadosDe(params));
   const ots = trabajos.map((t) => ({ clave: t.id, horas: Object.fromEntries(procesosDe(params).map(({ id }) => [id, (t.etapas?.[id]?.gente || 0) / ef])) }));
-  const tramos = secuenciar(ots, { params, personal, ordenEtapa });
+  const tramos = secuenciar(ots, { params, personal, ordenEtapa, cal });
   const segmentos = [];
   for (const t of trabajos) {
     for (const tr of tramos.get(t.id) || []) {

@@ -47,6 +47,17 @@ export function ausenciasDe(solicitudes = [], operarios = []) {
 }
 
 /**
+ * Los operarios con los días que no vienen (dias_fuera: fechas AAAA-MM-DD,
+ * de las vacaciones, ausencias y faltas justificadas aprobadas). Lo usa el
+ * Gantt para no contar a los armadores que no están (Tadeo, 10/12).
+ */
+export function conDiasFuera(empleados = [], solicitudes = []) {
+  const aus = ausenciasDe(solicitudes || [], empleados || []);
+  if (!aus.size) return empleados || [];
+  return (empleados || []).map((e) => (aus.has(e.id) ? { ...e, dias_fuera: [...aus.get(e.id)].sort() } : e));
+}
+
+/**
  * Máquinas que hoy no trabajan, por proceso, de la división (o sin división).
  * @returns {{ corte: number, canteado: number, mecanizado: number, lista: object[] }}
  */

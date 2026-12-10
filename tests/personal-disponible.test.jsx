@@ -85,3 +85,34 @@ test("Otra división y otra línea no cuentan para las máquinas", () => {
   const out = paramsPlanta(P, null, DIVS, ops);
   assert.equal(out.maquinas_cnc, 1, "el de CNC de Puertas no suma");
 });
+
+// ─── Vacaciones y ausencias de los armadores en el Gantt (10/12) ───────────
+import { secuenciar, calendario } from "../app/lib/secuencia.js";
+import { conDiasFuera } from "../app/lib/capacidadReal.js";
+
+test("Gantt — un armador de vacaciones el lunes hace que Armado tarde más", () => {
+  const P = normalizarParametros({ max_armadores_ot: 4, ots_armado_paralelo: 1 });
+  const cal = calendario("2026-12-14", [0, 8, 8, 8, 8, 8, 0]); // lunes 14
+  const ots = [{ clave: "A", horas: { corte: 0, canteado: 0, mecanizado: 0, armado: 16 } }];
+  const base = { armadores: 2, maxPorOt: 4, paralelo: 1, ayudantes: {} };
+  const sin = secuenciar(ots, { params: P, personal: base, cal }).get("A")[0];
+  assert.equal(sin.t1, 8, "2 armadores: 16 h de gente en 8 h");
+  const con = secuenciar(ots, { params: P, personal: { ...base, ausentes: new Map([["2026-12-14", 1]]) }, cal }).get("A")[0];
+  assert.equal(con.t1, 12, "el lunes arma 1 solo (8 h) y el martes los 2 (4 h)");
+  const todos = secuenciar(ots, { params: P, personal: { ...base, ausentes: new Map([["2026-12-14", 2]]) }, cal }).get("A")[0];
+  assert.equal(todos.t0, 8, "sin nadie el lunes, arranca el martes");
+  assert.equal(todos.t1, 16);
+});
+
+test("personalGantt — cuenta los armadores ausentes por día (no los de máquinas)", () => {
+  const sols = [
+    { empleado_id: 3, tipo: "vacaciones", estado: "aprobado", fecha: "2026-12-14", fecha_hasta: "2026-12-15" },
+    { empleado_id: 1, tipo: "ausencia", estado: "aprobado", fecha: "2026-12-14" },
+    { empleado_id: 4, tipo: "vacaciones", estado: "pendiente", fecha: "2026-12-14" },
+  ];
+  const ops = conDiasFuera([op(1, "corte"), op(2, "canteado"), op(3, "armado"), op(4, null), op(5, "mecanizado")], sols);
+  assert.deepEqual(ops[2].dias_fuera, ["2026-12-14", "2026-12-15"]);
+  const g = personalGantt(ops, DIVS, normalizarParametros({}));
+  assert.deepEqual([...g.ausentes], [["2026-12-14", 1], ["2026-12-15", 1]], "el de Corte no cuenta; la pendiente tampoco");
+  assert.equal(personalGantt([op(1, "armado")], DIVS, normalizarParametros({})).ausentes, undefined);
+});
