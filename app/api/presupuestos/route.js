@@ -6,6 +6,8 @@
 //   GET ?id=N        → { presupuesto, empresa } entero, con sus ítems, y los
 //                      datos de la empresa (nombre, razón social, CUIT, logo)
 //                      para el cómputo y el resumen del cliente.
+//   GET ?clientes=1  → { clientes } los clientes de la agenda con sus datos de
+//                      contacto (y las personas que todavía no son nada).
 //   GET ?articulos=1 → { articulos, costo_hora } los artículos del MRP con su
 //                      familia, unidad y último precio, y el valor hora de la
 //                      empresa (Más → Producción → Costo) para computar.
@@ -18,7 +20,9 @@
 //         reciente (precios_articulos, origen 'presupuesto', migración 234).
 //   POST  { accion: "nueva_version", id } → copia el presupuesto como la
 //         versión que sigue (P-2026-225 → P-2026-225-1 → -2…), en Borrador.
-//   PATCH { id, cliente, fecha, items, ajustes, estado } → guarda el presupuesto entero.
+//   POST  { accion: "cliente", clave?, datos?, es_otro?, editar? } → elige,
+//         da de alta o corrige un cliente de la agenda (presupuestoClientesServidor.js).
+//   PATCH { id, cliente, cliente_id, fecha, items, ajustes, estado } → guarda el presupuesto entero.
 //
 // Entran la oficina (Dueño, Supervisor y Administración) y las personas del
 // área Diseño, que pueden ser operarios. Por eso todo va con la clave del
@@ -28,19 +32,37 @@
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
-import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody, presupuestoNuevaVersionBody } from "../../lib/schemas";
+import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody, presupuestoNuevaVersionBody, presupuestoClienteBody } from "../../lib/schemas";
 import { sbGet, sbGetAll, sbPost, sbPatch, sbHeaders } from "../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
 import { ultimosPrecios } from "../../lib/preciosArticulos";
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
+import { agendaEmpresa, clientesElegibles, guardarCliente } from "../../lib/presupuestoClientesServidor";
 import {
-  puedePresupuestar, codigoPresupuesto, siguienteNumero, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234,
+  puedePresupuestar, codigoPresupuesto, siguienteNumero, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
 } from "../../lib/presupuestos";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 const CAMPOS_LISTA = "id,codigo,anio,numero,version,cliente,fecha,estado,total,creado_nombre,actualizado_nombre,updated_at";
+
+/** ¿Falta la migración 235 (presupuestos.cliente_id)? */
+const falta235 = (err) => /cliente_id/.test(String(err?.message)) && /does not exist|could not find|PGRST204|42703|schema cache/i.test(String(err?.message));
+
+/**
+ * Escribe en presupuestos; si falta la 235, lo vuelve a intentar sin cliente_id
+ * (el nombre queda igual) y avisa.
+ */
+async function conCliente(escribir, fila) {
+  try {
+    return { filas: await escribir(fila) };
+  } catch (err) {
+    if (!("cliente_id" in fila) || !falta235(err)) throw err;
+    const { cliente_id: _sinEnlace, ...resto } = fila;
+    return { filas: await escribir(resto), aviso: AVISO_MIGRACION_235 };
+  }
+}
 
 /** ¿Falta la migración 233? */
 const falta233 = (err) => /presupuestos/.test(String(err?.message)) && /does not exist|could not find|PGRST20[45]|42P01|schema cache/i.test(String(err?.message));
@@ -93,6 +115,9 @@ export async function GET(request) {
     if (response) return response;
     const e = sesion.empresa_id;
     const url = new URL(request.url);
+    if (url.searchParams.get("clientes")) {
+      return json({ ok: true, clientes: clientesElegibles(await agendaEmpresa(e)) });
+    }
     if (url.searchParams.get("articulos")) {
       const [articulos, hora] = await Promise.all([articulosConPrecio(e), costoHora(e)]);
       return json({ ok: true, articulos, costo_hora: hora });
@@ -125,9 +150,16 @@ export async function POST(request) {
     const raw = await request.json().catch(() => null);
     if (raw?.accion === "confirmar_precio") return confirmarPrecio(sesion, yo, raw);
     if (raw?.accion === "nueva_version") return nuevaVersion(sesion, yo, raw);
+    if (raw?.accion === "cliente") {
+      const p = validateBody(presupuestoClienteBody, raw);
+      if (p.response) return p.response;
+      const r = await guardarCliente(sesion.empresa_id, p.data);
+      if (r.status === 200) logger.info(`[presupuestos] ${yo?.nombre || "?"} ${r.body.nuevo ? "dio de alta" : "eligió"} el cliente ${r.body.cliente?.nombre || "(pregunta)"}`);
+      return json(r.body, r.status);
+    }
     const parsed = validateBody(presupuestoCrearBody, raw);
     if (parsed.response) return parsed.response;
-    const { numero, cliente, fecha } = parsed.data;
+    const { numero, cliente, fecha, cliente_id } = parsed.data;
     const e = sesion.empresa_id;
     const anio = Number(fecha.slice(0, 4));
     const codigo = codigoPresupuesto({ anio, numero, version: 0 });
@@ -136,13 +168,14 @@ export async function POST(request) {
       if (ya) return json({ error: `El número ${codigo} ya está usado. Elegí otro.` }, 409);
       const [ultimo] = (await sbGet(`presupuestos?empresa_id=eq.${e}&select=ajustes&order=id.desc&limit=1`, { silent: true, fallback: [] })) || [];
       const pie = { condiciones: ultimo?.ajustes?.condiciones ?? null, contacto: ultimo?.ajustes?.contacto ?? null };
-      const [nuevo] = await sbPost("presupuestos", {
+      const { filas: [nuevo], aviso } = await conCliente((f) => sbPost("presupuestos", f), {
         empresa_id: e, anio, numero, version: 0, codigo, cliente: cliente || null, fecha,
+        ...(cliente_id ? { cliente_id } : {}),
         // El valor hora queda fijo en el presupuesto: si la empresa lo cambia, los viejos no se mueven
         ajustes: ajustesDe(pie, await costoHora(e)),
         creado_por: yo?.id || null, creado_nombre: yo?.nombre || null, actualizado_nombre: yo?.nombre || null,
       });
-      return json({ ok: true, presupuesto: nuevo });
+      return json({ ok: true, presupuesto: nuevo, ...(aviso ? { aviso } : {}) });
     } catch (err) {
       if (falta233(err)) return json({ error: AVISO_MIGRACION_233 }, 503);
       if (/23505|duplicate key/i.test(String(err?.message))) return json({ error: `El número ${codigo} ya está usado. Elegí otro.` }, 409);
@@ -160,18 +193,19 @@ export async function PATCH(request) {
     if (response) return response;
     const parsed = validateBody(presupuestoGuardarBody, await request.json().catch(() => null));
     if (parsed.response) return parsed.response;
-    const { id, cliente, fecha, items, estado } = parsed.data;
+    const { id, cliente, fecha, items, estado, cliente_id } = parsed.data;
     const e = sesion.empresa_id;
     const ajustes = ajustesDe(parsed.data.ajustes || {}, parsed.data.ajustes?.valor_hora != null ? null : await costoHora(e));
     try {
-      const filas = await sbPatch(`presupuestos?id=eq.${id}&empresa_id=eq.${e}`, {
+      const { filas, aviso } = await conCliente((f) => sbPatch(`presupuestos?id=eq.${id}&empresa_id=eq.${e}`, f), {
         cliente: cliente || null, fecha, items, ajustes,
+        ...(cliente_id !== undefined ? { cliente_id } : {}),
         ...(estado ? { estado } : {}),
         total: totalesPresupuesto({ items, ajustes }).total,
         actualizado_nombre: yo?.nombre || null, updated_at: new Date().toISOString(),
       });
       if (!filas?.length) return json({ error: "No encontré ese presupuesto" }, 404);
-      return json({ ok: true, presupuesto: filas[0] });
+      return json({ ok: true, presupuesto: filas[0], ...(aviso ? { aviso } : {}) });
     } catch (err) {
       if (falta233(err)) return json({ error: AVISO_MIGRACION_233 }, 503);
       throw err;
@@ -234,6 +268,7 @@ async function nuevaVersion(sesion, yo, raw) {
   try {
     const [nuevo] = await sbPost("presupuestos", {
       empresa_id: e, anio: p.anio, numero: p.numero, version, codigo, cliente: p.cliente, fecha: hoyArg(),
+      ...(p.cliente_id ? { cliente_id: p.cliente_id } : {}),
       estado: "borrador", items: p.items || [], ajustes: p.ajustes || {}, total: p.total,
       creado_por: yo?.id || null, creado_nombre: yo?.nombre || null, actualizado_nombre: yo?.nombre || null,
     });

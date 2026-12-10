@@ -9,7 +9,7 @@ import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   codigoPresupuesto, leerCodigo, siguienteNumero, esDeDiseno, puedePresupuestar, porFamilia, totalRenglon,
   totalesItem, totalesPresupuesto, totalMateriales, ajustesDe, aplicarGeneral, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
-  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA,
+  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA, buscarClientes, datosCliente,
 } from "../app/lib/presupuestos.js";
 import { datosResumen, htmlResumen, nombreResumen } from "../app/lib/presupuestoResumen.js";
 import { datosComputo, xlsxComputo, htmlComputo, nombreArchivo } from "../app/lib/presupuestoExportar.js";
@@ -208,9 +208,23 @@ const pedido = async (metodo, rol, { query = "", body } = {}) => api[metodo](new
   method: metodo, headers: { Authorization: `Bearer ${await token(rol)}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
 }));
 
-function mockApi({ area = "diseño", presupuestos = [], falta234 = false } = {}) {
+function mockApi({ area = "diseño", presupuestos = [], falta234 = false, agenda = null, falta235 = false } = {}) {
   const escritos = [];
+  const deAgenda = (tabla) => ({
+    match: (u) => u.includes(`/rest/v1/${tabla}`),
+    respond: (u, o) => {
+      const url = decodeURIComponent(u);
+      if (o?.method === "POST" || o?.method === "PATCH") {
+        const b = JSON.parse(o.body);
+        escritos.push({ metodo: o.method, url, body: b });
+        return { status: 201, body: [{ id: tabla === "fin_clientes" ? 77 : 88, ...b }] };
+      }
+      if (url.includes("nombre=ilike.") || url.includes("cliente_id=eq.")) return { status: 200, body: [] };
+      return { status: 200, body: agenda?.[tabla] || [] };
+    },
+  });
   global.fetch = createFetchMock([
+    ...(agenda ? ["fin_personas", "fin_clientes", "proveedores"].map(deAgenda) : []),
     ...authPassHandlers(),
     { match: (u) => u.includes("/rest/v1/empresa?id=eq.") && u.includes("logo_url"), respond: () => ({ status: 200, body: [{ nombre: "GI Amoblamientos", cuit: "30714467073" }] }) },
     { match: (u) => u.includes("/rest/v1/empresa?id=eq.") && !u.includes("email_verificado"), respond: () => ({ status: 200, body: [{ plan_activo: "planta_40", plan_vence: "2099-01-01", addons: [] }] }) },
@@ -228,7 +242,12 @@ function mockApi({ area = "diseño", presupuestos = [], falta234 = false } = {})
       respond: (u, o) => {
         const url = decodeURIComponent(u);
         if (o?.method === "POST") { const b = JSON.parse(o.body); escritos.push({ metodo: "POST", url, body: b }); return { status: 201, body: [{ id: 7, ...b }] }; }
-        if (o?.method === "PATCH") { const b = JSON.parse(o.body); escritos.push({ metodo: "PATCH", url, body: b }); return { status: 200, body: [{ id: 7, codigo: "P-2026-226", ...b }] }; }
+        if (o?.method === "PATCH") {
+          const b = JSON.parse(o.body);
+          escritos.push({ metodo: "PATCH", url, body: b });
+          if (falta235 && "cliente_id" in b) return { status: 400, body: { code: "PGRST204", message: "Could not find the 'cliente_id' column of 'presupuestos' in the schema cache" } };
+          return { status: 200, body: [{ id: 7, codigo: "P-2026-226", ...b }] };
+        }
         escritos.push({ metodo: "GET", url });
         if (url.includes("numero=eq.")) return { status: 200, body: presupuestos.filter((p) => url.includes(`numero=eq.${p.numero}&`)) };
         return { status: 200, body: presupuestos };
@@ -334,6 +353,71 @@ test("/api/presupuestos — guardar el estado (Enviado, Aprobado…); uno invent
   assert.equal((await pedido("PATCH", "gerencial", { body: { ...base, estado: "aprobado" } })).status, 200);
   assert.equal(escritos.find((e) => e.metodo === "PATCH").body.estado, "aprobado");
   assert.equal((await pedido("PATCH", "gerencial", { body: { ...base, estado: "perdido" } })).status, 400);
+});
+
+const AGENDA = {
+  fin_clientes: [{ id: 5, nombre: "Gastaudo Fernando", cuit: "20-11111111-2", telefono: "351 444", activo: true, alias: [] }],
+  fin_personas: [{ id: 3, nombre: "Bugliotti Juan", telefono: "351 999", direccion: "Calle 1", activo: true, alias: [] }],
+  proveedores: [{ id: 2, nombre: "Maderera Norte", cuit: "30-22222222-3", activo: true }],
+};
+
+test("agenda — buscar cliente por nombre, CUIT o teléfono y sus datos en un renglón", () => {
+  const lista = [{ clave: "c5", nombre: "Gastaudo Fernando", cuit: "20-11111111-2", telefono: "351 444" }, { clave: "a3", nombre: "Bugliotti Juan", telefono: "351 999" }];
+  assert.deepEqual(buscarClientes(lista, "fernando gast").map((c) => c.clave), ["c5"]);
+  assert.deepEqual(buscarClientes(lista, "999").map((c) => c.clave), ["a3"], "por teléfono");
+  assert.deepEqual(buscarClientes(lista, "2011111").map((c) => c.clave), ["c5"], "por CUIT sin guiones");
+  assert.deepEqual(buscarClientes(lista, ""), []);
+  assert.equal(datosCliente(lista[0]), "CUIT 20-11111111-2 · Tel 351 444");
+});
+
+test("/api/presupuestos — clientes de la agenda: clientes y personas sin rol, no proveedores", async () => {
+  mockApi({ agenda: AGENDA });
+  const d = await (await pedido("GET", "operativo", { query: "?clientes=1" })).json();
+  assert.deepEqual(d.clientes.map((c) => [c.nombre, c.cliente_id]), [["Bugliotti Juan", null], ["Gastaudo Fernando", 5]]);
+  assert.equal(d.clientes[1].telefono, "351 444");
+});
+
+test("/api/presupuestos — cliente nuevo con sus datos; si ya está o se parece, no se repite", async () => {
+  let escritos = mockApi({ agenda: AGENDA });
+  const nuevo = await (await pedido("POST", "operativo", { body: { accion: "cliente", datos: { nombre: "Aguilar Cecilia", telefono: "351 555", direccion: "Los Álamos 123", cuit: "27301112223" } } })).json();
+  assert.equal(nuevo.nuevo, true);
+  assert.deepEqual([nuevo.cliente.cliente_id, nuevo.cliente.clave, nuevo.cliente.direccion], [77, "c77", "Los Álamos 123"]);
+  const cliente = escritos.find((e) => e.metodo === "POST" && e.url.includes("fin_clientes"));
+  assert.deepEqual([cliente.body.nombre, cliente.body.cuit, cliente.body.telefono, cliente.body.empresa_id], ["Aguilar Cecilia", "27-30111222-3", "351 555", E]);
+  const persona = escritos.find((e) => e.metodo === "POST" && e.url.includes("fin_personas"));
+  assert.deepEqual([persona.body.cliente_id, persona.body.direccion], [77, "Los Álamos 123"], "la dirección queda en la agenda");
+
+  escritos = mockApi({ agenda: AGENDA });
+  const mismo = await (await pedido("POST", "operativo", { body: { accion: "cliente", datos: { nombre: "FERNANDO GASTAUDO" } } })).json();
+  assert.deepEqual([mismo.ya_estaba, mismo.cliente.cliente_id], [true, 5], "mismo nombre escrito al revés: es el mismo");
+  assert.ok(!escritos.some((e) => e.metodo === "POST" && e.url.includes("fin_clientes")), "no crea otro cliente");
+
+  mockApi({ agenda: AGENDA });
+  const parecido = await (await pedido("POST", "operativo", { body: { accion: "cliente", datos: { nombre: "Bugliotti" } } })).json();
+  assert.equal(parecido.preguntar, true);
+  assert.equal(parecido.parecidos[0].nombre, "Bugliotti Juan");
+
+  escritos = mockApi({ agenda: AGENDA });
+  const deAgenda = await (await pedido("POST", "operativo", { body: { accion: "cliente", clave: "a3" } })).json();
+  assert.equal(deAgenda.cliente.cliente_id, 77, "una persona de la agenda pasa a ser cliente al elegirla");
+  assert.ok(escritos.some((e) => e.metodo === "PATCH" && e.url.includes("fin_personas?id=eq.3") && e.body.cliente_id === 77));
+
+  const malo = await pedido("POST", "operativo", { body: { accion: "cliente", datos: { nombre: "X", email: "no-es-mail" } } });
+  assert.equal(malo.status, 400);
+});
+
+test("/api/presupuestos — guardar con el cliente de la agenda; sin la 235 guarda el nombre y avisa", async () => {
+  let escritos = mockApi();
+  const base = { id: 7, cliente: "Gastaudo", cliente_id: 5, fecha: "2026-12-10", items: [] };
+  assert.equal((await pedido("PATCH", "gerencial", { body: base })).status, 200);
+  assert.equal(escritos.find((e) => e.metodo === "PATCH").body.cliente_id, 5);
+  escritos = mockApi({ falta235: true });
+  const res = await pedido("PATCH", "gerencial", { body: base });
+  assert.equal(res.status, 200);
+  assert.match((await res.json()).aviso, /migración 235/);
+  const patches = escritos.filter((e) => e.metodo === "PATCH");
+  assert.equal(patches.length, 2);
+  assert.ok(!("cliente_id" in patches[1].body) && patches[1].body.cliente === "Gastaudo");
 });
 
 // ─── Pantalla ───
