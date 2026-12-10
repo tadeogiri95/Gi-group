@@ -58,7 +58,17 @@ export const CAMPOS_PERMITIDOS: Record<string, Record<string, string[]>> = {
   proyectos: {
     POST: ["estado", "ot", "cliente", "obra", "proyecto", "division", "total_modulos"],
     // prioridad (137): gerencia ordena las OT en Proyectos → Planificación
-    PATCH: ["estado", "ot", "cliente", "obra", "proyecto", "division", "total_modulos", "prioridad", "tipo_proyecto", "avance_manual", "dias_instalacion", "personas_instalacion", "prioridad_instalacion", "instalacion_desde"],
+    // 10/12: faltaban campos que la app ya cambiaba; se descartaban sin aviso
+    // (la casilla "Lleva IVA" se destildaba al volver a entrar). Cada uno se
+    // valida en validarPatch (dataPolicy.js).
+    PATCH: [
+      "estado", "ot", "cliente", "obra", "proyecto", "division", "total_modulos", "prioridad", "tipo_proyecto", "avance_manual",
+      "dias_instalacion", "personas_instalacion", "prioridad_instalacion", "instalacion_desde",
+      "lleva_iva", // 201: Detalle OT y Cuenta por OT (IvaOt.jsx)
+      "semana_objetivo", "fecha_objetivo", "semana_app", "semana_app_at", // SEMANA editable (SelectorSemana.jsx)
+      "clase_complejidad", "dias_diseno", "horas_tecnica", // 159-160: Diseño y Técnica de la OT (DisenoTecnicaOt.jsx)
+      "orden_tecnica", "arquitecta_tecnica", "tecnica_fin_confirmado", // 161: Gantt de Diseño y Técnica (GanttDisenoTecnica.jsx)
+    ],
   },
   push_tokens: {
     POST: ["legajo", "token", "plataforma"],
