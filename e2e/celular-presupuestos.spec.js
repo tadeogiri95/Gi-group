@@ -13,8 +13,6 @@ test.use(CELULAR);
 const ARQUITECTA = persona({ id: "44444444-4444-4444-4444-444444444444", legajo: 31, nombre: "Laura Diseño", apodo: "Laura", area: "diseño" });
 const foto = async (page, nombre) => {
   if (!process.env.CAPTURAS) return;
-  // Sin el cartelito de Next en modo desarrollo
-  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   await page.screenshot({ path: `${process.env.CAPTURAS}/${nombre}.png` });
 };
 
@@ -41,6 +39,8 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
     },
   });
   await entrar(page, ARQUITECTA);
+  // El cartelito de Next en modo desarrollo queda abajo a la derecha y tapa los botones de las ventanas
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 
   await page.getByRole("button", { name: /Presupuestos/ }).click();
   const pantalla = page.getByRole("dialog", { name: "Presupuestos" });
