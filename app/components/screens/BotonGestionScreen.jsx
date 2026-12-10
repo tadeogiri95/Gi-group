@@ -67,6 +67,8 @@ const LogisticaScreen = dynamic(() => import("../LogisticaScreen"), { ssr: false
 const LogisticaViajes = dynamic(() => import("../LogisticaViajes"), { ssr: false, loading: Cargando });
 const LogisticaTablero = dynamic(() => import("../LogisticaTablero"), { ssr: false, loading: Cargando });
 const PlanificacionScreen = dynamic(() => import("../PlanificacionScreen"), { ssr: false, loading: Cargando });
+// Presupuestero (233)
+const PresupuestosScreen = dynamic(() => import("../PresupuestosScreen"), { ssr: false, loading: Cargando });
 const BalanceoLinea = dynamic(() => import("../BalanceoLinea"), { ssr: false, loading: Cargando });
 const MinutaPestana = dynamic(() => import("../MinutaPestana"), { ssr: false, loading: Cargando });
 const FinanzasConfig = dynamic(() => import("../FinanzasConfig"), { ssr: false, loading: Cargando });
@@ -172,6 +174,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "log-viajes" && <LogisticaViajes empresaId={empresaId} usuario={usuario} />}
         {!bloqueado && actual.id === "log-lugares" && <LogisticaScreen empresaId={empresaId} usuario={usuario} />}
         {!bloqueado && actual.id === "planificacion" && <PlanificacionScreen empresaId={empresaId} />}
+        {!bloqueado && actual.id === "presupuestar" && <PresupuestosScreen />}
         {!bloqueado && actual.id === "balanceo" && <BalanceoLinea empresaId={empresaId} />}
         {!bloqueado && actual.id === "minuta" && <MinutaPestana empresa={empresa} />}
         {!bloqueado && actual.id === "panel" && <PanelProduccion />}

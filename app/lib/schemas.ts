@@ -1629,3 +1629,36 @@ export const avisosEmpresaBody = z.discriminatedUnion("accion", [
     id: z.number().int().positive(),
   }).strict(),
 ]);
+
+// ── /api/presupuestos (233): 🧮 Presupuestero ───────────────────────────────
+const montoPpto = z.number().min(0).max(9999999999);
+const cantidadPpto = z.number().min(0).max(9999999);
+const renglonPpto = z.object({
+  id: z.string().trim().min(1).max(40),
+  sku: z.string().trim().max(60).nullable(),
+  nombre: z.string().trim().min(1).max(200),
+  familia: z.string().trim().max(80).nullable(),
+  unidad: z.string().trim().max(20).nullable(),
+  cantidad: cantidadPpto.nullable(),
+  precio: montoPpto.nullable(),
+  precio_sugerido: montoPpto.nullable(),
+  fecha_precio: fecha.nullable(),
+}).strict();
+const itemPpto = z.object({
+  id: z.string().trim().min(1).max(40),
+  nombre: z.string().trim().max(120),
+  descripcion: z.string().max(3000),
+  cantidad: z.number().min(0.01).max(100000),
+  materiales: z.array(renglonPpto).max(400),
+}).strict();
+export const presupuestoCrearBody = z.object({
+  numero: z.number().int().min(1).max(999999),
+  cliente: z.string().trim().max(120),
+  fecha,
+}).strict();
+export const presupuestoGuardarBody = z.object({
+  id: z.number().int().positive(),
+  cliente: z.string().trim().max(120),
+  fecha,
+  items: z.array(itemPpto).max(60),
+}).strict();
