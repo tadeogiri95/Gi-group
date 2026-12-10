@@ -151,7 +151,7 @@ function GanttProduccion({ proyectos = SIN_LISTA, etapas = SIN_LISTA, divisiones
 
   // Reordenar (gerencia): la división de la planificación y su plan confirmado
   // Con las etapas de Configuración → Etapas, si alguna se planifica (09/12)
-  const params = useMemo(() => paramsPlanta(cfgValor, etapas, divisiones), [cfgValor, etapas, divisiones]);
+  const params = useMemo(() => paramsPlanta(cfgValor, etapas, divisiones, empleados), [cfgValor, etapas, divisiones, empleados]);
   const conPaneles = usaPaneles(params);
   // O2 (28/11): los procesos que hace la empresa, con el nombre de sus etapas
   const procesos = useMemo(() => procesosDeEmpresa(etapas, etapasDelPlan(cfgValor, etapas, divisiones), params), [etapas, cfgValor, divisiones, params]);

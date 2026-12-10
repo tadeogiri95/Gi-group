@@ -184,7 +184,7 @@ export default function TableroEtapas({ proyectos = [], empresaId, etapas = [], 
   const tablero = useMemo(() => {
     if (!datos) return null;
     // Con etapas configuradas (Configuración → Etapas), una columna por cada etapa de la línea
-    const params = paramsPlanta(datos.cfgValor, etapas, divisiones);
+    const params = paramsPlanta(datos.cfgValor, etapas, divisiones, datos.empleados);
     const procesos = params.procesos || null;
     const feriados = feriadosDe(params);
     const etapasCodigo = etapasDelPlan(datos.cfgValor, etapas, divisiones);

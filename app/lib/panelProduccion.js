@@ -415,7 +415,7 @@ export function armarPanel(d) {
   const { vivo, vigentes, planes = null, modulos = null, etapasCodigo, cfgValor, params: paramsBase = null, proyectos = [], divisiones = [], empleados = [], piezas = [], avance = [], retrabajos = [], pausas = [] } = base;
   const semanas = semanasPanel(fecha);
   // Los de cargarPlanVivo (con la línea de Configuración → Etapas, si hay) o los de Parámetros
-  const params = paramsBase || paramsPlanta(cfgValor);
+  const params = paramsBase || paramsPlanta(cfgValor, null, divisiones, empleados);
   const feriados = feriadosDe(params);
   const ventanas = ventanasDeGrilla(empleados, divisiones, cfgValor);
   const vInst = ventanasSemana((empleados || []).filter((e) => e.es_instalador));

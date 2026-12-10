@@ -67,7 +67,7 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
   const pausadas = otsEnPausa(pausas.data);
   const planDT = planDeEmpresa({ proyectos: proyectos.data, divisiones: divisiones.data, cfgValor, personal: personal.data, hoy, pausadas, ajustes: ajustes.data });
   // Con etapas configuradas (Configuración → Etapas), el plan vivo va por esa línea, como el Gantt
-  const params = paramsPlanta(cfgValor, etapas.data, divisiones.data);
+  const params = paramsPlanta(cfgValor, etapas.data, divisiones.data, emp.data);
   const piezasPlan = await leerPiezasPlan(sbGetAll, `empresa_id=eq.${e}&`, params, opts);
   const modulos = modulosPorOt(piezasPlan);
   const paneles = usaPaneles(params) && piezasPlan.length ? panelesPorOt(piezasPlan, etapasCodigo) : null;
