@@ -5,14 +5,15 @@
 // correlativo y, adentro, los ítems con sus materiales del MRP agrupados por
 // familia (cantidad × precio unitario, el precio viene solo y se puede
 // cambiar). Parte 2: mano de obra, otros ítems, servicios tercerizados,
-// rentabilidad, descuento, IVA y confirmar precios. Reglas en
+// rentabilidad, descuento, IVA y confirmar precios. Parte 3: estados en la
+// lista, versiones nuevas (-1, -2…) y el cómputo en PDF y Excel. Reglas en
 // app/lib/presupuestos.js; datos de /api/presupuestos.
 // La usan la oficina (Presupuestos en el menú) y el área Diseño (botón en el
 // Inicio del operario, con onCerrar).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { useEscape } from "../hooks/useEscape";
-import { Modal, Spinner, Badge } from "./ui";
+import { Modal, Spinner, Badge, Chip } from "./ui";
 import { confirmar } from "./ui/Confirmador";
 import { useToast } from "./ui/Toast";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
@@ -21,7 +22,7 @@ import { hoyArg } from "../lib/dates";
 import {
   ESTADOS, codigoPresupuesto, porFamilia, totalesItem, totalesPresupuesto, totalRenglon, itemNuevo,
   renglonDeArticulo, renglonAMano, precioCambiado, faltantes, pesos, numeroTexto, leerNumero, fechaTexto,
-  buscarPresupuestos, ajustesDe, aplicarGeneral, LISTAS, SIN_FAMILIA,
+  buscarPresupuestos, ajustesDe, aplicarGeneral, cuentaPorEstado, filtrarPorEstado, LISTAS, SIN_FAMILIA,
 } from "../lib/presupuestos";
 
 async function pedir(url, opciones) {
@@ -319,7 +320,7 @@ function ValoresGenerales({ aj, costoHora, items, onCambio, onAplicar }) {
 }
 
 /** El presupuesto abierto: valores generales, ítems, cuentas y Guardar. */
-function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmado }) {
+function Editor({ id, articulos, costoHora, onVolver, onAbrir, onSucio, onPrecioConfirmado }) {
   const toast = useToast();
   const [original, setOriginal] = useState(null);
   const [p, setP] = useState(null);
@@ -327,8 +328,10 @@ function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmad
   const [guardando, setGuardando] = useState(false);
   const [abierto, setAbierto] = useState(null);
   const [nuevoItem, setNuevoItem] = useState(null);
+  const [empresa, setEmpresa] = useState("");
+  const [ocupado, setOcupado] = useState(null);
 
-  const datosDe = useCallback((pr) => ({ cliente: pr.cliente || "", fecha: pr.fecha, items: pr.items || [], ajustes: ajustesDe(pr.ajustes, costoHora) }), [costoHora]);
+  const datosDe = useCallback((pr) => ({ cliente: pr.cliente || "", fecha: pr.fecha, estado: pr.estado || "borrador", items: pr.items || [], ajustes: ajustesDe(pr.ajustes, costoHora) }), [costoHora]);
   useEffect(() => {
     let vivo = true;
     pedir(`/api/presupuestos?id=${id}`)
@@ -337,13 +340,14 @@ function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmad
         const datos = datosDe(d.presupuesto);
         setOriginal({ ...d.presupuesto, ...datos });
         setP(datos);
+        setEmpresa(d.empresa || "");
         setAbierto(datos.items[0]?.id || null);
       })
       .catch((e) => vivo && setError(e.message));
     return () => { vivo = false; };
   }, [id, datosDe]);
 
-  const sucio = useMemo(() => !!(p && original) && JSON.stringify(p) !== JSON.stringify({ cliente: original.cliente, fecha: original.fecha, items: original.items, ajustes: original.ajustes }), [p, original]);
+  const sucio = useMemo(() => !!(p && original) && JSON.stringify(p) !== JSON.stringify({ cliente: original.cliente, fecha: original.fecha, estado: original.estado, items: original.items, ajustes: original.ajustes }), [p, original]);
   useEffect(() => { onSucio?.(sucio); }, [sucio, onSucio]);
   // Que no se pierda lo cargado al cerrar la pestaña
   useEffect(() => {
@@ -393,7 +397,7 @@ function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmad
     setGuardando(true);
     setError(null);
     try {
-      const d = await pedir("/api/presupuestos", conCuerpo("PATCH", { id, cliente: p.cliente.trim(), fecha: p.fecha, ajustes: p.ajustes, items: p.items.map((it) => ({ ...it, nombre: it.nombre.trim() })) }));
+      const d = await pedir("/api/presupuestos", conCuerpo("PATCH", { id, cliente: p.cliente.trim(), fecha: p.fecha, estado: p.estado, ajustes: p.ajustes, items: p.items.map((it) => ({ ...it, nombre: it.nombre.trim() })) }));
       const datos = datosDe(d.presupuesto);
       setOriginal({ ...d.presupuesto, ...datos });
       setP(datos);
@@ -404,6 +408,34 @@ function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmad
       setGuardando(false);
     }
   };
+  // ⬇ PDF / Excel del cómputo, con lo que se ve en pantalla (aunque no esté guardado)
+  const exportar = async (formato) => {
+    setOcupado(formato);
+    setError(null);
+    try {
+      const { descargarComputo } = await import("../lib/presupuestoExportar");
+      await descargarComputo({ ...p, codigo: original.codigo }, formato, { costoHora, empresa });
+    } catch (e) {
+      setError(`No se pudo armar el ${formato === "pdf" ? "PDF" : "Excel"}: ${e.message}`);
+    } finally {
+      setOcupado(null);
+    }
+  };
+  // ⧉ Nueva versión: copia guardada con el número de versión que sigue; la anterior no se toca
+  const nuevaVersion = async () => {
+    if (sucio) { setError("Guardá los cambios antes de armar una versión nueva."); return; }
+    if (!(await confirmar(`Se arma una copia de ${original.codigo} con el número de versión que sigue, para cambiarla sin perder esta. ¿Seguir?`, { titulo: "Nueva versión", boton: "Armar versión" }))) return;
+    setOcupado("version");
+    setError(null);
+    try {
+      const d = await pedir("/api/presupuestos", conCuerpo("POST", { accion: "nueva_version", id }));
+      toast.success(`${d.presupuesto.codigo} armado`);
+      onAbrir(d.presupuesto.id);
+    } catch (e) {
+      setError(e.message);
+      setOcupado(null);
+    }
+  };
   const volver = async () => {
     if (sucio && !(await confirmar("Hay cambios sin guardar. ¿Salir igual y perderlos?", { titulo: "Cambios sin guardar", boton: "Salir sin guardar", peligro: true }))) return;
     onVolver();
@@ -411,14 +443,12 @@ function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmad
 
   if (error && !p) return <div className="p-4"><div role="alert" className="text-gypi-red text-[14px] mb-3">{error}</div><button className="g-btn g-btn-secondary" onClick={onVolver}>← Presupuestos</button></div>;
   if (!p) return <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
-  const estado = ESTADOS[original.estado] || ESTADOS.borrador;
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <div className="shrink-0 px-[18px] pt-3 pb-2 border-b border-gypi-border flex flex-wrap items-center gap-2">
         <button type="button" onClick={volver} className="basis-full md:basis-auto text-left min-h-[44px] px-1 bg-transparent border-none cursor-pointer text-[15px] font-semibold text-gypi-text">← Presupuestos</button>
         <h2 className="m-0 flex-1 whitespace-nowrap font-heading text-[19px] font-extrabold">{original.codigo}</h2>
-        <Badge>{estado.texto}</Badge>
         <button type="button" className="g-btn g-btn-primary" disabled={!sucio || guardando} onClick={guardar}>
           {guardando ? "Guardando…" : sucio ? "Guardar" : "Guardado ✓"}
         </button>
@@ -432,6 +462,16 @@ function Editor({ id, articulos, costoHora, onVolver, onSucio, onPrecioConfirmad
           <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Fecha
             <input className="g-input" type="date" value={p.fecha} onChange={(e) => e.target.value && setP({ ...p, fecha: e.target.value })} />
           </label>
+        </div>
+        <div className="flex flex-wrap items-end gap-2 mb-3">
+          <label className="flex flex-col gap-1 text-[12px] text-gypi-dim">Estado
+            <select className="g-input" value={p.estado} onChange={(e) => setP({ ...p, estado: e.target.value })}>
+              {Object.entries(ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.texto}</option>)}
+            </select>
+          </label>
+          <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("pdf")}>{ocupado === "pdf" ? "Armando…" : "⬇ PDF"}</button>
+          <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("xlsx")}>{ocupado === "xlsx" ? "Armando…" : "⬇ Excel"}</button>
+          <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={nuevaVersion}>{ocupado === "version" ? "Armando…" : "⧉ Nueva versión"}</button>
         </div>
         <ValoresGenerales aj={totales.ajustes} costoHora={costoHora} items={p.items} onCambio={cambiarAjustes} onAplicar={aplicarATodos} />
 
@@ -517,6 +557,7 @@ export default function PresupuestosScreen({ onCerrar = null }) {
   const [aviso, setAviso] = useState(null);
   const [error, setError] = useState(null);
   const [buscar, setBuscar] = useState("");
+  const [filtro, setFiltro] = useState("todos");
   const [nuevo, setNuevo] = useState(false);
   const [abierto, setAbierto] = useState(null);
   const [datos, setDatos] = useState(null);
@@ -550,12 +591,13 @@ export default function PresupuestosScreen({ onCerrar = null }) {
     setDatos((prev) => prev && ({ ...prev, articulos: prev.articulos.map((a) => (a.sku === sku ? { ...a, ultimo } : a)) }));
   }, []);
 
-  const visibles = useMemo(() => buscarPresupuestos(lista || [], buscar), [lista, buscar]);
+  const cuenta = useMemo(() => cuentaPorEstado(lista || []), [lista]);
+  const visibles = useMemo(() => filtrarPorEstado(buscarPresupuestos(lista || [], buscar), filtro), [lista, buscar, filtro]);
 
   let cuerpo;
   if (abierto !== null) {
     cuerpo = datos
-      ? <Editor id={abierto} articulos={datos.articulos} costoHora={datos.costoHora} onPrecioConfirmado={precioConfirmado} onSucio={marcarSucio} onVolver={() => { marcarSucio(false); setAbierto(null); cargar(); }} />
+      ? <Editor key={abierto} id={abierto} onAbrir={(nuevoId) => { marcarSucio(false); setAbierto(nuevoId); cargar(); }} articulos={datos.articulos} costoHora={datos.costoHora} onPrecioConfirmado={precioConfirmado} onSucio={marcarSucio} onVolver={() => { marcarSucio(false); setAbierto(null); cargar(); }} />
       : <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
   } else {
     cuerpo = (
@@ -568,7 +610,15 @@ export default function PresupuestosScreen({ onCerrar = null }) {
         {error && <div role="alert" className="p-3 mb-3 rounded-[10px] bg-gypi-red/10 text-gypi-red text-[14px]">{error}</div>}
         {lista === null && !error && <div className="flex justify-center py-10"><Spinner /></div>}
         {lista?.length > 0 && (
-          <input className="g-input w-full mb-3" aria-label="Buscar presupuesto" placeholder="Buscar por código o cliente" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+          <>
+            <input className="g-input w-full mb-2" aria-label="Buscar presupuesto" placeholder="Buscar por código o cliente" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+            <div role="group" aria-label="Filtrar por estado" className="flex gap-2 overflow-x-auto pb-2 mb-1">
+              <Chip active={filtro === "todos"} onClick={() => setFiltro("todos")}>Todos ({cuenta.todos})</Chip>
+              {Object.entries(ESTADOS).map(([k, v]) => (
+                <Chip key={k} active={filtro === k} onClick={() => setFiltro(k)}>{v.texto} ({cuenta[k]})</Chip>
+              ))}
+            </div>
+          </>
         )}
         {lista?.length === 0 && !aviso && <p className="text-[14px] text-gypi-dim">Todavía no hay presupuestos. Tocá ＋ Nuevo presupuesto para armar el primero.</p>}
         <ul aria-label="Presupuestos" className="list-none p-0 m-0 flex flex-col gap-2">
@@ -580,15 +630,18 @@ export default function PresupuestosScreen({ onCerrar = null }) {
                   className="w-full min-h-[56px] text-left rounded-[12px] border border-gypi-border bg-gypi-surface px-3 py-2 cursor-pointer text-gypi-text font-body flex items-center gap-3">
                   <span className="flex-1 min-w-0">
                     <span className="block font-bold text-[15px]">{p.codigo} · {p.cliente || "Sin cliente"}</span>
-                    <span className="block text-[12px] text-gypi-dim">{fechaTexto(p.fecha)} · {estado.texto}{p.actualizado_nombre ? ` · ${p.actualizado_nombre}` : ""}</span>
+                    <span className="block text-[12px] text-gypi-dim">{fechaTexto(p.fecha)}{p.version > 0 ? ` · versión ${p.version}` : ""}{p.actualizado_nombre ? ` · ${p.actualizado_nombre}` : ""}</span>
                   </span>
-                  <span className="font-bold text-[14px] whitespace-nowrap">{pesos(p.total)}</span>
+                  <span className="flex flex-col items-end gap-1">
+                    <span className="font-bold text-[14px] whitespace-nowrap">{pesos(p.total)}</span>
+                    <Badge variant={estado.variante}>{estado.texto}</Badge>
+                  </span>
                 </button>
               </li>
             );
           })}
         </ul>
-        {lista?.length > 0 && !visibles.length && <p className="text-[14px] text-gypi-dim">Ninguno coincide con «{buscar}».</p>}
+        {lista?.length > 0 && !visibles.length && <p className="text-[14px] text-gypi-dim">{buscar.trim() ? `Ninguno coincide con «${buscar}».` : "No hay presupuestos en ese estado."}</p>}
       </div>
     );
   }

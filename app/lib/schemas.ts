@@ -1679,6 +1679,12 @@ export const presupuestoGuardarBody = z.object({
   fecha,
   items: z.array(itemPpto).max(60),
   ajustes: ajustesPpto.optional(),
+  // Parte 3: el estado se cambia desde el presupuesto abierto
+  estado: z.enum(["borrador", "enviado", "aprobado", "rechazado"]).optional(),
+}).strict();
+export const presupuestoNuevaVersionBody = z.object({
+  accion: z.literal("nueva_version"),
+  id: z.number().int().positive(),
 }).strict();
 export const presupuestoConfirmarPrecioBody = z.object({
   accion: z.literal("confirmar_precio"),

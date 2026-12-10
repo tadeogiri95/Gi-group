@@ -17,6 +17,10 @@
 //     instalación × el valor hora de la empresa, rentabilidad y descuento (del
 //     ítem o los generales del presupuesto) e IVA. El precio cambiado de un
 //     artículo se puede confirmar: queda en su historial de precios (234).
+//   - Parte 3: la lista con estados (Borrador, Enviado, Aprobado, Rechazado),
+//     versiones nuevas de un presupuesto (-1, -2…, copia para cambiar sin
+//     perder la anterior) y el cómputo en PDF y Excel
+//     (app/lib/presupuestoExportar.js).
 
 export const PREFIJO = "P";
 export const MAX_ITEMS = 60;
@@ -25,12 +29,33 @@ export const SIN_FAMILIA = "Sin familia";
 export const AVISO_MIGRACION_234 = "Para confirmar precios desde el presupuesto falta correr la migración 234 en Supabase.";
 export const AVISO_MIGRACION_233 = "Para usar el Presupuestero falta correr la migración 233 en Supabase.";
 
+// variante = el color del cartelito (Badge)
 export const ESTADOS = {
-  borrador: { texto: "Borrador", tono: "gray" },
-  enviado: { texto: "Enviado", tono: "blue" },
-  aprobado: { texto: "Aprobado", tono: "green" },
-  rechazado: { texto: "Rechazado", tono: "red" },
+  borrador: { texto: "Borrador", variante: "default" },
+  enviado: { texto: "Enviado", variante: "info" },
+  aprobado: { texto: "Aprobado", variante: "success" },
+  rechazado: { texto: "Rechazado", variante: "danger" },
 };
+
+/** La versión que sigue de un número: la más alta usada + 1 (la original es la 0). */
+export function siguienteVersion(existentes = []) {
+  const usadas = (existentes || []).map((p) => Number(p?.version) || 0);
+  return usadas.length ? Math.max(...usadas) + 1 : 1;
+}
+
+/** Cuántos presupuestos hay en cada estado (para los filtros de la lista). */
+export function cuentaPorEstado(lista = []) {
+  const out = { todos: (lista || []).length };
+  for (const k of Object.keys(ESTADOS)) out[k] = 0;
+  for (const p of lista || []) out[ESTADOS[p?.estado] ? p.estado : "borrador"] += 1;
+  return out;
+}
+
+/** La lista filtrada por estado ("todos" = sin filtro). */
+export function filtrarPorEstado(lista = [], estado = "todos") {
+  if (!estado || estado === "todos") return lista || [];
+  return (lista || []).filter((p) => (ESTADOS[p?.estado] ? p.estado : "borrador") === estado);
+}
 
 /** "diseño", "Diseño", "diseno" → true. Las personas del área Diseño presupuestan. */
 export function esDeDiseno(area) {
