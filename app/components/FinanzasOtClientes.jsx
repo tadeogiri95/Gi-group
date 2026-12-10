@@ -14,6 +14,8 @@
 // en el Plan), con su subtotal y cuánto del saldo es de cada grupo.
 // 05/12: ComposicionOt puede recibir los datos ya leídos (useOtClientes) para
 // que el título de la ficha del cliente muestre el saldo según sus OT.
+// 10/12: los descuentos van debajo de lo cobrado ("🏷 Descuento $ X") y
+// también restan del saldo.
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
@@ -30,6 +32,16 @@ export function textoIva(r) {
   if (!r.con_iva) return " (sin IVA)";
   if (r.con_iva === r.ots.length) return " (con IVA)";
   return ` (${r.con_iva} OT con IVA, las demás sin IVA)`;
+}
+
+/** Lo cobrado y, debajo, lo descontado (10/12). */
+function CeldaCobrado({ x, negrita = false }) {
+  return (
+    <td className={`py-1 text-right font-mono ${negrita ? "font-semibold" : ""}`}>
+      {x.cobrado ? plata(x.cobrado, "ARS") : ""}
+      {x.descontado > 0 && <span className="block text-[12px] font-normal text-gypi-dim">🏷 Descuento {plata(x.descontado, "ARS")}</span>}
+    </td>
+  );
 }
 
 /** Marca en los datos leídos la casilla de IVA de una OT, para recalcular sin volver a leer. */
@@ -63,7 +75,7 @@ function FilaOt({ o, pct, onIva }) {
         {plata(o.valor, "ARS")}
         {o.lleva_iva && o.iva > 0 && <span className="block text-[12px] text-gypi-dim">{plata(o.neto, "ARS")} + IVA</span>}
       </td>
-      <td className="py-1 text-right font-mono">{o.cobrado ? plata(o.cobrado, "ARS") : ""}</td>
+      <CeldaCobrado x={o} />
       <td className="py-1 text-right font-mono font-semibold">{plata(o.saldo, "ARS")}</td>
     </tr>
   );
@@ -75,8 +87,8 @@ function GrupoOt({ titulo, g }) {
     <tr className="border-t-2 border-gypi-border bg-gypi-surf-lo">
       <td className="py-1 font-semibold">{titulo} ({g.n})</td>
       <td className="py-1 text-right font-mono font-semibold">{plata(g.valor, "ARS")}</td>
-      <td className="py-1 text-right font-mono font-semibold">{g.cobrado ? plata(g.cobrado, "ARS") : ""}</td>
-      <td className="py-1 text-right font-mono font-semibold">{plata(g.valor - g.cobrado, "ARS")}</td>
+      <CeldaCobrado x={g} negrita />
+      <td className="py-1 text-right font-mono font-semibold">{plata(g.valor - g.cobrado - (g.descontado || 0), "ARS")}</td>
     </tr>
   );
 }
@@ -87,7 +99,7 @@ function ObraOt({ g }) {
     <tr className="border-t border-gypi-border">
       <td className="py-1 pl-2 font-semibold">🏗 {g.obra} <span className="font-normal text-gypi-dim">({g.n} OT)</span></td>
       <td className="py-1 text-right font-mono font-semibold">{plata(g.valor, "ARS")}</td>
-      <td className="py-1 text-right font-mono font-semibold">{g.cobrado ? plata(g.cobrado, "ARS") : ""}</td>
+      <CeldaCobrado x={g} negrita />
       <td className="py-1 text-right font-mono font-semibold">{plata(g.saldo, "ARS")}</td>
     </tr>
   );
@@ -110,13 +122,13 @@ function TablaOt({ r, pct, onIva }) {
         {pendientes.length > 0 && <GrupoOt titulo="Pendientes de entrega" g={r.pendientes} />}
         {pendientes.map((o) => <FilaOt key={o.proyecto_id} o={o} pct={pct} onIva={onIva} />)}
         {entregadas.length > 0 && <GrupoOt titulo="Entregadas" g={r.entregadas} />}
-        {agruparPorObra(entregadas).map((g) => [
+        {agruparPorObra(entregadas, ["valor", "cobrado", "descontado", "saldo"]).map((g) => [
           <ObraOt key={`obra-${g.obra}`} g={g} />,
           ...g.ots.map((o) => <FilaOt key={o.proyecto_id} o={o} pct={pct} onIva={onIva} />),
         ])}
         {r.sin_ot > 0 && (
           <tr className="border-t border-gypi-border">
-            <td className="py-1">Cobros sin OT</td>
+            <td className="py-1">{!r.descuento_sin_ot ? "Cobros sin OT" : r.descuento_sin_ot >= r.sin_ot ? "Descuentos sin OT" : `Cobros y descuentos sin OT (descuentos ${plata(r.descuento_sin_ot, "ARS")})`}</td>
             <td />
             <td className="py-1 text-right font-mono">{plata(r.sin_ot, "ARS")}</td>
             <td className="py-1 text-right font-mono font-semibold">-{plata(r.sin_ot, "ARS")}</td>
@@ -186,7 +198,7 @@ export function ComposicionOt({ clave, datos }) {
       </div>
       <p className="m-0 text-[13px]">{textoReparto(r)}</p>
       <p className="m-0 text-[12px] text-gypi-dim">
-        {r.ots.length} OT · Valor {plata(r.valor, "ARS")} · Cobrado {plata(r.cobrado, "ARS")}{r.estimadas ? ` · ⚠ ${r.estimadas} estimadas (sin presupuesto: materiales ÷ ${textoPctEstimado(d.materiales_pct)})` : ""}
+        {r.ots.length} OT · Valor {plata(r.valor, "ARS")} · Cobrado {plata(r.cobrado, "ARS")}{r.descontado ? ` · Descuentos ${plata(r.descontado, "ARS")}` : ""}{r.estimadas ? ` · ⚠ ${r.estimadas} estimadas (sin presupuesto: materiales ÷ ${textoPctEstimado(d.materiales_pct)})` : ""}
       </p>
       <TablaOt r={r} pct={d.materiales_pct} onIva={(x) => setD((v) => conIvaDe(v, x))} />
     </div>
@@ -250,7 +262,7 @@ export default function FinanzasOtClientes({ onCerrar }) {
                           <span className="font-semibold">{c.nombre}</span>
                           <span className="float-right font-mono font-semibold">{plata(c.r.saldo, "ARS")}</span>
                           <span className="block text-[12px] text-gypi-dim">
-                            {c.r.ots.length} OT · Valor {plata(c.r.valor, "ARS")} · Cobrado {plata(c.r.cobrado, "ARS")}{c.r.estimadas ? ` · ⚠ ${c.r.estimadas} estimadas` : ""}
+                            {c.r.ots.length} OT · Valor {plata(c.r.valor, "ARS")} · Cobrado {plata(c.r.cobrado, "ARS")}{c.r.descontado ? ` · Descuentos ${plata(c.r.descontado, "ARS")}` : ""}{c.r.estimadas ? ` · ⚠ ${c.r.estimadas} estimadas` : ""}
                           </span>
                         </summary>
                         <TablaOt r={c.r} pct={d.materiales_pct} onIva={(x) => setD((v) => conIvaDe(v, x))} />

@@ -20,12 +20,16 @@
 //   - Fecha (01/12): la entregada va con su ENTREGA del Plan (o el fin de su
 //     SEMANA; si no tiene, el día que Gypi la anotó entregada); la pendiente,
 //     con el día que entró a Gypi y su entrega prevista del Plan.
+//   - Descuentos (10/12, finanzasDescuentos.js): bajan la cuenta como un
+//     cobro (con OT, esa OT; sin OT, el total), pero van aparte: "descontado".
 import { claveNombre } from "./finanzasProveedores";
 import { claveCliente, clienteDeOt, efectoCliente, indiceClientes } from "./finanzasClientes";
 import { elegirPrecio, fechaCargaOt } from "./costoMateriales";
 import { MODO_POR_DEFECTO, rangoSemana } from "./semanaObjetivo";
 
 export const FACTOR_ESTIMADO = 0.3;
+/** Origen de los descuentos a clientes (10/12; reglas en finanzasDescuentos.js). */
+export const ORIGEN_DESCUENTO = "descuento_cliente";
 
 /**
  * El factor de las OT sin precio a partir del % de materiales de Finanzas →
@@ -149,7 +153,8 @@ export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales =
     const s = de(clave, clave.startsWith("c") ? nombreDe.get(Number(clave.slice(1))) || op.entidad || "" : String(op.entidad || "").trim());
     s.cobros.push({
       id: op.id, fecha: op.fecha, importe: centavos(-ef), proyecto_id: pid && otDe.get(pid) === clave ? pid : null, tipo: op.tipo || "", descripcion: op.descripcion || "",
-      medio: medioDe ? medioDe(op) : "",
+      medio: medioDe && op.origen !== ORIGEN_DESCUENTO ? medioDe(op) : "",
+      ...(op.origen === ORIGEN_DESCUENTO ? { descuento: true } : {}),
       ...(propia && propia !== clave ? { a_nombre_de: String(op.entidad || "").trim() || null } : {}),
     });
   }
@@ -240,21 +245,29 @@ export function resumirCliente(c, { desde = "" } = {}) {
   const ids = new Set(ots.map((o) => o.proyecto_id));
   const cobros = c.cobros.filter((x) => !desde || x.fecha >= desde);
   const cobradoOt = new Map();
+  const descontadoOt = new Map();
   let sinOt = 0;
+  let descuentoSinOt = 0;
   for (const x of cobros) {
-    if (x.proyecto_id && ids.has(x.proyecto_id)) cobradoOt.set(x.proyecto_id, (cobradoOt.get(x.proyecto_id) || 0) + x.importe);
-    else sinOt += x.importe;
+    const m = x.descuento ? descontadoOt : cobradoOt;
+    if (x.proyecto_id && ids.has(x.proyecto_id)) m.set(x.proyecto_id, (m.get(x.proyecto_id) || 0) + x.importe);
+    else {
+      sinOt += x.importe;
+      if (x.descuento) descuentoSinOt += x.importe;
+    }
   }
   const filas = ots.map((o) => {
     const neto = centavos(o.valor);
     const valor = centavos(neto * factorIva(o));
     const cobrado = centavos(cobradoOt.get(o.proyecto_id) || 0);
-    return { ...o, neto, iva: centavos(valor - neto), valor, cobrado, saldo: centavos(valor - cobrado) };
+    const descontado = centavos(descontadoOt.get(o.proyecto_id) || 0);
+    return { ...o, neto, iva: centavos(valor - neto), valor, cobrado, descontado, saldo: centavos(valor - cobrado - descontado) };
   }).sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "") || b.ot.localeCompare(a.ot));
   const valor = centavos(filas.reduce((s, o) => s + o.valor, 0));
-  const cobrado = centavos(cobros.reduce((s, x) => s + x.importe, 0));
+  const cobrado = centavos(cobros.filter((x) => !x.descuento).reduce((s, x) => s + x.importe, 0));
+  const descontado = centavos(cobros.filter((x) => x.descuento).reduce((s, x) => s + x.importe, 0));
   return {
-    ots: filas, sin_ot: centavos(sinOt), valor, cobrado, saldo: centavos(valor - cobrado), estimadas: filas.filter((o) => o.estimado).length,
+    ots: filas, sin_ot: centavos(sinOt), descuento_sin_ot: centavos(descuentoSinOt), valor, cobrado, descontado, saldo: centavos(valor - cobrado - descontado), estimadas: filas.filter((o) => o.estimado).length,
     con_iva: filas.filter((o) => o.lleva_iva).length,
     ...repartoEntrega(filas, sinOt),
   };
@@ -268,14 +281,19 @@ export function resumirCliente(c, { desde = "" } = {}) {
  * @returns {{ entregadas: { n, valor, cobrado, saldo }, pendientes: { n, valor, cobrado, saldo }, a_favor: number }}
  */
 export function repartoEntrega(filas = [], sinOt = 0) {
-  const grupo = (lista) => ({
-    n: lista.length,
-    valor: centavos(lista.reduce((s, o) => s + o.valor, 0)),
-    cobrado: centavos(lista.reduce((s, o) => s + o.cobrado, 0)),
-    saldo: centavos(lista.reduce((s, o) => s + Math.max(0, o.saldo), 0)),
-    // Lo cobrado de más en una OT también sirve para las otras
-    sobra: centavos(lista.reduce((s, o) => s + Math.max(0, -o.saldo), 0)),
-  });
+  const grupo = (lista) => {
+    const descontado = centavos(lista.reduce((s, o) => s + (o.descontado || 0), 0));
+    return {
+      n: lista.length,
+      valor: centavos(lista.reduce((s, o) => s + o.valor, 0)),
+      cobrado: centavos(lista.reduce((s, o) => s + o.cobrado, 0)),
+      saldo: centavos(lista.reduce((s, o) => s + Math.max(0, o.saldo), 0)),
+      // Lo cobrado de más en una OT también sirve para las otras
+      sobra: centavos(lista.reduce((s, o) => s + Math.max(0, -o.saldo), 0)),
+      // 10/12: lo descontado, solo si hay
+      ...(descontado ? { descontado } : {}),
+    };
+  };
   const ent = grupo(filas.filter((o) => o.entregada));
   const pen = grupo(filas.filter((o) => !o.entregada));
   let libre = centavos((Number(sinOt) || 0) + ent.sobra + pen.sobra);
@@ -297,12 +315,14 @@ export function repartoEntrega(filas = [], sinOt = 0) {
  * `hasta` (vacío = todo): cada OT con su IVA en su fecha (la de entrega o la
  * de carga; sin fecha cuenta siempre) y cada cobro en la suya. Sin `hasta` da
  * el mismo saldo que resumirCliente.
- * @returns {{ movs: { fecha: string, efecto: number }[], vendido: number, cobrado: number, saldo: number, ultimo: string }}
+ * Los descuentos (10/12) restan aparte, en `descontado`.
+ * @returns {{ movs: { fecha: string, efecto: number }[], vendido: number, cobrado: number, descontado: number, saldo: number, ultimo: string }}
  */
 export function cuentaOtAl(c, hasta = "") {
   const movs = [];
   let vendido = 0;
   let cobrado = 0;
+  let descontado = 0;
   for (const o of c?.ots || []) {
     const fecha = o.fecha || o.carga || "";
     if (hasta && fecha && fecha > hasta) continue;
@@ -312,11 +332,12 @@ export function cuentaOtAl(c, hasta = "") {
   }
   for (const x of c?.cobros || []) {
     if (hasta && x.fecha > hasta) continue;
-    cobrado += x.importe;
+    if (x.descuento) descontado += x.importe;
+    else cobrado += x.importe;
     movs.push({ fecha: x.fecha, efecto: -x.importe });
   }
   const ultimo = movs.map((m) => m.fecha).filter(Boolean).sort().pop() || "";
-  return { movs, vendido: centavos(vendido), cobrado: centavos(cobrado), saldo: centavos(vendido - cobrado), ultimo };
+  return { movs, vendido: centavos(vendido), cobrado: centavos(cobrado), descontado: centavos(descontado), saldo: centavos(vendido - cobrado - descontado), ultimo };
 }
 
 /**
@@ -337,7 +358,7 @@ export function saldosClientesSegunOt(libro = [], otClientes = null, { hasta = "
     const c = porClave.get(s.clave);
     if (!c) return { ...s, libro: s, porOt: false };
     const r = cuentaOtAl(c, hasta);
-    return { ...s, libro: s, porOt: true, vendido: r.vendido, cobrado: r.cobrado, saldo: r.saldo, movs: r.movs, ultimo: [s.ultimo, r.ultimo].filter(Boolean).sort().pop() || "" };
+    return { ...s, libro: s, porOt: true, vendido: r.vendido, cobrado: r.cobrado, descontado: r.descontado, saldo: r.saldo, movs: r.movs, ultimo: [s.ultimo, r.ultimo].filter(Boolean).sort().pop() || "" };
   });
   const ya = new Set(libro.map((s) => s.clave));
   for (const c of otClientes) {
@@ -345,7 +366,7 @@ export function saldosClientesSegunOt(libro = [], otClientes = null, { hasta = "
     const base = { clave: c.clave, cliente_id: c.cliente_id ?? null, nombre: c.nombre || "", vendido: 0, cobrado: 0, saldo: 0, ultimo: "" };
     const r = cuentaOtAl(c, hasta);
     if (!r.movs.length) continue;
-    out.push({ ...base, libro: base, porOt: true, vendido: r.vendido, cobrado: r.cobrado, saldo: r.saldo, movs: r.movs, ultimo: r.ultimo });
+    out.push({ ...base, libro: base, porOt: true, vendido: r.vendido, cobrado: r.cobrado, descontado: r.descontado, saldo: r.saldo, movs: r.movs, ultimo: r.ultimo });
   }
   return out.sort((a, b) => b.saldo - a.saldo || String(a.nombre).localeCompare(String(b.nombre)));
 }

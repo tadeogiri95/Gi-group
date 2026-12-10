@@ -21,6 +21,10 @@
 //   POST { accion: "ajuste_saldo", clave, saldo_nuevo, fecha, motivo } → deja el
 //       saldo del cliente en ese importe contra "Ajuste de resultados de
 //       ejercicios anteriores" (punto 15 del 19/11; finanzasAjusteSaldo.js).
+//   POST { accion: "descuento", cliente_id, fecha, importe, proyecto_id?, motivo?, corrige? }
+//       → un descuento al cliente (10/12; finanzasDescuentos.js): con OT baja
+//       esa OT, sin OT la cuenta en general. Con corrige (el id del de antes)
+//       lo reemplaza. Se anula como cualquier operación (/api/finanzas/operaciones).
 //   POST { accion: "config_ventas", activo, desde } → prende o apaga la venta y
 //       la entrega automática de las OT (F4b, app/lib/finanzasVentas.js) y la
 //       corre una vez.
@@ -43,6 +47,7 @@ import {
   ORIGEN_COBRO, armarCobro, clientesNuevosDeOt, cobroParaCorregir, cuentasDeudores, emparejarCliente, operacionSaldoInicialCliente, validarCliente,
 } from "../../../lib/finanzasClientes";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
+import { cargarDescuento } from "../../../lib/finanzasDescuentosServidor";
 import { opIdsDe, problemaDeForma, registrarOperaciones, yaRegistradas } from "../../../lib/finanzasMotor";
 import { CLAVE_VENTAS_OT, configVentas, cuentasVentas, sincronizarVentasOt } from "../../../lib/finanzasVentas";
 
@@ -346,6 +351,7 @@ export async function POST(request) {
     if (d.accion === "config_ventas") return await configurarVentas(sesion, d);
     if (d.accion === "revisar_ventas") return await revisarVentas(sesion);
     if (d.accion === "ajuste_saldo") return await ajustarSaldo(sesion, d, "cliente");
+    if (d.accion === "descuento") return await cargarDescuento(sesion, d);
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   } catch (err) {
     if (falta177(err)) return NextResponse.json({ error: FALTA_177, falta_migracion: true }, { status: 409 });

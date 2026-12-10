@@ -88,7 +88,8 @@ export function estadoCliente(c, { desde = "", hasta = "", hoy }) {
     ...cobros.map((x) => {
       const ot = x.proyecto_id ? porId.get(x.proyecto_id) : null;
       const deOt = ot ? [ot.concepto, ot.detalle].filter(Boolean).join(" · ") : "";
-      return { fecha: x.fecha, orden: x.orden, concepto: "Pago recibido", detalle: [x.medio, deOt].filter(Boolean).join(" · "), abono: x.importe };
+      // 10/12: los descuentos salen como "Descuento", no como pago
+      return { fecha: x.fecha, orden: x.orden, concepto: x.descuento ? "Descuento" : "Pago recibido", detalle: [x.descuento ? "" : x.medio, deOt].filter(Boolean).join(" · "), abono: x.importe };
     }),
   ];
   const cuenta = conSaldo(eventos, { desde, hasta });
