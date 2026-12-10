@@ -27,6 +27,7 @@ const IDS = new Set(MOTIVOS_RETRABAJO.map((m) => m.id));
 const ETAPAS = new Set(["corte", "canteado", "mecanizado", "armado"]);
 const esProceso = (id) => ETAPAS.has(id) || /^e\d{1,3}$/.test(String(id));
 export const AVISO_MIGRACION_147 = "Para guardar el retrabajo falta correr la migración 147 en Supabase.";
+export const AVISO_MIGRACION_232 = "Para cargar retrabajo en las etapas nuevas falta correr la migración 232 en Supabase.";
 export const AVISO_MIGRACION_148 = "Para eliminar un retrabajo falta correr la migración 148 en Supabase.";
 const vigente = (r) => !r?.anulado_at;
 

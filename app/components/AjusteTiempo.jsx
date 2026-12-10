@@ -9,7 +9,7 @@ import { useContext, useEffect, useState } from "react";
 import { sb } from "../lib/supabase";
 import { AuthContext } from "../context/AuthContext";
 import { MOTIVOS_TIEMPO, validarAjuste, textoMotivo, AVISO_MIGRACION_145, nombreEtapa, textoValor } from "../lib/ajustesTiempo";
-import { MOTIVOS_RETRABAJO, validarRetrabajo, textoMotivoRetrabajo, AVISO_MIGRACION_147, AVISO_MIGRACION_148 } from "../lib/retrabajo";
+import { MOTIVOS_RETRABAJO, validarRetrabajo, textoMotivoRetrabajo, AVISO_MIGRACION_147, AVISO_MIGRACION_148, AVISO_MIGRACION_232 } from "../lib/retrabajo";
 import { fmtH } from "../lib/cargaPlanta";
 import Modal from "./ui/Modal";
 import { Chip } from "./ui";
@@ -51,7 +51,10 @@ export default function AjusteTiempo({ ot, etapa, nombre, horas, pendiente = nul
       const r = await sb.post("retrabajos_ot", fila);
       onRetrabajo?.({ ...fila, ...(Array.isArray(r) ? r[0] : r || {}), created_at: new Date().toISOString(), terminado_at: null });
     } catch (e) {
-      setError(/retrabajos_ot/.test(String(e?.message)) ? AVISO_MIGRACION_147 : `No se pudo guardar: ${e?.message || e}`);
+      const msg = String(e?.message);
+      // El control viejo de la 147 no acepta las etapas nuevas (lo cambia la 232)
+      setError(/check constraint/i.test(msg) && /etapa/i.test(msg) ? AVISO_MIGRACION_232
+        : /retrabajos_ot/.test(msg) ? AVISO_MIGRACION_147 : `No se pudo guardar: ${e?.message || e}`);
       setGuardando(false);
     }
   };
