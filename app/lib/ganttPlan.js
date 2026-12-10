@@ -17,6 +17,7 @@ import { apiFetch, sb, sbGetAll } from "./supabase";
 import { CLAVE_PLANIFICACION, ETAPAS_PLAN, divisionPlan, etapasPlanDe, normalizarParametros, ordenarPorPrioridad } from "./planificacion";
 import { pendienteEtapa, capacidadPlanta, operariosDePlanta, personalPlanta, horasOt, conPersonalDisponible, personasEtapaGente } from "./cargaPlanta";
 import { hoyArg } from "./dates";
+import { TIPOS_FUERA, conDiasFuera } from "./capacidadReal";
 import { diasEntre } from "./semanaObjetivo";
 import { porcentajeOt } from "./panelMantenimiento";
 import { HORAS_SEMANA_POR_DEFECTO, calendario, duracion, feriadosDe, secuenciar } from "./secuencia";
@@ -206,7 +207,7 @@ export function procesosPlan(items = [], { etapasCodigo = {}, avance = [], pieza
   const tHoy = hoy < base ? 0 : cal.inicio(hoy);
   // Ningún proceso antes del primer día que le dio el plan
   const tramos = secuenciar(ots.map((o) => ({ ...o, clave: o.ot })), {
-    params, personal, ordenEtapa, inicio: (o, etapa) => (o.desde[etapa] ? cal.inicio(o.desde[etapa]) : 0),
+    params, personal, ordenEtapa, inicio: (o, etapa) => (o.desde[etapa] ? cal.inicio(o.desde[etapa]) : 0), cal,
   });
 
   for (const o of ots) {
@@ -358,13 +359,13 @@ export function planVivo(items = [], opciones) {
   // Las etapas de gente (Armado…) muestran horas con la gente que les toca; las de máquina, horas de máquina
   const deGente = new Set(procesosDe(params).filter((q) => q.tipo_puesto === "gente").map((q) => q.id));
   const usaArmado = [...manuales, ...retrabajos].some((m) => deGente.has(m.id));
-  const armadores = usaArmado ? secuenciar(restantes, { params, personal, ordenEtapa, primero, inicio }) : null;
+  const armadores = usaArmado ? secuenciar(restantes, { params, personal, ordenEtapa, primero, inicio, cal }) : null;
   const aGente = (r, id) => (deGente.has(id) ? (armadores.get(r.clave) || []).find((t) => t.etapa === id)?.personas || 1 : 1 / duracion(id, 1, params));
   for (const { r, id, horas } of manuales) r.horas = { ...r.horas, [id]: horas * aGente(r, id) };
   for (const { r, id, horas } of retrabajos) r.horas = { ...r.horas, [id]: (r.horas[id] || 0) + horas * aGente(r, id) };
   const conRetrabajo = new Map(retrabajos.map((m) => [`${m.r.clave}|${m.id}`, m.horas]));
   const conManual = new Set(manuales.map((m) => `${m.r.clave}|${m.id}`));
-  const tramos = secuenciar(restantes, { params, personal, ordenEtapa, primero, inicio });
+  const tramos = secuenciar(restantes, { params, personal, ordenEtapa, primero, inicio, cal });
 
   for (const o of ots) {
     const c = confirmado.get(o.ot);
@@ -479,7 +480,18 @@ export function personalGantt(empleados, divisiones, cfgValor, etapas = null) {
   // los sin puesto fijo (10/12: nunca gente que no existe)
   const porEtapa = Object.fromEntries(procesos.filter((q) => q.tipo_puesto === "gente" && q !== armado)
     .map((q) => [q.id, personasEtapaGente(p, q.id)]));
+  // Vacaciones y ausencias aprobadas (Tadeo, 10/12): los armadores que no
+  // vienen cada día (dias_fuera, de conDiasFuera). Sin puestos, los que faltan
+  // salen de Armado (las máquinas primero).
+  const esArmador = (e) => !p.categorizados || e.puesto_planta === p.idArmado || !(e.puesto_planta in p.porPuesto);
+  const ausentes = new Map();
+  for (const e of operarios) {
+    if (!e.dias_fuera?.length || !esArmador(e)) continue;
+    for (const f of e.dias_fuera) ausentes.set(f, (ausentes.get(f) || 0) + 1);
+  }
+  if (!p.categorizados) for (const [f, n] of ausentes) ausentes.set(f, Math.min(n, p.armadores));
   return {
+    ...(ausentes.size ? { ausentes } : {}),
     armadores: p.armadores,
     maxPorOt: (armado?.legacy ? params.max_armadores_ot : armado?.max_por_ot) || 1,
     // OT a la vez en Armado si sobran armadores (Tadeo, 24/11)
@@ -527,15 +539,22 @@ export function leerOperariosPlanta(filtro = "", campos = "id,rol,division,diagr
   return leer(",es_instalador,puesto_planta").catch(() => leer(",es_instalador")).catch(() => leer(""));
 }
 
+/** Vacaciones, ausencias y faltas justificadas aprobadas de hoy en adelante (navegador). filtro: como leerOperariosPlanta. */
+export function leerAusenciasPlanta(filtro = "", hoy = hoyArg()) {
+  return sbGetAll(`solicitudes?${filtro}estado=eq.aprobado&tipo=in.(${TIPOS_FUERA.join(",")})&or=(fecha_hasta.gte.${hoy},fecha.gte.${hoy})&select=empleado_id,legajo,tipo,estado,fecha,fecha_hasta&order=id.asc`, { maxFilas: 5000 });
+}
+
 /** Lee los planes confirmados, los parámetros y la grilla de horarios del personal operativo (navegador). Sin la migración 138, planes vacío. */
 export async function leerPlanesConfirmados() {
-  const empleados = () => leerOperariosPlanta();
-  const [r, cfg, emp] = await Promise.all([
+  const empleados = () => leerOperariosPlanta("", "id,legajo,rol,division,diagrama,activo");
+  const [r, cfg, emp, sols] = await Promise.all([
     apiFetch("/api/planificacion?confirmados=1").then((x) => (x.ok ? x.json() : null)).catch(() => null),
     sb.get(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`).catch(() => null),
     empleados().catch(() => null),
+    // Vacaciones y ausencias aprobadas de hoy en adelante (10/12): el Gantt no cuenta a esos armadores
+    leerAusenciasPlanta().catch(() => null),
   ]);
-  return { planes: r?.planes || [], cfgValor: cfg?.[0]?.valor || null, empleados: emp?.data || [], faltaMigracion: !!r?.falta_migracion };
+  return { planes: r?.planes || [], cfgValor: cfg?.[0]?.valor || null, empleados: conDiasFuera(emp?.data || [], sols?.data || []), faltaMigracion: !!r?.falta_migracion };
 }
 
 /**

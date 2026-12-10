@@ -91,7 +91,13 @@ export function calendario(base, horasSemana, extras = null, feriados = null) {
     }
     return out;
   };
-  return { inicio, punto, reparto };
+  /** El día de trabajo en que cae el momento t: { fecha, horas, desde }. */
+  const diaEn = (t) => {
+    let i = 0;
+    while (t > dia(i).desde + dia(i).horas - 1e-9) i++;
+    return dia(i);
+  };
+  return { inicio, punto, reparto, diaEn };
 }
 
 /**
@@ -116,10 +122,30 @@ export function duracion(etapa, horas, params) {
  * operarios de una máquina que ya no tiene más trabajo pasan a Armado
  * (ayudantes[máquina], desde que se libera).
  */
-function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1 }) {
-  const activas = []; // { t1, k } de las OT que se están armando
+function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1, ausentes = null, cal = null }) {
+  const activas = []; // { t0, t1, k } de las OT que se están armando
   let ultimoInicio = 0;
-  const pool = (t) => armadores + ayudantes.reduce((s, a) => s + (a.desde <= t + 1e-9 ? a.n : 0), 0);
+  // Armadores de vacaciones o ausentes ese día (Tadeo, 10/12): no suman
+  const conAusentes = Boolean(ausentes?.size && cal);
+  const fuera = (t) => (conAusentes ? ausentes.get(cal.diaEn(t).fecha) || 0 : 0);
+  const deMaquinas = (t) => ayudantes.reduce((s, a) => s + (a.desde <= t + 1e-9 ? a.n : 0), 0);
+  const pool = (t) => Math.max(0, armadores - fuera(t)) + deMaquinas(t);
+  // Con ausentes, cada día la OT avanza con los que hay (hasta los k que tomó)
+  const terminar = (t0, G, k) => {
+    let t = t0, falta = G;
+    for (let i = 0; i < 5000 && falta > 1e-9; i++) {
+      const d = cal.diaEn(t);
+      const fin = d.desde + d.horas;
+      const otras = activas.filter((a) => a.t0 <= t + 1e-9 && a.t1 > t + 1e-9).reduce((s, a) => s + a.k, 0);
+      const ritmo = Math.min(k, Math.max(0, pool(t) - otras));
+      if (ritmo > 1e-9) {
+        if ((fin - t) * ritmo >= falta - 1e-9) return t + falta / ritmo;
+        falta -= (fin - t) * ritmo;
+      }
+      t = fin;
+    }
+    return t;
+  };
   const ocupadas = (t) => activas.filter((a) => a.t1 > t + 1e-9);
   const libres = (t) => pool(t) - ocupadas(t).reduce((s, a) => s + a.k, 0);
   return (listo, G) => {
@@ -128,13 +154,17 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1 }) {
     // próximo que cambia es que termine una OT o se libere una máquina
     for (let vuelta = 0; vuelta < 1000; vuelta++) {
       if (ocupadas(t0).length < paralelo && libres(t0) >= 1) break;
-      const proximo = [...ocupadas(t0).map((a) => a.t1), ...ayudantes.map((a) => a.desde)].filter((t) => t > t0 + 1e-9).sort((x, y) => x - y)[0];
+      // Con ausentes, también el día siguiente (puede volver alguien)
+      const finDia = conAusentes ? [cal.diaEn(t0).desde + cal.diaEn(t0).horas] : [];
+      const proximo = [...ocupadas(t0).map((a) => a.t1), ...ayudantes.map((a) => a.desde), ...finDia].filter((t) => t > t0 + 1e-9).sort((x, y) => x - y)[0];
       if (proximo == null) break;
       t0 = proximo;
     }
-    const k = Math.max(1, Math.min(maxPorOt, libres(t0)));
-    const t1 = t0 + G / k;
-    activas.push({ t1, k });
+    // Con ausentes, la OT toma los armadores de un día normal y cada día avanza con los que vienen
+    const libresNormal = conAusentes ? armadores + deMaquinas(t0) - ocupadas(t0).reduce((s, a) => s + a.k, 0) : libres(t0);
+    const k = Math.max(1, Math.min(maxPorOt, libresNormal));
+    const t1 = conAusentes ? terminar(t0, G, k) : t0 + G / k;
+    activas.push({ t0, t1, k });
     ultimoInicio = t0;
     return { t0, t1, k };
   };
@@ -151,8 +181,10 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1 }) {
  *   el orden recibido.
  *   primero: procesos ya empezados ("clave|etapa"): la máquina termina lo
  *   que empezó antes de agarrar otra OT (Tadeo, 01/11).
+ *   cal: el calendario de t (calendario); con personal.ausentes (fecha →
+ *   armadores que no están), Armado cuenta solo a los que vienen (10/12).
  */
-export function secuenciar(ots, { params = null, personal = null, inicio = () => 0, ordenEtapa = null, primero = null } = {}) {
+export function secuenciar(ots, { params = null, personal = null, inicio = () => 0, ordenEtapa = null, primero = null, cal = null } = {}) {
   const lugar = new Map(ots.map((o, i) => [o.clave, i]));
   const enOrden = (etapa) => {
     const propio = ordenEtapa?.[etapa];
@@ -198,6 +230,7 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
       ayudantes,
       // OT a la vez en Armado (24/11): sin `personal`, una sola persona arma de a una
       paralelo: personal ? Math.max(1, Number(esArmado ? personal.paralelo : q.ot_a_la_vez) || 1) : 1,
+      ausentes: esArmado ? personal?.ausentes || null : null, cal,
     });
     for (const o of enOrden(id)) {
       const G = o.horas[id] || 0;

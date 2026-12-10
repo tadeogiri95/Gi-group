@@ -10,6 +10,7 @@ import { CLAVE_PLANIFICACION } from "./planificacion";
 import { planDeEmpresa, noAntesDeTecnica } from "./planDisenoTecnica";
 import { itemsVigentes, diasExtraVigentes, planVivo, etapasDelPlan, horasSemanaDeGrilla, personalGantt, paramsPlanta } from "./ganttPlan";
 import { modulosPorOt, leerPiezasPlan, panelesPorOt, usaPaneles } from "./cargaPlanta";
+import { TIPOS_FUERA, conDiasFuera } from "./capacidadReal";
 import { piezasConManual } from "./avanceManual";
 import { faltanManual } from "./ajustesTiempo";
 import { retrabajoPendiente } from "./retrabajo";
@@ -31,7 +32,7 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
   const opts = { sesion };
   const limite = hoyArg(new Date(Date.now() - 183 * DIA));
   const operarios = (extra) => sbGetAll(`empleados?empresa_id=eq.${e}&activo=eq.true&rol=eq.operativo&select=id,legajo,rol,division,diagrama,activo${extra}`, { ...opts, maxFilas: 5000 });
-  const [proyectos, etapas, divisiones, cfg, planes, emp, piezas, avance, ajustes, retrabajos, pausas, personal] = await Promise.all([
+  const [proyectos, etapas, divisiones, cfg, planes, empLeidos, piezas, avance, ajustes, retrabajos, pausas, personal, solicitudes] = await Promise.all([
     // También las cerradas: una OT que se terminó en el período cuenta
     sbGetAll(`proyectos?empresa_id=eq.${e}&select=*&order=id.asc`, { ...opts, maxFilas: 20000 }),
     sbGetAll(`etapas?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`, opts).catch(vacio),
@@ -52,7 +53,10 @@ export async function cargarPlanVivo(empresaId, { sesion, hoy = hoyArg() } = {})
     sbGetAll(`pausas_ot?empresa_id=eq.${e}&select=ot,motivo,detalle,desde,hasta&order=desde.asc`, { ...opts, maxFilas: 20000 }).catch(vacio),
     // Nombres de las arquitectas (Diseño y Técnica, parte 49)
     sbGetAll(`empleados?empresa_id=eq.${e}&activo=eq.true&select=id,nombre&order=nombre.asc`, { ...opts, maxFilas: 2000 }).catch(vacio),
+    // Vacaciones y ausencias aprobadas (10/12): el Gantt no cuenta a esos armadores
+    sbGetAll(`solicitudes?empresa_id=eq.${e}&estado=eq.aprobado&tipo=in.(${TIPOS_FUERA.join(",")})&or=(fecha_hasta.gte.${hoy},fecha.gte.${hoy})&select=empleado_id,legajo,tipo,estado,fecha,fecha_hasta&order=id.asc`, { ...opts, maxFilas: 5000 }).catch(vacio),
   ]);
+  const emp = { ...empLeidos, data: conDiasFuera(empLeidos.data || [], solicitudes.data || []) };
   const ids = planes.data.map((p) => p.id);
   const items = ids.length
     ? (await sbGetAll(`plan_produccion_items?empresa_id=eq.${e}&plan_id=in.(${ids.join(",")})&select=plan_id,ot,etapa,fecha,horas,orden&order=fecha.asc,orden.asc`, { ...opts, maxFilas: 20000 }).catch(vacio)).data
