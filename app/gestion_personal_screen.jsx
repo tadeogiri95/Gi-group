@@ -186,7 +186,7 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
             planificación. Sin la migración el dato no viene y no aparece. */}
         {mode === "editar" && initialData.puesto_planta !== undefined && (form.rol || "operativo") === "operativo" && (
           <div className="mb-4 p-3 rounded-[10px] bg-gypi-surface border border-gypi-border">
-            <label htmlFor="emp-puesto-planta" className="text-[13px] font-bold text-gypi-text block mb-1">Puesto en la planta</label>
+            <label htmlFor="emp-puesto-planta" className="text-[13px] font-bold text-gypi-text block mb-1">Puesto en la planta{initialData.puesto_planta_2 !== undefined ? " (primario)" : ""}</label>
             <select id="emp-puesto-planta" className="g-input w-full" value={form.puesto_planta || ""} onChange={e => set("puesto_planta", e.target.value || null)}>
               <option value="">Sin puesto (hace de todo)</option>
               {puestos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
@@ -194,6 +194,23 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
               {form.puesto_planta && !puestos.some((p) => p.id === form.puesto_planta) && <option value={form.puesto_planta}>{form.puesto_planta} (ya no está en la línea)</option>}
             </select>
             <div className="text-xs text-gypi-dim mt-1">Se usa en Producción → Planificación para saber cuánta gente hay en cada etapa. Los de otra línea no cuentan.</div>
+            {/* 2° y 3° puesto (migración 236, Tadeo 10/12): si en su máquina sobra
+                gente, pasa al secundario y, si ahí tampoco hace falta, al terciario */}
+            {initialData.puesto_planta_2 !== undefined && form.puesto_planta && form.puesto_planta !== "otra_linea" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
+                {[["puesto_planta_2", "Puesto secundario"], ["puesto_planta_3", "Puesto terciario"]].map(([campo, label]) => (
+                  <div key={campo}>
+                    <label htmlFor={`emp-${campo}`} className="text-xs font-bold text-gypi-text block mb-1">{label}</label>
+                    <select id={`emp-${campo}`} className="g-input w-full" value={form[campo] || ""} onChange={e => set(campo, e.target.value || null)}>
+                      <option value="">Ninguno</option>
+                      {puestos.filter((p) => p.id !== "otra_linea" && p.id !== form.puesto_planta).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                      {form[campo] && !puestos.some((p) => p.id === form[campo]) && <option value={form[campo]}>{form[campo]} (ya no está en la línea)</option>}
+                    </select>
+                  </div>
+                ))}
+                <div className="text-xs text-gypi-dim sm:col-span-2">Si en su puesto sobra gente (por ejemplo 2 CNC y 3 operarios de CNC), pasa al secundario y, si ahí tampoco hace falta, al terciario.</div>
+              </div>
+            )}
           </div>
         )}
 
@@ -591,6 +608,8 @@ export default function GestionPersonalScreen({ empresaId }) {
           ...(form.es_instalador !== undefined ? { es_instalador: !!form.es_instalador } : {}),
           ...(form.es_mantenimiento !== undefined ? { es_mantenimiento: !!form.es_mantenimiento } : {}),
           ...(form.puesto_planta !== undefined ? { puesto_planta: form.puesto_planta || null } : {}),
+          ...(form.puesto_planta_2 !== undefined ? { puesto_planta_2: form.puesto_planta_2 || null } : {}),
+          ...(form.puesto_planta_3 !== undefined ? { puesto_planta_3: form.puesto_planta_3 || null } : {}),
           ...(sesion?.rol === "gerencial" && form.solo_su_division !== undefined
             ? { solo_su_division: form.rol === "administrativo" && !!form.solo_su_division }
             : {}),

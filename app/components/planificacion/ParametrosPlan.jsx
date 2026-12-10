@@ -473,7 +473,7 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
   useEffect(() => {
     if (!empresaId) return;
     let vivo = true;
-    leerOperariosPlanta(`empresa_id=eq.${empresaId}&`).then((r) => { if (vivo) setEmpleados(r.data || []); }).catch(() => { if (vivo) setEmpleados([]); });
+    leerOperariosPlanta(`empresa_id=eq.${empresaId}&`, "id,nombre,rol,division,diagrama,activo").then((r) => { if (vivo) setEmpleados(r.data || []); }).catch(() => { if (vivo) setEmpleados([]); });
     return () => { vivo = false; };
   }, [empresaId]);
   if (empleados === null) return <Cargando />;
@@ -481,6 +481,7 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
     .map((e) => ({ ...e, puesto_planta: null })), divisiones, division).length;
   const p = personalPlanta(operariosDePlanta(empleados, divisiones, division), valores);
   const sinMigracion = empleados.length > 0 && empleados.every((e) => e.puesto_planta === undefined);
+  const nombrePuesto = (id) => (valores.procesos || PUESTOS_PLANTA).find((x) => x.id === id)?.nombre || id;
   const fila = (nombre, hay, hacen) => (
     <tr key={nombre} className="border-t border-gypi-border">
       <td className="py-1 pr-2">{nombre}</td>
@@ -517,6 +518,12 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
       </table>
       {!p.categorizados && p.total > 0 && (
         <div className="text-xs text-gypi-dim mt-2">Nadie tiene puesto todavía: arman los que sobran de las máquinas.</div>
+      )}
+      {p.movidos.length > 0 && (
+        // 2° y 3° puesto (10/12): los que sobran en su máquina y pasan a otro puesto
+        <div className="text-xs text-gypi-dim mt-2" aria-label="Pasan a otro puesto">
+          Sobran en su máquina y pasan a su otro puesto: {p.movidos.map((m) => `${m.operario.nombre || "Operario"} (${nombrePuesto(m.de)} → ${nombrePuesto(m.a)})`).join(", ")}.
+        </div>
       )}
       {p.avisos.map((a) => <div key={a} role="alert" className="text-xs text-gypi-red mt-1">⚠ {a}</div>)}
     </div>

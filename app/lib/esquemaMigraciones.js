@@ -145,6 +145,7 @@ export const MIGRACIONES = [
   { n: 231, archivo: "231_etapas_planificacion.sql", nombre: "Etapas de producción configurables", tablas: { etapas: ["plan"] } },
   { n: 233, archivo: "233_presupuestos.sql", nombre: "Presupuestero", tablas: { presupuestos: [] } },
   { n: 235, archivo: "235_presupuesto_cliente.sql", nombre: "Presupuestos con cliente de la agenda", tablas: { presupuestos: ["cliente_id"] } },
+  { n: 236, archivo: "236_puestos_secundarios.sql", nombre: "Puesto secundario y terciario de los operarios", tablas: { empleados: ["puesto_planta_2", "puesto_planta_3"] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */

@@ -43,7 +43,7 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date(), ses
     sbGetAll(`etapas?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`, { sesion }).catch(vacio),
     sbGetAll(`divisiones?empresa_id=eq.${e}&activa=eq.true&order=orden.asc`, { sesion }).catch(vacio),
     sbGetAll(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor`, { sesion }).catch(vacio),
-    operarios(",puesto_planta").catch(() => operarios("")).catch(vacio),
+    operarios(",puesto_planta,puesto_planta_2,puesto_planta_3").catch(() => operarios(",puesto_planta")).catch(() => operarios("")).catch(vacio),
   ]);
   const cfgValor = cfg.data[0]?.valor || null;
   // Con etapas configuradas (Configuración → Etapas), una fila por cada etapa de la línea
