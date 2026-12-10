@@ -86,3 +86,21 @@ test("Retrabajo y ajustes — aceptan las etapas configuradas", () => {
   assert.equal(nombreEtapa("e7", P.procesos), "Embalaje");
   assert.equal(nombreEtapa("canteado"), "Canteado");
 });
+
+test("Fusible del MRP — cierra con la etapa de la línea que corta o cantea, con su nombre", async () => {
+  const { etapasFusible, cerradosPorEtapa, cerradosParaPlanilla } = await import("../app/lib/fusibleEtapas.js");
+  // Sin etapas configuradas: Corte y Canto de siempre
+  assert.deepEqual(etapasFusible(normalizarParametros({}), { corte: 1, canteado: 2 }), { codigos: { corte: 1, canteado: 2 }, nombres: { corte: "Corte", canteado: "Canto" } });
+  // Seccionado (ligada a Corte) cierra placas; el canto lo cierra la que se calcula por metros de canto
+  const etapas = [...ETAPAS, { id: "f", codigo: 9, nombre: "Enchapado", orden: 2, plan: plan({ calculo: "metros_canto", min_unidad: 1 }) }];
+  const conCanto = conProcesos(normalizarParametros({}), etapas, []);
+  const f = etapasFusible(conCanto, conCanto.etapas);
+  assert.deepEqual(f, { codigos: { corte: 1, canteado: 9 }, nombres: { corte: "Seccionado", canteado: "Enchapado" } });
+  // Sin ninguna que cantee, los cantos no se cierran
+  assert.equal(etapasFusible(P, P.etapas).codigos.canteado, null);
+  const necesidades = new Map([["A", new Map([["P1", 10]])]]);
+  const articulos = new Map([["P1", { sku: "P1", nombre: "MELAMINA MDF 18 MM BLANCO", familia: "Placas, chapas, mallas y paneles", division: "MADERA" }]]);
+  const c = cerradosPorEtapa({ necesidades, articulos, codigos: f.codigos, nombres: f.nombres, piezas: [{ ot: "A", etapa: 1, total: 5, pasaron: 5 }] });
+  assert.equal(c[0].nombreEtapa, "Seccionado");
+  assert.equal(cerradosParaPlanilla(c)[0].texto, "SÍ · Seccionado");
+});

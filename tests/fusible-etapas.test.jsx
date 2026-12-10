@@ -47,8 +47,8 @@ test("cerradosPorEtapa — apaga lo que falta de la etapa superada, sin desconta
   const piezas = [{ ot: "A", etapa: 1, total: 30, pasaron: 30 }, { ot: "A", etapa: 2, total: 30, pasaron: 12 }, { ot: "B", etapa: 1, total: 5, pasaron: 2 }];
   const c = cerradosPorEtapa({ necesidades, retirado, articulos, codigos, piezas });
   assert.deepEqual(c, [
-    { ot: "A", sku: "F1", etapa: "corte", necesario: 2, retirado: 2, sinConsumo: 0 },
-    { ot: "A", sku: "P1", etapa: "corte", necesario: 10, retirado: 7, sinConsumo: 3 },
+    { ot: "A", sku: "F1", etapa: "corte", nombreEtapa: "Corte", necesario: 2, retirado: 2, sinConsumo: 0 },
+    { ot: "A", sku: "P1", etapa: "corte", nombreEtapa: "Corte", necesario: 10, retirado: 7, sinConsumo: 3 },
   ], "Canto al 40 % y la OT B a medio cortar no se tocan; la bisagra nunca");
   assert.equal(mapaCerrados(c).get("A|P1"), "corte");
   assert.deepEqual(cerradosParaPlanilla(c)[1], { ot: "A", sku: "P1", texto: "SÍ · Corte" });

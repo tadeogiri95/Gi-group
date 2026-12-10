@@ -35,13 +35,15 @@ export default function MaterialOt({ ot, empresaId }) {
         apiFetch(`/api/stock/cerrados?ot=${o}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       const cerrados = new Map((fusible?.cerrados || []).map((c) => [c.sku, c.etapa]));
+      // Nombre de la etapa que cerró cada artículo (con etapas configuradas, el de la línea)
+      const nombresCierre = new Map((fusible?.cerrados || []).map((c) => [c.sku, c.nombreEtapa || NOMBRE_ETAPA_FUSIBLE[c.etapa]]));
       const necesidades = [...necesidadVigente(necesidadesMrp || [], cambios || [])].map(([sku, v]) => ({ sku, nombre: v.nombre, cantidad: v.cantidad }));
       const skus = [...new Set([...(necesidades || []), ...(movimientos || [])].map((r) => r.sku))].slice(0, 300);
       const articulos = skus.length
         // Comillas codificadas (%22): los SKU llevan puntos y /api/data no acepta comillas
         ? await sb.get(`articulos_stock?sku=in.(${skus.map((s) => `%22${encodeURIComponent(s)}%22`).join(",")})&select=sku,nombre,unidad`).catch(() => [])
         : [];
-      if (vivo) setMaterial(materialOt(necesidades || [], movimientos || [], articulos || [], cerrados));
+      if (vivo) setMaterial({ ...materialOt(necesidades || [], movimientos || [], articulos || [], cerrados), nombresCierre });
     })();
     return () => { vivo = false; };
   }, [ot, empresaId, vuelta]);
@@ -78,8 +80,8 @@ export default function MaterialOt({ ot, empresaId }) {
             {f.falta > 0 ? (
               <span className="text-[12px] font-bold text-gypi-red whitespace-nowrap">Falta {cantidadTexto(f.falta)}</span>
             ) : f.cerradoPor ? (
-              <span className="text-[12px] font-bold text-gypi-amber-ink whitespace-nowrap" title={f.sinConsumo > 0 ? `La OT ya pasó ${NOMBRE_ETAPA_FUSIBLE[f.cerradoPor]}: no se necesita más, pero faltan cargar ${cantidadTexto(f.sinConsumo)} como consumo` : undefined}>
-                ✂ Cerrado por {NOMBRE_ETAPA_FUSIBLE[f.cerradoPor]}{f.sinConsumo > 0 ? ` · sin consumo ${cantidadTexto(f.sinConsumo)}` : ""}
+              <span className="text-[12px] font-bold text-gypi-amber-ink whitespace-nowrap" title={f.sinConsumo > 0 ? `La OT ya pasó ${material.nombresCierre?.get(f.sku) || NOMBRE_ETAPA_FUSIBLE[f.cerradoPor]}: no se necesita más, pero faltan cargar ${cantidadTexto(f.sinConsumo)} como consumo` : undefined}>
+                ✂ Cerrado por {material.nombresCierre?.get(f.sku) || NOMBRE_ETAPA_FUSIBLE[f.cerradoPor]}{f.sinConsumo > 0 ? ` · sin consumo ${cantidadTexto(f.sinConsumo)}` : ""}
               </span>
             ) : f.conNecesidad ? (
               <span className="text-[12px] font-bold text-gypi-green whitespace-nowrap">✅ Completo</span>

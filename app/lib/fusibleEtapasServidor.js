@@ -3,10 +3,11 @@
 // /api/stock/cerrados (detalle de la OT y la lista de la oficina) y
 // /api/stock/planilla (el script Gypi del libro MRP).
 import { sbGetAll } from "./sbHelpers";
-import { CLAVE_PLANIFICACION, divisionPlan, etapasPlanDe, normalizarParametros } from "./planificacion";
+import { CLAVE_PLANIFICACION } from "./planificacion";
+import { etapasDelPlan, paramsPlanta } from "./ganttPlan";
 import { piezasConManual } from "./avanceManual";
 import { necesidadesPorOt, asignadoPorOt } from "./placasPorAsignar";
-import { cerradosPorEtapa, etapaFusible } from "./fusibleEtapas";
+import { cerradosPorEtapa, etapaFusible, etapasFusible } from "./fusibleEtapas";
 
 const LOTE = 80;
 const vacio = () => ({ data: [] });
@@ -44,8 +45,10 @@ export async function leerCerrados(empresaId, { sesion, ots = null } = {}) {
   const lista = [...new Set(filas.map((n) => String(n.ot)))];
   if (!lista.length) return { cerrados: [], articulos };
 
-  const params = normalizarParametros(cfg.data?.[0]?.valor || null);
-  const codigos = etapasPlanDe(etapas.data || [], divisionPlan(divisiones.data || [], params.division_id), params.etapas);
+  // Con etapas configuradas (Configuración → Etapas), cierra la etapa de la línea que corta o cantea
+  const cfgValor = cfg.data?.[0]?.valor || null;
+  const params = paramsPlanta(cfgValor, etapas.data || [], divisiones.data || []);
+  const { codigos, nombres } = etapasFusible(params, etapasDelPlan(cfgValor, etapas.data || [], divisiones.data || []));
 
   const [cambios, movs, avance, piezas, manual] = await Promise.all([
     // 213: la necesidad cambiada en Gypi manda; sin la migración, la de la planilla
@@ -61,6 +64,7 @@ export async function leerCerrados(empresaId, { sesion, ots = null } = {}) {
     retirado: asignadoPorOt(movs),
     articulos,
     codigos,
+    nombres,
     avance,
     piezas: piezasConManual(piezas, manual),
   });
