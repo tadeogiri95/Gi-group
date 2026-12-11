@@ -17,7 +17,7 @@ import {
   CLAVE_PLANIFICACION, normalizarParametros, divisionPlan, otsPlanificables, etapasPlanDe, procesosDeEmpresa, leerNumero,
 } from "../lib/planificacion";
 import { conProcesos } from "../lib/etapasProduccion";
-import { escenarioActual, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe } from "../lib/balanceoLinea";
+import { escenarioActual, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe, textoGente } from "../lib/balanceoLinea";
 import { Chip, Button } from "./ui";
 import { Cargando } from "./planificacion/comun";
 
@@ -60,7 +60,7 @@ function Puestos({ etapa, onCambiar }) {
   const p = puestoDe(etapa);
   return (
     <div className="flex items-center gap-2" role="group" aria-label={`Puestos de ${etapa.nombre}`}>
-      <Button size="sm" variant="secondary" aria-label={`Un puesto menos en ${etapa.nombre}`} disabled={etapa.puestos <= 1} onClick={() => onCambiar({ puestos: etapa.puestos - 1 })}>−</Button>
+      <Button size="sm" variant="secondary" aria-label={`Un puesto menos en ${etapa.nombre}`} disabled={etapa.puestos <= 0} onClick={() => onCambiar({ puestos: etapa.puestos - 1 })}>−</Button>
       <span className="text-sm font-bold min-w-[96px] text-center">{etapa.puestos} {etapa.puestos === 1 ? p.uno : p.varios}</span>
       <Button size="sm" variant="secondary" aria-label={`Un puesto más en ${etapa.nombre}`} disabled={etapa.puestos >= 30} onClick={() => onCambiar({ puestos: etapa.puestos + 1 })}>+</Button>
     </div>
@@ -140,7 +140,7 @@ export default function BalanceoLinea({ empresaId }) {
     const nombres = configurada ? null : Object.fromEntries(procesosDeEmpresa(etapasEmpresa, codigos, params).map((q) => [q.id, q.nombre]));
     return escenarioActual({
       proyectos: ots, params,
-      operarios: operariosDePlanta(datos.empleados, divisiones, division),
+      operarios: operariosDePlanta(datos.empleados, divisiones, division, params),
       paneles: datos.piezasPlan?.length ? panelesPorOt(datos.piezasPlan, codigos) : null,
       avance: datos.avance, piezas: piezasConManual(datos.piezasEscaneo, datos.proyectos),
       modulos: modulosPorOt(datos.piezasPlan), nombres,
@@ -161,6 +161,7 @@ export default function BalanceoLinea({ empresaId }) {
   const tocado = Boolean(cambios);
   const faltaTiempo = esc.etapas.filter((e) => e.activo && e.paneles > 0 && !(e.minPanel > 0));
   const porId = Object.fromEntries(simulado.etapas.map((e) => [e.id, e]));
+  const nombreDe = (id) => esc.etapas.find((x) => x.id === id)?.nombre || "otro puesto";
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-24 pt-3">
@@ -200,6 +201,12 @@ export default function BalanceoLinea({ empresaId }) {
         )}
       </div>
 
+      {simulado.sinGente.length > 0 && (
+        <div role="alert" className="g-card mb-3 text-sm text-gypi-red">
+          Nadie hace {simulado.sinGente.map((e) => e.nombre).join(", ")}: la línea no puede terminar esos paneles. Cargá ese puesto en la ficha de quien lo hace (Personal) o probá sumar personas acá.
+        </div>
+      )}
+
       {faltaTiempo.length > 0 && (
         <div role="alert" className="g-card mb-3 text-sm text-gypi-red">
           Falta el tiempo por panel de {faltaTiempo.map((e) => e.nombre).join(", ")}: cargalo acá o en {faltaTiempo.some((e) => e.legacy) ? "Planificación → ⚙ Parámetros" : "Configuración → Etapas"}.
@@ -225,6 +232,7 @@ export default function BalanceoLinea({ empresaId }) {
           <div className="text-sm">
             Con {idea.texto}{/canteadora/.test(idea.texto) ? "" : ` en ${idea.nombre}`}, la línea pasa de {num(idea.ritmoAntes)} a {num(idea.ritmoDespues)} paneles por día.
             {idea.de && ` Esa persona puede salir de ${idea.de.nombre}, que espera: igual quedan ${num(idea.de.ritmo)} por día.`}
+            {!idea.de && esc.etapas.some((e) => e.gente) && ` Hoy nadie de otra etapa que espera tiene ${idea.nombre} como puesto (1°, 2° o 3°): haría falta sumar a alguien o cargarle ese puesto en su ficha.`}
           </div>
         </div>
       )}
@@ -246,6 +254,7 @@ export default function BalanceoLinea({ empresaId }) {
                   <div className="text-sm font-bold text-gypi-text mt-1.5">{num(e.paneles)}</div>
                 </div>
               </div>
+              {e.gente && <div className="text-xs text-gypi-dim mb-2">👥 {textoGente(e.gente, nombreDe)}</div>}
               <div className="flex items-center gap-3 flex-wrap mb-2">
                 <Puestos etapa={e} onCambiar={(c) => etapa(e.id, c)} />
                 {e.dosPersonas && (

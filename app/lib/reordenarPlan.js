@@ -41,7 +41,7 @@ export function planReordenado({ orden, params, empleados, divisiones, division,
   if (!trabajos.length) return null;
   const idDe = new Map(orden.map((p) => [String(p.ot), p.id]));
   const porId = ordenEtapa ? Object.fromEntries(Object.entries(ordenEtapa).map(([etapa, ots]) => [etapa, ots.map((ot) => idDe.get(String(ot))).filter((id) => id != null)])) : null;
-  const dias = capacidadPlanta(operariosDePlanta(empleados, divisiones, division), diasDesde(hoy, 366)).porDia;
+  const dias = capacidadPlanta(operariosDePlanta(empleados, divisiones, division, params), diasDesde(hoy, 366)).porDia;
   const plan = planHorizonte({
     trabajos, dias, params, base, modo,
     horasSemana: horasSemanaDeGrilla(empleados, divisiones, params), personal: personalGantt(empleados, divisiones, params), ordenEtapa: porId,

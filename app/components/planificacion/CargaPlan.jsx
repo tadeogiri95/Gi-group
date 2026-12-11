@@ -74,7 +74,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   const [modoEmpresa, setModoEmpresa] = useState("semana_domingo"); // para cambiar la semana de una OT (144)
   const [datos, setDatos] = useState(null);
   // Tadeo, 10/12: cada máquina se usa solo si hay operarios de su puesto (de esta división y línea)
-  const params = useMemo(() => conPersonalDisponible(paramsCfg, operariosDePlanta(datos?.empleados, divisiones, division)),
+  const params = useMemo(() => conPersonalDisponible(paramsCfg, operariosDePlanta(datos?.empleados, divisiones, division, paramsCfg)),
     [paramsCfg, datos, divisiones, division]);
   const [error, setError] = useState(null);
   const [elegidas, setElegidas] = useState(null);
@@ -207,7 +207,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   const horas = useMemo(() => new Map(ots.map((p) => [p.id, horasOt(p, params, {
     modulosEtiquetas: datos?.modulos.get(String(p.ot)) || null, avance: datos?.avance, piezas, paneles,
   })])), [ots, params, datos, piezas, paneles]);
-  const operarios = useMemo(() => operariosDePlanta(datos?.empleados, divisiones, division), [datos, divisiones, division]);
+  const operarios = useMemo(() => operariosDePlanta(datos?.empleados, divisiones, division, paramsCfg), [datos, divisiones, division, paramsCfg]);
   // Plan día por día de las OT elegidas, en el orden de prioridad, desde hoy
   // hasta que terminan (se calcula un año de grilla)
   // Sin los feriados ni las vacaciones o ausencias aprobadas (12/11, parte 7)

@@ -13,7 +13,7 @@ import { useEscape } from "./hooks/useEscape";
 import { tieneModulo } from "./lib/modulos";
 import { leToca } from "./lib/mantenimiento";
 import { puestosPlanta } from "./lib/cargaPlanta";
-import { conProcesos } from "./lib/etapasProduccion";
+import { etapasDePlanta } from "./lib/etapasProduccion";
 import { normalizarParametros } from "./lib/planificacion";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
@@ -189,11 +189,11 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
             <label htmlFor="emp-puesto-planta" className="text-[13px] font-bold text-gypi-text block mb-1">Puesto en la planta{initialData.puesto_planta_2 !== undefined ? " (primario)" : ""}</label>
             <select id="emp-puesto-planta" className="g-input w-full" value={form.puesto_planta || ""} onChange={e => set("puesto_planta", e.target.value || null)}>
               <option value="">Sin puesto (hace de todo)</option>
-              {puestos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              {puestos.map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.fuera ? " (no se planifica)" : ""}</option>)}
               {/* Un puesto que ya no está en la línea (una etapa que se sacó): se ve, para poder cambiarlo */}
               {form.puesto_planta && !puestos.some((p) => p.id === form.puesto_planta) && <option value={form.puesto_planta}>{form.puesto_planta} (ya no está en la línea)</option>}
             </select>
-            <div className="text-xs text-gypi-dim mt-1">Se usa en Producción → Planificación para saber cuánta gente hay en cada etapa. Los de otra línea no cuentan.</div>
+            <div className="text-xs text-gypi-dim mt-1">Se usa en Producción → Planificación y Balanceo para saber cuánta gente hay en cada etapa. Los de otra línea no cuentan, y tampoco los de una etapa que no se planifica (salvo que su 2° o 3° puesto sí se planifique). Un instalador cuenta en su puesto o, sin puesto, en Instalación si se planifica.</div>
             {/* 2° y 3° puesto (migración 236, Tadeo 10/12): si en su máquina sobra
                 gente, pasa al secundario y, si ahí tampoco hace falta, al terciario */}
             {initialData.puesto_planta_2 !== undefined && form.puesto_planta && form.puesto_planta !== "otra_linea" && (
@@ -203,12 +203,12 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
                     <label htmlFor={`emp-${campo}`} className="text-xs font-bold text-gypi-text block mb-1">{label}</label>
                     <select id={`emp-${campo}`} className="g-input w-full" value={form[campo] || ""} onChange={e => set(campo, e.target.value || null)}>
                       <option value="">Ninguno</option>
-                      {puestos.filter((p) => p.id !== "otra_linea" && p.id !== form.puesto_planta).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                      {puestos.filter((p) => p.id !== "otra_linea" && p.id !== form.puesto_planta).map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.fuera ? " (no se planifica)" : ""}</option>)}
                       {form[campo] && !puestos.some((p) => p.id === form[campo]) && <option value={form[campo]}>{form[campo]} (ya no está en la línea)</option>}
                     </select>
                   </div>
                 ))}
-                <div className="text-xs text-gypi-dim sm:col-span-2">Si en su puesto sobra gente (por ejemplo 2 CNC y 3 operarios de CNC), pasa al secundario y, si ahí tampoco hace falta, al terciario.</div>
+                <div className="text-xs text-gypi-dim sm:col-span-2">Trabaja en su puesto primario. Solo si ahí sobra gente (por ejemplo 2 CNC y 3 operarios de CNC, o más armadores de los que entran en Armado) pasa al secundario y, si ahí no hay lugar, al terciario.</div>
               </div>
             )}
           </div>
@@ -441,8 +441,8 @@ function ModalPin({ datos, empresa, onClose }) {
 export default function GestionPersonalScreen({ empresaId }) {
   const { divisiones: divisionesCtx, usuario: sesion, empresa, plantas: plantasCtx, etapas: etapasCtx } = useAuth();
   const plantas = ordenarPlantas(plantasCtx);
-  // Puestos de la planta: con etapas configuradas (Configuración → Etapas), uno por etapa de la línea
-  const puestos = puestosPlanta(conProcesos(normalizarParametros(null), etapasCtx || [], divisionesCtx || [])?.procesos);
+  // Puestos de la planta (Tadeo, 11/12): todas las etapas de Configuración → Etapas, primero las de la línea
+  const puestos = puestosPlanta(etapasDePlanta(etapasCtx || [], normalizarParametros(null), divisionesCtx || []), etapasCtx || []);
   // Un administrativo (o supervisor) no puede crear/asignar rol gerencial (misma regla que /api/empleados)
   const rolesPermitidos = sesion?.rol === "gerencial" ? ROLES : ROLES.filter(r => r !== "gerencial");
   const DIVISIONES = getDivisionesConSinAsignar(divisionesCtx);
