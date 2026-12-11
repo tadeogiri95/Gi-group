@@ -130,7 +130,7 @@ export async function GET(request) {
       if (id) {
         const [p] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
         if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
-        const [emp] = (await sbGet(`empresa?id=eq.${e}&select=nombre,nombre_corto,razon_social,cuit,logo_url&limit=1`, { silent: true, fallback: [] })) || [];
+        const [emp] = (await sbGet(`empresa?id=eq.${e}&select=nombre,nombre_corto,razon_social,cuit,logo_url,color_primario&limit=1`, { silent: true, fallback: [] })) || [];
         return json({ ok: true, presupuesto: p, empresa: emp || null, puede_eliminar: puedeEliminarPresupuesto(sesion) });
       }
       const { data } = await sbGetAll(`presupuestos?empresa_id=eq.${e}&select=${CAMPOS_LISTA}&order=anio.desc,numero.desc,version.desc`, { maxFilas: 20000 });

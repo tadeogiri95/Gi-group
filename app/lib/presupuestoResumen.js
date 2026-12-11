@@ -62,76 +62,96 @@ export function datosResumen(p, costoHora = null) {
   };
 }
 
+/** Solo colores #rgb/#rrggbb (el color de la empresa, Más → Empresa). */
+export const colorMarca = (c) => (typeof c === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim()) ? c.trim() : null);
+
 /**
- * La hoja A4 del resumen para el cliente.
+ * La hoja A4 del resumen para el cliente (11/12: rediseño). Arriba una franja
+ * con el color de la empresa, el logo y un recuadro con el número; cada ítem
+ * con su número, nombre, detalle en letra chica y fotos; el total destacado;
+ * al pie condiciones y contacto.
  * @param {ReturnType<typeof datosResumen>} d
- * @param {{ nombre?: string, nombre_corto?: string, razon_social?: string, cuit?: string, logo_url?: string }|null} [empresa]
+ * @param {{ nombre?: string, nombre_corto?: string, razon_social?: string, cuit?: string, logo_url?: string, color_primario?: string }|null} [empresa]
  */
 export function htmlResumen(d, empresa = null) {
   const logo = urlSegura(empresa?.logo_url);
+  const color = colorMarca(empresa?.color_primario);
   const nombreEmpresa = empresa?.nombre || empresa?.razon_social || empresa?.nombre_corto || "";
   const cuit = cuitTexto(empresa?.cuit);
   const contacto = [...d.contacto, ...(cuit && !d.contacto.some((l) => /cuit/i.test(l)) ? [`CUIT: ${cuit}`] : [])];
-  const filas = d.items.map((it) => `<tbody class="item">
-      <tr class="titulo"><td class="n">${esc(it.numero)}</td><td><b>${esc(it.nombre)}</b></td><td class="v">${pesos(it.unitario)}</td><td class="v">${esc(numeroTexto(it.cantidad))}</td><td class="v"><b>${pesos(it.total)}</b></td></tr>
-      ${it.descripcion ? `<tr class="desc"><td></td><td colspan="4">${esc(it.descripcion)}</td></tr>` : ""}
-      ${it.fotos.length ? `<tr class="fotos"><td></td><td colspan="4">${it.fotos.map((f) => `<img src="${esc(f)}" alt="" crossorigin="anonymous">`).join("")}</td></tr>` : ""}
-    </tbody>`).join("");
+  const items = d.items.map((it) => `<div class="item">
+      <div class="fila">
+        <div class="num">${esc(it.numero)}</div>
+        <div class="nombre">${esc(it.nombre)}${it.cantidad !== 1 ? `<span class="cant">${esc(numeroTexto(it.cantidad))} × ${pesos(it.unitario)}</span>` : ""}</div>
+        <div class="precio">${pesos(it.total)}</div>
+      </div>
+      ${it.descripcion ? `<div class="desc">${esc(it.descripcion)}</div>` : ""}
+      ${it.fotos.length ? `<div class="fotos">${it.fotos.map((f) => `<img src="${esc(f)}" alt="" crossorigin="anonymous">`).join("")}</div>` : ""}
+    </div>`).join("");
+  const varios = d.totales.length > 1;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(nombreResumen(d))}</title><style>
+    :root { --marca: #1f2937; }${color ? ` :root { --marca: ${color}; }` : ""}
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #1f2937; font-size: 12px; background: white; }
-    .cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-bottom: 14px; border-bottom: 2px solid #1f2937; margin-bottom: 16px; }
-    .marca { display: flex; align-items: center; gap: 14px; }
-    .marca img { max-height: 72px; max-width: 170px; object-fit: contain; display: block; }
+    body { margin: 0; font-family: "Helvetica Neue", Arial, Helvetica, sans-serif; color: #1f2937; font-size: 12px; background: white; }
+    .franja { height: 6px; background: var(--marca); border-radius: 3px; margin-bottom: 18px; }
+    .cabecera { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-bottom: 22px; }
+    .marca { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .marca img { max-height: 70px; max-width: 180px; object-fit: contain; display: block; }
     .marca h1 { margin: 0; font-size: 22px; letter-spacing: .5px; text-transform: uppercase; }
-    .datos { border-collapse: collapse; font-size: 12px; }
-    .datos td { padding: 2px 0 2px 12px; }
-    .datos td.k { color: #6b7280; text-align: right; }
-    .datos td.c { font-weight: bold; font-size: 14px; }
-    table.items { width: 100%; border-collapse: collapse; }
-    .items th { text-align: left; font-size: 11px; color: #6b7280; text-transform: uppercase; border-bottom: 1.5px solid #1f2937; padding: 5px 6px; }
-    .items td { padding: 6px; vertical-align: top; }
-    .items .titulo td { border-top: 1px solid #e5e7eb; font-size: 13px; }
-    .items .desc td { padding-top: 0; color: #6b7280; font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; }
-    .items .fotos td { padding-top: 2px; }
-    .items .fotos img { width: 31.5%; height: 150px; object-fit: cover; border-radius: 6px; border: 1px solid #e5e7eb; margin: 0 1.5% 6px 0; vertical-align: top; }
-    .n { width: 38px; font-weight: bold; }
-    .v { text-align: right; white-space: nowrap; }
-    th.v { text-align: right; }
-    .pie { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-top: 18px; padding-top: 12px; border-top: 2px solid #1f2937; }
-    .contacto p { margin: 0 0 2px; }
-    .contacto b { display: block; margin-bottom: 4px; }
-    .totales { border-collapse: collapse; }
-    .totales td { padding: 3px 0 3px 16px; }
-    .totales .t { font-size: 16px; font-weight: bold; text-align: right; white-space: nowrap; }
-    .totales .k { text-align: right; }
-    .totales .k span { display: block; font-size: 11px; color: #6b7280; }
-    .iva { text-align: right; font-size: 11px; color: #6b7280; margin-top: 2px; }
-    .condiciones { margin-top: 20px; text-align: center; color: #374151; }
-    .condiciones p { margin: 0 0 3px; }
+    .numero { border: 1.5px solid var(--marca); border-radius: 10px; padding: 10px 16px; min-width: 210px; }
+    .numero .k { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--marca); font-weight: bold; }
+    .numero .c { font-size: 20px; font-weight: bold; margin: 2px 0 6px; white-space: nowrap; }
+    .numero table { border-collapse: collapse; font-size: 12px; }
+    .numero td { padding: 1px 0; }
+    .numero td.k2 { color: #6b7280; padding-right: 10px; }
+    .titulos { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: #6b7280; padding: 0 4px 6px; border-bottom: 1.5px solid #1f2937; }
+    .item { padding: 12px 4px; border-bottom: 1px solid #e5e7eb; }
+    .fila { display: flex; align-items: baseline; gap: 12px; }
+    .num { flex: 0 0 34px; width: 34px; height: 26px; border-radius: 13px; background: var(--marca); color: white; font-weight: bold; font-size: 12px; display: flex; align-items: center; justify-content: center; align-self: center; }
+    .nombre { flex: 1; font-size: 14px; font-weight: bold; }
+    .cant { display: block; font-size: 11px; font-weight: normal; color: #6b7280; margin-top: 1px; }
+    .precio { font-size: 14px; font-weight: bold; white-space: nowrap; }
+    .desc { margin: 5px 0 0 46px; color: #6b7280; font-size: 10.5px; line-height: 1.5; white-space: pre-wrap; }
+    .fotos { margin: 8px 0 0 46px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .fotos img { width: calc((100% - 16px) / 3); height: 140px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; display: block; }
+    .vacio { padding: 14px 4px; color: #6b7280; }
+    .totales { display: flex; justify-content: flex-end; margin-top: 16px; }
+    .caja { background: #f3f4f6; border-left: 5px solid var(--marca); border-radius: 8px; padding: 12px 16px; min-width: 300px; }
+    .caja .t { display: flex; justify-content: space-between; align-items: baseline; gap: 18px; }
+    .caja .t + .t { margin-top: 8px; padding-top: 8px; border-top: 1px solid #d1d5db; }
+    .caja .k { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #374151; font-weight: bold; }
+    .caja .k span { display: block; font-size: 11px; letter-spacing: 0; text-transform: none; font-weight: normal; color: #6b7280; }
+    .caja .v { font-size: ${varios ? 17 : 22}px; font-weight: bold; white-space: nowrap; }
+    .iva { text-align: right; font-size: 10.5px; color: #6b7280; margin-top: 5px; }
+    .pie { display: flex; gap: 24px; margin-top: 26px; }
+    .pie > div { flex: 1; }
+    .pie h3 { margin: 0 0 6px; font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--marca); }
+    .pie p { margin: 0 0 3px; line-height: 1.45; }
+    .pie ul { margin: 0; padding-left: 16px; }
+    .pie li { margin-bottom: 3px; line-height: 1.45; }
   </style></head><body>
+    <div class="franja"></div>
     <div class="cabecera">
-      <div class="marca">${logo ? `<img src="${esc(logo)}" alt="" crossorigin="anonymous">` : ""}${nombreEmpresa ? `<h1>${esc(nombreEmpresa)}</h1>` : ""}</div>
-      <table class="datos">
-        <tr><td class="k">Presupuesto #</td><td class="c">${esc(d.codigo)}</td></tr>
-        <tr><td class="k">Cliente:</td><td>${esc(d.cliente)}</td></tr>
-        <tr><td class="k">Fecha:</td><td>${esc(fechaTexto(d.fecha))}</td></tr>
-      </table>
-    </div>
-    <table class="items">
-      <thead><tr><th>Ítem</th><th>Descripción</th><th class="v">Precio unit.</th><th class="v">Cant.</th><th class="v">Total</th></tr></thead>
-      ${filas || `<tbody><tr><td></td><td colspan="4">Todavía no tiene ítems.</td></tr></tbody>`}
-    </table>
-    <div class="pie">
-      <div class="contacto">${contacto.length ? `<b>Contacto:</b>${contacto.map((l) => `<p>${esc(l)}</p>`).join("")}` : ""}</div>
-      <div>
-        <table class="totales">
-          ${d.totales.map((t) => `<tr><td class="k">Total:${t.texto ? `<span>${esc(t.texto)}</span>` : ""}</td><td class="t">${pesos(t.total)}</td></tr>`).join("")}
+      <div class="marca">${logo ? `<img src="${esc(logo)}" alt="" crossorigin="anonymous">` : ""}${nombreEmpresa && !logo ? `<div><h1>${esc(nombreEmpresa)}</h1></div>` : ""}</div>
+      <div class="numero">
+        <div class="k">Presupuesto</div>
+        <div class="c">${esc(d.codigo)}</div>
+        <table>
+          <tr><td class="k2">Cliente</td><td>${esc(d.cliente) || "—"}</td></tr>
+          <tr><td class="k2">Fecha</td><td>${esc(fechaTexto(d.fecha))}</td></tr>
         </table>
-        ${d.iva > 0 ? `<div class="iva">Precios finales con IVA incluido</div>` : ""}
       </div>
     </div>
-    ${d.condiciones.length ? `<div class="condiciones">${d.condiciones.map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : ""}
+    <div class="titulos"><span>Ítem</span><span>Total</span></div>
+    ${items || `<div class="item vacio">Todavía no tiene ítems.</div>`}
+    <div class="totales"><div class="caja">
+      ${d.totales.map((t) => `<div class="t"><div class="k">Total${t.texto ? `<span>${esc(t.texto)}</span>` : ""}</div><div class="v">${pesos(t.total)}</div></div>`).join("")}
+    </div></div>
+    ${d.iva > 0 ? `<div class="iva">Precios finales con IVA incluido</div>` : ""}
+    <div class="pie">
+      ${d.condiciones.length ? `<div><h3>Condiciones</h3><ul>${d.condiciones.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}
+      ${contacto.length || nombreEmpresa ? `<div><h3>Contacto</h3>${nombreEmpresa ? `<p><b>${esc(nombreEmpresa)}</b></p>` : ""}${contacto.map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : ""}
+    </div>
   </body></html>`;
 }
 
@@ -143,5 +163,5 @@ export function htmlResumen(d, empresa = null) {
 export async function descargarResumen(p, { costoHora = null, empresa = null } = {}) {
   const d = datosResumen(p, costoHora);
   const { descargarPdfDeHtml } = await import("./pdfDeHtml");
-  return descargarPdfDeHtml(htmlResumen(d, empresa), { archivo: `${nombreResumen(d)}.pdf`, bloques: ".cabecera, tbody.item, .pie, .condiciones" });
+  return descargarPdfDeHtml(htmlResumen(d, empresa), { archivo: `${nombreResumen(d)}.pdf`, bloques: ".cabecera, .item, .totales, .pie" });
 }
