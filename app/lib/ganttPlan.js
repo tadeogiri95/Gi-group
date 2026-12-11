@@ -43,7 +43,7 @@ export function paramsPlanta(valor, etapas = null, divisiones = null, empleados 
     : etapas ? conProcesos(base, etapas, divisiones) : base;
   // Con los operarios (Tadeo, 10/12): las máquinas que alcanzan a manejar los de cada puesto
   if (!empleados) return armados;
-  return conPersonalDisponible(armados, operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, armados.division_id)));
+  return conPersonalDisponible(armados, operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, armados.division_id), armados));
 }
 const DIAS_JUSTO = 2; // con el anterior atrasado, si este arranca en 2 días o menos ya no hay margen
 
@@ -143,7 +143,8 @@ export function diasExtraVigentes(planes = []) {
  */
 export function horasSemanaDeGrilla(empleados, divisiones, cfgValor) {
   const cfg = normalizarParametros(cfgValor);
-  const operarios = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, cfg.division_id));
+  // Con la línea configurada (11/12) cuentan también los instaladores de la línea
+  const operarios = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, cfg.division_id), Array.isArray(cfgValor?.procesos) ? cfgValor : null);
   // Una semana cualquiera: del domingo 4 al sábado 10 de enero de 2026
   const { porDia } = capacidadPlanta(operarios, Array.from({ length: 7 }, (_, i) => sumarDias("2026-01-04", i)));
   const horas = porDia.map((d) => Math.round(d.maquina * 100) / 100);
@@ -462,7 +463,7 @@ export function planVivo(items = [], opciones) {
  */
 export function personalGantt(empleados, divisiones, cfgValor, etapas = null) {
   const params = paramsPlanta(cfgValor, etapas, divisiones);
-  const operarios = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, params.division_id));
+  const operarios = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, params.division_id), params);
   // Sin operarios en la grilla, armado en una sola línea como antes
   if (!operarios.length) return null;
   const p = personalPlanta(operarios, params);

@@ -479,7 +479,7 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
   if (empleados === null) return <Cargando />;
   const otraLinea = operariosDePlanta(empleados.filter((e) => e.puesto_planta === "otra_linea")
     .map((e) => ({ ...e, puesto_planta: null })), divisiones, division).length;
-  const p = personalPlanta(operariosDePlanta(empleados, divisiones, division), valores);
+  const p = personalPlanta(operariosDePlanta(empleados, divisiones, division, valores), valores);
   const sinMigracion = empleados.length > 0 && empleados.every((e) => e.puesto_planta === undefined);
   const nombrePuesto = (id) => (valores.procesos || PUESTOS_PLANTA).find((x) => x.id === id)?.nombre || id;
   const fila = (nombre, hay, hacen) => (

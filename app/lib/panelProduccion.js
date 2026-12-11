@@ -437,7 +437,7 @@ export function armarPanel(d) {
   const items = planes ? itemsDelHistorial(planes) : vigentes || [];
   // La misma gente que usa Planificación (24/11): los operarios de la división
   // que se planifica, sin los días de vacaciones o ausencias aprobadas
-  const planta = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, params.division_id));
+  const planta = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, params.division_id), params);
   const ausencias = ausenciasDe(solicitudes, planta);
   const ahoraMs = ahora.getTime();
 

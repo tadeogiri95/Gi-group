@@ -76,12 +76,19 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
   // Los armadores (las personas que no están en máquinas) van a Armado o a la primera etapa de gente
   const deGente = procesos.filter((q) => q.tipo_puesto === "gente");
   const armado = deGente.find((q) => q.id === "armado") || deGente[0];
+  const idDe = (q) => (q === armado ? pers.idArmado : q.id);
+  // Tadeo, 11/12: solo la gente que hay. Con puestos cargados, cada etapa con
+  // los suyos (Armado también con los sin puesto); una etapa sin nadie queda
+  // en 0 (no se inventa gente). Sin puestos cargados, todos hacen de todo.
+  const sinGente = (q) => pers.categorizados && q.activo !== false && !(q === armado ? pers.armadores : pers.porPuesto[q.id]);
   const puestosDe = (q) => {
+    if (sinGente(q)) return 0;
     if (q.tipo_puesto === "maquina") return q.puestos || 1;
     const tope = (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
-    // Solo la gente que hay (10/12): las otras etapas de gente, los de su puesto o los sin puesto
-    return Math.max(1, Math.min(tope, personasEtapaGente(pers, q === armado ? pers.idArmado : q.id) || 1));
+    const hay = pers.categorizados ? (q === armado ? pers.armadores : pers.porPuesto[q.id]) : personasEtapaGente(pers, idDe(q));
+    return Math.max(1, Math.min(tope, hay || 1));
   };
+  const gente = gentePorEtapa(operarios, pers, procesos, pers.idArmado);
   const etapas = procesos.map((q) => {
     const deParametros = q.legacy ? n(params[MIN_PANEL[q.id]]) : q.calculo === "paneles" ? n(q.min_unidad) : 0;
     const derivado = acum[q.id].paneles > 0 ? acum[q.id].minutos / acum[q.id].paneles : 0;
@@ -98,6 +105,8 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
       origenTiempo: deParametros > 0 ? "parametros" : derivado > 0 ? "calculado" : "falta",
       puestos: puestosDe(q),
       personasPorPuesto: q.tipo_puesto === "maquina" ? q.personas_maquina || 1 : 1,
+      sinGente: sinGente(q),
+      gente: gente[q.id] || null,
     };
   });
   const { horasDia, diasSemana } = jornadaPlanta(operarios);
@@ -109,6 +118,30 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
 }
 
 const redondear = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
+
+/**
+ * Quiénes hay en cada etapa (Tadeo, 11/12), con los puestos cargados:
+ * { total, instaladores, vienen: { [etapa de su 1° puesto]: n }, pasan: { [etapa]: n } }.
+ * pasan: cuántos de esta etapa tienen la otra como puesto 1°, 2° o 3° (los
+ * sin puesto, cualquiera): solo ellos pueden pasar a otra etapa.
+ */
+export function gentePorEtapa(operarios, pers, procesos, idArmado) {
+  if (!pers?.categorizados) return {};
+  const ids = procesos.map((q) => q.id);
+  const out = Object.fromEntries(ids.map((id) => [id, { total: 0, instaladores: 0, vienen: {}, pasan: {} }]));
+  for (const e of operarios || []) {
+    const asignado = pers.puestoDe?.get(e);
+    const id = asignado == null ? idArmado : asignado;
+    const g = out[id];
+    if (!g) continue;
+    g.total += 1;
+    if (e.es_instalador) g.instaladores += 1;
+    if (asignado != null && e.puesto_planta && e.puesto_planta !== id) g.vienen[e.puesto_planta] = (g.vienen[e.puesto_planta] || 0) + 1;
+    const puede = asignado == null ? ids : [e.puesto_planta, e.puesto_planta_2, e.puesto_planta_3];
+    for (const d of new Set(puede)) if (d && d !== id && ids.includes(d)) g.pasan[d] = (g.pasan[d] || 0) + 1;
+  }
+  return out;
+}
 
 /** Horas de un día normal (lo que está abierta la planta) y días por semana, de la grilla de horarios. Sin grilla, 9 h × 5 días. */
 export function jornadaPlanta(operarios) {
@@ -165,11 +198,23 @@ export function simularBalanceo(esc, { metaDia = null } = {}) {
     e.puestosMeta = takt == null || e.ciclo <= 0 ? null
       : Math.ceil(((e.minEfectivo * e.fraccion) / ef / takt) - 1e-9);
   }
+  // Etapas con trabajo y sin nadie (11/12): la línea no puede terminar esos paneles
+  const sinGente = (esc.etapas || []).filter((e) => e.activo !== false && n(e.paneles) > 0 && !(n(e.puestos) > 0));
   return {
     etapas, cuello: cicloLinea > 0 ? cuello : null, ritmoDia, diasCarga,
     semanasCarga: n(esc.diasSemana) > 0 ? diasCarga / n(esc.diasSemana) : 0,
-    balance, personas, takt,
+    balance, personas, takt, sinGente,
   };
+}
+
+/** "3 personas con este puesto: 2 instaladores · 1 viene de Armado (sobra ahí)". */
+export function textoGente(g, nombreDe = (id) => id) {
+  if (!g) return "";
+  if (!g.total) return "Nadie tiene este puesto hoy.";
+  const partes = [];
+  if (g.instaladores) partes.push(g.instaladores === 1 ? "1 instalador" : `${g.instaladores} instaladores`);
+  for (const [id, k] of Object.entries(g.vienen || {})) partes.push(`${k} ${k === 1 ? "viene" : "vienen"} de ${nombreDe(id)} (sobra ahí)`);
+  return `${g.total} ${g.total === 1 ? "persona" : "personas"} hoy${partes.length ? `: ${partes.join(" · ")}` : ""}.`;
 }
 
 /** El escenario con un cambio en una etapa. */
@@ -215,6 +260,8 @@ export function sugerencia(esc, opts = {}) {
   for (const e of r.etapas.filter((x) => !x.esCuello).sort((a, b) => a.uso - b.uso)) {
     // Solo la gente de Armado (o de otra etapa de gente, o la 2ª persona de la canteadora) pasa a otra etapa
     if (!esDeGente(e) && !(esCanteadora(e) && e.personasPorPuesto === 2)) continue;
+    // Y solo si alguien de ahí puede hacer la otra etapa (su 1°, 2° o 3° puesto, o sin puesto; 11/12)
+    if (e.gente && !(e.gente.pasan?.[r.cuello.id] > 0)) continue;
     const sin = sacarPuesto(conMas, e);
     if (!sin) continue;
     const s = simularBalanceo(sin, opts);
@@ -237,7 +284,7 @@ export function limpiarEscenario(guardado, base) {
       return {
         ...e,
         minPanel: lim(g.minPanel, 0, 600, e.minPanel),
-        puestos: Math.round(lim(g.puestos, 1, MAX_PUESTOS, e.puestos)),
+        puestos: Math.round(lim(g.puestos, 0, MAX_PUESTOS, e.puestos)),
         personasPorPuesto: esCanteadora(e) ? (Number(g.personasPorPuesto) === 2 ? 2 : Number(g.personasPorPuesto) === 1 ? 1 : e.personasPorPuesto) : e.personasPorPuesto,
       };
     }),

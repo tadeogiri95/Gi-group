@@ -131,16 +131,57 @@ export const esPuestoPlanta = (id) => PUESTOS_PLANTA.some((p) => p.id === id) ||
  * configuradas (params.procesos), uno por cada etapa de la línea; si no, los
  * de siempre. Siempre con "Otra línea" al final.
  */
-export function puestosPlanta(procesos = null) {
-  if (!Array.isArray(procesos) || !procesos.length) return PUESTOS_PLANTA;
-  return [...procesos.map((q) => ({ id: q.id, nombre: q.nombre })), PUESTOS_PLANTA.find((p) => p.id === "otra_linea")];
+export function puestosPlanta(procesos = null, etapasEmpresa = null) {
+  const otra = PUESTOS_PLANTA.find((p) => p.id === "otra_linea");
+  const base = Array.isArray(procesos) && procesos.length ? procesos.map((q) => ({ id: q.id, nombre: q.nombre })) : PUESTOS_PLANTA.filter((p) => p !== otra);
+  if (!Array.isArray(etapasEmpresa) || !etapasEmpresa.length) return [...base, otra];
+  // Tadeo, 11/12: también las etapas que no se planifican (Instalación,
+  // Lustre…), para que los puestos coincidan con los procesos definidos
+  const codigos = new Set((procesos || []).map((q) => q.codigo).filter((c) => c != null));
+  const ids = new Set(base.map((p) => p.id));
+  const otras = [...etapasEmpresa]
+    .filter((e) => e?.codigo > 0 && e.activa !== false && !codigos.has(e.codigo) && !ids.has(`e${e.codigo}`))
+    .sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99) || a.codigo - b.codigo)
+    .map((e) => ({ id: `e${e.codigo}`, nombre: e.nombre, fuera: true }));
+  return [...base, ...otras, otra];
 }
 
-/** Operarios que suman capacidad: activos, rol operativo, no instaladores, de la división y no de otra línea. */
-export function operariosDePlanta(empleados, divisiones, division) {
-  return (empleados || []).filter((e) =>
-    e?.rol === "operativo" && e?.activo !== false && !e?.es_instalador && e?.puesto_planta !== "otra_linea"
-    && (!division || buscarDivision(divisiones, e.division)?.id === division.id));
+/** La etapa de Instalación de la línea (por el nombre), o null si no se planifica. */
+export function idInstalacion(params) {
+  return procesosDe(params).find((q) => q.activo !== false && /instal/i.test(String(q.nombre || "")))?.id || null;
+}
+
+/**
+ * Operarios que suman capacidad: activos, rol operativo, de la división y no
+ * de otra línea. Sin params (como antes), sin los instaladores.
+ * Con params (la línea que se planifica, Tadeo 11/12):
+ * - el que tiene su puesto 1° en la línea cuenta ahí (instalador o no);
+ * - el que tiene el 1° en una etapa que no se planifica cuenta con su 2° o
+ *   3° puesto si está en la línea; si no, no cuenta (hace otra cosa);
+ * - un instalador sin puesto de la línea va a la etapa de Instalación si se
+ *   planifica; si no, no cuenta;
+ * - los demás sin puesto hacen de todo (Armado), como siempre.
+ */
+export function operariosDePlanta(empleados, divisiones, division, params = null) {
+  const linea = params ? new Set(procesosDe(params).filter((q) => q.activo !== false).map((q) => q.id)) : null;
+  const inst = params ? idInstalacion(params) : null;
+  const out = [];
+  for (const e of empleados || []) {
+    if (!(e?.rol === "operativo" && e?.activo !== false && e?.puesto_planta !== "otra_linea")) continue;
+    if (division && buscarDivision(divisiones, e.division)?.id !== division.id) continue;
+    if (!linea) { if (!e.es_instalador) out.push(e); continue; }
+    if (e.puesto_planta && linea.has(e.puesto_planta)) { out.push(e); continue; }
+    const enLinea = [e.puesto_planta_2, e.puesto_planta_3].filter((id) => id && linea.has(id));
+    if (enLinea.length) {
+      out.push({ ...e, puesto_planta: enLinea[0], puesto_planta_2: enLinea[1] ?? null, puesto_planta_3: null });
+      continue;
+    }
+    if (e.es_instalador) { if (inst) out.push({ ...e, puesto_planta: inst }); continue; }
+    // Una etapa de la empresa que no se planifica ("e" + código): hace otra cosa
+    if (/^e\d{1,3}$/.test(String(e.puesto_planta ?? ""))) continue;
+    out.push(e);
+  }
+  return out;
 }
 
 /** Personas que necesita cada máquina: 1 por seccionadora, las de la canteadora y 1 por CNC. */
@@ -172,27 +213,35 @@ export function personalPlanta(operarios, params) {
   // Un puesto que no está en la línea (por ejemplo, una etapa que se sacó) cuenta como sin puesto
   const valido = (id) => Boolean(id) && id in porPuesto;
   const alternativas = (e) => [e.puesto_planta_2, e.puesto_planta_3].filter((id) => valido(id) && id !== e.puesto_planta);
-  const deMaquina = new Map(); // máquina → sus operarios de 1° puesto
+  // Lugar de cada etapa (Tadeo, 11/12): las máquinas, las personas que
+  // necesitan; las etapas de gente, lo que da la línea (personas por OT × OT a
+  // la vez). En Armado los sin puesto ocupan lugar primero.
+  const cupo = { ...necesarios };
+  for (const q of deGente) cupo[q.id] = q.activo === false ? 0 : (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
+  const ocupa = (id) => (porPuesto[id] || 0) + (id === idArmado ? sinPuesto : 0);
+  const hayLugar = (id) => !(id in cupo) || ocupa(id) < cupo[id];
+  const porPrimario = new Map(); // puesto → sus operarios de 1° puesto
   for (const e of operarios || []) {
     const id = e.puesto_planta;
     if (!valido(id)) { sinPuesto += 1; puestoDe.set(e, null); continue; }
-    if (id in necesarios) {
-      if (!deMaquina.has(id)) deMaquina.set(id, []);
-      deMaquina.get(id).push(e);
-    } else { porPuesto[id] += 1; puestoDe.set(e, id); }
+    if (!porPrimario.has(id)) porPrimario.set(id, []);
+    porPrimario.get(id).push(e);
   }
-  // 2° y 3° puesto (Tadeo, 10/12): en cada máquina se quedan los que hacen
-  // falta (primero los que no tienen otro puesto); los que sobran pasan a su
-  // puesto secundario y, si ahí tampoco hace falta, al terciario. Sin otro
-  // puesto que los necesite, se quedan en su máquina como antes.
+  // 2° y 3° puesto (Tadeo, 10/12 y 11/12): cada uno es de su puesto 1°. En
+  // cada etapa se quedan los que entran (primero los que no tienen otro
+  // puesto); solo los que sobran pasan a su 2° puesto y, si ahí no hay
+  // lugar, al 3°. Sin lugar en otro lado, se quedan en el suyo. Por ejemplo,
+  // Armado 1° e Instalación 2°: es armador, y pasa a Instalación solo si en
+  // Armado sobra gente.
   const sobran = [];
-  for (const [id, lista] of deMaquina) {
+  for (const [id, lista] of porPrimario) {
+    const lugar = id in cupo ? Math.max(0, cupo[id] - (id === idArmado ? sinPuesto : 0)) : Infinity;
     const orden = [...lista].sort((a, b) => (alternativas(a).length ? 1 : 0) - (alternativas(b).length ? 1 : 0));
-    orden.forEach((e, i) => { if (i < necesarios[id] || !alternativas(e).length) { porPuesto[id] += 1; puestoDe.set(e, id); } else sobran.push(e); });
+    orden.forEach((e, i) => { if (i < lugar || !alternativas(e).length) { porPuesto[id] += 1; puestoDe.set(e, id); } else sobran.push(e); });
   }
   const movidos = [];
   for (const e of sobran) {
-    const destino = alternativas(e).find((id) => !(id in necesarios) || porPuesto[id] < necesarios[id]) || e.puesto_planta;
+    const destino = alternativas(e).find(hayLugar) || e.puesto_planta;
     porPuesto[destino] += 1;
     puestoDe.set(e, destino);
     if (destino !== e.puesto_planta) movidos.push({ operario: e, de: e.puesto_planta, a: destino });

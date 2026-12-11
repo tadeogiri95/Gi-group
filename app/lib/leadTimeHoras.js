@@ -30,7 +30,7 @@ export const VENTANAS_POR_DEFECTO = HORAS_SEMANA_POR_DEFECTO.map((h) => (h > 0 ?
 /** Horario de la planta de cada día de la semana, con los operarios de la división que se planifica. */
 export function ventanasDeGrilla(empleados, divisiones, cfgValor) {
   const cfg = normalizarParametros(cfgValor);
-  const vs = ventanasSemana(operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, cfg.division_id)));
+  const vs = ventanasSemana(operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, cfg.division_id), Array.isArray(cfgValor?.procesos) ? cfgValor : null));
   return vs.some(Boolean) ? vs : VENTANAS_POR_DEFECTO;
 }
 
