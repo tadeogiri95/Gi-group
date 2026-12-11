@@ -2,8 +2,8 @@
 // app/components/FinanzasPagosVarios.jsx — Finanzas → ➕ Cargar → 💸 Pagos
 // (pedido de Tadeo del 19/11; reglas en app/lib/finanzasPagosVarios.js).
 //
-// Varios pagos a la vez: a quién, con qué (caja, banco, e-cheq o un cheque
-// de la cartera), el importe y el comprobante de cada uno (foto o PDF).
+// Varios pagos a la vez: a quién, con qué (caja, banco, e-cheq, un cheque
+// de la cartera o, desde el 11/12, lo paga un cliente directo al proveedor), el importe y el comprobante de cada uno (foto o PDF).
 //   💸 Guardar pagos → quedan asentados ya (una orden de pago pagada por
 //      renglón, como si se apretara 💸 Registrar pago).
 //   📋 Armar orden de pago para el CFO → las órdenes quedan sin pagar,
@@ -12,7 +12,7 @@
 //      pagan después, desde 💸 Órdenes de pago.
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
-import { hoyAr, plata } from "../lib/finanzasOperaciones";
+import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { FORMAS_PAGO, cuentasParaPagar, fechaCorta } from "../lib/finanzasPagos";
 import {
   MAX_PAGOS_VARIOS, erroresPagos, ordenesDePagos, renglonPagoVacio, textoResultadoPagos, totalPagos,
@@ -21,7 +21,7 @@ import { Modal, SelectBuscable } from "./ui";
 import { useToast } from "./ui/Toast";
 import ElegirProveedor from "./FinanzasElegirProveedor";
 import Comprobantes from "./FinanzasComprobantes";
-import { mandarWhatsappResumen } from "./FinanzasPagos";
+import { AvisoCliente, mandarWhatsappResumen } from "./FinanzasPagos";
 
 async function postPagos(body) {
   const res = await apiFetch("/api/finanzas/pagos", { method: "POST", body: JSON.stringify(body) });
@@ -54,8 +54,8 @@ function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo
         </Campo>
         <Campo label="Con qué" className="min-w-[170px]">
           <select className="g-input" aria-label={`Con qué se paga el pago ${i + 1}`} value={r.forma}
-            onChange={(e) => cambiar(i, { forma: e.target.value, cuenta: e.target.value === "efectivo" && cajas.length === 1 ? cajas[0].cuenta : e.target.value === "transferencia" && bancos.length === 1 ? bancos[0].cuenta : "", cheque_id: "" })}>
-            {Object.entries(FORMAS_PAGO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            onChange={(e) => cambiar(i, { forma: e.target.value, cuenta: e.target.value === "efectivo" && cajas.length === 1 ? cajas[0].cuenta : e.target.value === "transferencia" && bancos.length === 1 ? bancos[0].cuenta : "", cheque_id: "", cliente_id: "" })}>
+            {Object.entries(FORMAS_PAGO).filter(([k]) => k !== "cliente" || (datos.clientes || []).length).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Campo>
       </div>
@@ -65,6 +65,14 @@ function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo
             <SelectBuscable className="g-input" aria-label={`${r.forma === "efectivo" ? "Caja" : "Banco"} del pago ${i + 1}`} value={r.cuenta} onChange={set("cuenta")}>
               <option value="">{r.forma === "efectivo" ? "Elegí la caja" : "Elegí el banco"}</option>
               {(r.forma === "efectivo" ? cajas : bancos).map((t) => <option key={t.cuenta} value={t.cuenta}>{t.nombre}</option>)}
+            </SelectBuscable>
+          </Campo>
+        )}
+        {r.forma === "cliente" && (
+          <Campo label="Cliente que paga" className="flex-1 min-w-[200px]">
+            <SelectBuscable className="g-input" aria-label={`Cliente que paga el pago ${i + 1}`} value={r.cliente_id} onChange={set("cliente_id")}>
+              <option value="">Elegí el cliente que paga</option>
+              {(datos.clientes || []).map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.saldo != null ? ` · debe ${plata(c.saldo, "ARS")}` : ""}</option>)}
             </SelectBuscable>
           </Campo>
         )}
@@ -89,6 +97,7 @@ function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo
           </Campo>
         )}
       </div>
+      {r.forma === "cliente" && <AvisoCliente cliente={(datos.clientes || []).find((c) => String(c.id) === String(r.cliente_id))} importe={numero(r.importe) || 0} />}
       <Campo label="Detalle (opcional)">
         <input className="g-input" aria-label={`Detalle del pago ${i + 1}`} value={r.nota} maxLength={200} placeholder="Ej.: factura A 0003-1234" onChange={set("nota")} />
       </Campo>

@@ -138,3 +138,28 @@ test("con lo que falta, avisa y no manda nada", async () => {
   assert.match(screen.getByRole("alert").textContent, /Pago 1: elegí el proveedor/);
   assert.equal(pedidos.length, 0);
 });
+
+// 11/12 (Tadeo): "Lo paga un cliente" en esta pantalla dejaba poner solo el importe
+test("Lo paga un cliente: pide el cliente y lo manda en la orden", () => {
+  const r = { proveedor: "5", forma: "cliente", importe: "500", cliente_id: "" };
+  assert.deepEqual(erroresPagos([r], { fecha: "2026-12-11" }), ["Pago 1: elegí el cliente que paga"]);
+  const [o] = ordenesDePagos([{ ...r, cliente_id: "7" }], { fecha: "2026-12-11" });
+  assert.deepEqual(o.formas, [{ forma: "cliente", importe: 500, cliente_id: "7" }]);
+});
+
+test("Lo paga un cliente: en la pantalla aparece el casillero del cliente con lo que debe", () => {
+  const datos = { ...DATOS, clientes: [{ id: 7, nombre: "Riofrío", saldo: 300 }] };
+  render(<PagosVarios datos={datos} onCerrar={() => {}} onHecho={() => {}} />);
+  fireEvent.change(screen.getByLabelText("Con qué se paga el pago 1"), { target: { value: "cliente" } });
+  const campo = screen.getByLabelText("Cliente que paga el pago 1");
+  fireEvent.focus(campo);
+  fireEvent.mouseDown(screen.getByRole("option", { name: /Riofrío · debe/ }));
+  fireEvent.change(screen.getByLabelText("Importe del pago 1"), { target: { value: "500" } });
+  assert.match(screen.getByTestId("aviso-cliente").textContent, /de más/);
+});
+
+test("sin clientes, la opción no aparece", () => {
+  render(<PagosVarios datos={DATOS} onCerrar={() => {}} onHecho={() => {}} />);
+  const opciones = [...screen.getByLabelText("Con qué se paga el pago 1").querySelectorAll("option")].map((o) => o.value);
+  assert.ok(!opciones.includes("cliente"));
+});
