@@ -23,6 +23,8 @@
 //   POST  { accion: "cliente", clave?, datos?, es_otro?, editar? } → elige,
 //         da de alta o corrige un cliente de la agenda (presupuestoClientesServidor.js).
 //   PATCH { id, cliente, cliente_id, fecha, items, ajustes, estado } → guarda el presupuesto entero.
+//   DELETE ?id=N → lo elimina para siempre (11/12; solo Dueño y Administración).
+//                  Queda una copia entera en el historial de auditoría.
 //
 // Entran la oficina (Dueño, Supervisor y Administración) y las personas del
 // área Diseño, que pueden ser operarios. Por eso todo va con la clave del
@@ -33,7 +35,8 @@ import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
 import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody, presupuestoNuevaVersionBody, presupuestoClienteBody } from "../../lib/schemas";
-import { sbGet, sbGetAll, sbPost, sbPatch, sbHeaders } from "../../lib/sbHelpers";
+import { sbGet, sbGetAll, sbPost, sbPatch, sbDelete, sbHeaders } from "../../lib/sbHelpers";
+import { logAudit } from "../../lib/audit";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
 import { ultimosPrecios } from "../../lib/preciosArticulos";
@@ -41,7 +44,7 @@ import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 import { agendaEmpresa, clientesElegibles, guardarCliente } from "../../lib/presupuestoClientesServidor";
 import {
-  puedePresupuestar, fotosDeItem, codigoPresupuesto, siguienteCorrelativo, validarCodigoNuevo, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
+  puedePresupuestar, puedeEliminarPresupuesto, fotosDeItem, codigoPresupuesto, siguienteCorrelativo, validarCodigoNuevo, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
 } from "../../lib/presupuestos";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -128,7 +131,7 @@ export async function GET(request) {
         const [p] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
         if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
         const [emp] = (await sbGet(`empresa?id=eq.${e}&select=nombre,nombre_corto,razon_social,cuit,logo_url&limit=1`, { silent: true, fallback: [] })) || [];
-        return json({ ok: true, presupuesto: p, empresa: emp || null });
+        return json({ ok: true, presupuesto: p, empresa: emp || null, puede_eliminar: puedeEliminarPresupuesto(sesion) });
       }
       const { data } = await sbGetAll(`presupuestos?empresa_id=eq.${e}&select=${CAMPOS_LISTA}&order=anio.desc,numero.desc,version.desc`, { maxFilas: 20000 });
       const anio = Number(hoyArg().slice(0, 4));
@@ -283,5 +286,38 @@ async function nuevaVersion(sesion, yo, raw) {
   } catch (err) {
     if (/23505|duplicate key/i.test(String(err?.message))) return json({ error: "Otra persona armó una versión recién. Probá de nuevo." }, 409);
     throw err;
+  }
+}
+
+/**
+ * 🗑 Eliminar un presupuesto (11/12, pedido de Tadeo: los de ejemplo o mal
+ * hechos). Solo Dueño y Administración; Diseño no. Es definitivo, pero queda
+ * una copia entera en audit_log (datos_antes) por si hay que recuperarlo.
+ */
+export async function DELETE(request) {
+  try {
+    const { sesion, yo, response } = await permiso(request);
+    if (response) return response;
+    if (!puedeEliminarPresupuesto(sesion)) return json({ error: "Solo el Dueño y Administración pueden eliminar presupuestos" }, 403);
+    const id = Number(new URL(request.url).searchParams.get("id"));
+    if (!Number.isInteger(id) || id <= 0) return json({ error: "Falta el presupuesto" }, 400);
+    const e = sesion.empresa_id;
+    try {
+      const [p] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
+      if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
+      await sbDelete(`presupuestos?id=eq.${id}&empresa_id=eq.${e}`);
+      logAudit({
+        empresa_id: e, actor_id: sesion.empleado_id, actor_legajo: sesion.legajo, actor_rol: sesion.rol,
+        accion: "presupuesto.eliminar", entidad: "presupuesto", entidad_id: String(id), datos_antes: p,
+      });
+      logger.info(`[presupuestos] ${yo?.nombre || "?"} eliminó ${p.codigo}`);
+      return json({ ok: true, codigo: p.codigo });
+    } catch (err) {
+      if (falta233(err)) return json({ error: AVISO_MIGRACION_233 }, 503);
+      throw err;
+    }
+  } catch (err) {
+    logger.error("[presupuestos] DELETE", err);
+    return json({ error: safeErrorMessage(err) }, 500);
   }
 }
