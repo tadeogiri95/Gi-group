@@ -10,6 +10,8 @@
 //     se juntan en un resumen para el CFO, con el comprobante de cada una.
 //     Cuentan como pagadas recién cuando el dueño aprieta 💸 Registrar pago
 //     (Tadeo, 19/11: la plata no sale hasta que el CFO firma).
+//   - 11/12 (Tadeo): "Lo paga un cliente" también acá: el renglón lleva el
+//     cliente que le paga directo al proveedor (cliente_id).
 import { numero } from "./finanzasOperaciones";
 import { FORMAS_PAGO } from "./finanzasPagos";
 
@@ -22,7 +24,7 @@ export function renglonPagoVacio({ proveedorId = "", cajas = [], bancos = [] } =
     proveedor: proveedorId ? String(proveedorId) : "",
     forma: bancos.length ? "transferencia" : "efectivo",
     cuenta: bancos.length === 1 ? bancos[0].cuenta : !bancos.length && cajas.length === 1 ? cajas[0].cuenta : "",
-    importe: "", fecha_pago: "", numero: "", cheque_id: "", nota: "", comprobantes: [],
+    importe: "", fecha_pago: "", numero: "", cheque_id: "", cliente_id: "", nota: "", comprobantes: [],
   };
 }
 
@@ -54,6 +56,7 @@ export function erroresPagos(renglones = [], { cheques = [], fecha = "" } = {}) 
     }
     if (!(importeRenglon(r) > 0)) errores.push(`${n}: poné el importe`);
     if (r.forma === "echeq" && !r.fecha_pago) errores.push(`${n}: falta cuándo vence el e-cheq`);
+    if (r.forma === "cliente" && !r.cliente_id) errores.push(`${n}: elegí el cliente que paga`);
     if ((r.forma === "efectivo" || r.forma === "transferencia") && !r.cuenta) errores.push(`${n}: elegí ${r.forma === "efectivo" ? "la caja" : "el banco"}`);
   });
   return errores;
@@ -67,6 +70,7 @@ export function ordenesDePagos(renglones = [], { fecha, notas = "" } = {}) {
     else forma.importe = numero(r.importe);
     if (r.forma === "efectivo" || r.forma === "transferencia") forma.cuenta = r.cuenta;
     if (r.forma === "echeq") Object.assign(forma, { fecha_pago: r.fecha_pago, numero: r.numero });
+    if (r.forma === "cliente") forma.cliente_id = r.cliente_id;
     return {
       proveedor_id: Number(r.proveedor), fecha,
       notas: [String(r.nota || "").trim(), String(notas || "").trim()].filter(Boolean).join(" · "),

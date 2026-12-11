@@ -94,7 +94,7 @@ function campo(label, input) {
 /* ─── Nueva orden ────────────────────────────────────────────────────── */
 
 /** 04/12: qué pasa con la cuenta del cliente que paga (y aviso si paga más de lo que debe). */
-function AvisoCliente({ cliente, importe }) {
+export function AvisoCliente({ cliente, importe }) {
   if (!cliente) return null;
   const saldo = cliente.saldo;
   const pasa = saldo != null && importe > 0 && importe - saldo >= 0.01;
