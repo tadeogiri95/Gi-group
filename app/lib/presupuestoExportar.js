@@ -104,33 +104,43 @@ export function xlsxComputo(d, { empresa = "" } = {}) {
 // ── PDF (hoja HTML que pdfDeHtml dibuja) ─────────────────────────────────
 const fila = (celdas, clase = "") => `<tr${clase ? ` class="${clase}"` : ""}>${celdas.map((c) => `<td>${c}</td>`).join("")}</tr>`;
 const cuenta = (texto, valor, clase = "") => `<tr class="cuenta ${clase}"><td colspan="5">${esc(texto)}</td><td class="v">${valor}</td></tr>`;
+const urlSegura = (u) => (typeof u === "string" && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
+const colorSeguro = (c) => (typeof c === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim()) ? c.trim() : null);
 
 /**
- * La hoja A4 del cómputo.
+ * La hoja A4 del cómputo (11/12: rediseño con el logo y el color de la empresa).
  * @param {ReturnType<typeof datosComputo>} d
- * @param {{ empresa?: string }} [opciones]
+ * @param {{ empresa?: string, marca?: { logo_url?: string, color_primario?: string }|null }} [opciones]
  */
-export function htmlComputo(d, { empresa = "" } = {}) {
+export function htmlComputo(d, { empresa = "", marca = null } = {}) {
   const aj = d.totales.ajustes;
+  const color = colorSeguro(marca?.color_primario);
+  const logo = urlSegura(marca?.logo_url);
   const items = d.items.map((it) => {
     const t = it.t;
     const materiales = it.grupos.map((g) => `
       <tr class="familia"><td colspan="5">${esc(g.familia)}</td><td class="v">${pesos(g.total)}</td></tr>
-      ${g.renglones.map((r) => fila([esc(r.nombre), esc(r.sku || "a mano"), `<span class="v">${esc(numeroTexto(r.cantidad))} ${esc(r.unidad || "")}</span>`, `<span class="v">${pesos(r.precio)}</span>`, "", `<span class="v">${pesos(totalRenglon(r))}</span>`])).join("")}`).join("");
+      ${g.renglones.map((r) => fila([esc(r.nombre), `<span class="sku">${esc(r.sku || "a mano")}</span>`, `<span class="v">${esc(numeroTexto(r.cantidad))} ${esc(r.unidad || "")}</span>`, `<span class="v">${pesos(r.precio)}</span>`, "", `<span class="v">${pesos(totalRenglon(r))}</span>`], "r")).join("")}`).join("");
     const conRent = (titulo, lista) => (lista.length ? `
       <tr class="familia"><td colspan="5">${titulo}</td><td class="v">${pesos(lista.reduce((s, r) => s + r.venta, 0))}</td></tr>
-      ${lista.map((r) => fila([esc(r.nombre), esc(r.sku || ""), `<span class="v">${esc(numeroTexto(r.cantidad))}</span>`, `<span class="v">${pesos(r.precio)}</span>`, `<span class="v">${pct(r.rentabilidad)}</span>`, `<span class="v">${pesos(r.venta)}</span>`])).join("")}` : "");
+      ${lista.map((r) => fila([esc(r.nombre), `<span class="sku">${esc(r.sku || "")}</span>`, `<span class="v">${esc(numeroTexto(r.cantidad))}</span>`, `<span class="v">${pesos(r.precio)}</span>`, `<span class="v">${pct(r.rentabilidad)}</span>`, `<span class="v">${pesos(r.venta)}</span>`], "r")).join("")}` : "");
     return `<section>
-      <h2>${it.numero}. ${esc(it.nombre)}${t.cantidad !== 1 ? ` × ${esc(numeroTexto(t.cantidad))}` : ""}<span>${pesos(t.total)}</span></h2>
+      <h2><span class="n">${it.numero}</span><span class="t">${esc(it.nombre)}${t.cantidad !== 1 ? ` × ${esc(numeroTexto(t.cantidad))}` : ""}</span><span class="m">${pesos(t.total)}</span></h2>
       ${it.descripcion ? `<p class="desc">${esc(it.descripcion)}</p>` : ""}
+      <div class="mini">
+        <div><span>Materiales</span><b>${pesos(t.materiales)}</b></div>
+        <div><span>Mano de obra</span><b>${pesos(t.mano_obra)}</b></div>
+        <div><span>Rentabilidad ${pct(t.rentabilidad)}</span><b>${pesos(t.ganancia)}</b></div>
+        <div><span>Sin IVA</span><b>${pesos(t.neto)}</b></div>
+      </div>
       <table>
         <thead><tr><th>Artículo</th><th>Código</th><th class="v">Cant.</th><th class="v">Precio unit.</th><th class="v">Rent.</th><th class="v">Total</th></tr></thead>
         <tbody>
           ${materiales || `<tr><td colspan="6" class="chico">Sin materiales.</td></tr>`}
           ${cuenta("Materiales", pesos(t.materiales), "fuerte")}
           <tr class="familia"><td colspan="5">Mano de obra</td><td class="v">${pesos(t.mano_obra)}</td></tr>
-          ${fila(["Producción", "", `<span class="v">${esc(numeroTexto(t.horas_produccion) || 0)} h</span>`, `<span class="v">${pesos(aj.valor_hora)}</span>`, "", `<span class="v">${pesos(t.mo_produccion)}</span>`])}
-          ${fila(["Instalación", "", `<span class="v">${esc(numeroTexto(t.horas_instalacion) || 0)} h</span>`, `<span class="v">${pesos(aj.valor_hora)}</span>`, "", `<span class="v">${pesos(t.mo_instalacion)}</span>`])}
+          ${fila(["Producción", "", `<span class="v">${esc(numeroTexto(t.horas_produccion) || 0)} h</span>`, `<span class="v">${pesos(aj.valor_hora)}</span>`, "", `<span class="v">${pesos(t.mo_produccion)}</span>`], "r")}
+          ${fila(["Instalación", "", `<span class="v">${esc(numeroTexto(t.horas_instalacion) || 0)} h</span>`, `<span class="v">${pesos(aj.valor_hora)}</span>`, "", `<span class="v">${pesos(t.mo_instalacion)}</span>`], "r")}
           ${cuenta(`Rentabilidad ${pct(t.rentabilidad)} sobre materiales y mano de obra`, pesos(t.ganancia))}
           ${conRent("Otros ítems", it.otros)}
           ${conRent("Servicios tercerizados", it.tercerizados)}
@@ -138,38 +148,73 @@ export function htmlComputo(d, { empresa = "" } = {}) {
           ${t.descuento > 0 ? cuenta(`Descuento ${pct(t.descuento_pct)}`, `− ${pesos(t.descuento)}`) : ""}
           ${t.cantidad !== 1 ? cuenta(`× ${numeroTexto(t.cantidad)} unidades`, pesos(t.neto)) : ""}
           ${cuenta(`IVA ${pct(aj.iva)}`, pesos(t.iva))}
-          ${cuenta(`Total ${it.nombre}`, pesos(t.total), "fuerte")}
+          ${cuenta(`Total ${it.nombre}`, pesos(t.total), "final")}
         </tbody>
       </table>
     </section>`;
   }).join("");
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(nombreArchivo(d))}</title><style>
+    :root { --marca: #1f2937; }${color ? ` :root { --marca: ${color}; }` : ""}
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #1f2937; font-size: 11px; background: white; }
-    .cabecera { border-bottom: 2px solid #1f2937; padding-bottom: 8px; margin-bottom: 10px; }
-    .cabecera h1 { margin: 0; font-size: 20px; }
-    .cabecera p { margin: 2px 0 0; color: #4b5563; }
-    .valores { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+    body { margin: 0; font-family: "Helvetica Neue", Arial, Helvetica, sans-serif; color: #1f2937; font-size: 10.5px; background: white; }
+    .franja { height: 5px; background: var(--marca); border-radius: 3px; margin-bottom: 12px; }
+    .cabecera { margin-bottom: 14px; }
+    .arriba { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    .arriba img { max-height: 46px; max-width: 140px; object-fit: contain; display: block; }
+    .arriba .k { font-size: 9px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--marca); font-weight: bold; }
+    .arriba h1 { margin: 1px 0 0; font-size: 20px; }
+    .arriba p { margin: 2px 0 0; color: #4b5563; font-size: 11px; }
+    .interno { font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: #9a3412; background: #ffedd5; border-radius: 10px; padding: 3px 8px; white-space: nowrap; }
+    .valores { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .valores span { background: #f3f4f6; border-radius: 12px; padding: 3px 10px; color: #4b5563; }
     .valores b { color: #1f2937; }
-    section { margin-bottom: 14px; }
-    h2 { display: flex; justify-content: space-between; margin: 0 0 4px; padding: 5px 8px; font-size: 14px; background: #1f2937; color: white; border-radius: 4px; }
-    .desc { margin: 0 0 4px; white-space: pre-wrap; color: #4b5563; }
+    section { margin-bottom: 16px; }
+    h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 6px 10px; font-size: 13px; background: var(--marca); color: white; border-radius: 6px; }
+    h2 .n { background: rgba(255,255,255,.22); border-radius: 10px; min-width: 20px; padding: 1px 6px; text-align: center; font-size: 11px; }
+    h2 .t { flex: 1; }
+    .desc { margin: 0 0 6px; white-space: pre-wrap; color: #6b7280; font-size: 10px; line-height: 1.45; }
+    .mini { display: flex; gap: 6px; margin-bottom: 6px; }
+    .mini div { flex: 1; border: 1px solid #e5e7eb; border-radius: 6px; padding: 4px 8px; }
+    .mini span { display: block; font-size: 9px; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; }
+    .mini b { font-size: 11.5px; }
     table { width: 100%; border-collapse: collapse; }
-    th { text-align: left; font-size: 10px; color: #6b7280; text-transform: uppercase; border-bottom: 1px solid #d1d5db; padding: 3px 4px; }
-    td { padding: 2px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+    section > table { table-layout: fixed; }
+    section > table th:nth-child(2) { width: 64px; }
+    section > table th:nth-child(3) { width: 64px; }
+    section > table th:nth-child(4) { width: 92px; }
+    section > table th:nth-child(5) { width: 48px; }
+    section > table th:nth-child(6) { width: 100px; }
+    th { text-align: left; font-size: 9px; letter-spacing: .5px; color: #6b7280; text-transform: uppercase; border-bottom: 1.5px solid #1f2937; padding: 4px; }
+    td { padding: 3px 4px; vertical-align: top; }
+    tr.r:nth-of-type(even) td { background: #fafafa; }
+    .sku { color: #6b7280; font-size: 9.5px; }
     .v { text-align: right; white-space: nowrap; display: block; }
     th.v, td.v { display: table-cell; }
-    .familia td { background: #eef2f7; font-weight: bold; text-transform: uppercase; font-size: 10px; }
+    .familia td { background: #eef2f7; color: #374151; font-weight: bold; text-transform: uppercase; font-size: 9.5px; letter-spacing: .5px; padding-top: 4px; padding-bottom: 4px; }
     .cuenta td { font-weight: 600; }
     .fuerte td { border-top: 1px solid #9ca3af; font-weight: bold; }
+    .final td { border-top: 1.5px solid #1f2937; font-weight: bold; font-size: 12px; padding-top: 5px; }
     .chico { color: #6b7280; }
-    .total { margin-top: 6px; border: 2px solid #1f2937; border-radius: 6px; padding: 8px 10px; }
-    .total table td { border: none; font-size: 12px; }
-    .total .fuerte td { font-size: 15px; border-top: 1px solid #1f2937; }
+    .total { margin-top: 8px; border: 1.5px solid var(--marca); border-radius: 8px; padding: 10px 12px; }
+    .total h3 { margin: 0 0 6px; font-size: 9px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--marca); }
+    .total table td { font-size: 11px; padding: 3px 4px; border-bottom: 1px solid #f1f5f9; }
+    .total .fuerte td { font-size: 12px; border-top: 1px solid #9ca3af; border-bottom: none; }
+    .total .final td { font-size: 15px; border-bottom: none; }
+    .ganancia { display: flex; gap: 8px; margin-top: 8px; }
+    .ganancia div { flex: 1; background: #f3f4f6; border-radius: 6px; padding: 6px 10px; }
+    .ganancia span { display: block; font-size: 9px; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; }
+    .ganancia b { font-size: 13px; }
   </style></head><body>
     <div class="cabecera">
-      <h1>Cómputo ${esc(d.codigo)}</h1>
-      <p>${esc(d.cliente || "Sin cliente")} · ${esc(fechaTexto(d.fecha))} · ${esc(d.estado)}${empresa ? ` · ${esc(empresa)}` : ""}</p>
+      <div class="franja"></div>
+      <div class="arriba">
+        <div>
+          <div class="k">Cómputo${empresa ? ` · ${esc(empresa)}` : ""}</div>
+          <h1>Cómputo ${esc(d.codigo)}</h1>
+          <p>${esc(d.cliente || "Sin cliente")} · ${esc(fechaTexto(d.fecha))} · ${esc(d.estado)}</p>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">${logo ? `<img src="${esc(logo)}" alt="" crossorigin="anonymous">` : ""}<span class="interno">Uso interno · no enviar al cliente</span></div>
+      </div>
       <div class="valores">
         <span>Valor hora <b>${pesos(aj.valor_hora)}</b></span>
         <span>Rentabilidad <b>${pct(aj.rentabilidad)}</b></span>
@@ -180,13 +225,18 @@ export function htmlComputo(d, { empresa = "" } = {}) {
     </div>
     ${items || `<p class="chico">Todavía no tiene ítems.</p>`}
     <section class="total">
+      <h3>Resumen del presupuesto</h3>
       <table>
         ${d.items.map((it) => `<tr><td>${it.numero}. ${esc(it.nombre)}</td><td class="v">${pesos(it.t.total)}</td></tr>`).join("")}
         <tr class="fuerte"><td>Subtotal sin IVA</td><td class="v">${pesos(d.totales.neto)}</td></tr>
         <tr><td>IVA ${pct(aj.iva)}</td><td class="v">${pesos(d.totales.iva)}</td></tr>
-        <tr class="fuerte"><td>Total del presupuesto</td><td class="v">${pesos(d.totales.total)}</td></tr>
-        <tr><td class="chico">Costo directo ${pesos(d.totales.costo)} · Ganancia ${pesos(d.totales.ganancia)}</td><td></td></tr>
+        <tr class="final"><td>Total del presupuesto</td><td class="v">${pesos(d.totales.total)}</td></tr>
       </table>
+      <div class="ganancia">
+        <div><span>Costo directo</span><b>${pesos(d.totales.costo)}</b></div>
+        <div><span>Ganancia</span><b>${pesos(d.totales.ganancia)}</b></div>
+        <div><span>Margen sobre venta sin IVA</span><b>${d.totales.neto > 0 ? pct(Math.round((d.totales.ganancia / d.totales.neto) * 1000) / 10) : "—"}</b></div>
+      </div>
     </section>
   </body></html>`;
 }
@@ -195,14 +245,14 @@ export function htmlComputo(d, { empresa = "" } = {}) {
  * Descarga el cómputo (solo en el navegador).
  * @param {object} p el presupuesto
  * @param {"pdf"|"xlsx"} formato
- * @param {{ costoHora?: number|null, empresa?: string }} [opciones]
+ * @param {{ costoHora?: number|null, empresa?: string, marca?: object|null }} [opciones]
  */
-export async function descargarComputo(p, formato, { costoHora = null, empresa = "" } = {}) {
+export async function descargarComputo(p, formato, { costoHora = null, empresa = "", marca = null } = {}) {
   const d = datosComputo(p, costoHora);
   const nombre = nombreArchivo(d);
   if (formato === "pdf") {
     const { descargarPdfDeHtml } = await import("./pdfDeHtml");
-    return descargarPdfDeHtml(htmlComputo(d, { empresa }), { archivo: `${nombre}.pdf`, bloques: ".cabecera, h2, tr, .total" });
+    return descargarPdfDeHtml(htmlComputo(d, { empresa, marca }), { archivo: `${nombre}.pdf`, bloques: ".cabecera, h2, .mini, tr, .total" });
   }
   const blob = new Blob([xlsxComputo(d, { empresa })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const url = URL.createObjectURL(blob);

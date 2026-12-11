@@ -504,10 +504,23 @@ test("Resumen al cliente: el detalle va abajo del ítem en letra chica y despué
   assert.deepEqual(d.items[0].fotos, [foto]);
   assert.deepEqual(d.items[1].fotos, []);
   const html = htmlResumen(d);
-  assert.match(html, /<tr class="desc"><td><\/td><td colspan="4">Frentes en melamina<\/td><\/tr>/);
-  assert.ok(html.indexOf("Frentes en melamina") < html.indexOf(foto));
-  assert.equal((html.match(/<tr class="fotos">/g) || []).length, 1);
-  assert.match(html, /\.items \.desc td \{[^}]*font-size: 10\.5px/);
+  assert.match(html, /<div class="desc">Frentes en melamina<\/div>/);
+  assert.ok(html.indexOf("Cocina") < html.indexOf("Frentes en melamina") && html.indexOf("Frentes en melamina") < html.indexOf(foto));
+  assert.equal((html.match(/<div class="fotos">/g) || []).length, 1);
+  assert.match(html, /\.desc \{[^}]*font-size: 10\.5px/);
+});
+
+test("PDFs con el color y el logo de la empresa (11/12); colores raros no entran", () => {
+  const p = { codigo: "P-2027-225-1", cliente: "Cliente", fecha: "2027-01-05", ajustes: {}, items: [{ id: "a", nombre: "Cocina", descripcion: "", cantidad: 1, materiales: [] }] };
+  const logo = "https://abc.supabase.co/storage/v1/object/public/logos/gi.png";
+  const html = htmlResumen(datosResumen(p), { nombre: "GI", color_primario: "#c2410c", logo_url: logo });
+  assert.ok(html.includes("--marca: #c2410c") && html.includes(logo));
+  const raro = htmlResumen(datosResumen(p), { nombre: "GI", color_primario: "red;}body{display:none" });
+  assert.ok(!raro.includes("display:none") && raro.includes("#1f2937"));
+  const computo = htmlComputo(datosComputo(p), { empresa: "GI", marca: { color_primario: "#0f766e", logo_url: logo } });
+  assert.ok(computo.includes("--marca: #0f766e") && computo.includes(logo));
+  assert.ok(computo.includes("Uso interno"), "el cómputo avisa que no es para el cliente");
+  assert.ok(!htmlComputo(datosComputo(p), { marca: { logo_url: "javascript:alert(1)" } }).includes("javascript:"));
 });
 
 // ── 11/12: eliminar presupuestos (solo Dueño y Administración) ───────────────

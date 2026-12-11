@@ -553,7 +553,7 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
         await descargarResumen({ ...p, codigo: original.codigo }, { costoHora, empresa });
       } else {
         const { descargarComputo } = await import("../lib/presupuestoExportar");
-        await descargarComputo({ ...p, codigo: original.codigo }, formato, { costoHora, empresa: empresa?.nombre_corto || empresa?.nombre || "" });
+        await descargarComputo({ ...p, codigo: original.codigo }, formato, { costoHora, empresa: empresa?.nombre_corto || empresa?.nombre || "", marca: empresa });
       }
     } catch (e) {
       setError(`No se pudo armar el ${formato === "xlsx" ? "Excel" : "PDF"}: ${e.message}`);
