@@ -20,12 +20,15 @@ import { Modal, Spinner, Badge, Chip } from "./ui";
 import { confirmar } from "./ui/Confirmador";
 import { useToast } from "./ui/Toast";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
+import BotonFoto from "./BotonFoto";
+import RecortarFoto from "./RecortarFoto";
+import { subirImagen } from "../lib/foto";
 import ClientePresupuesto from "./PresupuestoCliente";
 import { sugerirArticulos } from "../lib/stock";
 import { hoyArg } from "../lib/dates";
 import {
   ESTADOS, codigoPresupuesto, porFamilia, totalesItem, totalesPresupuesto, totalRenglon, itemNuevo,
-  renglonDeArticulo, renglonAMano, precioCambiado, faltantes, pesos, numeroTexto, leerNumero, fechaTexto,
+  renglonDeArticulo, renglonAMano, fotosDeItem, MAX_FOTOS_ITEM, precioCambiado, faltantes, pesos, numeroTexto, leerNumero, fechaTexto,
   buscarPresupuestos, ajustesDe, aplicarGeneral, cuentaPorEstado, filtrarPorEstado, gruposDeOpciones, opcionDe,
   LISTAS, SIN_FAMILIA, MAX_CONDICIONES, MAX_CONTACTO,
 } from "../lib/presupuestos";
@@ -183,6 +186,49 @@ const SECCIONES_ITEM = [
   { id: "cuentas", texto: "Cuentas" },
 ];
 
+/** Las fotos de un ítem (11/12): salen en el resumen al cliente, abajo del detalle. */
+function FotosItem({ item, onCambio }) {
+  const fotos = fotosDeItem(item);
+  const [recortando, setRecortando] = useState(null);
+  const [error, setError] = useState(null);
+  const recortada = async (imagen) => {
+    const vieja = recortando;
+    setRecortando(null);
+    setError(null);
+    try {
+      const url = await subirImagen(imagen);
+      onCambio(fotos.map((f) => (f === vieja ? url : f)));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return (
+    <div className="mt-2">
+      <div className="text-[12px] text-gypi-dim mb-1">Fotos del ítem ({fotos.length} de {MAX_FOTOS_ITEM}, salen en el resumen al cliente)</div>
+      {fotos.length > 0 && (
+        <ul className="list-none p-0 m-0 mb-2 flex flex-wrap gap-2">
+          {fotos.map((f, i) => (
+            <li key={f} className="flex flex-col items-center gap-1">
+              <a href={f} target="_blank" rel="noopener noreferrer">
+                <img src={f} alt={`Foto ${i + 1} de ${item.nombre || "el ítem"}`} className="w-24 h-24 object-cover rounded-[10px] border border-gypi-border" />
+              </a>
+              <span className="flex gap-2">
+                <button type="button" onClick={() => setRecortando(f)} aria-label={`Recortar la foto ${i + 1}`}
+                  className="min-h-[44px] px-1 bg-transparent border-none text-[12px] font-semibold text-gypi-text cursor-pointer">✂️ Recortar</button>
+                <button type="button" onClick={() => onCambio(fotos.filter((x) => x !== f))} aria-label={`Quitar la foto ${i + 1}`}
+                  className="min-h-[44px] px-1 bg-transparent border-none text-[12px] font-semibold text-gypi-red cursor-pointer">Quitar</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {fotos.length < MAX_FOTOS_ITEM && <BotonFoto label="📷 Agregar foto" onFoto={(url) => onCambio([...fotos, url].slice(0, MAX_FOTOS_ITEM))} />}
+      {error && <div role="alert" className="text-[12px] text-gypi-red">{error}</div>}
+      {recortando && <RecortarFoto fuente={recortando} onCancelar={() => setRecortando(null)} onListo={recortada} />}
+    </div>
+  );
+}
+
 /** Un ítem del presupuesto ("Cocina"): datos arriba y, abajo, una parte a la vez. */
 function Item({ item, numero, articulos, familias, opciones = [], aj, abierto, onAbrir, onCambio, onQuitar, onConfirmar }) {
   const [seccion, setSeccion] = useState("materiales");
@@ -253,10 +299,11 @@ function Item({ item, numero, articulos, familias, opciones = [], aj, abierto, o
               <datalist id={`opciones-${item.id}`}>{opciones.map((o) => <option key={o} value={o} />)}</datalist>
             </label>
           </div>
-          <label className="flex flex-col gap-1 mt-2 text-[12px] text-gypi-dim">Descripción para el cliente
+          <label className="flex flex-col gap-1 mt-2 text-[12px] text-gypi-dim">Detalle del ítem (sale abajo del ítem en el resumen al cliente, en letra más chica)
             <textarea className="g-input min-h-[64px]" rows={2} value={item.descripcion} maxLength={3000}
               placeholder="Muebles de cocina según diseño. Frentes en melamina…" onChange={(e) => onCambio({ descripcion: e.target.value })} />
           </label>
+          <FotosItem item={item} onCambio={(fotos) => onCambio({ fotos })} />
 
           <div role="tablist" aria-label={`Partes de ${item.nombre || "el ítem"}`} className="mt-3 -mx-1 px-1 flex gap-2 overflow-x-auto pb-1">
             {SECCIONES_ITEM.map((s) => (

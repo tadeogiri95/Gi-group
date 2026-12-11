@@ -41,7 +41,7 @@ import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 import { agendaEmpresa, clientesElegibles, guardarCliente } from "../../lib/presupuestoClientesServidor";
 import {
-  puedePresupuestar, codigoPresupuesto, siguienteNumero, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
+  puedePresupuestar, fotosDeItem, codigoPresupuesto, siguienteNumero, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
 } from "../../lib/presupuestos";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -193,7 +193,9 @@ export async function PATCH(request) {
     if (response) return response;
     const parsed = validateBody(presupuestoGuardarBody, await request.json().catch(() => null));
     if (parsed.response) return parsed.response;
-    const { id, cliente, fecha, items, estado, cliente_id } = parsed.data;
+    const { id, cliente, fecha, estado, cliente_id } = parsed.data;
+    // Fotos: solo las subidas a Gypi (nada de links de afuera en el PDF al cliente)
+    const items = parsed.data.items.map((it) => (it.fotos ? { ...it, fotos: fotosDeItem(it, process.env.NEXT_PUBLIC_SUPABASE_URL) } : it));
     const e = sesion.empresa_id;
     const ajustes = ajustesDe(parsed.data.ajustes || {}, parsed.data.ajustes?.valor_hora != null ? null : await costoHora(e));
     try {

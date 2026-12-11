@@ -158,7 +158,7 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
     await page.getByPlaceholder("Cocina, Vestidor suite, Lavadero…").fill(nombre);
     await page.getByRole("button", { name: "Agregar ítem" }).click();
     await pantalla.getByLabel(`Opción de ${nombre}`).fill("Mesada");
-    await pantalla.getByLabel("Descripción para el cliente").fill(`${nombre === "Mesada Op 01" ? "Granito Gris Perla" : "Granito Negro Boreal"} Leather. Frentes simples, e=20mm. Incluye apertura para bacha y anafe.`);
+    await pantalla.getByLabel(/^Detalle del ítem/).fill(`${nombre === "Mesada Op 01" ? "Granito Gris Perla" : "Granito Negro Boreal"} Leather. Frentes simples, e=20mm. Incluye apertura para bacha y anafe.`);
     await pantalla.getByRole("tab", { name: /Otros ítems/ }).click();
     await pantalla.getByLabel(`Agregar a Otros ítems`).fill(`Granito ${nombre}`);
     await pantalla.getByRole("button", { name: new RegExp(`Agregar «Granito ${nombre}» escrito a mano`) }).click();
