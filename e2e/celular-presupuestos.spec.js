@@ -41,7 +41,7 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
         if (url.searchParams.get("id") === "8") return { ok: true, presupuesto: { ...guardado, id: 8, codigo: "P-2026-226-1", version: 1, estado: "borrador" } };
         if (b.accion === "confirmar_precio") return { ok: true, sku: b.sku, precio: b.precio, fecha: "2026-12-10" };
         if (url.searchParams.get("id")) return { ok: true, presupuesto: guardado, empresa: { nombre: "GI Amoblamientos", cuit: "30714467073" } };
-        if (b.numero) { Object.assign(guardado, { cliente: b.cliente, cliente_id: b.cliente_id }); return { ok: true, presupuesto: guardado }; }
+        if (b.codigo) { Object.assign(guardado, { cliente: b.cliente, cliente_id: b.cliente_id }); return { ok: true, presupuesto: guardado }; }
         if (b.items) { Object.assign(guardado, b); return { ok: true, presupuesto: guardado }; }
         return { ok: true, presupuestos: [{ id: 3, codigo: "P-2026-225", cliente: "Gastaudo Fernando", fecha: "2026-11-27", estado: "enviado", total: 9876543.21 }], siguiente: { anio: 2026, numero: 226 } };
       },
@@ -57,7 +57,8 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
   await foto(page, "cel-1-lista");
 
   await pantalla.getByRole("button", { name: /Nuevo presupuesto/ }).click();
-  await expect(page.getByText(/P-\d{4}-226/)).toBeVisible();
+  // El código viene sugerido (P-Año-N°-1) y se puede cambiar
+  await expect(page.getByLabel(/Código \(sugerido/)).toHaveValue(/^P-\d{4}-226-1$/);
   // El cliente no está en la agenda: se da de alta ahí mismo con sus datos
   await page.getByLabel("Buscar cliente en la agenda").fill("Aguilar Cecilia");
   await page.getByRole("button", { name: "＋ Nuevo cliente «Aguilar Cecilia»" }).click();
@@ -69,7 +70,7 @@ test("área Diseño: nuevo presupuesto → ítem → artículo con su último pr
   await expect(page.getByLabel("Cliente elegido")).toContainText("Tel 351 555 1234");
   await foto(page, "cel-2-nuevo");
   await page.getByRole("button", { name: "Crear presupuesto" }).click();
-  expect(enviados.find((e) => e.body.numero).body).toMatchObject({ numero: 226, cliente: "Aguilar Cecilia", cliente_id: 9 });
+  expect(enviados.find((e) => e.body.codigo).body).toMatchObject({ codigo: expect.stringMatching(/^P-\d{4}-226-1$/), cliente: "Aguilar Cecilia", cliente_id: 9 });
 
   await expect(pantalla.getByRole("heading", { name: "P-2026-226" })).toBeVisible();
   await pantalla.getByRole("button", { name: "＋ Nuevo ítem" }).click();
