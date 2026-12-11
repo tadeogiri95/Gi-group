@@ -114,21 +114,23 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
   const pct = (v, d) => Math.max(0, Math.min(100, n(v, d))) / 100;
   const deParams = { corte: 1, canteado: pct(params.pct_paneles_canto, 76), mecanizado: pct(params.pct_paneles_mecanizado, 67), armado: pct(params.pct_paneles_armado, 67) };
   const mezcla = Object.fromEntries(etapas.map((e) => [e.id, total > 0 ? e.paneles / total : deParams[e.clavePaneles] ?? 1]));
-  return { horasDia, diasSemana, eficiencia: n(params.eficiencia, 100) || 100, factorCanteadora: factor, total, ots, sinDatos, mezcla, etapas };
+  // Personas de la línea (11/12): la cuenta de cuántas usa cada escenario
+  return { horasDia, diasSemana, eficiencia: n(params.eficiencia, 100) || 100, factorCanteadora: factor, total, ots, sinDatos, mezcla, etapas, personasHay: (operarios || []).length };
 }
 
 const redondear = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 
 /**
  * Quiénes hay en cada etapa (Tadeo, 11/12), con los puestos cargados:
- * { total, instaladores, vienen: { [etapa de su 1° puesto]: n }, pasan: { [etapa]: n } }.
+ * { total, instaladores, vienen: { [etapa de su 1° puesto]: n }, van: { [etapa a la que pasó]: n }, pasan: { [etapa]: n } }.
+ * total: los que trabajan en la etapa (los que se fueron a otra ya no cuentan acá).
  * pasan: cuántos de esta etapa tienen la otra como puesto 1°, 2° o 3° (los
  * sin puesto, cualquiera): solo ellos pueden pasar a otra etapa.
  */
 export function gentePorEtapa(operarios, pers, procesos, idArmado) {
   if (!pers?.categorizados) return {};
   const ids = procesos.map((q) => q.id);
-  const out = Object.fromEntries(ids.map((id) => [id, { total: 0, instaladores: 0, vienen: {}, pasan: {} }]));
+  const out = Object.fromEntries(ids.map((id) => [id, { total: 0, instaladores: 0, vienen: {}, van: {}, pasan: {} }]));
   for (const e of operarios || []) {
     const asignado = pers.puestoDe?.get(e);
     const id = asignado == null ? idArmado : asignado;
@@ -136,7 +138,12 @@ export function gentePorEtapa(operarios, pers, procesos, idArmado) {
     if (!g) continue;
     g.total += 1;
     if (e.es_instalador) g.instaladores += 1;
-    if (asignado != null && e.puesto_planta && e.puesto_planta !== id) g.vienen[e.puesto_planta] = (g.vienen[e.puesto_planta] || 0) + 1;
+    if (asignado != null && e.puesto_planta && e.puesto_planta !== id) {
+      g.vienen[e.puesto_planta] = (g.vienen[e.puesto_planta] || 0) + 1;
+      // Y en su etapa, que se fue (11/12: que se vea que se descontó de ahí)
+      const origen = out[e.puesto_planta];
+      if (origen) origen.van[id] = (origen.van[id] || 0) + 1;
+    }
     const puede = asignado == null ? ids : [e.puesto_planta, e.puesto_planta_2, e.puesto_planta_3];
     for (const d of new Set(puede)) if (d && d !== id && ids.includes(d)) g.pasan[d] = (g.pasan[d] || 0) + 1;
   }
@@ -167,7 +174,7 @@ export function simularBalanceo(esc, { metaDia = null } = {}) {
     // La canteadora de siempre con 2 personas tarda el % de Parámetros; en las
     // etapas configuradas los minutos ya son de la máquina con toda su gente
     const dos = esCanteadora(e);
-    const personasPorPuesto = dos ? (n(e.personasPorPuesto) === 2 ? 2 : 1) : Math.max(1, Math.round(n(e.personasPorPuesto, 1)));
+    const personasPorPuesto = personasDe(e);
     const minEfectivo = n(e.minPanel) * (dos && personasPorPuesto === 2 ? n(esc.factorCanteadora, 1) : 1);
     const fraccion = total > 0 ? n(e.paneles) / total : 0;
     const ciclo = (minEfectivo * fraccion) / n(e.puestos) / ef;
@@ -200,21 +207,48 @@ export function simularBalanceo(esc, { metaDia = null } = {}) {
   }
   // Etapas con trabajo y sin nadie (11/12): la línea no puede terminar esos paneles
   const sinGente = (esc.etapas || []).filter((e) => e.activo !== false && n(e.paneles) > 0 && !(n(e.puestos) > 0));
+  const gente = cuentaPersonas(esc);
   return {
     etapas, cuello: cicloLinea > 0 ? cuello : null, ritmoDia, diasCarga,
     semanasCarga: n(esc.diasSemana) > 0 ? diasCarga / n(esc.diasSemana) : 0,
-    balance, personas, takt, sinGente,
+    balance, personas, takt, sinGente, gente,
   };
 }
 
-/** "3 personas con este puesto: 2 instaladores · 1 viene de Armado (sobra ahí)". */
-export function textoGente(g, nombreDe = (id) => id) {
+/** Personas por máquina (1 a 10; la canteadora de siempre, 1 o 2). Las etapas de gente: 1 por puesto. */
+export function personasDe(e) {
+  if (e?.tipo === "gente" || (!e?.tipo && e?.id === "armado")) return 1;
+  const v = Math.round(n(e?.personasPorPuesto, 1));
+  return esCanteadora(e) ? (v === 2 ? 2 : 1) : Math.min(MAX_PERSONAS_MAQUINA, Math.max(1, v));
+}
+const MAX_PERSONAS_MAQUINA = 10;
+
+/** Personas que ocupa una etapa en el escenario: puestos × personas por puesto. */
+export const ocupaEtapa = (e) => (e?.activo === false ? 0 : Math.max(0, n(e?.puestos)) * personasDe(e));
+
+/**
+ * Cuenta de personas del escenario (Tadeo, 11/12): las que hay en la línea,
+ * las que usa y la diferencia (faltan > 0: el escenario usa gente que no hay).
+ */
+export function cuentaPersonas(esc) {
+  const usa = (esc?.etapas || []).reduce((t, e) => t + ocupaEtapa(e), 0);
+  const hay = Number.isFinite(Number(esc?.personasHay)) ? Number(esc.personasHay) : null;
+  return { hay, usa, faltan: hay == null ? 0 : Math.max(0, usa - hay), sobran: hay == null ? 0 : Math.max(0, hay - usa) };
+}
+
+/**
+ * Texto de la gente de una etapa: "Ocupa 2 · tiene 2 hoy · 1 vino de Canto (sobraba ahí)".
+ * ocupa: las que usa en el escenario (por defecto, el total que tiene).
+ */
+export function textoGente(g, nombreDe = (id) => id, ocupa = null) {
   if (!g) return "";
-  if (!g.total) return "Nadie tiene este puesto hoy.";
-  const partes = [];
-  if (g.instaladores) partes.push(g.instaladores === 1 ? "1 instalador" : `${g.instaladores} instaladores`);
-  for (const [id, k] of Object.entries(g.vienen || {})) partes.push(`${k} ${k === 1 ? "viene" : "vienen"} de ${nombreDe(id)} (sobra ahí)`);
-  return `${g.total} ${g.total === 1 ? "persona" : "personas"} hoy${partes.length ? `: ${partes.join(" · ")}` : ""}.`;
+  const usa = ocupa == null ? g.total : ocupa;
+  const partes = [`Ocupa ${usa} ${usa === 1 ? "persona" : "personas"}`];
+  partes.push(g.total ? `${g.total === 1 ? "tiene 1" : `tiene ${g.total}`} hoy` : "hoy nadie tiene este puesto");
+  if (g.instaladores) partes.push(g.instaladores === 1 ? "1 es instalador" : `${g.instaladores} son instaladores`);
+  for (const [id, k] of Object.entries(g.vienen || {})) partes.push(`${k} ${k === 1 ? "vino" : "vinieron"} de ${nombreDe(id)} (sobraba ahí)`);
+  for (const [id, k] of Object.entries(g.van || {})) partes.push(`${k} ${k === 1 ? "pasó" : "pasaron"} a ${nombreDe(id)} (sobraba acá)`);
+  return `${partes.join(" · ")}.`;
 }
 
 /** El escenario con un cambio en una etapa. */
@@ -255,9 +289,16 @@ export function sugerencia(esc, opts = {}) {
   const { esc: conMas, texto } = sumarPuesto(esc, r.cuello);
   const despues = simularBalanceo(conMas, opts);
   if (despues.ritmoDia <= r.ritmoDia + 1e-9) return null;
-  // De dónde sacar a esa persona: la etapa que más espera y con la que la línea sigue mejor que hoy
+  // De dónde sale esa persona (11/12): primero alguien que sobra en otra
+  // etapa y puede hacer el cuello; si no, la etapa que más espera y con la
+  // que la línea sigue mejor que hoy
   let de = null;
-  for (const e of r.etapas.filter((x) => !x.esCuello).sort((a, b) => a.uso - b.uso)) {
+  for (const e of esc.etapas || []) {
+    if (e.id === r.cuello.id || !e.gente) continue;
+    const libres = e.gente.total - ocupaEtapa(e);
+    if (libres > 0 && e.gente.pasan?.[r.cuello.id] > 0) { de = { id: e.id, nombre: e.nombre, ritmo: despues.ritmoDia, libre: true }; break; }
+  }
+  for (const e of de ? [] : r.etapas.filter((x) => !x.esCuello).sort((a, b) => a.uso - b.uso)) {
     // Solo la gente de Armado (o de otra etapa de gente, o la 2ª persona de la canteadora) pasa a otra etapa
     if (!esDeGente(e) && !(esCanteadora(e) && e.personasPorPuesto === 2)) continue;
     // Y solo si alguien de ahí puede hacer la otra etapa (su 1°, 2° o 3° puesto, o sin puesto; 11/12)
@@ -267,7 +308,10 @@ export function sugerencia(esc, opts = {}) {
     const s = simularBalanceo(sin, opts);
     if (s.ritmoDia > r.ritmoDia + 1e-9) { de = { id: e.id, nombre: e.nombre, ritmo: s.ritmoDia }; break; }
   }
-  return { etapa: r.cuello.id, nombre: r.cuello.nombre, texto, ritmoAntes: r.ritmoDia, ritmoDespues: despues.ritmoDia, de };
+  // Sin nadie que pueda pasar: ¿hay gente sin ocupar en la línea o falta una persona?
+  const mas = ocupaEtapa(conMas.etapas.find((e) => e.id === r.cuello.id)) - ocupaEtapa(r.cuello);
+  const faltaGente = !de && r.gente.hay != null && r.gente.sobran < mas;
+  return { etapa: r.cuello.id, nombre: r.cuello.nombre, texto, ritmoAntes: r.ritmoDia, ritmoDespues: despues.ritmoDia, de, faltaGente, libresLinea: r.gente.sobran };
 }
 
 /** Lo que se puede tocar del escenario, limpio (para recordarlo en el navegador). */
@@ -285,7 +329,8 @@ export function limpiarEscenario(guardado, base) {
         ...e,
         minPanel: lim(g.minPanel, 0, 600, e.minPanel),
         puestos: Math.round(lim(g.puestos, 0, MAX_PUESTOS, e.puestos)),
-        personasPorPuesto: esCanteadora(e) ? (Number(g.personasPorPuesto) === 2 ? 2 : Number(g.personasPorPuesto) === 1 ? 1 : e.personasPorPuesto) : e.personasPorPuesto,
+        // Personas por máquina en cualquier etapa de máquinas (11/12)
+        personasPorPuesto: Number.isFinite(Number(g.personasPorPuesto)) ? personasDe({ ...e, personasPorPuesto: g.personasPorPuesto }) : e.personasPorPuesto,
       };
     }),
   };

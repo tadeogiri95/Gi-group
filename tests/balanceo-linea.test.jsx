@@ -127,7 +127,10 @@ test("Balanceo — la pantalla arranca con la carga real y simula sin guardar en
   const resultado = await screen.findByLabelText("Resultado");
   assert.match(resultado.textContent, /Frena Canteado/);
   assert.ok(screen.getByLabelText("Sugerencia").textContent.includes("2ª persona"));
-  fireEvent.click(screen.getByRole("button", { name: "2 personas" }));
+  fireEvent.click(screen.getByRole("button", { name: "Una persona más por máquina en Canteado" }));
+  assert.match(screen.getByRole("group", { name: "Personas por máquina en Canteado" }).textContent, /2 personas por máquina/);
+  // 11/12: la cuenta de personas de la línea (sin puestos cargados, todos hacen de todo)
+  assert.match(screen.getByLabelText("Personas").textContent, /Hay 8 operarios/);
   assert.ok(screen.getByRole("button", { name: /Volver a los números de hoy/ }));
   assert.match(screen.getByLabelText("Hoy contra lo simulado").textContent, /Paneles por día de la línea/);
   assert.ok(pedidos.every((p) => p.startsWith("GET")), "no escribe nada en la base");

@@ -63,7 +63,9 @@ test("Balanceo — simular, sugerir y recordar con etapas nuevas", () => {
   const guardado = { ...esc, etapas: esc.etapas.map((e) => (e.id === "e5" ? { ...e, puestos: 2, personasPorPuesto: 1 } : e)) };
   const limpio = limpiarEscenario(guardado, esc);
   assert.equal(limpio.etapas[1].puestos, 2);
-  assert.equal(limpio.etapas[1].personasPorPuesto, 2, "las personas de la máquina nueva vienen de su etapa");
+  // 11/12: las personas por máquina se pueden simular en cualquier etapa de máquinas
+  assert.equal(limpio.etapas[1].personasPorPuesto, 1, "lo simulado se recuerda");
+  assert.equal(limpiarEscenario({ etapas: [{ id: "e5", personasPorPuesto: 40 }] }, esc).etapas[1].personasPorPuesto, 10, "hasta 10 por máquina");
   assert.equal(conTotal(esc, 200).etapas[1].paneles, 100);
 });
 

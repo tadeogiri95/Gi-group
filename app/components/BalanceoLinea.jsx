@@ -17,7 +17,7 @@ import {
   CLAVE_PLANIFICACION, normalizarParametros, divisionPlan, otsPlanificables, etapasPlanDe, procesosDeEmpresa, leerNumero,
 } from "../lib/planificacion";
 import { conProcesos } from "../lib/etapasProduccion";
-import { escenarioActual, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe, textoGente } from "../lib/balanceoLinea";
+import { escenarioActual, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe, textoGente, ocupaEtapa, personasDe } from "../lib/balanceoLinea";
 import { Chip, Button } from "./ui";
 import { Cargando } from "./planificacion/comun";
 
@@ -67,13 +67,54 @@ function Puestos({ etapa, onCambiar }) {
   );
 }
 
+/** Personas por máquina (11/12: en cualquier etapa de máquinas; la canteadora de siempre, 1 o 2). */
+function PersonasMaquina({ etapa, factor, onCambiar }) {
+  const v = personasDe(etapa);
+  const tope = etapa.dosPersonas ? 2 : 10;
+  return (
+    <div>
+      <div className="flex items-center gap-2" role="group" aria-label={`Personas por máquina en ${etapa.nombre}`}>
+        <Button size="sm" variant="secondary" aria-label={`Una persona menos por máquina en ${etapa.nombre}`} disabled={v <= 1} onClick={() => onCambiar({ personasPorPuesto: v - 1 })}>−</Button>
+        <span className="text-sm font-bold min-w-[120px] text-center">{v} {v === 1 ? "persona" : "personas"} por máquina</span>
+        <Button size="sm" variant="secondary" aria-label={`Una persona más por máquina en ${etapa.nombre}`} disabled={v >= tope} onClick={() => onCambiar({ personasPorPuesto: v + 1 })}>+</Button>
+      </div>
+      <div className="text-xs text-gypi-dim mt-1">
+        {etapa.dosPersonas ? `Con 2 personas tarda el ${num(factor * 100)} % (Parámetros).` : "Más personas usan más gente pero no acortan el tiempo de esta máquina."}
+      </div>
+    </div>
+  );
+}
+
+/** Cuántas personas hay en la línea y cuántas usa cada escenario (11/12). */
+function CuentaPersonas({ actual, simulado }) {
+  const { hay, usa, faltan, sobran } = simulado.gente;
+  if (hay == null) return null;
+  return (
+    <div className="g-card mb-3" aria-label="Personas">
+      <div className="g-label mb-1">👥 Personas</div>
+      <div className="text-sm">
+        Hay <b>{num(hay)}</b> operarios en la línea. Hoy se usan {num(actual.gente.usa)}; en este escenario, <b>{num(usa)}</b>.
+      </div>
+      {faltan > 0 ? (
+        <div role="alert" className="text-sm text-gypi-red font-semibold mt-1">
+          Faltan {num(faltan)} {faltan === 1 ? "persona" : "personas"}: el escenario usa gente que no hay. Sacá {faltan === 1 ? "una" : faltan} de otra etapa o contá con {faltan === 1 ? "alguien más" : "más gente"}.
+        </div>
+      ) : sobran > 0 ? (
+        <div className="text-xs text-gypi-dim mt-1">Quedan {num(sobran)} sin ocupar en el escenario (en su puesto no hace falta más gente).</div>
+      ) : (
+        <div className="text-xs text-gypi-dim mt-1">Están todos ocupados.</div>
+      )}
+    </div>
+  );
+}
+
 function Comparar({ actual, simulado }) {
   const filas = [
     { label: "Paneles por día de la línea", a: num(actual.ritmoDia), s: num(simulado.ritmoDia), mejor: simulado.ritmoDia - actual.ritmoDia },
     { label: "Días hábiles para toda la carga", a: num(actual.diasCarga, 1), s: num(simulado.diasCarga, 1), mejor: actual.diasCarga - simulado.diasCarga },
     { label: "Cuello de botella", a: actual.cuello?.nombre || "—", s: simulado.cuello?.nombre || "—", mejor: 0 },
     { label: "Balanceo (tiempo de la gente que trabaja)", a: pct(actual.balance), s: pct(simulado.balance), mejor: simulado.balance - actual.balance },
-    { label: "Personas en la línea", a: num(actual.personas), s: num(simulado.personas), mejor: 0 },
+    { label: "Personas que usa", a: num(actual.gente?.usa ?? actual.personas), s: num(simulado.gente?.usa ?? simulado.personas), mejor: 0 },
   ];
   return (
     <div className="g-card mb-3" aria-label="Hoy contra lo simulado">
@@ -201,6 +242,8 @@ export default function BalanceoLinea({ empresaId }) {
         )}
       </div>
 
+      <CuentaPersonas actual={actual} simulado={simulado} />
+
       {simulado.sinGente.length > 0 && (
         <div role="alert" className="g-card mb-3 text-sm text-gypi-red">
           Nadie hace {simulado.sinGente.map((e) => e.nombre).join(", ")}: la línea no puede terminar esos paneles. Cargá ese puesto en la ficha de quien lo hace (Personal) o probá sumar personas acá.
@@ -231,8 +274,12 @@ export default function BalanceoLinea({ empresaId }) {
           <div className="g-label mb-1">💡 Para probar</div>
           <div className="text-sm">
             Con {idea.texto}{/canteadora/.test(idea.texto) ? "" : ` en ${idea.nombre}`}, la línea pasa de {num(idea.ritmoAntes)} a {num(idea.ritmoDespues)} paneles por día.
-            {idea.de && ` Esa persona puede salir de ${idea.de.nombre}, que espera: igual quedan ${num(idea.de.ritmo)} por día.`}
-            {!idea.de && esc.etapas.some((e) => e.gente) && ` Hoy nadie de otra etapa que espera tiene ${idea.nombre} como puesto (1°, 2° o 3°): haría falta sumar a alguien o cargarle ese puesto en su ficha.`}
+            {idea.de && (idea.de.libre
+              ? ` Esa persona puede salir de ${idea.de.nombre}, donde sobra y tiene ese puesto cargado.`
+              : ` Esa persona puede salir de ${idea.de.nombre}, que espera: igual quedan ${num(idea.de.ritmo)} por día.`)}
+            {!idea.de && esc.etapas.some((e) => e.gente) && (idea.faltaGente
+              ? ` Hoy nadie que sobre o que espere tiene ${idea.nombre} como puesto (1°, 2° o 3°): haría falta una persona más, o cargarle ese puesto en la ficha a alguien.`
+              : ` Nadie de otra etapa que espera tiene ${idea.nombre} como puesto; quedan ${num(idea.libresLinea)} sin ocupar: fijate si alguno puede.`)}
           </div>
         </div>
       )}
@@ -254,15 +301,15 @@ export default function BalanceoLinea({ empresaId }) {
                   <div className="text-sm font-bold text-gypi-text mt-1.5">{num(e.paneles)}</div>
                 </div>
               </div>
-              {e.gente && <div className="text-xs text-gypi-dim mb-2">👥 {textoGente(e.gente, nombreDe)}</div>}
+              {e.gente && (
+                <div className="text-xs text-gypi-dim mb-2">
+                  👥 {textoGente(e.gente, nombreDe, ocupaEtapa(e))}
+                  {ocupaEtapa(e) > e.gente.total && <span className="block text-gypi-red font-semibold">Usa {ocupaEtapa(e) - e.gente.total} más de las que tiene: salen de otra etapa (mirá 👥 Personas).</span>}
+                </div>
+              )}
               <div className="flex items-center gap-3 flex-wrap mb-2">
                 <Puestos etapa={e} onCambiar={(c) => etapa(e.id, c)} />
-                {e.dosPersonas && (
-                  <div className="flex gap-2" role="group" aria-label="Personas en la canteadora">
-                    <Chip active={e.personasPorPuesto !== 2} onClick={() => etapa(e.id, { personasPorPuesto: 1 })}>1 persona</Chip>
-                    <Chip active={e.personasPorPuesto === 2} onClick={() => etapa(e.id, { personasPorPuesto: 2 })}>2 personas</Chip>
-                  </div>
-                )}
+                {e.tipo === "maquina" && <PersonasMaquina etapa={e} factor={esc.factorCanteadora} onCambiar={(c) => etapa(e.id, c)} />}
               </div>
               {r ? (
                 <>
