@@ -1686,7 +1686,9 @@ const ajustesPpto = z.object({
   contacto: z.string().max(500).nullable().optional(),
 }).strict();
 export const presupuestoCrearBody = z.object({
-  numero: z.number().int().min(1).max(999999),
+  // 11/12: el código entero (P-Año-N°-Versión), sugerido y editable. El número solo queda por compatibilidad.
+  codigo: z.string().trim().min(1).max(30).optional(),
+  numero: z.number().int().min(1).max(999999).optional(),
   cliente: z.string().trim().max(120),
   // 235: el cliente de la agenda (fin_clientes)
   cliente_id: z.number().int().positive().nullable().optional(),

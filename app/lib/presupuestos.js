@@ -97,6 +97,40 @@ export function siguienteNumero(existentes = [], anio, inicial = 1) {
   return Math.max(...delAnio) + 1;
 }
 
+/**
+ * El correlativo que sigue (11/12): el número más alto usado, de cualquier
+ * año, + 1. Así al cambiar de año la numeración no vuelve a 1.
+ * @param {{ numero: number }[]} existentes
+ */
+export function siguienteCorrelativo(existentes = [], inicial = 1) {
+  const usados = (existentes || []).map((p) => Number(p?.numero) || 0);
+  return usados.length ? Math.max(...usados) + 1 : Math.max(1, Math.floor(Number(inicial) || 1));
+}
+
+/** El código que Gypi sugiere al crear (11/12): P-Año-N°-1 (primera versión). */
+export function codigoSugerido({ anio, numero }) {
+  return codigoPresupuesto({ anio, numero, version: 1 });
+}
+
+/**
+ * El código que escribió la persona al crear: tiene que ser P-Año-N°-Versión
+ * (versión 1 o más). Devuelve { anio, numero, version, codigo } o un error.
+ * @param {string} texto
+ * @param {{ codigo: string }[]} [existentes] para avisar si ya está usado
+ */
+export function validarCodigoNuevo(texto, existentes = []) {
+  const t = String(texto || "").trim().toUpperCase();
+  const leido = /^P-\d{4}-\d{1,6}-\d{1,3}$/.test(t) ? leerCodigo(t) : null;
+  if (!leido || leido.anio < 2000 || leido.anio > 2100 || leido.numero < 1 || leido.version < 1) {
+    return { error: "El código va así: P-Año-Número-Versión, por ejemplo P-2027-225-1." };
+  }
+  const codigo = codigoPresupuesto(leido);
+  if ((existentes || []).some((p) => String(p?.codigo || "").toUpperCase() === codigo)) {
+    return { error: `El código ${codigo} ya está usado. Elegí otro.` };
+  }
+  return { ...leido, codigo };
+}
+
 /** Número con hasta 4 decimales (las cantidades del Excel tienen fracciones: 1,25 placas). */
 const redondear = (n, d = 4) => Math.round(Number(n) * 10 ** d) / 10 ** d;
 

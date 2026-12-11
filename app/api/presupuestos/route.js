@@ -11,7 +11,7 @@
 //   GET ?articulos=1 → { articulos, costo_hora } los artículos del MRP con su
 //                      familia, unidad y último precio, y el valor hora de la
 //                      empresa (Más → Producción → Costo) para computar.
-//   POST  { numero, cliente, fecha } → crea P-AAAA-numero (409 si ya existe)
+//   POST  { codigo, cliente, fecha } → crea P-Año-N°-Versión (400 si el formato no va, 409 si ya existe)
 //         con los valores generales de arranque (el valor hora de hoy) y el
 //         contacto y las condiciones del último presupuesto (para no
 //         escribirlos cada vez).
@@ -41,7 +41,7 @@ import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 import { agendaEmpresa, clientesElegibles, guardarCliente } from "../../lib/presupuestoClientesServidor";
 import {
-  puedePresupuestar, fotosDeItem, codigoPresupuesto, siguienteNumero, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
+  puedePresupuestar, fotosDeItem, codigoPresupuesto, siguienteCorrelativo, validarCodigoNuevo, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
 } from "../../lib/presupuestos";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -132,7 +132,7 @@ export async function GET(request) {
       }
       const { data } = await sbGetAll(`presupuestos?empresa_id=eq.${e}&select=${CAMPOS_LISTA}&order=anio.desc,numero.desc,version.desc`, { maxFilas: 20000 });
       const anio = Number(hoyArg().slice(0, 4));
-      return json({ ok: true, presupuestos: data || [], siguiente: { anio, numero: siguienteNumero(data || [], anio) } });
+      return json({ ok: true, presupuestos: data || [], siguiente: { anio, numero: siguienteCorrelativo(data || []) } });
     } catch (err) {
       if (falta233(err)) return json({ ok: true, presupuestos: [], falta_migracion: true, aviso: AVISO_MIGRACION_233 });
       throw err;
@@ -159,17 +159,21 @@ export async function POST(request) {
     }
     const parsed = validateBody(presupuestoCrearBody, raw);
     if (parsed.response) return parsed.response;
-    const { numero, cliente, fecha, cliente_id } = parsed.data;
+    const { cliente, fecha, cliente_id } = parsed.data;
     const e = sesion.empresa_id;
-    const anio = Number(fecha.slice(0, 4));
-    const codigo = codigoPresupuesto({ anio, numero, version: 0 });
+    // 11/12: P-Año-N°-Versión, sugerido y editable (la primera versión es la 1)
+    const texto = parsed.data.codigo
+      || (parsed.data.numero ? codigoPresupuesto({ anio: Number(fecha.slice(0, 4)), numero: parsed.data.numero, version: 1 }) : "");
+    const leido = validarCodigoNuevo(texto);
+    if (leido.error) return json({ error: leido.error }, 400);
+    const { anio, numero, version, codigo } = leido;
     try {
-      const [ya] = (await sbGet(`presupuestos?empresa_id=eq.${e}&anio=eq.${anio}&numero=eq.${numero}&select=id&limit=1`)) || [];
-      if (ya) return json({ error: `El número ${codigo} ya está usado. Elegí otro.` }, 409);
+      const [ya] = (await sbGet(`presupuestos?empresa_id=eq.${e}&or=(codigo.eq.${encodeURIComponent(codigo)},and(anio.eq.${anio},numero.eq.${numero},version.eq.${version}))&select=id&limit=1`)) || [];
+      if (ya) return json({ error: `El código ${codigo} ya está usado. Elegí otro.` }, 409);
       const [ultimo] = (await sbGet(`presupuestos?empresa_id=eq.${e}&select=ajustes&order=id.desc&limit=1`, { silent: true, fallback: [] })) || [];
       const pie = { condiciones: ultimo?.ajustes?.condiciones ?? null, contacto: ultimo?.ajustes?.contacto ?? null };
       const { filas: [nuevo], aviso } = await conCliente((f) => sbPost("presupuestos", f), {
-        empresa_id: e, anio, numero, version: 0, codigo, cliente: cliente || null, fecha,
+        empresa_id: e, anio, numero, version, codigo, cliente: cliente || null, fecha,
         ...(cliente_id ? { cliente_id } : {}),
         // El valor hora queda fijo en el presupuesto: si la empresa lo cambia, los viejos no se mueven
         ajustes: ajustesDe(pie, await costoHora(e)),
@@ -178,7 +182,7 @@ export async function POST(request) {
       return json({ ok: true, presupuesto: nuevo, ...(aviso ? { aviso } : {}) });
     } catch (err) {
       if (falta233(err)) return json({ error: AVISO_MIGRACION_233 }, 503);
-      if (/23505|duplicate key/i.test(String(err?.message))) return json({ error: `El número ${codigo} ya está usado. Elegí otro.` }, 409);
+      if (/23505|duplicate key/i.test(String(err?.message))) return json({ error: `El código ${codigo} ya está usado. Elegí otro.` }, 409);
       throw err;
     }
   } catch (err) {

@@ -27,7 +27,7 @@ import ClientePresupuesto from "./PresupuestoCliente";
 import { sugerirArticulos } from "../lib/stock";
 import { hoyArg } from "../lib/dates";
 import {
-  ESTADOS, codigoPresupuesto, porFamilia, totalesItem, totalesPresupuesto, totalRenglon, itemNuevo,
+  ESTADOS, codigoSugerido, validarCodigoNuevo, porFamilia, totalesItem, totalesPresupuesto, totalRenglon, itemNuevo,
   renglonDeArticulo, renglonAMano, fotosDeItem, MAX_FOTOS_ITEM, precioCambiado, faltantes, pesos, numeroTexto, leerNumero, fechaTexto,
   buscarPresupuestos, ajustesDe, aplicarGeneral, cuentaPorEstado, filtrarPorEstado, gruposDeOpciones, opcionDe,
   LISTAS, SIN_FAMILIA, MAX_CONDICIONES, MAX_CONTACTO,
@@ -707,20 +707,28 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
 }
 
 /** ＋ Nuevo presupuesto: código (número editable), cliente de la agenda y fecha. */
-function NuevoPresupuesto({ siguiente, clientes, onAgenda, onCreado, onClose }) {
-  const [numero, setNumero] = useState(String(siguiente?.numero || 1));
-  const [cliente, setCliente] = useState({ nombre: "", cliente_id: null });
+function NuevoPresupuesto({ siguiente, existentes = [], clientes, onAgenda, onCreado, onClose }) {
   const [fecha, setFecha] = useState(hoyArg());
+  const sugerido = (f) => codigoSugerido({ anio: Number(f.slice(0, 4)), numero: siguiente?.numero || 1 });
+  // El código se sugiere solo (P-Año-N°-1) y se puede cambiar; si no lo tocaron, sigue al año de la fecha
+  const [codigo, setCodigo] = useState(() => sugerido(hoyArg()));
+  const [tocado, setTocado] = useState(false);
+  const [cliente, setCliente] = useState({ nombre: "", cliente_id: null });
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
-  const n = Number(numero);
-  const valido = Number.isInteger(n) && n >= 1 && n <= 999999;
+  const leido = validarCodigoNuevo(codigo, existentes);
+  const valido = !leido.error;
+  const cambiarFecha = (f) => {
+    setFecha(f);
+    if (!tocado) setCodigo(sugerido(f));
+  };
   const crear = async (e) => {
     e.preventDefault();
+    if (!valido) return;
     setEnviando(true);
     setError(null);
     try {
-      const d = await pedir("/api/presupuestos", conCuerpo("POST", { numero: n, cliente: cliente.nombre.trim(), cliente_id: cliente.cliente_id, fecha }));
+      const d = await pedir("/api/presupuestos", conCuerpo("POST", { codigo: leido.codigo, cliente: cliente.nombre.trim(), cliente_id: cliente.cliente_id, fecha }));
       onCreado(d.presupuesto);
     } catch (err) {
       setError(err.message);
@@ -730,19 +738,23 @@ function NuevoPresupuesto({ siguiente, clientes, onAgenda, onCreado, onClose }) 
   return (
     <Modal open onClose={onClose} title="Nuevo presupuesto">
       <form onSubmit={crear} className="flex flex-col gap-3">
-        <div className="text-[13px] text-gypi-dim">Código: <b className="text-gypi-text text-[16px]">{valido ? codigoPresupuesto({ anio: Number(fecha.slice(0, 4)), numero: n }) : "—"}</b></div>
         <div className="flex flex-col gap-1 text-[13px] text-gypi-dim">
           <span>Cliente</span>
           <ClientePresupuesto clientes={clientes} cliente={cliente.nombre} clienteId={cliente.cliente_id} onAgenda={onAgenda} autoFocus
             onElegir={(c) => setCliente({ nombre: c.nombre, cliente_id: c.cliente_id })} />
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1 text-[13px] text-gypi-dim">Número (sigue solo)
-            <input className="g-input" inputMode="numeric" value={numero} onChange={(e) => setNumero(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <label className="flex flex-col gap-1 text-[13px] text-gypi-dim">Código (sugerido, lo podés cambiar)
+            <input className="g-input font-bold" value={codigo} maxLength={30} autoCapitalize="characters" spellCheck={false}
+              aria-invalid={!valido} aria-describedby="codigo-ayuda"
+              onChange={(e) => { setTocado(true); setCodigo(e.target.value.toUpperCase()); }} />
           </label>
           <label className="flex flex-col gap-1 text-[13px] text-gypi-dim">Fecha
-            <input className="g-input" type="date" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} />
+            <input className="g-input" type="date" value={fecha} onChange={(e) => e.target.value && cambiarFecha(e.target.value)} />
           </label>
+        </div>
+        <div id="codigo-ayuda" className={`-mt-1 text-[12px] ${valido ? "text-gypi-dim" : "text-gypi-red"}`}>
+          {valido ? "P-Año-Número-Versión. Ej.: P-2027-225-1 = año 2027, presupuesto 225, 1.ª versión." : leido.error}
         </div>
         {error && <div role="alert" className="text-[13px] text-gypi-red">{error}</div>}
         <button type="submit" className="g-btn g-btn-primary" disabled={!valido || enviando}>{enviando ? "Creando…" : cliente.nombre ? "Crear presupuesto" : "Crear sin cliente por ahora"}</button>
@@ -869,7 +881,7 @@ export default function PresupuestosScreen({ onCerrar = null }) {
   const contenido = (
     <>
       {cuerpo}
-      {nuevo && <NuevoPresupuesto siguiente={siguiente} clientes={clientes} onAgenda={enAgenda} onClose={() => setNuevo(false)} onCreado={(p) => { setNuevo(false); setAbierto(p.id); cargar(); }} />}
+      {nuevo && <NuevoPresupuesto siguiente={siguiente} existentes={lista || []} clientes={clientes} onAgenda={enAgenda} onClose={() => setNuevo(false)} onCreado={(p) => { setNuevo(false); setAbierto(p.id); cargar(); }} />}
     </>
   );
   if (!onCerrar) return <div className="flex-1 flex flex-col min-h-0">{contenido}</div>;

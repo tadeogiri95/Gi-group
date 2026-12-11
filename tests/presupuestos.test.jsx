@@ -9,7 +9,7 @@ import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   codigoPresupuesto, leerCodigo, siguienteNumero, esDeDiseno, puedePresupuestar, porFamilia, totalRenglon,
   totalesItem, totalesPresupuesto, totalMateriales, ajustesDe, aplicarGeneral, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
-  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA, buscarClientes, datosCliente, fotosDeItem, MAX_FOTOS_ITEM,
+  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA, buscarClientes, datosCliente, fotosDeItem, MAX_FOTOS_ITEM, siguienteCorrelativo, codigoSugerido, validarCodigoNuevo,
 } from "../app/lib/presupuestos.js";
 import { datosResumen, htmlResumen, nombreResumen } from "../app/lib/presupuestoResumen.js";
 import { datosComputo, xlsxComputo, htmlComputo, nombreArchivo } from "../app/lib/presupuestoExportar.js";
@@ -250,6 +250,7 @@ function mockApi({ area = "diseño", presupuestos = [], falta234 = false, agenda
         }
         escritos.push({ metodo: "GET", url });
         if (url.includes("numero=eq.")) return { status: 200, body: presupuestos.filter((p) => url.includes(`numero=eq.${p.numero}&`)) };
+        if (url.includes("or=(codigo.eq.")) return { status: 200, body: presupuestos.filter((p) => url.includes(`codigo.eq.${p.codigo},`) || url.includes(`anio.eq.${p.anio},numero.eq.${p.numero},version.eq.${p.version ?? 0})`)) };
         return { status: 200, body: presupuestos };
       },
     },
@@ -294,18 +295,39 @@ test("/api/presupuestos — confirmar precio: queda en el historial del artícul
   assert.match((await sin.json()).error, /migración 234/);
 });
 
-test("/api/presupuestos — crear con código del año; número usado = 409", async () => {
-  let escritos = mockApi({ presupuestos: [{ id: 1, anio: 2026, numero: 225 }] });
-  const ok = await pedido("POST", "gerencial", { body: { numero: 226, cliente: "Aguilar Cecilia", fecha: "2026-12-10" } });
+test("/api/presupuestos — crear con el código P-Año-N°-Versión (editable); repetido = 409; mal escrito = 400", async () => {
+  let escritos = mockApi({ presupuestos: [{ id: 1, anio: 2026, numero: 225, version: 0, codigo: "P-2026-225" }] });
+  const ok = await pedido("POST", "gerencial", { body: { codigo: "p-2027-225-1", cliente: "Aguilar Cecilia", fecha: "2026-12-10" } });
   assert.equal(ok.status, 200);
   const post = escritos.find((e) => e.metodo === "POST");
-  assert.equal(post.body.codigo, "P-2026-226");
+  assert.deepEqual([post.body.codigo, post.body.anio, post.body.numero, post.body.version], ["P-2027-225-1", 2027, 225, 1], "el año sale del código");
   assert.equal(post.body.empresa_id, E);
   assert.equal(post.body.creado_nombre, "Arquitecta Uno");
-  escritos = mockApi({ presupuestos: [{ id: 1, anio: 2026, numero: 225 }] });
-  const repetido = await pedido("POST", "gerencial", { body: { numero: 225, cliente: "", fecha: "2026-12-10" } });
+  // Compatibilidad: con solo el número arma la versión 1 con el año de la fecha
+  escritos = mockApi({ presupuestos: [] });
+  await pedido("POST", "gerencial", { body: { numero: 226, cliente: "", fecha: "2026-12-10" } });
+  assert.equal(escritos.find((e) => e.metodo === "POST").body.codigo, "P-2026-226-1");
+  escritos = mockApi({ presupuestos: [{ id: 1, anio: 2026, numero: 225, version: 1, codigo: "P-2026-225-1" }] });
+  const repetido = await pedido("POST", "gerencial", { body: { codigo: "P-2026-225-1", cliente: "", fecha: "2026-12-10" } });
   assert.equal(repetido.status, 409);
-  assert.match((await repetido.json()).error, /P-2026-225 ya está usado/);
+  assert.match((await repetido.json()).error, /P-2026-225-1 ya está usado/);
+  assert.ok(!escritos.some((e) => e.metodo === "POST"));
+  const malo = await pedido("POST", "gerencial", { body: { codigo: "P-2026-225", cliente: "", fecha: "2026-12-10" } });
+  assert.equal(malo.status, 400);
+  assert.match((await malo.json()).error, /P-Año-Número-Versión/);
+});
+
+test("Código del presupuesto: sugerido P-Año-N°-1, correlativo que no vuelve a 1 al cambiar de año", () => {
+  const existentes = [{ anio: 2026, numero: 225 }, { anio: 2026, numero: 227 }, { anio: 2025, numero: 900 }];
+  assert.equal(siguienteCorrelativo(existentes), 901);
+  assert.equal(siguienteCorrelativo([], 226), 226);
+  assert.equal(siguienteCorrelativo([]), 1);
+  assert.equal(codigoSugerido({ anio: 2027, numero: 225 }), "P-2027-225-1");
+  assert.deepEqual(validarCodigoNuevo(" p-2027-225-1 "), { anio: 2027, numero: 225, version: 1, codigo: "P-2027-225-1" });
+  for (const malo of ["P-2027-225", "P-2027-225-0", "2027-225-1", "P-27-225-1", "P-2027-0-1", "P-2027-225-1x", ""]) {
+    assert.ok(validarCodigoNuevo(malo).error, malo);
+  }
+  assert.match(validarCodigoNuevo("P-2027-225-1", [{ codigo: "P-2027-225-1" }]).error, /ya está usado/);
 });
 
 test("/api/presupuestos — guardar recalcula el total en el servidor y valida los renglones", async () => {
@@ -431,7 +453,13 @@ test("Presupuestar — lista, nuevo con el número que sigue y el código armado
   await screen.findByText(/P-2026-225 · Aguilar Cecilia/);
   assert.ok(screen.getByText("$ 3.530.659,95"));
   fireEvent.click(screen.getByRole("button", { name: /Nuevo presupuesto/ }));
-  await waitFor(() => assert.ok(screen.getByText(/P-\d{4}-226/)));
+  const campo = await screen.findByLabelText(/Código \(sugerido/);
+  assert.match(campo.value, /^P-\d{4}-226-1$/, "sugiere P-Año-N°-1");
+  fireEvent.change(campo, { target: { value: "P-2026-225" } });
+  assert.ok(screen.getByText(/P-Año-Número-Versión, por ejemplo/), "avisa si falta la versión");
+  fireEvent.change(campo, { target: { value: "p-2027-500-2" } });
+  assert.equal(campo.value, "P-2027-500-2");
+  assert.ok(screen.getByText(/Ej\.: P-2027-225-1/));
 });
 
 test("Presupuestar — filtro por estado con cuántos hay en cada uno", async () => {
