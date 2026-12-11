@@ -9,7 +9,7 @@ import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   codigoPresupuesto, leerCodigo, siguienteNumero, esDeDiseno, puedePresupuestar, porFamilia, totalRenglon,
   totalesItem, totalesPresupuesto, totalMateriales, ajustesDe, aplicarGeneral, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
-  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA, buscarClientes, datosCliente,
+  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA, buscarClientes, datosCliente, fotosDeItem, MAX_FOTOS_ITEM,
 } from "../app/lib/presupuestos.js";
 import { datosResumen, htmlResumen, nombreResumen } from "../app/lib/presupuestoResumen.js";
 import { datosComputo, xlsxComputo, htmlComputo, nombreArchivo } from "../app/lib/presupuestoExportar.js";
@@ -450,4 +450,32 @@ test("Presupuestar — filtro por estado con cuántos hay en cada uno", async ()
   assert.ok(screen.getByText(/P-2026-225-1 · Aguilar/));
   fireEvent.click(screen.getByRole("button", { name: "Rechazado (0)" }));
   await screen.findByText("No hay presupuestos en ese estado.");
+});
+
+// ── 11/12: fotos y detalle por ítem en el resumen al cliente ─────────────────
+test("fotosDeItem: solo https del almacenamiento de Gypi, sin repetir y hasta 6", () => {
+  const base = "https://abc.supabase.co";
+  const ok = (n) => `${base}/storage/v1/object/public/reportes-obra/e/${n}.jpg`;
+  const item = { fotos: [ok(1), ok(1), "https://otro.com/x.jpg", "javascript:alert(1)", `${ok(2)}" onerror="x`, 5, ok(3), ok(4), ok(5), ok(6), ok(7), ok(8)] };
+  assert.deepEqual(fotosDeItem(item, base), [ok(1), ok(3), ok(4), ok(5), ok(6), ok(7)]);
+  assert.equal(MAX_FOTOS_ITEM, 6);
+  // Sin base: cualquier https (en el navegador, para mostrar lo guardado)
+  assert.deepEqual(fotosDeItem({ fotos: ["https://otro.com/x.jpg", "http://inseguro/x.jpg"] }), ["https://otro.com/x.jpg"]);
+  assert.deepEqual(fotosDeItem({}), []);
+});
+
+test("Resumen al cliente: el detalle va abajo del ítem en letra chica y después las fotos", () => {
+  const foto = "https://abc.supabase.co/storage/v1/object/public/reportes-obra/e/1.jpg";
+  const p = { codigo: "P-2027-225-1", cliente: "Cliente", fecha: "2027-01-05", ajustes: {}, items: [
+    { id: "a", nombre: "Cocina", descripcion: "Frentes en melamina", cantidad: 1, materiales: [], fotos: [foto] },
+    { id: "b", nombre: "Lavadero", descripcion: "", cantidad: 1, materiales: [] },
+  ] };
+  const d = datosResumen(p);
+  assert.deepEqual(d.items[0].fotos, [foto]);
+  assert.deepEqual(d.items[1].fotos, []);
+  const html = htmlResumen(d);
+  assert.match(html, /<tr class="desc"><td><\/td><td colspan="4">Frentes en melamina<\/td><\/tr>/);
+  assert.ok(html.indexOf("Frentes en melamina") < html.indexOf(foto));
+  assert.equal((html.match(/<tr class="fotos">/g) || []).length, 1);
+  assert.match(html, /\.items \.desc td \{[^}]*font-size: 10\.5px/);
 });

@@ -1672,6 +1672,8 @@ const itemPpto = z.object({
   tercerizados: z.array(renglonPpto).max(200).optional(),
   // Parte 4: ítems alternativos ("Mesada" → Op 1 / Op 2); vacío = ítem fijo
   opcion: z.string().trim().max(60).nullable().optional(),
+  // 11/12: fotos del ítem (links de /api/upload) que salen en el resumen al cliente
+  fotos: z.array(z.string().max(500).regex(/^https:\/\/[^\s"'<>]+$/)).max(6).optional(),
 }).strict();
 const ajustesPpto = z.object({
   valor_hora: montoPpto.nullable().optional(),

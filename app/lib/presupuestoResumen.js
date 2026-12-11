@@ -11,7 +11,7 @@
 //   - el contacto de la empresa (teléfono, mail, CUIT) y las condiciones
 //     (forma de pago, validez, instalación).
 // No lleva costos, horas ni rentabilidad: eso queda en el cómputo.
-import { totalesPresupuesto, numeracionResumen, pesos, numeroTexto, fechaTexto } from "./presupuestos";
+import { totalesPresupuesto, numeracionResumen, fotosDeItem, pesos, numeroTexto, fechaTexto } from "./presupuestos";
 
 const ESCAPES = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ['"', "&quot;"], ["'", "&#39;"]]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES.get(c));
@@ -41,6 +41,7 @@ export function datosResumen(p, costoHora = null) {
       numero: numeros.get(it.id),
       nombre: it.nombre || "Ítem sin nombre",
       descripcion: it.descripcion || "",
+      fotos: fotosDeItem(it),
       opcion: t.opcion,
       cantidad: t.cantidad,
       // Precio final de una unidad: el total con IVA dividido la cantidad
@@ -74,6 +75,7 @@ export function htmlResumen(d, empresa = null) {
   const filas = d.items.map((it) => `<tbody class="item">
       <tr class="titulo"><td class="n">${esc(it.numero)}</td><td><b>${esc(it.nombre)}</b></td><td class="v">${pesos(it.unitario)}</td><td class="v">${esc(numeroTexto(it.cantidad))}</td><td class="v"><b>${pesos(it.total)}</b></td></tr>
       ${it.descripcion ? `<tr class="desc"><td></td><td colspan="4">${esc(it.descripcion)}</td></tr>` : ""}
+      ${it.fotos.length ? `<tr class="fotos"><td></td><td colspan="4">${it.fotos.map((f) => `<img src="${esc(f)}" alt="" crossorigin="anonymous">`).join("")}</td></tr>` : ""}
     </tbody>`).join("");
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(nombreResumen(d))}</title><style>
     * { box-sizing: border-box; }
@@ -90,7 +92,9 @@ export function htmlResumen(d, empresa = null) {
     .items th { text-align: left; font-size: 11px; color: #6b7280; text-transform: uppercase; border-bottom: 1.5px solid #1f2937; padding: 5px 6px; }
     .items td { padding: 6px; vertical-align: top; }
     .items .titulo td { border-top: 1px solid #e5e7eb; font-size: 13px; }
-    .items .desc td { padding-top: 0; color: #4b5563; line-height: 1.45; white-space: pre-wrap; }
+    .items .desc td { padding-top: 0; color: #6b7280; font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; }
+    .items .fotos td { padding-top: 2px; }
+    .items .fotos img { width: 31.5%; height: 150px; object-fit: cover; border-radius: 6px; border: 1px solid #e5e7eb; margin: 0 1.5% 6px 0; vertical-align: top; }
     .n { width: 38px; font-weight: bold; }
     .v { text-align: right; white-space: nowrap; }
     th.v { text-align: right; }

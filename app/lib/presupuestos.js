@@ -320,9 +320,24 @@ export function idNuevo() {
   return `${Date.now().toString(36)}${contador.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** Fotos por ítem (11/12): las que salen en el resumen al cliente. */
+export const MAX_FOTOS_ITEM = 6;
+
+/**
+ * Las fotos de un ítem que se pueden mostrar: links https del almacenamiento
+ * público de Gypi (los que devuelve /api/upload), sin repetir y hasta 6.
+ * @param {object} item
+ * @param {string} [base] la URL de Supabase; sin ella acepta cualquier https
+ */
+export function fotosDeItem(item, base = "") {
+  const prefijo = base ? `${String(base).replace(/\/+$/, "")}/storage/v1/object/public/` : "https://";
+  const fotos = Array.isArray(item?.fotos) ? item.fotos : [];
+  return [...new Set(fotos.filter((u) => typeof u === "string" && u.startsWith(prefijo) && !/[\s"'<>]/.test(u)))].slice(0, MAX_FOTOS_ITEM);
+}
+
 /** Un ítem vacío. */
 export const itemNuevo = (nombre = "") => ({
-  id: idNuevo(), nombre, descripcion: "", cantidad: 1, opcion: "", materiales: [],
+  id: idNuevo(), nombre, descripcion: "", cantidad: 1, opcion: "", fotos: [], materiales: [],
   horas_produccion: null, horas_instalacion: null, rentabilidad: null, descuento: null, otros: [], tercerizados: [],
 });
 
