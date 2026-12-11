@@ -7,7 +7,8 @@ import "./helpers/domSetup.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { operariosDePlanta, personalPlanta, puestosPlanta, idInstalacion } from "../app/lib/cargaPlanta.js";
-import { escenarioActual, sugerencia, textoGente } from "../app/lib/balanceoLinea.js";
+import { escenarioActual, simularBalanceo, sugerencia, textoGente, cambiarEtapa, cuentaPersonas, personasDe } from "../app/lib/balanceoLinea.js";
+import { normalizarParametros } from "../app/lib/planificacion.js";
 
 const HORARIO = { lun: { in: "08:00", out: "16:00" } };
 const DIVS = [{ id: 1, nombre: "muebles", label: "Muebles" }, { id: 2, nombre: "puertas", label: "Puertas" }];
@@ -71,7 +72,7 @@ test("Balanceo — Instalación con su gente real; sin nadie queda en 0 (no se i
   const inst = esc.etapas.find((e) => e.id === "e9");
   assert.equal(inst.puestos, 1);
   assert.equal(inst.gente.instaladores, 1);
-  assert.equal(textoGente(inst.gente), "1 persona hoy: 1 instalador.");
+  assert.equal(textoGente(inst.gente), "Ocupa 1 persona · tiene 1 hoy · 1 es instalador.");
   // Sin nadie en Instalación
   const sinNadie = escenarioActual({ proyectos: [], params: P, operarios: [op(1, "corte"), op(2, "armado")] });
   const e9 = sinNadie.etapas.find((e) => e.id === "e9");
@@ -99,4 +100,59 @@ test("puestosPlanta — con las etapas de la empresa, también las que no se pla
   assert.deepEqual(lista.map((p) => p.id), ["corte", "armado", "e9", "otra_linea"]);
   assert.equal(lista.find((p) => p.id === "e9").fuera, true);
   assert.deepEqual(puestosPlanta().map((p) => p.id), ["corte", "canteado", "mecanizado", "armado", "otra_linea"]);
+});
+
+test("Balanceo — la persona que pasa de Canto al CNC se descuenta de Canto y se ve en las dos", () => {
+  // 2 CNC con 1 operario de CNC y 2 de Canto (la canteadora pide 1): el que
+  // sobra en Canto y tiene CNC de 2° pasa al CNC
+  const P = normalizarParametros({ maquinas_corte: 1, maquinas_cnc: 2, personas_canteadora: 1 });
+  const ops = [op(1, "corte"), op(2, "canteado"), op(3, "canteado", { puesto_planta_2: "mecanizado" }), op(4, "mecanizado"), op(5, "armado")];
+  const esc = escenarioActual({ proyectos: [], params: P, operarios: ops });
+  const cant = esc.etapas.find((e) => e.id === "canteado");
+  const cnc = esc.etapas.find((e) => e.id === "mecanizado");
+  assert.equal(cant.gente.total, 1);
+  assert.deepEqual(cant.gente.van, { mecanizado: 1 });
+  assert.equal(cnc.puestos, 2);
+  assert.deepEqual(cnc.gente.vienen, { canteado: 1 });
+  const nombres = { canteado: "Canto", mecanizado: "CNC" };
+  assert.equal(textoGente(cant.gente, (id) => nombres[id], 1), "Ocupa 1 persona · tiene 1 hoy · 1 pasó a CNC (sobraba acá).");
+  assert.equal(textoGente(cnc.gente, (id) => nombres[id], 2), "Ocupa 2 personas · tiene 2 hoy · 1 vino de Canto (sobraba ahí).");
+  // La cuenta de la línea: 5 hay y 5 se usan
+  assert.deepEqual(cuentaPersonas(esc), { hay: 5, usa: 5, faltan: 0, sobran: 0 });
+  // Con 2 personas en la canteadora el escenario usa gente que no hay
+  assert.equal(cuentaPersonas(cambiarEtapa(esc, "canteado", { personasPorPuesto: 2 })).faltan, 1);
+});
+
+test("Balanceo — personas por máquina en cualquier etapa de máquinas", () => {
+  assert.equal(personasDe({ tipo: "maquina", id: "e5", personasPorPuesto: 3 }), 3);
+  assert.equal(personasDe({ tipo: "maquina", id: "e5", personasPorPuesto: 50 }), 10);
+  assert.equal(personasDe({ tipo: "maquina", id: "canteado", legacy: true, dosPersonas: true, personasPorPuesto: 3 }), 1, "la canteadora de siempre: 1 o 2");
+  assert.equal(personasDe({ tipo: "gente", id: "armado", personasPorPuesto: 4 }), 1);
+  // Una 2ª persona en el CNC usa más gente pero no cambia el ritmo
+  const base = { horasDia: 8, diasSemana: 5, eficiencia: 100, total: 100, personasHay: 3, etapas: [
+    { id: "mecanizado", nombre: "CNC", activo: true, legacy: true, tipo: "maquina", paneles: 100, minPanel: 2, puestos: 1, personasPorPuesto: 1 },
+    { id: "armado", nombre: "Armado", activo: true, legacy: true, tipo: "gente", paneles: 100, minPanel: 1, puestos: 2, personasPorPuesto: 1 },
+  ] };
+  const a = simularBalanceo(base);
+  const b = simularBalanceo(cambiarEtapa(base, "mecanizado", { personasPorPuesto: 2 }));
+  assert.equal(b.ritmoDia, a.ritmoDia);
+  assert.equal(b.gente.usa, 4);
+  assert.equal(b.gente.faltan, 1);
+});
+
+test("Balanceo — la sugerencia toma primero a alguien que sobra y tiene el puesto; si no hay, avisa que falta", () => {
+  const etapa = (id, extra) => ({ id, nombre: id, activo: true, tipo: "gente", paneles: 100, minPanel: 1, puestos: 2, personasPorPuesto: 1, ...extra });
+  const esc = { horasDia: 8, diasSemana: 5, eficiencia: 100, total: 100, personasHay: 6, etapas: [
+    etapa("armado", { puestos: 2, gente: { total: 3, instaladores: 0, vienen: {}, van: {}, pasan: { e9: 1 } } }),
+    etapa("e9", { minPanel: 6, puestos: 1, gente: { total: 1, instaladores: 1, vienen: {}, van: {}, pasan: {} } }),
+    etapa("e7", { minPanel: 0.5, puestos: 2, gente: { total: 2, instaladores: 0, vienen: {}, van: {}, pasan: {} } }),
+  ] };
+  const s = sugerencia(esc);
+  assert.equal(s.de?.id, "armado");
+  assert.equal(s.de?.libre, true, "en Armado sobra 1 (tiene 3, ocupa 2)");
+  // Sin nadie que sobre ni que pueda: falta una persona
+  const justo = { ...esc, personasHay: 5, etapas: esc.etapas.map((e) => (e.id === "armado" ? { ...e, gente: { ...e.gente, total: 2, pasan: {} } } : e)) };
+  const t = sugerencia(justo);
+  assert.equal(t.de, null);
+  assert.equal(t.faltaGente, true);
 });
