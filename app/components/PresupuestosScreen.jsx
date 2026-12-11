@@ -448,6 +448,7 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
   const [empresa, setEmpresa] = useState(null);
   const [ocupado, setOcupado] = useState(null);
   const [vista, setVista] = useState("items");
+  const [puedeEliminar, setPuedeEliminar] = useState(false);
 
   const datosDe = useCallback((pr) => ({
     cliente: pr.cliente || "", cliente_id: pr.cliente_id ?? null, fecha: pr.fecha, estado: pr.estado || "borrador",
@@ -462,6 +463,7 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
         setOriginal({ ...d.presupuesto, ...datos });
         setP(datos);
         setEmpresa(d.empresa || null);
+        setPuedeEliminar(!!d.puede_eliminar);
         setAbierto(datos.items[0]?.id || null);
       })
       .catch((e) => vivo && setError(e.message));
@@ -575,6 +577,23 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
     }
   };
 
+  // 🗑 Eliminar (11/12): solo Dueño y Administración, con confirmación; es definitivo
+  const eliminar = async () => {
+    const mensaje = `Se elimina ${original.codigo}${original.cliente ? ` (${original.cliente})` : ""} para siempre, con sus ítems y fotos. Las otras versiones no se tocan. ¿Eliminar?`;
+    if (!(await confirmar(mensaje, { titulo: "Eliminar presupuesto", boton: "Eliminar", peligro: true }))) return;
+    setOcupado("eliminar");
+    setError(null);
+    try {
+      await pedir(`/api/presupuestos?id=${id}`, { method: "DELETE" });
+      toast.success(`${original.codigo} eliminado`);
+      onSucio?.(false);
+      onVolver();
+    } catch (e) {
+      setError(e.message);
+      setOcupado(null);
+    }
+  };
+
   if (error && !p) return <div className="p-4"><div role="alert" className="text-gypi-red text-[14px] mb-3">{error}</div><button className="g-btn g-btn-secondary" onClick={onVolver}>← Presupuestos</button></div>;
   if (!p) return <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
   const estado = ESTADOS[p.estado] || ESTADOS.borrador;
@@ -674,6 +693,9 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
                 <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("pdf")}>{ocupado === "pdf" ? "Armando…" : "⬇ Cómputo PDF"}</button>
                 <button type="button" className="g-btn g-btn-secondary" disabled={!!ocupado} onClick={() => exportar("xlsx")}>{ocupado === "xlsx" ? "Armando…" : "⬇ Cómputo Excel"}</button>
                 <button type="button" className="g-btn g-btn-secondary col-span-2" disabled={!!ocupado} onClick={nuevaVersion}>{ocupado === "version" ? "Armando…" : "⧉ Nueva versión"}</button>
+                {puedeEliminar && (
+                  <button type="button" className="g-btn g-btn-danger col-span-2" disabled={!!ocupado} onClick={eliminar}>{ocupado === "eliminar" ? "Eliminando…" : "🗑 Eliminar presupuesto"}</button>
+                )}
               </div>
             </Caja>
           </div>

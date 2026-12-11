@@ -73,6 +73,11 @@ export function puedePresupuestar(usuario) {
   return usuario.rol === "gerencial" || usuario.rol === "administrativo" || esDeDiseno(usuario.area);
 }
 
+/** ¿Puede eliminar presupuestos (11/12)? Solo Dueño y Administración (también el Supervisor, que es administrativo); Diseño no. */
+export function puedeEliminarPresupuesto(usuario) {
+  return usuario?.rol === "gerencial" || usuario?.rol === "administrativo";
+}
+
 /** { anio: 2026, numero: 225, version: 1 } → "P-2026-225-1" (versión 0: sin el final). */
 export function codigoPresupuesto({ anio, numero, version = 0 }) {
   const base = `${PREFIJO}-${anio}-${numero}`;

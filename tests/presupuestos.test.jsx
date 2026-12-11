@@ -9,7 +9,7 @@ import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   codigoPresupuesto, leerCodigo, siguienteNumero, esDeDiseno, puedePresupuestar, porFamilia, totalRenglon,
   totalesItem, totalesPresupuesto, totalMateriales, ajustesDe, aplicarGeneral, renglonDeArticulo, renglonAMano, precioCambiado, faltantes, leerNumero,
-  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA, buscarClientes, datosCliente, fotosDeItem, MAX_FOTOS_ITEM, siguienteCorrelativo, codigoSugerido, validarCodigoNuevo,
+  buscarPresupuestos, siguienteVersion, cuentaPorEstado, filtrarPorEstado, numeracionResumen, combinacionesOpciones, CONDICIONES_DEFECTO, SIN_FAMILIA, buscarClientes, datosCliente, fotosDeItem, MAX_FOTOS_ITEM, siguienteCorrelativo, codigoSugerido, validarCodigoNuevo, puedeEliminarPresupuesto,
 } from "../app/lib/presupuestos.js";
 import { datosResumen, htmlResumen, nombreResumen } from "../app/lib/presupuestoResumen.js";
 import { datosComputo, xlsxComputo, htmlComputo, nombreArchivo } from "../app/lib/presupuestoExportar.js";
@@ -242,6 +242,7 @@ function mockApi({ area = "diseño", presupuestos = [], falta234 = false, agenda
       respond: (u, o) => {
         const url = decodeURIComponent(u);
         if (o?.method === "POST") { const b = JSON.parse(o.body); escritos.push({ metodo: "POST", url, body: b }); return { status: 201, body: [{ id: 7, ...b }] }; }
+        if (o?.method === "DELETE") { escritos.push({ metodo: "DELETE", url }); return { status: 204 }; }
         if (o?.method === "PATCH") {
           const b = JSON.parse(o.body);
           escritos.push({ metodo: "PATCH", url, body: b });
@@ -254,6 +255,7 @@ function mockApi({ area = "diseño", presupuestos = [], falta234 = false, agenda
         return { status: 200, body: presupuestos };
       },
     },
+    { match: (u) => u.includes("/rest/v1/audit_log"), respond: (u, o) => { escritos.push({ metodo: "AUDIT", url: u, body: JSON.parse(o.body) }); return { status: 201 }; } },
     { match: (u) => /\/rest\/v1\/[a-z_]+\?/.test(u), respond: () => ({ status: 200, body: [] }) },
   ]);
   return escritos;
@@ -506,4 +508,37 @@ test("Resumen al cliente: el detalle va abajo del ítem en letra chica y despué
   assert.ok(html.indexOf("Frentes en melamina") < html.indexOf(foto));
   assert.equal((html.match(/<tr class="fotos">/g) || []).length, 1);
   assert.match(html, /\.items \.desc td \{[^}]*font-size: 10\.5px/);
+});
+
+// ── 11/12: eliminar presupuestos (solo Dueño y Administración) ───────────────
+test("puedeEliminarPresupuesto: Dueño y Administración sí; Diseño y operarios no", () => {
+  assert.equal(puedeEliminarPresupuesto({ rol: "gerencial" }), true);
+  assert.equal(puedeEliminarPresupuesto({ rol: "administrativo" }), true);
+  assert.equal(puedeEliminarPresupuesto({ rol: "operativo", area: "diseño" }), false);
+  assert.equal(puedeEliminarPresupuesto(null), false);
+});
+
+test("/api/presupuestos — DELETE: borra de su empresa, deja copia en auditoría; Diseño no puede", async () => {
+  const p = { id: 7, codigo: "P-2026-226", cliente: "Ejemplo", items: [{ id: "a" }] };
+  let escritos = mockApi({ presupuestos: [p] });
+  const diseno = await pedido("DELETE", "operativo", { query: "?id=7" });
+  assert.equal(diseno.status, 403);
+  assert.ok(!escritos.some((e) => e.metodo === "DELETE"));
+  const ok = await pedido("DELETE", "administrativo", { query: "?id=7" });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).codigo, "P-2026-226");
+  const borrado = escritos.find((e) => e.metodo === "DELETE");
+  assert.ok(borrado.url.includes("id=eq.7") && borrado.url.includes(`empresa_id=eq.${E}`));
+  await new Promise((r) => setTimeout(r, 10));
+  const audit = escritos.find((e) => e.metodo === "AUDIT");
+  assert.equal(audit.body.accion, "presupuesto.eliminar");
+  assert.deepEqual(audit.body.datos_antes, p, "copia entera para recuperarlo");
+  escritos = mockApi({ presupuestos: [] });
+  assert.equal((await pedido("DELETE", "gerencial", { query: "?id=9" })).status, 404);
+  assert.equal((await pedido("DELETE", "gerencial", { query: "" })).status, 400);
+  // El editor sabe si mostrar el botón
+  mockApi({ presupuestos: [p] });
+  assert.equal((await (await pedido("GET", "gerencial", { query: "?id=7" })).json()).puede_eliminar, true);
+  mockApi({ presupuestos: [p] });
+  assert.equal((await (await pedido("GET", "operativo", { query: "?id=7" })).json()).puede_eliminar, false);
 });
