@@ -14,10 +14,10 @@ const leer = (f) => readFileSync(new URL(`../app/${f}`, import.meta.url), "utf8"
 const empresa = { nombre: "Acme", modulos: ["proyectos", "actividad", "stock", "minutas"] };
 const gerente = { rol: "gerencial" };
 
-test("menú — orden de la cadena de valor (auditoría 12/12): Presupuestos primero y Mantenimiento después de Personal", () => {
+test("menú — orden de la cadena de valor (auditoría 12/12): Comercial primero y Mantenimiento después de Personal", () => {
   const todo = { nombre: "Acme", modulos: ["proyectos", "actividad", "stock", "compras", "flota", "maquinaria", "logistica", "presupuestos", "finanzas"] };
   const g = gruposMenu(todo, gerente, 0);
-  assert.deepEqual(g.map((x) => x.titulo || x.id), ["inicio", "Presupuestos", "Producción", "Materiales", "Logística", "Finanzas", "Personal", "Mantenimiento", "Empresa"]);
+  assert.deepEqual(g.map((x) => x.titulo || x.id), ["inicio", "Comercial", "Producción", "Materiales", "Logística", "Finanzas", "Personal", "Mantenimiento", "Empresa"]);
   assert.deepEqual(g.find((x) => x.id === "mantenimiento").items.map((i) => i.destino), ["mantenimiento:flota", "mantenimiento:maquinaria"]);
 });
 

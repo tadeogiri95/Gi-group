@@ -81,10 +81,14 @@ export const BOTONES_GESTION = {
   // Presupuestero (Tadeo, 10/12; 233): como la hoja "Computo" de los Excel.
   // La oficina lo abre desde acá; el área Diseño, desde su Inicio.
   presupuestos: {
-    label: "Presupuestos",
-    detalle: "Presupuestar con código, ítems y materiales",
+    // N2 (auditoría 12/12): el primer eslabón de la cadena de valor. Junta
+    // los presupuestos y los clientes (la casa del cliente fuera de Finanzas).
+    // El id sigue siendo "presupuestos" (enlaces y avisos viejos).
+    label: "Comercial",
+    detalle: "Presupuestos y clientes",
     opciones: [
-      { id: "presupuestar", label: "Presupuestar", modulo: "presupuestos" },
+      { id: "presupuestar", label: "Presupuestos", modulo: "presupuestos" },
+      { id: "com-clientes", label: "Clientes", modulo: "presupuestos" },
     ],
   },
   // Finanzas (F1, 171): solo el rol Dueño, ni el Supervisor (pedido 09/11).
@@ -154,7 +158,7 @@ export function renglonDe(id) {
 /** El ícono de cada opción (menú de la izquierda y tarjetas del Inicio de Finanzas). */
 export const ICONO_GESTION = {
   vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", balanceo: "⚖️", minuta: "📝",
-  presupuestar: "🧮", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
+  presupuestar: "🧮", "com-clientes": "🤝", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
 };
 
 /** Pestañas de un botón para esta empresa: sin lo apagado, lo que pide el

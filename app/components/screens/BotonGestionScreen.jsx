@@ -69,6 +69,7 @@ const LogisticaTablero = dynamic(() => import("../LogisticaTablero"), { ssr: fal
 const PlanificacionScreen = dynamic(() => import("../PlanificacionScreen"), { ssr: false, loading: Cargando });
 // Presupuestero (233)
 const PresupuestosScreen = dynamic(() => import("../PresupuestosScreen"), { ssr: false, loading: Cargando });
+const ClientesComercial = dynamic(() => import("../ClientesComercial"), { ssr: false, loading: Cargando });
 const BalanceoLinea = dynamic(() => import("../BalanceoLinea"), { ssr: false, loading: Cargando });
 const MinutaPestana = dynamic(() => import("../MinutaPestana"), { ssr: false, loading: Cargando });
 const FinanzasConfig = dynamic(() => import("../FinanzasConfig"), { ssr: false, loading: Cargando });
@@ -124,6 +125,11 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   const [opcionLocal, setOpcionLocal] = useState(OPCIONES.some((o) => o.id === pedida) ? pedida : primera?.id);
   const opcion = onSeccion ? pedida : opcionLocal;
   const setOpcion = onSeccion || setOpcionLocal;
+  // 🤝 Comercial → Clientes (N2, 12/12): "Ver sus presupuestos" abre la pestaña
+  // Presupuestos ya buscando ese cliente; el Dueño también abre su cuenta corriente
+  const [buscarPresupuesto, setBuscarPresupuesto] = useState("");
+  const verPresupuestos = (nombre) => { setBuscarPresupuesto(nombre); setOpcion("presupuestar"); };
+  const verCuenta = onIr && usuario?.rol === "gerencial" && tieneModulo(empresa, "finanzas") ? () => onIr("finanzas:fin-cuentas") : null;
   // 📥 Cargar ingreso / 📤 Cargar consumo (17/11): van a Movimientos con el formulario abierto
   const irACargar = (tipo) => { pedirCarga(tipo); setOpcion("movimientos"); };
   const conMovimientos = OPCIONES.some((o) => o.id === "movimientos");
@@ -174,7 +180,8 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "log-viajes" && <LogisticaViajes empresaId={empresaId} usuario={usuario} />}
         {!bloqueado && actual.id === "log-lugares" && <LogisticaScreen empresaId={empresaId} usuario={usuario} />}
         {!bloqueado && actual.id === "planificacion" && <PlanificacionScreen empresaId={empresaId} />}
-        {!bloqueado && actual.id === "presupuestar" && <PresupuestosScreen />}
+        {!bloqueado && actual.id === "presupuestar" && <PresupuestosScreen buscarInicial={buscarPresupuesto} />}
+        {!bloqueado && actual.id === "com-clientes" && <ClientesComercial onVerPresupuestos={verPresupuestos} onCuentaCorriente={verCuenta} />}
         {!bloqueado && actual.id === "balanceo" && <BalanceoLinea empresaId={empresaId} />}
         {!bloqueado && actual.id === "minuta" && <MinutaPestana empresa={empresa} />}
         {!bloqueado && actual.id === "panel" && <PanelProduccion />}
