@@ -343,3 +343,38 @@ export function conTotal(esc, total) {
   const primera = esc.etapas[0]?.id;
   return { ...esc, total: t, totalManual: true, etapas: esc.etapas.map((e) => ({ ...e, paneles: t * n(esc.mezcla?.[e.id], e.id === primera ? 1 : 0) })) };
 }
+
+/**
+ * Lunes a viernes de la semana de `hoy` (AAAA-MM-DD).
+ */
+export function diasHabilesSemana(hoy) {
+  const t = Date.parse(`${hoy}T00:00:00Z`);
+  const dow = new Date(t).getUTCDay();
+  const lunes = t - ((dow + 6) % 7) * 86400000;
+  return [0, 1, 2, 3, 4].map((i) => new Date(lunes + i * 86400000).toISOString().slice(0, 10));
+}
+
+/**
+ * Vacaciones y ausencias aprobadas de esta semana en el Balanceo (Tadeo,
+ * 12/12). El simulador cuenta personas enteras: el que falta la mayor parte
+ * de la semana (3 de 5 días hábiles o más) no se cuenta; el que falta menos
+ * sigue contando y se avisa.
+ * @param {object[]} operarios
+ * @param {Map<string, Set<string>>} ausencias  de ausenciasDe (capacidadReal.js)
+ * @param {string} hoy
+ * @returns {{ quedan: object[], fuera: {nombre:string, dias:number}[], parcial: {nombre:string, dias:number}[], dias: string[] }}
+ */
+export function sinLosQueFaltan(operarios = [], ausencias = new Map(), hoy) {
+  const dias = diasHabilesSemana(hoy);
+  const quedan = [], fuera = [], parcial = [];
+  for (const e of operarios || []) {
+    const suyos = ausencias?.get(e.id);
+    const n = suyos ? dias.filter((f) => suyos.has(f)).length : 0;
+    if (n >= 3) fuera.push({ nombre: e.nombre || "Un operario", dias: n });
+    else {
+      quedan.push(e);
+      if (n > 0) parcial.push({ nombre: e.nombre || "Un operario", dias: n });
+    }
+  }
+  return { quedan, fuera, parcial, dias };
+}

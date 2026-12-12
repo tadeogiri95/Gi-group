@@ -17,7 +17,9 @@ import {
   CLAVE_PLANIFICACION, normalizarParametros, divisionPlan, otsPlanificables, etapasPlanDe, procesosDeEmpresa, leerNumero,
 } from "../lib/planificacion";
 import { conProcesos } from "../lib/etapasProduccion";
-import { escenarioActual, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe, textoGente, ocupaEtapa, personasDe } from "../lib/balanceoLinea";
+import { TIPOS_FUERA, ausenciasDe } from "../lib/capacidadReal";
+import { hoyArg } from "../lib/dates";
+import { escenarioActual, sinLosQueFaltan, diasHabilesSemana, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe, textoGente, ocupaEtapa, personasDe } from "../lib/balanceoLinea";
 import { Chip, Button } from "./ui";
 import { Cargando } from "./planificacion/comun";
 
@@ -144,6 +146,9 @@ export default function BalanceoLinea({ empresaId }) {
   const claveEsc = `gypi-balanceo-${empresaId}`;
   const [cambios, setCambiosEstado] = useState(() => leerLocal(claveEsc));
   const setCambios = (esc) => { setCambiosEstado(esc); guardarLocal(claveEsc, esc); };
+  // Vacaciones de esta semana (Tadeo, 12/12): por defecto se descuentan
+  const [conVacaciones, setConVacacionesEstado] = useState(() => leerLocal(`gypi-balanceo-vac-${empresaId}`) !== "no");
+  const setConVacaciones = (v) => { setConVacacionesEstado(v); guardarLocal(`gypi-balanceo-vac-${empresaId}`, v ? "si" : "no"); };
 
   useEffect(() => {
     if (!empresaId) return;
@@ -152,16 +157,18 @@ export default function BalanceoLinea({ empresaId }) {
       try {
         const rows = await sb.get(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`).catch(() => null);
         const params = normalizarParametros(rows?.[0]?.valor);
-        const [proy, emp, av, pz, paus] = await Promise.all([
+        const semana = diasHabilesSemana(hoyArg());
+        const [proy, emp, av, pz, paus, sols] = await Promise.all([
           sbGetAll(`proyectos?empresa_id=eq.${empresaId}&estado=neq.cerrado&order=id.asc`, { maxFilas: 20000 }),
           leerOperariosPlanta(`empresa_id=eq.${empresaId}&`, "id,legajo,nombre,rol,division,diagrama,activo"),
           leerAvanceYHoras(empresaId).catch(() => ({ avance: [], piezas: [] })),
           // Siempre todas las piezas: el simulador cuenta paneles
           leerPiezasPlan(sbGetAll, `empresa_id=eq.${empresaId}&`, { modo_calculo: "paneles" }),
           sbGetAll(`pausas_ot?empresa_id=eq.${empresaId}&hasta=is.null&select=ot`, { maxFilas: 20000 }).catch(() => ({ data: [] })),
+          sbGetAll(`solicitudes?empresa_id=eq.${empresaId}&estado=eq.aprobado&tipo=in.(${TIPOS_FUERA.join(",")})&fecha=lte.${semana[4]}&or=(fecha_hasta.gte.${semana[0]},fecha.gte.${semana[0]})&select=empleado_id,legajo,tipo,estado,fecha,fecha_hasta&order=id.asc`, { maxFilas: 5000 }).catch(() => ({ data: [] })),
         ]);
         if (!vivo) return;
-        setDatos({ params, proyectos: proy.data || [], empleados: emp.data || [], avance: av.avance || [], piezasEscaneo: av.piezasEscaneo || av.piezas || [], piezasPlan: pz, pausadas: otsEnPausa(paus.data) });
+        setDatos({ params, proyectos: proy.data || [], empleados: emp.data || [], avance: av.avance || [], piezasEscaneo: av.piezasEscaneo || av.piezas || [], piezasPlan: pz, pausadas: otsEnPausa(paus.data), solicitudes: sols.data || [] });
       } catch (e) {
         if (vivo) setError(e.message || "No se pudieron leer los datos.");
       }
@@ -179,14 +186,17 @@ export default function BalanceoLinea({ empresaId }) {
       .filter((p) => !datos.pausadas.has(String(p.ot)) && (!soloConSemana || p.fecha_objetivo));
     const codigos = configurada ? params.etapas : etapasPlanDe(etapasEmpresa, division, params.etapas);
     const nombres = configurada ? null : Object.fromEntries(procesosDeEmpresa(etapasEmpresa, codigos, params).map((q) => [q.id, q.nombre]));
-    return escenarioActual({
+    const todos = operariosDePlanta(datos.empleados, divisiones, division, params);
+    const semana = sinLosQueFaltan(todos, ausenciasDe(datos.solicitudes, todos), hoyArg());
+    const escenario = escenarioActual({
       proyectos: ots, params,
-      operarios: operariosDePlanta(datos.empleados, divisiones, division, params),
+      operarios: conVacaciones ? semana.quedan : todos,
       paneles: datos.piezasPlan?.length ? panelesPorOt(datos.piezasPlan, codigos) : null,
       avance: datos.avance, piezas: piezasConManual(datos.piezasEscaneo, datos.proyectos),
       modulos: modulosPorOt(datos.piezasPlan), nombres,
     });
-  }, [datos, divisiones, etapasEmpresa, soloConSemana]);
+    return { ...escenario, semana };
+  }, [datos, divisiones, etapasEmpresa, soloConSemana, conVacaciones]);
 
   const esc = useMemo(() => (base ? limpiarEscenario(cambios, base) : null), [base, cambios]);
   const metaDia = Number(cambios?.metaDia) > 0 ? Number(cambios.metaDia) : null;
@@ -222,6 +232,18 @@ export default function BalanceoLinea({ empresaId }) {
             : `${num(base.ots)} OT con trabajo pendiente: ${num(base.total)} paneles.`}
           {base.sinDatos > 0 && ` ${base.sinDatos} OT sin placas ni despiece no se cuentan.`}
         </div>
+        {(base.semana.fuera.length > 0 || base.semana.parcial.length > 0) && (
+          <div className="mt-2">
+            <div className="flex gap-2 flex-wrap" role="group" aria-label="Vacaciones de esta semana">
+              <Chip active={conVacaciones} onClick={() => setConVacaciones(true)}>🏖️ Sin los que faltan esta semana</Chip>
+              <Chip active={!conVacaciones} onClick={() => setConVacaciones(false)}>Con todo el personal</Chip>
+            </div>
+            <div className="text-xs text-gypi-dim mt-1">
+              {base.semana.fuera.length > 0 && `${conVacaciones ? "No se cuentan" : "Faltan casi toda la semana"}: ${base.semana.fuera.map((f) => `${f.nombre} (${f.dias} de 5 días)`).join(", ")}. `}
+              {base.semana.parcial.length > 0 && `Faltan algún día pero se cuentan: ${base.semana.parcial.map((f) => `${f.nombre} (${f.dias} día${f.dias === 1 ? "" : "s"})`).join(", ")}.`}
+            </div>
+          </div>
+        )}
         {tocado && <Button className="mt-2" size="sm" variant="secondary" onClick={() => setCambios(null)}>↺ Volver a los números de hoy</Button>}
       </div>
 

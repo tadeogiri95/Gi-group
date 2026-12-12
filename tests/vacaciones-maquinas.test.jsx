@@ -66,3 +66,25 @@ test("Gantt — una etapa de gente nueva descuenta a los suyos que no vienen", (
   const ops = conDiasFuera([op(1, "armado"), op(2, "lustre"), op(3, "lustre")], [{ empleado_id: 2, tipo: "vacaciones", estado: "aprobado", fecha: "2026-12-14" }]);
   assert.deepEqual([...personalGantt(ops, [], P3).fueraEtapa.lustre], [["2026-12-14", 1]]);
 });
+
+// ─── Balanceo: los que faltan esta semana (12/12) ──────────────────────────
+import { diasHabilesSemana, sinLosQueFaltan } from "../app/lib/balanceoLinea.js";
+import { ausenciasDe } from "../app/lib/capacidadReal.js";
+
+test("diasHabilesSemana — lunes a viernes de la semana de hoy", () => {
+  assert.deepEqual(diasHabilesSemana("2026-12-12"), ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"], "sábado 12: su semana");
+  assert.deepEqual(diasHabilesSemana("2026-12-14")[0], "2026-12-14");
+});
+
+test("sinLosQueFaltan — el que falta 3 o más días no se cuenta; el resto sí, con aviso", () => {
+  const ops = [{ ...op(1, "corte"), nombre: "Juan" }, { ...op(2, "armado"), nombre: "Ana" }, { ...op(3, "armado"), nombre: "Luis" }];
+  const sols = [
+    { empleado_id: 1, tipo: "vacaciones", estado: "aprobado", fecha: "2026-12-14", fecha_hasta: "2026-12-25" },
+    { empleado_id: 2, tipo: "ausencia", estado: "aprobado", fecha: "2026-12-15" },
+  ];
+  const r = sinLosQueFaltan(ops, ausenciasDe(sols, ops), "2026-12-16");
+  assert.deepEqual(r.quedan.map((e) => e.id), [2, 3]);
+  assert.deepEqual(r.fuera, [{ nombre: "Juan", dias: 5 }]);
+  assert.deepEqual(r.parcial, [{ nombre: "Ana", dias: 1 }]);
+  assert.equal(sinLosQueFaltan(ops, new Map(), "2026-12-16").quedan.length, 3);
+});
