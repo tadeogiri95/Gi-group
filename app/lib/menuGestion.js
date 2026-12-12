@@ -198,11 +198,12 @@ export function comoDueno(usuario) {
 const SECCIONES = [
   { id: "equipo", pantalla: "equipo", grupo: "personas", icono: "👥", label: "Equipo y horarios", detalle: "Personas, turnos, calendario, reportes y documentos" },
   { id: "permisos", pantalla: "solicitudes", grupo: "personas", icono: "📨", label: "Permisos", detalle: "Vacaciones, faltas y avisos del personal", conPendientes: true },
+  // N1 (auditoría 12/12): Mantenimiento es un apoyo y salió de la barra de
+  // abajo; se abre desde acá. Presupuestos pasó a la barra (un solo lugar).
+  { id: "mantenimiento", pantalla: "mantenimiento", grupo: "apoyo", icono: "🔧", label: "Mantenimiento", detalle: "Flota vehicular y maquinaria", conMantenimiento: true },
   { id: "asistencia", grupo: "personas", icono: "⏱️", label: "Reglas de asistencia y permisos", detalle: "Tolerancia, bloqueos y tipos de permiso", config: true },
   { id: "proyectos", grupo: "planta", icono: "📋", label: "OT", detalle: "Órdenes de trabajo", soloSinProyectos: true },
   { id: "produccion", grupo: "planta", icono: "🏭", label: "Producción", detalle: "Divisiones, etapas, rutas, paradas, liberación, carga, defectos", config: true },
-  // Presupuestero (233): en el celular la barra de abajo ya está llena; se abre desde acá
-  { id: "presupuestos", pantalla: "presupuestos", grupo: "planta", icono: "🧮", label: "Presupuestos", detalle: "Presupuestar con código, ítems y materiales" },
   { id: "planificacion", grupo: "planta", icono: "📅", label: "Planificación", detalle: "Tiempos, máquinas, feriados y capacidad", conProyectos: true, soloGerencia: true, config: true },
   { id: "planillas", grupo: "planta", icono: "🔗", label: "Planillas conectadas", detalle: "Plan de trabajo, MRP y scripts, todo en un lugar", conProyectos: true, config: true },
   { id: "admin", grupo: "empresa", icono: "🏢", label: "Datos y apariencia", detalle: "Nombre, logo, colores y resumen semanal", config: true },
@@ -218,6 +219,7 @@ const SECCIONES = [
 
 export const GRUPOS = [
   { id: "personas", titulo: "Personas" },
+  { id: "apoyo", titulo: "Apoyo a la planta" },
   { id: "planta", titulo: "Cómo trabaja la planta" },
   { id: "empresa", titulo: "Empresa" },
   { id: "cuenta", titulo: "Tu cuenta" },
@@ -230,6 +232,7 @@ export function seccionesMas({ empresa, usuario } = {}) {
   return SECCIONES
     .filter((s) => !(s.soloSinProyectos && proyectos))
     .filter((s) => !(s.conProyectos && !proyectos))
+    .filter((s) => !s.conMantenimiento || conBoton("mantenimiento", empresa, usuario))
     .filter((s) => !(s.soloGerencia && !comoDueno(usuario)))
     .filter((s) => !(s.soloDueno && usuario?.rol !== "gerencial"))
     .filter((s) => !(s.soloConfigura && !configura))
