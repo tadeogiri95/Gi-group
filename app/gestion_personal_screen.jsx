@@ -15,6 +15,7 @@ import { leToca } from "./lib/mantenimiento";
 import { puestosPlanta } from "./lib/cargaPlanta";
 import { etapasDePlanta } from "./lib/etapasProduccion";
 import { normalizarParametros } from "./lib/planificacion";
+import CargarVacaciones from "./components/CargarVacaciones";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
 // responsable o suplente. Se asigna desde Mantenimiento.
@@ -469,6 +470,7 @@ export default function GestionPersonalScreen({ empresaId }) {
   const toast = useToast();
   const [confirmar, ConfirmDialog] = useConfirm();
   const [modalPin, setModalPin] = useState(null); // { nombre, legajo, pin }
+  const [modalVacaciones, setModalVacaciones] = useState(null); // empleado (Tadeo, 12/12)
 
   /* ── Cargar empleados ── */
   const cargar = useCallback(async () => {
@@ -926,6 +928,13 @@ export default function GestionPersonalScreen({ empresaId }) {
                     >
                       Editar
                     </button>
+                    <button
+                      onClick={() => setModalVacaciones(emp)}
+                      className="g-btn g-btn-secondary flex-1 min-w-[120px] text-xs"
+                      title="Cargar los días de vacaciones: esos días no cuenta sus horas en la planificación"
+                    >
+                      🏖️ Vacaciones
+                    </button>
                     {puedeDarPin(emp) && (
                       <button
                         onClick={() => darPin(emp)}
@@ -1006,6 +1015,7 @@ export default function GestionPersonalScreen({ empresaId }) {
         />
       )}
       {modalPin && <ModalPin datos={modalPin} empresa={empresa} onClose={() => setModalPin(null)} />}
+      {modalVacaciones && <CargarVacaciones empleadoFijo={modalVacaciones} usuario={sesion} onCerrar={() => setModalVacaciones(null)} />}
       {ConfirmDialog}
       {modalCodigos && (
         <ModalCodigos

@@ -6,6 +6,7 @@ import { Ic } from "../Icons";
 import SolCard from "../cards/SolCard";
 import { Chip, Button, EmptyState } from "../ui";
 import { bandejaVacia } from "../../lib/textos";
+import CargarVacaciones from "../CargarVacaciones";
 
 const AMBER = "var(--color-empresa-primary, #F97316)";
 const GREEN = "#16A34A";
@@ -23,6 +24,8 @@ export default function InboxScreen({ ctx, reload, usuario }) {
   const [enPrimeraPagina, setEnPrimeraPagina] = useState(true);
   const [hayMas, setHayMas] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
+  // Gerencia carga vacaciones por la persona (Tadeo, 12/12)
+  const [cargarVac, setCargarVac] = useState(false);
   const LIMIT = 30;
 
   const cargarSolicitudes = useCallback(async (cursorActual = null) => {
@@ -118,6 +121,8 @@ export default function InboxScreen({ ctx, reload, usuario }) {
         <Chip active={f === "todas"} onClick={() => setF("todas")}>Todas</Chip>
         <Button variant="secondary" size="sm" onClick={() => cargarSolicitudes()} aria-label="Actualizar permisos" className="shrink-0"><Ic.refresh /></Button>
       </div>
+      <Button variant="secondary" onClick={() => setCargarVac(true)} className="w-full mb-3.5">🏖️ Cargar vacaciones</Button>
+      {cargarVac && <CargarVacaciones empleados={ctx.empleados || []} usuario={usuario} onCerrar={() => setCargarVac(false)} onGuardado={() => { cargarSolicitudes(); reload(); }} />}
       {cargando ? (
         <div role="status" aria-live="polite" className="text-center py-8 text-gypi-dim text-[13px]">Cargando permisos...</div>
       ) : (
