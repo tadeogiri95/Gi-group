@@ -136,3 +136,33 @@ test("Balanceo — la pantalla arranca con la carga real y simula sin guardar en
   assert.ok(pedidos.every((p) => p.startsWith("GET")), "no escribe nada en la base");
   cleanup();
 });
+
+test("Balanceo — sin los que están de vacaciones esta semana (12/12)", async () => {
+  const { render, screen, fireEvent, cleanup } = await import("@testing-library/react");
+  const { default: BalanceoLinea } = await import("../app/components/BalanceoLinea.jsx");
+  const { AuthContext } = await import("../app/context/AuthContext.jsx");
+  const { hoyArg } = await import("../app/lib/dates.js");
+  const { diasHabilesSemana } = await import("../app/lib/balanceoLinea.js");
+  const semana = diasHabilesSemana(hoyArg());
+  global.fetch = async (url, o = {}) => {
+    const { path: u = String(url) } = JSON.parse(o.body || "{}");
+    const data = u.includes("config_sistema") ? [{ valor: { min_panel_corte: 1.5, min_panel_canto: 4, min_panel_mecanizado: 2, min_panel_armado: 3, eficiencia: 80 } }]
+      : u.startsWith("proyectos?") ? [{ id: 1, ot: "100", estado: "en_proceso", placas: 20, fondos: 0, metros_canto: 80 }]
+        : u.startsWith("empleados?") ? Array.from({ length: 8 }, (_, i) => ({ id: `e${i}`, nombre: `Op ${i}`, rol: "operativo", activo: true, diagrama: { lun: { in: "07:00", out: "16:00" } } }))
+          : u.startsWith("solicitudes?") ? [
+            { empleado_id: "e0", tipo: "vacaciones", estado: "aprobado", fecha: semana[0], fecha_hasta: semana[4] },
+            { empleado_id: "e1", tipo: "ausencia", estado: "aprobado", fecha: semana[2] },
+          ]
+            : [];
+    return Response.json({ data });
+  };
+  try { localStorage.clear(); } catch { /* */ }
+  render(<AuthContext.Provider value={{ divisiones: [], etapas: [] }}><BalanceoLinea empresaId="e1" /></AuthContext.Provider>);
+  await screen.findByLabelText("Resultado");
+  assert.match(screen.getByLabelText("Personas").textContent, /Hay 7 operarios/);
+  assert.ok(screen.getByText(/No se cuentan: Op 0 \(5 de 5 días\)/));
+  assert.ok(screen.getByText(/Faltan algún día pero se cuentan: Op 1 \(1 día\)/));
+  fireEvent.click(screen.getByRole("button", { name: "Con todo el personal" }));
+  assert.match(screen.getByLabelText("Personas").textContent, /Hay 8 operarios/);
+  cleanup();
+});
