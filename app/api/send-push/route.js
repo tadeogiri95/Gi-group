@@ -14,7 +14,6 @@ import { getMessaging } from "firebase-admin/messaging";
 import { sbGet, sbDelete } from "../../lib/sbHelpers";
 import { sendPushBody } from "../../lib/schemas";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
-import { logger } from "../../lib/logger";
 import { ROLES_GESTION } from "../../lib/dataPolicy";
 import { sanitizarDataPush } from "../../lib/pushData";
 
@@ -40,11 +39,6 @@ function getAdminApp() {
   });
 }
 
-async function eliminarTokenInvalido(token) {
-  await sbDelete(`push_tokens?token=eq.${encodeURIComponent(token)}`, { silent: true });
-  logger.debug("[send-push] Token inválido eliminado:", token.slice(0, 20) + "...");
-}
-
 export async function POST(request) {
   try {
     // ═══ CAMBIO 1C: Auth obligatoria ═══
@@ -53,6 +47,9 @@ export async function POST(request) {
 
     // ═══ CAMBIO 1C: empresa_id SIEMPRE de la sesión, nunca del body ═══
     const empresaId = sesion.empresa_id;
+    // S3 (auditoría 12/12): lee y borra con el pase del usuario (RLS_RUTAS=on),
+    // no con la llave maestra: la base solo deja ver tokens de su empresa.
+    const conPase = { sesion };
 
     const rawBody = await request.json();
     const parsed = validateBody(sendPushBody, rawBody);
@@ -72,19 +69,19 @@ export async function POST(request) {
     // Buscar nombre de empresa
     let empresaNombre = null;
     try {
-      const emp = await sbGet(`empresa?id=eq.${empresaId}&select=nombre_corto,nombre`);
+      const emp = await sbGet(`empresa?id=eq.${empresaId}&select=nombre_corto,nombre`, conPase);
       if (emp?.[0]) empresaNombre = emp[0].nombre_corto || emp[0].nombre;
     } catch {}
 
     // Buscar tokens destino (siempre filtrado por empresa de la sesión)
     let tokens = [];
     if (legajo) {
-      tokens = await sbGet(`push_tokens?legajo=eq.${legajo}&empresa_id=eq.${empresaId}&select=token`);
+      tokens = await sbGet(`push_tokens?legajo=eq.${legajo}&empresa_id=eq.${empresaId}&select=token`, conPase);
     } else if (rol) {
-      const empleados = await sbGet(`empleados?rol=eq.${rol}&activo=eq.true&empresa_id=eq.${empresaId}&select=legajo`);
+      const empleados = await sbGet(`empleados?rol=eq.${rol}&activo=eq.true&empresa_id=eq.${empresaId}&select=legajo`, conPase);
       const legajos = empleados.map(e => e.legajo);
       if (legajos.length > 0) {
-        tokens = await sbGet(`push_tokens?legajo=in.(${legajos.join(",")})&empresa_id=eq.${empresaId}&select=token`);
+        tokens = await sbGet(`push_tokens?legajo=in.(${legajos.join(",")})&empresa_id=eq.${empresaId}&select=token`, conPase);
       }
     }
 
@@ -144,7 +141,7 @@ export async function POST(request) {
 
     if (tokensInvalidos.length > 0) {
       const encoded = tokensInvalidos.map((t) => encodeURIComponent(t)).join(",");
-      await sbDelete(`push_tokens?token=in.(${encoded})`, { silent: true });
+      await sbDelete(`push_tokens?token=in.(${encoded})&empresa_id=eq.${empresaId}`, { ...conPase, silent: true });
       removed = tokensInvalidos.length;
     }
 
