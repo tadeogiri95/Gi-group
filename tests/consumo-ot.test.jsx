@@ -124,7 +124,7 @@ test("migración 213 — tabla de cambios con RLS, en un solo bloque", () => {
 
 // ─── API ───
 
-function mockRuta({ sin213 = false } = {}) {
+function mockRuta({ sin213 = false, previos = [] } = {}) {
   const escrito = { movimientos: [], cambios: [] };
   global.fetch = createFetchMock([
     ...authPassHandlers(),
@@ -147,7 +147,7 @@ function mockRuta({ sin213 = false } = {}) {
     {
       match: (u) => u.includes("/rest/v1/movimientos_stock"),
       respond: (u, o) => {
-        if (!o.method || o.method === "GET") return { status: 200, body: [] };
+        if (!o.method || o.method === "GET") return { status: 200, body: u.includes("op_id=") ? previos : [] };
         const body = JSON.parse(o.body);
         escrito.movimientos.push(body);
         return { status: 201, body: body.map((b, i) => ({ id: i + 1, ...b })) };
@@ -195,6 +195,20 @@ test("/api/stock/movimientos consumir_ot — sin la 213 no cambia la necesidad n
   assert.equal(escrito.movimientos.length, 1);
 });
 
+test("/api/stock/movimientos consumir_ot — D3 (12/12): con número de operación; el mismo consumo otra vez no se graba", async () => {
+  const OP = "8a3f0c52-6a7e-4c7b-9f0e-2b1d3c4e5f60";
+  const pedido = { accion: "consumir_ot", ot: "M-1", renglones: [{ sku: "4.1.1", cantidad: 2 }, { sku: "5.1.1", cantidad: 1 }], necesidades: [{ sku: "4.1.1", cantidad: 24 }], op_id: OP };
+  let escrito = mockRuta();
+  let res = await api.POST(req(await token("empleado"), pedido));
+  assert.equal(res.status, 200);
+  assert.deepEqual(escrito.movimientos[0].map((m) => m.op_id), [`${OP}-1`, `${OP}-2`]);
+  escrito = mockRuta({ previos: [{ id: 1, op_id: `${OP}-1` }] });
+  res = await api.POST(req(await token("empleado"), pedido));
+  assert.deepEqual(await res.json(), { ok: true, ya: true, cargados: 2, necesidades: 0 });
+  assert.deepEqual(escrito, { movimientos: [], cambios: [] }, "ni consumos ni cambios de necesidad");
+  assert.equal(movimientoStockBody.safeParse({ ...pedido, op_id: "x" }).success, false);
+});
+
 // ─── Pantalla ───
 
 test("pantalla — trae los herrajes de la OT, se cambia una necesidad y se registra todo junto", async () => {
@@ -228,6 +242,7 @@ test("pantalla — trae los herrajes de la OT, se cambia una necesidad y se regi
   fireEvent.click(screen.getByText("Registrar consumo de 2 artículos"));
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.equal(enviados[0].accion, "consumir_ot");
+  assert.match(enviados[0].op_id, /^[0-9a-f-]{36}$/, "D3 (12/12): va con su número de operación");
   assert.equal(enviados[0].ot, "M-1");
   assert.equal(enviados[0].motivo, "puertas extra");
   assert.deepEqual(enviados[0].renglones.map((r) => [r.sku, r.cantidad]), [["4.1.1", 20], ["4.1.2", 6]]);
