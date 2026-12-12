@@ -81,10 +81,11 @@ const VALID_SCREENS = new Set([
 // Botones de la barra de gestión con pestañas (menú nuevo, parte 32)
 // Finanzas (171, solo el Dueño) no tiene botón en la barra de abajo: se abre desde Más
 // Logística (203) es un botón más, entre Mantenimiento y Finanzas
-// Presupuestos (233) también: en el celular se abre desde Más
+// Presupuestos (233) también. N1 (auditoría 12/12): Presupuestos va en la
+// barra y Mantenimiento se abre desde Más
 const BOTONES = new Set(["proyectos", "inventario", "mantenimiento", "logistica", "presupuestos", "finanzas"]);
-// Permisos, Equipo y Finanzas se abren desde "Más": ahí la barra marca "Más"
-const DESDE_MAS = new Set(["solicitudes", "equipo", "presupuestos"]);
+// Permisos, Equipo y Mantenimiento se abren desde "Más": ahí la barra marca "Más"
+const DESDE_MAS = new Set(["solicitudes", "equipo", "mantenimiento"]);
 
 export default function HomeContent() {
   const searchParams = useSearchParams();

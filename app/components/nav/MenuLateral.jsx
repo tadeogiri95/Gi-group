@@ -2,8 +2,9 @@
 // MenuLateral — Menú a la izquierda en la computadora (auditoría 01/11, PR 5).
 // Solo para la oficina (gerencia y administración) y solo desde 1024 px: en
 // el celular y en tablets sigue la barra de abajo. Tiene lo mismo que la
-// barra, pero abierto: Inicio, cada botón (Producción, Materiales,
-// Mantenimiento) con sus opciones a la vista, y Equipo, Permisos y Más.
+// barra, pero abierto: Inicio, cada botón (Presupuestos, Producción,
+// Materiales, Logística, Finanzas) con sus opciones a la vista, Equipo,
+// Permisos, Mantenimiento y Más.
 // Las opciones que la empresa no contrató se ven con 🔒, como en las pestañas.
 import { tieneModulo } from '../../lib/modulos';
 import { BOTONES_GESTION, ICONO_GESTION, conBoton, opcionesBoton, renglonDe } from '../../lib/menuGestion';
@@ -11,7 +12,10 @@ import { GRUPOS_FINANZAS } from '../../lib/finanzasInicio';
 
 const ICONO = ICONO_GESTION;
 // Finanzas (171) solo aparece para el Dueño
-const BOTONES = ['proyectos', 'inventario', 'mantenimiento', 'logistica', 'presupuestos', 'finanzas'];
+// N1 (auditoría 12/12): en el orden de la cadena de valor. Mantenimiento es
+// un apoyo: va más abajo, después de Personal (en el celular, dentro de Más).
+const BOTONES = ['presupuestos', 'proyectos', 'inventario', 'logistica', 'finanzas'];
+const BOTONES_APOYO = ['mantenimiento'];
 
 /** La opción que está abierta en un botón: la elegida o la primera que la empresa tiene. */
 export function opcionAbierta(boton, empresa, usuario, seccion) {
@@ -50,8 +54,8 @@ function juntarRenglones(items, boton = 'finanzas') {
  *  abierto: la pantalla que se está mirando (Finanzas se despliega solo ahí). */
 export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
   const grupos = [{ id: 'inicio', items: [{ id: 'home', destino: 'home', pantalla: 'home', label: 'Inicio', icono: '🏠' }] }];
-  for (const b of BOTONES) {
-    if (!conBoton(b, empresa, usuario)) continue;
+  const agregarBoton = (b) => {
+    if (!conBoton(b, empresa, usuario)) return;
     let items = opcionesBoton(b, empresa, usuario).filter((o) => o.enMenu !== false).map((o) => ({
       id: `${b}:${o.id}`, destino: `${b}:${o.id}`, pantalla: b, opcion: o.id,
       label: o.label, icono: ICONO[o.id] || '•', bloqueado: !tieneModulo(empresa, o.modulo),
@@ -65,7 +69,8 @@ export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
       items = items.filter((it) => !it.tema).map((it) => (it.opcion === 'fin-inicio' ? { ...it, label: 'Inicio y todo Finanzas' } : it));
     }
     grupos.push({ id: b, titulo: BOTONES_GESTION[b].label, items });
-  }
+  };
+  BOTONES.forEach(agregarBoton);
   // Personal con lugar propio (auditoría 12/11, parte 13): antes iba mezclado con Más
   grupos.push({
     id: 'personal',
@@ -75,6 +80,7 @@ export function gruposMenu(empresa, usuario, pend = 0, abierto = null) {
       { id: 'solicitudes', destino: 'solicitudes', pantalla: 'solicitudes', label: 'Permisos', icono: '📨', badge: pend },
     ],
   });
+  BOTONES_APOYO.forEach(agregarBoton);
   grupos.push({
     id: 'empresa',
     titulo: 'Empresa',
