@@ -26,7 +26,7 @@ afterEach(() => cleanup());
 const { signAccessToken } = await import("../app/lib/jwt.ts");
 const apiInicio = await import("../app/api/finanzas/inicio/route.js");
 const apiMiCaja = await import("../app/api/mi-caja/route.js");
-const { default: FinanzasInicio } = await import("../app/components/FinanzasInicio.jsx");
+const { default: FinanzasInicio, destinoComoEstamos } = await import("../app/components/FinanzasInicio.jsx");
 const { default: MiCaja } = await import("../app/components/MiCaja.jsx");
 
 const E = "11111111-1111-1111-1111-111111111111";
@@ -163,6 +163,8 @@ test("Inicio — la plata, Para hacer y las tarjetas llevan cada una a su pantal
   fireEvent.click(screen.getByRole("button", { name: /1 orden de pago sin pagar/ }));
   fireEvent.click(screen.getByRole("button", { name: /En cajas y bancos/ }));
   fireEvent.click(screen.getByRole("button", { name: /Este mes/ }));
+  assert.equal(screen.queryByRole("button", { name: /Cheques y e-cheq propios/ }), null, "lo demás arranca cerrado");
+  fireEvent.click(screen.getByRole("button", { name: /Todo lo de Finanzas/ }));
   fireEvent.click(screen.getByRole("button", { name: /Cheques y e-cheq propios/ }));
   assert.deepEqual(idas, ["fin-pagos", "fin-tesoreria", "fin-flujo", "fin-cheques"]);
   assert.equal(screen.queryByRole("region", { name: "Ajustes" }), null, "lo que no tiene, no se muestra");
@@ -176,7 +178,33 @@ test("Inicio — sin nada pendiente lo dice; si falla la lectura, avisa y las ta
   global.fetch = async () => new Response(JSON.stringify({ error: "Finanzas es solo para el dueño" }), { status: 403 });
   render(<FinanzasInicio opciones={OPCIONES_GESTION.finanzas} onIr={() => {}} />);
   assert.ok(await screen.findByText(/Finanzas es solo para el dueño/));
+  fireEvent.click(screen.getByRole("button", { name: /Todo lo de Finanzas/ }));
   assert.ok(screen.getByRole("button", { name: /Liquidar y pagar sueldos/ }));
+});
+
+test("Inicio — N5 (auditoría 12/12): 4 acciones grandes arriba y el resto en Todo lo de Finanzas", async () => {
+  global.fetch = async () => new Response(JSON.stringify({ hoy: HOY, saldo: { ARS: 0, USD: 0 }, mes: { entro: 0, salio: 0 }, pendientes: [], cajas: 0 }), { status: 200 });
+  const idas = [];
+  render(<FinanzasInicio opciones={OPCIONES_GESTION.finanzas} onIr={(id) => idas.push(id)} />);
+  const acciones = screen.getByRole("region", { name: "Qué querés hacer" });
+  const nombres = [...acciones.querySelectorAll("button")].map((b) => b.textContent);
+  assert.deepEqual(nombres, ["➕ Cargar", "💸 Pagar", "💵 Cobrar", "📊 Cómo estamos"]);
+  fireEvent.click(screen.getByRole("button", { name: "📊 Cómo estamos" }));
+  assert.deepEqual(idas, ["fin-reporte"], "lleva al informe consolidado");
+  const todo = screen.getByRole("button", { name: /Todo lo de Finanzas/ });
+  const total = GRUPOS_FINANZAS.flatMap((g) => g.opciones).length;
+  assert.match(todo.textContent, new RegExp(`\\(${total}\\)`), "dice cuántas pantallas hay");
+  assert.equal(todo.getAttribute("aria-expanded"), "false");
+  fireEvent.click(todo);
+  assert.equal(todo.getAttribute("aria-expanded"), "true");
+  for (const g of GRUPOS_FINANZAS) assert.ok(screen.getByRole("region", { name: g.titulo }), g.titulo);
+  await screen.findByText(/Nada pendiente/);
+});
+
+test("Inicio — Cómo estamos va al primer informe que tenga; sin informes no aparece", () => {
+  assert.equal(destinoComoEstamos(["fin-pagos", "fin-reporte", "fin-resultados"]), "fin-reporte");
+  assert.equal(destinoComoEstamos(["fin-flujo", "fin-resultados"]), "fin-resultados");
+  assert.equal(destinoComoEstamos(["fin-pagos"]), null);
 });
 
 // ─── Mi caja fácil: reglas ───
