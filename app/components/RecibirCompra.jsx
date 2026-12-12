@@ -15,6 +15,7 @@ import { faltaTabla } from "../lib/compras";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import AvisoFacturaRepetida from "./AvisoFacturaRepetida";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const numTexto = (n) => (n === null || n === undefined ? "" : String(n).replace(".", ","));
 const cantTexto = (n) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
@@ -90,8 +91,12 @@ function RecibirOrden({ oc, comprador, onVolver, onCambio }) {
     if (!lineas.length) { setError("Poné cuánto llegó de al menos un renglón"); return; }
     setEnviando(true);
     try {
-      const data = await postCompras({ accion: "recepcion_crear", orden_id: oc.id, remito: remito.trim(), foto_url: foto, notas: notas.trim() || null, items: lineas, ...(forzar ? { forzar: true } : {}) });
-      setAviso(`Recepción guardada${data.ingresos ? ` y ${data.ingresos} ingreso${data.ingresos === 1 ? "" : "s"} de stock cargado${data.ingresos === 1 ? "" : "s"}` : ""}. ${data.estado === "recibida" ? "La orden quedó recibida completa." : "La orden quedó recibida en parte."}`);
+      // D1 (auditoría 12/12): el mismo número si se vuelve a tocar sin que haya cambiado nada
+      const pedido = { accion: "recepcion_crear", orden_id: oc.id, remito: remito.trim(), foto_url: foto, notas: notas.trim() || null, items: lineas };
+      const data = await postCompras({ ...conOpId("recepcion-oc", pedido), ...(forzar ? { forzar: true } : {}) });
+      olvidarOp("recepcion-oc");
+      if (data.ya) setAviso(`Esa recepción ya estaba guardada: no se cargó de nuevo. ${data.estado === "recibida" ? "La orden está recibida completa." : "La orden está recibida en parte."}`);
+      else setAviso(`Recepción guardada${data.ingresos ? ` y ${data.ingresos} ingreso${data.ingresos === 1 ? "" : "s"} de stock cargado${data.ingresos === 1 ? "" : "s"}` : ""}. ${data.estado === "recibida" ? "La orden quedó recibida completa." : "La orden quedó recibida en parte."}`);
       setRemito("");
       setNotas("");
       setFoto(null);

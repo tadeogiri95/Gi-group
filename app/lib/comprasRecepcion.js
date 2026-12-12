@@ -63,7 +63,9 @@ function filaIngreso(sesion, { oc, item, articulo, comprobante, empleadoNombre }
  * recepción, ingresos de stock, renglones y estados, todo junto en la base.
  * Los permisos los chequea quien llama: /api/compras (jefes y oficina) y
  * Logística (el chofer que retiró la OC en su viaje; parte 5, 207).
- * d = { orden_id, remito, foto_url, notas, items: [{ item_id, cantidad }], forzar, sinAviso }
+ * d = { orden_id, remito, foto_url, notas, items: [{ item_id, cantidad }], forzar, sinAviso, op_id }
+ * D1 (auditoría 12/12, migración 237): con op_id, la misma recepción que llega
+ * dos veces no se graba de nuevo; responde ya: true con la que estaba.
  */
 export async function recibirOrdenCompra(sesion, d) {
   const e = sesion.empresa_id;
@@ -112,10 +114,12 @@ export async function recibirOrdenCompra(sesion, d) {
   const r = await sbRpc("compras_recibir", {
     p_empresa: e,
     p_orden: oc.id,
-    p_recepcion: { remito: d.remito, foto_url: d.foto_url, notas: d.notas, empleado_id: sesion.empleado_id || null, empleado_nombre: empleadoNombre },
+    p_recepcion: { remito: d.remito, foto_url: d.foto_url, notas: d.notas, empleado_id: sesion.empleado_id || null, empleado_nombre: empleadoNombre, ...(d.op_id ? { op_id: d.op_id } : {}) },
     p_lineas: lineas,
   });
   if (!r?.ok) return rechazoTransaccion(r);
+  // Ya estaba guardada (llegó dos veces): no se avisa ni se refresca de nuevo
+  if (r.ya) return NextResponse.json({ ok: true, ya: true, recepcion: r.recepcion, estado: r.estado, ingresos: 0, avisados: 0 });
   broadcastRefresh(e, "ordenes_compra");
   broadcastRefresh(e, "pedidos_compra");
   if (r.ingresos) broadcastRefresh(e, "movimientos_stock");
