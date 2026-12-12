@@ -785,12 +785,13 @@ function NuevoPresupuesto({ siguiente, existentes = [], clientes, onAgenda, onCr
   );
 }
 
-export default function PresupuestosScreen({ onCerrar = null }) {
+export default function PresupuestosScreen({ onCerrar = null, buscarInicial = "" }) {
   const [lista, setLista] = useState(null);
   const [siguiente, setSiguiente] = useState(null);
   const [aviso, setAviso] = useState(null);
   const [error, setError] = useState(null);
-  const [buscar, setBuscar] = useState("");
+  // buscarInicial: viene de 🤝 Comercial → Clientes → "Ver sus presupuestos"
+  const [buscar, setBuscar] = useState(buscarInicial || "");
   const [filtro, setFiltro] = useState("todos");
   const [nuevo, setNuevo] = useState(false);
   const [abierto, setAbierto] = useState(null);

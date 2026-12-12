@@ -24,19 +24,19 @@ const ADMIN = { rol: "administrativo" };
 const SUPERVISOR = { rol: "administrativo", solo_su_division: true };
 const ids = (opciones) => seccionesMas(opciones).map((s) => s.id);
 
-test("barra de gestión — orden de la cadena de valor (auditoría 12/12): Inicio · Presupuestos · Producción · Materiales · Logística · Finanzas · Más; Mantenimiento en Más", () => {
+test("barra de gestión — orden de la cadena de valor (auditoría 12/12): Inicio · Comercial · Producción · Materiales · Logística · Finanzas · Más; Mantenimiento en Más", () => {
   const labels = (modulos) => getItems("gerencial", 0, modulos).map((i) => i.label);
-  assert.deepEqual(labels(PLANTA.modulos), ["Inicio", "Presupuestos", "Producción", "Materiales", "Logística", "Finanzas", "Más"]);
+  assert.deepEqual(labels(PLANTA.modulos), ["Inicio", "Comercial", "Producción", "Materiales", "Logística", "Finanzas", "Más"]);
   // Finanzas es solo del Dueño: la oficina y el Supervisor no la ven en la barra
-  assert.deepEqual(getItems("administrativo", 0, PLANTA.modulos).map((i) => i.label), ["Inicio", "Presupuestos", "Producción", "Materiales", "Logística", "Más"]);
+  assert.deepEqual(getItems("administrativo", 0, PLANTA.modulos).map((i) => i.label), ["Inicio", "Comercial", "Producción", "Materiales", "Logística", "Más"]);
   assert.deepEqual(labels(ASISTENCIA.modulos), ["Inicio", "Más"]);
   assert.equal(conBoton("proyectos", PLANTA), true);
   assert.equal(conBoton("proyectos", ASISTENCIA), false);
   // Lo apagado en Más → Módulos saca el botón entero si no le queda nada
   const sinInventario = PLANTA.modulos.filter((m) => m !== "stock" && m !== "compras");
-  assert.deepEqual(labels(sinInventario), ["Inicio", "Presupuestos", "Producción", "Logística", "Finanzas", "Más"]);
+  assert.deepEqual(labels(sinInventario), ["Inicio", "Comercial", "Producción", "Logística", "Finanzas", "Más"]);
   assert.deepEqual(labels(PLANTA.modulos.filter((m) => m !== "presupuestos")), ["Inicio", "Producción", "Materiales", "Logística", "Finanzas", "Más"], "Presupuestos apagado");
-  assert.deepEqual(labels(PLANTA.modulos.filter((m) => m !== "finanzas")), ["Inicio", "Presupuestos", "Producción", "Materiales", "Logística", "Más"], "Finanzas apagada");
+  assert.deepEqual(labels(PLANTA.modulos.filter((m) => m !== "finanzas")), ["Inicio", "Comercial", "Producción", "Materiales", "Logística", "Más"], "Finanzas apagada");
   assert.ok(!labels(PLANTA.modulos).includes("Mantenimiento"), "Mantenimiento ya no va en la barra");
   // Mantenimiento se abre desde Más mientras quede Flota o Maquinaria
   const conMant = (modulos) => ids({ empresa: { ...PLANTA, modulos }, usuario: DUENO }).includes("mantenimiento");

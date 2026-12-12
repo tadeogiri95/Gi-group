@@ -39,7 +39,7 @@ test("módulo — Logística viene con las OT, se apaga aparte y tiene su botón
   assert.ok(planta.modulos.includes("logistica"));
   assert.equal(conBoton("logistica", planta), true);
   assert.deepEqual(opcionesBoton("logistica", planta, { rol: "gerencial" }).map((o) => o.id), ["log-tablero", "log-viajes", "log-lugares"]);
-  assert.deepEqual(getItems("gerencial", 0, planta.modulos).map((i) => i.label), ["Inicio", "Presupuestos", "Producción", "Materiales", "Logística", "Finanzas", "Más"]);
+  assert.deepEqual(getItems("gerencial", 0, planta.modulos).map((i) => i.label), ["Inicio", "Comercial", "Producción", "Materiales", "Logística", "Finanzas", "Más"]);
   // Apagada en Más → Módulos: sin botón
   const apagada = { modulos: planta.modulos.filter((m) => m !== "logistica"), modulos_apagados: ["logistica"] };
   assert.equal(conBoton("logistica", apagada), false);

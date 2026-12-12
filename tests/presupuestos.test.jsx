@@ -115,10 +115,10 @@ test("precio cambiado, faltantes y números con coma", () => {
 test("módulo — viene con las OT, se apaga aparte y tiene su botón en la barra (un solo lugar, auditoría 12/12)", () => {
   assert.equal(MODULOS.presupuestos.disponible, true);
   assert.ok(INCLUIDOS_CON.proyectos.includes("presupuestos"));
-  assert.deepEqual(BOTONES_GESTION.presupuestos.opciones.map((o) => o.id), ["presupuestar"]);
+  assert.deepEqual(BOTONES_GESTION.presupuestos.opciones.map((o) => o.id), ["presupuestar", "com-clientes"]);
   const empresa = { modulos: ["proyectos", "presupuestos"], modulos_apagados: [] };
   assert.ok(!seccionesMas({ empresa, usuario: { rol: "administrativo" } }).some((s) => s.id === "presupuestos"), "ya no se repite en Más");
-  assert.equal(getItems("administrativo", 0, empresa.modulos)[1].label, "Presupuestos", "va segundo en la barra");
+  assert.equal(getItems("administrativo", 0, empresa.modulos)[1].label, "Comercial", "va segundo en la barra");
   assert.ok(!getItems("gerencial", 0, ["proyectos"]).some((i) => i.id === "presupuestos"), "sin el módulo no hay botón");
 });
 
