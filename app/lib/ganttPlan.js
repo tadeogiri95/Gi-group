@@ -491,8 +491,20 @@ export function personalGantt(empleados, divisiones, cfgValor, etapas = null) {
     for (const f of e.dias_fuera) ausentes.set(f, (ausentes.get(f) || 0) + 1);
   }
   if (!p.categorizados) for (const [f, n] of ausentes) ausentes.set(f, Math.min(n, p.armadores));
+  // Los de máquina y de las otras etapas de gente que no vienen (Tadeo, 12/12):
+  // ese día su etapa rinde con los que quedan (secuenciar)
+  const fueraEtapa = {};
+  if (p.categorizados) {
+    for (const e of operarios) {
+      const id = p.puestoDe.get(e);
+      if (!e.dias_fuera?.length || !id || id === p.idArmado) continue;
+      const m = fueraEtapa[id] || (fueraEtapa[id] = new Map());
+      for (const f of e.dias_fuera) m.set(f, (m.get(f) || 0) + 1);
+    }
+  }
   return {
     ...(ausentes.size ? { ausentes } : {}),
+    ...(Object.keys(fueraEtapa).length ? { fueraEtapa, porPuesto: { ...p.porPuesto } } : {}),
     armadores: p.armadores,
     maxPorOt: (armado?.legacy ? params.max_armadores_ot : armado?.max_por_ot) || 1,
     // OT a la vez en Armado si sobran armadores (Tadeo, 24/11)

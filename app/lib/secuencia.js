@@ -171,6 +171,40 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1, ausentes = 
 }
 
 /**
+ * Operarios de vacaciones o ausentes en una máquina (Tadeo, 12/12): personas
+ * de la máquina que trabajan el día del momento t (horas de gente por hora de
+ * reloj). Normal = máquinas × personas por máquina; si faltan, rinde con los
+ * que quedan y con nadie ese día no avanza. Sin ausencias de esa etapa, null.
+ */
+function ritmoMaquina(q, personal, cal) {
+  const fuera = personal?.fueraEtapa?.[q.id];
+  if (!fuera?.size || !cal) return null;
+  const normal = (q.puestos || 1) * (q.personas_maquina || 1);
+  const hay = Number(personal?.porPuesto?.[q.id] ?? normal);
+  return (t) => Math.min(normal, Math.max(0, hay - (fuera.get(cal.diaEn(t).fecha) || 0)));
+}
+
+/**
+ * Desde t0, G horas de gente al ritmo de cada día: { t0, t1 }. Si el primer
+ * día no hay nadie, arranca el próximo día en que hay alguien.
+ */
+function avanzar(t0, G, ritmo, cal) {
+  let t = t0, falta = G, inicio = null;
+  for (let i = 0; i < 5000; i++) {
+    const d = cal.diaEn(t);
+    const fin = d.desde + d.horas;
+    const r = ritmo(t);
+    if (r > 1e-9) {
+      if (inicio == null) inicio = t;
+      if ((fin - t) * r >= falta - 1e-9) return { t0: inicio, t1: t + falta / r };
+      falta -= (fin - t) * r;
+    }
+    t = fin;
+  }
+  return { t0: inicio ?? t0, t1: t };
+}
+
+/**
  * Tramos de cada OT, en el orden recibido: Map<clave, [{ etapa, t0, t1, horas, personas }]>.
  * @param {{ clave: string, horas: Record<string, number> }[]} ots  horas de gente (de reloj) por etapa
  * @param {{ params?: object, personal?: { armadores: number, maxPorOt: number, ayudantes?: Record<string, number> }|null, inicio?: (o: object, etapa: string) => number }} opciones
@@ -207,14 +241,18 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
   for (const q of procesos) {
     const id = q.id;
     if (q.tipo_puesto === "maquina") {
+      const rinde = ritmoMaquina(q, personal, cal);
       for (const o of enOrden(id)) {
         const h = duracion(id, o.horas[id] || 0, params);
         if (h <= 0) continue;
         // No antes de lo que diga `inicio`, ni de que termine el anterior de la OT, ni de que se libere la máquina
-        const t0 = Math.max(listoOt.get(o.clave) || 0, libre[id] || 0, inicio(o, id));
-        libre[id] = t0 + h;
-        listoOt.set(o.clave, t0 + h);
-        tramos.get(o.clave).push({ etapa: id, t0, t1: t0 + h, horas: h, personas: null });
+        let t0 = Math.max(listoOt.get(o.clave) || 0, libre[id] || 0, inicio(o, id));
+        let t1 = t0 + h;
+        // Con operarios de vacaciones (12/12): cada día la máquina rinde con los que vienen
+        if (rinde) ({ t0, t1 } = avanzar(t0, o.horas[id] || 0, rinde, cal));
+        libre[id] = t1;
+        listoOt.set(o.clave, t1);
+        tramos.get(o.clave).push({ etapa: id, t0, t1, horas: t1 - t0, personas: null });
       }
       continue;
     }
@@ -230,7 +268,8 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
       ayudantes,
       // OT a la vez en Armado (24/11): sin `personal`, una sola persona arma de a una
       paralelo: personal ? Math.max(1, Number(esArmado ? personal.paralelo : q.ot_a_la_vez) || 1) : 1,
-      ausentes: esArmado ? personal?.ausentes || null : null, cal,
+      // Los que no vienen: armadores, o los de esta etapa de gente (12/12)
+      ausentes: (esArmado ? personal?.ausentes : personal?.fueraEtapa?.[id]) || null, cal,
     });
     for (const o of enOrden(id)) {
       const G = o.horas[id] || 0;
