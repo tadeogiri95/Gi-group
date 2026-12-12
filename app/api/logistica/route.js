@@ -64,6 +64,7 @@ import { tokenRemito } from "../../lib/logisticaRemitoServidor";
 import { logger } from "../../lib/logger";
 import { cambiosPorParada } from "../../lib/lustradoOt";
 import { hoyArg } from "../../lib/dates";
+import { grabarUnaVez, yaGrabadas } from "../../lib/comprasSinRepetidos";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const ACCIONES_CHOFER = new Set(["viaje_propio", "viaje_parada_agregar", "viaje_salir", "parada_cumplir", "viaje_terminar", "remito_preparar", "remito_datos", "parada_oc", "viaje_ubicacion"]);
@@ -228,22 +229,42 @@ async function chequearViaje(sesion, d) {
   return null;
 }
 
-/** Alta de un viaje con el número correlativo por empresa y sus paradas. */
-async function crearViaje(sesion, fila, filasParadas) {
+/** Las paradas del viaje, en orden. */
+const paradasDe = async (sesion, viajeId) => (await sbGet(`logistica_paradas?viaje_id=eq.${viajeId}&empresa_id=eq.${sesion.empresa_id}&select=*&order=orden.asc`, { sesion })) || [];
+
+/**
+ * Alta de un viaje con el número correlativo por empresa y sus paradas.
+ * D4 (auditoría 12/12, migración 239): con opId, el mismo viaje que llega dos
+ * veces no se crea de nuevo; devuelve el que estaba (ya: true) con sus paradas.
+ */
+async function crearViaje(sesion, fila, filasParadas, opId = null) {
   const e = sesion.empresa_id;
   const opts = { sesion };
+  const opIds = opId ? [opId] : [];
+  const yaEstaba = async () => {
+    const [previo] = await yaGrabadas(sesion, "logistica_viajes", opIds);
+    if (!previo) return null;
+    // Si se cortó entre el viaje y sus paradas, se terminan de cargar ahora
+    let paradas = await paradasDe(sesion, previo.id);
+    if (!paradas.length && filasParadas.length) paradas = (await sbPost("logistica_paradas", filasParadas.map((p) => ({ ...p, viaje_id: previo.id })), opts)) || [];
+    return { viaje: previo, paradas, ya: true };
+  };
+  const previo = await yaEstaba();
+  if (previo) return previo;
   let viaje;
   // Si dos se guardan a la vez, el segundo toma el siguiente número
   for (let intento = 0; intento < 3 && !viaje; intento++) {
     const [ultimo] = (await sbGet(`logistica_viajes?empresa_id=eq.${e}&select=numero&order=numero.desc&limit=1`, opts)) || [];
     try {
-      [viaje] = (await sbPost("logistica_viajes", { ...fila, empresa_id: e, numero: (ultimo?.numero || 0) + 1, estado: "planificado", creado_por: sesion.empleado_id || null }, opts)) || [];
+      const r = await grabarUnaVez(sesion, "logistica_viajes", { ...fila, empresa_id: e, numero: (ultimo?.numero || 0) + 1, estado: "planificado", creado_por: sesion.empleado_id || null }, opIds);
+      if (r.ya) return (await yaEstaba()) || { viaje: r.filas[0], paradas: [], ya: true };
+      [viaje] = r.filas;
     } catch (err) {
       if (!String(err?.message).includes("23505") || intento === 2) throw err;
     }
   }
   const paradas = (await sbPost("logistica_paradas", filasParadas.map((p) => ({ ...p, viaje_id: viaje.id })), opts)) || [];
-  return { viaje, paradas };
+  return { viaje, paradas, ya: false };
 }
 
 async function guardarViaje(sesion, d) {
@@ -259,7 +280,8 @@ async function guardarViaje(sesion, d) {
     origen_id: d.origen_id, vuelve: d.vuelve, notas: d.notas, updated_at: new Date().toISOString(),
   };
   if (!d.id) {
-    const { viaje, paradas } = await crearViaje(sesion, fila, armado.filas);
+    const { viaje, paradas, ya } = await crearViaje(sesion, fila, armado.filas, d.op_id);
+    if (ya) return NextResponse.json({ ok: true, ya: true, viaje, paradas });
     broadcastRefresh(e, "logistica_viajes");
     return NextResponse.json({ ok: true, viaje, paradas });
   }
@@ -315,28 +337,35 @@ async function viajePropio(sesion, d) {
     tipo: d.tipo, fecha: hoyArg(), hora: horaArg(), vehiculo_id: d.vehiculo_id, chofer_id: sesion.empleado_id,
     origen_id: null, vuelve: true, notas: d.notas, updated_at: new Date().toISOString(),
   };
-  const { viaje, paradas } = await crearViaje(sesion, fila, armado.filas);
-  broadcastRefresh(e, "logistica_viajes");
-  if (!d.salir) return NextResponse.json({ ok: true, viaje, paradas });
+  const { viaje, paradas, ya } = await crearViaje(sesion, fila, armado.filas, d.op_id);
+  if (!ya) broadcastRefresh(e, "logistica_viajes");
+  // Ya estaba (llegó dos veces): sale solo si todavía no salió
+  if (!d.salir || (ya && viaje.estado !== "planificado")) return NextResponse.json({ ok: true, ...(ya ? { ya: true } : {}), viaje, paradas });
   const salida = await salirViaje(sesion, { id: viaje.id, lat: d.lat, lng: d.lng });
   if (salida.status !== 200) return NextResponse.json({ ok: true, viaje, paradas });
   const { viaje: enCamino } = await salida.json();
   return NextResponse.json({ ok: true, viaje: enCamino || viaje, paradas });
 }
 
-async function agregarParada(sesion, { id, parada }) {
+async function agregarParada(sesion, { id, parada, op_id: opId }) {
   const e = sesion.empresa_id;
   const opts = { sesion };
   const [v] = (await sbGet(`logistica_viajes?id=eq.${id}&empresa_id=eq.${e}&select=id,numero,estado,chofer_id`, opts)) || [];
   if (!v) return noEncontrado("ese viaje");
   if (!puedeHacerViaje(sesion.rol, v, sesion.empleado_id)) return NextResponse.json({ error: "Este viaje lo hace otra persona" }, { status: 403 });
   if (!viajeEnCurso(v)) return NextResponse.json({ error: "El viaje ya terminó o está cancelado" }, { status: 409 });
+  // D4 (auditoría 12/12, 239): la misma parada que llega dos veces no se suma de nuevo
+  const opIds = opId ? [opId] : [];
+  const [previa] = await yaGrabadas(sesion, "logistica_paradas", opIds);
+  if (previa) return NextResponse.json({ ok: true, ya: true, parada: previa });
   const actuales = (await sbGet(`logistica_paradas?viaje_id=eq.${v.id}&empresa_id=eq.${e}&select=id,orden`, opts)) || [];
   if (actuales.length >= MAX_PARADAS) return NextResponse.json({ error: `Hasta ${MAX_PARADAS} paradas por viaje` }, { status: 400 });
   const armado = await armarParadas(sesion, [parada]);
   if (armado.error) return armado.error;
   const fila = { ...armado.filas[0], orden: ordenSiguiente(actuales), viaje_id: v.id };
-  const [nueva] = (await sbPost("logistica_paradas", fila, opts)) || [];
+  const r = await grabarUnaVez(sesion, "logistica_paradas", fila, opIds);
+  const [nueva] = r.filas;
+  if (r.ya) return NextResponse.json({ ok: true, ya: true, parada: nueva || fila });
   await sbPatch(`logistica_viajes?id=eq.${v.id}&empresa_id=eq.${e}`, { updated_at: new Date().toISOString() }, opts);
   broadcastRefresh(e, "logistica_viajes");
   return NextResponse.json({ ok: true, parada: nueva || fila });

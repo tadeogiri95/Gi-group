@@ -30,6 +30,7 @@ import ElegirParada from "./ElegirParada";
 import FotoViewer from "./FotoViewer";
 import RemitoParada from "./RemitoParada";
 import { pendientesLustrador } from "../lib/lustradoOt";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const horaDe = (ts) => (ts ? new Date(ts).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" }) : "");
 const SIN_PENDIENTES = { llevar: [], traer: [] };
@@ -167,7 +168,7 @@ function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, pro
     setEnviando(true);
     setError(null);
     try {
-      const data = await postLogistica({
+      const pedido = {
         accion: "viaje_guardar",
         ...(viaje?.id ? { id: viaje.id } : {}),
         tipo: form.tipo, fecha: form.fecha, hora: form.hora || null,
@@ -179,7 +180,10 @@ function FormViaje({ viaje = null, paradasViaje = [], fechaInicial, lugares, pro
           lugar_id: p.lugar_id || null, ot_ids: p.lugar_id && !esLustrador(p) ? [] : p.ot_ids, accion: p.accion, notas: String(p.notas || "").trim() || null,
           ...(paradaConOc(p) && p.orden_compra_id ? { orden_compra_id: Number(p.orden_compra_id) } : {}),
         })),
-      });
+      };
+      // D4 (auditoría 12/12): un viaje nuevo va con su número de operación, el mismo si se reintenta
+      const data = await postLogistica(viaje?.id ? pedido : conOpId("viaje-nuevo", pedido));
+      if (!viaje?.id) olvidarOp("viaje-nuevo");
       await onGuardado(data.viaje);
     } catch (e) {
       setError(e.message);

@@ -37,6 +37,7 @@ import FirmaDedo from "./FirmaDedo";
 import FotoViewer from "./FotoViewer";
 import { postLogistica } from "./LogisticaScreen";
 import { useEscape } from "../hooks/useEscape";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const hhmm = (h) => (h ? String(h).slice(0, 5) : "");
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
@@ -167,11 +168,13 @@ function CargarViaje({ empleadoId, onVolver, onGuardado }) {
     setError(null);
     try {
       const { lat, lng } = salir ? await ubicacionActual() : { lat: null, lng: null };
-      const r = await postLogistica({
+      const pedido = {
         accion: "viaje_propio", tipo, vehiculo_id: elegido, notas: notas.trim() || null, salir,
-        ...(lat != null && lng != null ? { lat, lng } : {}),
         paradas: paradas.map((p) => ({ lugar_id: p.lugar_id, ot_ids: p.ot_ids, accion: p.accion, notas: p.notas.trim() || null })),
-      });
+      };
+      // D4 (auditoría 12/12): el mismo número si se reintenta (la ubicación puede cambiar, no cuenta)
+      const r = await postLogistica({ ...conOpId("viaje-propio", pedido), ...(lat != null && lng != null ? { lat, lng } : {}) });
+      olvidarOp("viaje-propio");
       await onGuardado(r?.viaje?.id || null);
     } catch (e) {
       setError(e.message);
@@ -246,7 +249,8 @@ function AgregarParada({ viaje, onListo, onCancelar }) {
     setEnviando(true);
     setError(null);
     try {
-      await postLogistica({ accion: "viaje_parada_agregar", id: viaje.id, parada: { lugar_id: elegida.lugar_id, ot_ids: elegida.ot_ids, accion: elegida.accion, notas: null } });
+      await postLogistica(conOpId("parada-agregar", { accion: "viaje_parada_agregar", id: viaje.id, parada: { lugar_id: elegida.lugar_id, ot_ids: elegida.ot_ids, accion: elegida.accion, notas: null } }));
+      olvidarOp("parada-agregar");
       await onListo();
     } catch (e) {
       setError(e.message);
