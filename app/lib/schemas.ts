@@ -671,6 +671,8 @@ export const comprasBody = z.discriminatedUnion("accion", [
     foto_url: z.string().trim().url().max(500).nullable().optional().transform((v) => v || null),
     notas: textoSuelto(300),
     items: z.array(z.object({ item_id: idCompras, cantidad: cantidadOc }).strict()).min(1).max(200),
+    // D1 (auditoría 12/12, migración 237): el mismo número en los reintentos
+    op_id: z.string().uuid().optional(),
   }).strict(),
   z.object({ accion: z.literal("recepcion_anular"), id: idCompras }).strict(),
   // Corregir una recepción (06/12): se anula y se vuelve a cargar con lo que llegó de verdad

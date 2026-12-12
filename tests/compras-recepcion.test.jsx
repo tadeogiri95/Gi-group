@@ -343,7 +343,9 @@ test("Recibir — el jefe abre la OC, ajusta lo que llegó y pone el remito", as
   fireEvent.change(screen.getByLabelText("N° de remito"), { target: { value: "0004-00012345" } });
   fireEvent.click(screen.getByText("📦 Registrar lo que llegó"));
   await waitFor(() => assert.equal(enviados.length, 1));
-  assert.deepEqual(enviados[0], { accion: "recepcion_crear", orden_id: 101, remito: "0004-00012345", foto_url: null, notas: null, items: [{ item_id: 1, cantidad: 8 }] });
+  const { op_id: opId, ...enviado } = enviados[0];
+  assert.deepEqual(enviado, { accion: "recepcion_crear", orden_id: 101, remito: "0004-00012345", foto_url: null, notas: null, items: [{ item_id: 1, cantidad: 8 }] });
+  assert.match(opId, /^[0-9a-f-]{36}$/, "D1 (12/12): va con su número de operación");
   await screen.findByText(/Recepción guardada y 1 ingreso de stock cargado\. La orden quedó recibida en parte\./);
 });
 
