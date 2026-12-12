@@ -16,6 +16,7 @@ import { cantidadTexto, filtrarArticulos } from "../lib/stock";
 import { hoyMovimiento, fechaCorta, DIAS_ATRAS_MOVIMIENTO } from "../lib/movimientosStock";
 import { renglonesConsumoOt, renglonExtra, cambiarNecesidad, necesidadCambiada, consumoOtParaGuardar, esHerrajeOAccesorio } from "../lib/consumoOt";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const MAX_SUGERIDOS = 20;
 const COLS_ARTICULO = "sku,nombre,unidad,division,familia,disponible,stock,activo";
@@ -89,10 +90,12 @@ export default function ConsumoOt({ empresaId, usuario, otInicial = null, onClos
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
-        body: JSON.stringify({ accion: "consumir_ot", ot, renglones, necesidades, motivo: motivo.trim() || null, fecha: fecha || null }),
+        // D3 (auditoría 12/12): el mismo número si se vuelve a tocar sin que haya cambiado nada
+        body: JSON.stringify(conOpId("consumo-ot", { accion: "consumir_ot", ot, renglones, necesidades, motivo: motivo.trim() || null, fecha: fecha || null })),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo guardar");
+      olvidarOp("consumo-ot");
       setHecho({ cargados: data.cargados ?? renglones.length, necesidades: data.necesidades ?? necesidades.length, fecha: fecha || hoyMovimiento() });
       onGuardado?.();
     } catch (e) {

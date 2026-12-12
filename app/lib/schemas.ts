@@ -507,6 +507,8 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
     motivo: textoSuelto(300),
     notas: textoSuelto(300),
     fecha: fechaMovimiento,
+    // D3 (auditoría 12/12): el mismo número en los reintentos (columna de la 227)
+    op_id: z.string().uuid().optional(),
   }).strict().refine((m) => m.renglones.length > 0 || m.necesidades.length > 0, { message: "Marcá al menos un artículo", path: ["renglones"] }),
 ]);
 

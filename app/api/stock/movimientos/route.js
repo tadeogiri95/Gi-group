@@ -215,6 +215,12 @@ async function consumirOt(sesion, datos) {
   if (!puedeCargar("consumo", sesion.rol)) return NextResponse.json({ error: "Ese movimiento lo carga la oficina" }, { status: 403 });
   const dia = fechaDelMovimiento(datos.fecha);
   if (dia.error) return NextResponse.json({ error: dia.error }, { status: 400 });
+  // D3 (auditoría 12/12): el mismo consumo que llega otra vez no se graba dos
+  // veces (los cambios de necesidad ya no se repiten: se anotan solo si cambian)
+  const opIds = opIdsTanda(datos.op_id, datos.renglones.length);
+  if (opIds.length && (await movimientosConOpId(sesion, opIds)).length) {
+    return NextResponse.json({ ok: true, ya: true, cargados: datos.renglones.length, necesidades: 0 });
+  }
   const [proyecto] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(datos.ot)}&select=ot&limit=1`, opts)) || [];
   if (!proyecto) return NextResponse.json({ error: `No encontré la OT ${datos.ot}` }, { status: 404 });
   const ot = String(proyecto.ot);
@@ -273,7 +279,7 @@ async function consumirOt(sesion, datos) {
 
   if (!datos.renglones.length) return NextResponse.json({ ok: true, cargados: 0, necesidades: cambiadas });
   const res = await registrarVarios(sesion, {
-    tipo: "consumo", fecha: dia.fecha, notas: datos.notas,
+    tipo: "consumo", fecha: dia.fecha, notas: datos.notas, op_id: datos.op_id,
     renglones: datos.renglones.map((r) => ({ sku: r.sku, cantidad: r.cantidad, ot })),
   });
   if (!res.ok) return res;
