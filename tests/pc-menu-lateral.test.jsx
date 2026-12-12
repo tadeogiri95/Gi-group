@@ -25,7 +25,9 @@ test("menú — los botones con sus opciones, lo no contratado con candado, y Em
   const g = gruposMenu(empresa, gerente, 3);
   assert.deepEqual(g.map((x) => x.titulo || x.id), ["inicio", "Producción", "Materiales", "Personal", "Empresa"], "sin Mantenimiento: no tiene flota ni maquinaria");
   const prod = g.find((x) => x.id === "proyectos").items;
-  assert.deepEqual(prod.map((i) => i.label), ["Órdenes de trabajo", "Panel de control", "Planificación", "Balanceo", "Reportes", "Minuta"]);
+  // N3 (auditoría 12/12): Balanceo adentro de Planificación y la Minuta en Más
+  assert.deepEqual(prod.map((i) => i.label), ["Órdenes de trabajo", "Panel de control", "Planificación", "Reportes"]);
+  assert.deepEqual(prod.find((i) => i.label === "Planificación").hijos, ["planificacion", "balanceo"]);
   const mat = g.find((x) => x.id === "inventario").items;
   assert.deepEqual(mat.map((i) => [i.label, !!i.bloqueado]), [["Stock", false], ["Inventario valorizado", false], ["Movimientos", false], ["Por acomodar", false], ["Compras", true]]);
   // C1 (auditoría 04/12): las tres bandejas en un renglón, abre Placas por asignar
@@ -50,10 +52,11 @@ test("menú — marca dónde está y lleva a cada opción", () => {
   const menu = screen.getByRole("complementary", { name: "Menú" });
   assert.ok(within(menu).getByText("Acme"));
   assert.equal(within(menu).getByRole("button", { name: "Órdenes de trabajo" }).getAttribute("aria-current"), "page");
-  fireEvent.click(within(menu).getByRole("button", { name: /Minuta/ }));
+  fireEvent.click(within(menu).getByRole("button", { name: /Planificación/ }));
   fireEvent.click(within(menu).getByRole("button", { name: "Inicio" }));
   fireEvent.click(within(menu).getByRole("button", { name: /Permisos/ }));
-  assert.deepEqual(idas, ["proyectos:minuta", "home", "solicitudes"]);
+  assert.deepEqual(idas, ["proyectos:planificacion", "home", "solicitudes"]);
+  assert.equal(within(menu).queryByRole("button", { name: /Minuta/ }), null, "la Minuta se abre desde Más");
 });
 
 test("shell — el menú es solo de la oficina y la barra de abajo se esconde en la computadora", () => {

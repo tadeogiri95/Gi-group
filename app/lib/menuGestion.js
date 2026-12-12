@@ -33,7 +33,9 @@ export const BOTONES_GESTION = {
       { id: "balanceo", label: "Balanceo", modulo: "proyectos", soloGerencia: true },
       { id: "reportes", label: "Reportes", modulo: "actividad" },
       // Minuta de la reunión de Buenos Días (Minuta, parte M1, 150): Dueño y supervisores
-      { id: "minuta", label: "Minuta", modulo: "minutas", soloGerencia: true },
+      // N3 (auditoría 12/12): la Minuta es una reunión, no producción: se abre
+      // desde Más → Personas. Sigue acá (enMenu: false) para enlaces y avisos.
+      { id: "minuta", label: "Minuta", modulo: "minutas", soloGerencia: true, enMenu: false },
       // 23/11 (Tadeo): sin pestaña "Instalaciones"; solo abría el Gantt de
       // instalación, que sigue en OT → 📅 Gantt → 🔧 Instalación
       // En vivo solo aparece si la empresa registra tareas ("Iniciar Tarea")
@@ -147,6 +149,9 @@ export const RENGLONES_JUNTOS = [
   // C1 (auditoría 04/12): Materiales tenía 7 pestañas; las tres bandejas de
   // "cosas para acomodar" (placas sin OT, lo cerrado sin retirar y el canto de
   // los escaneos) van en un solo renglón con sus pestañas adentro
+  // N3 (auditoría 12/12): Producción bajó a 5 pestañas; Balanceo es una
+  // herramienta de planificación y va adentro de Planificación
+  { id: "prod-planificar", label: "Planificación", icono: "📅", hijos: ["planificacion", "balanceo"] },
   { id: "mat-por-acomodar", label: "Por acomodar", icono: "🧺", hijos: ["placas-por-asignar", "cerrado-sin-consumo", "canto-usado"] },
 ];
 
@@ -205,6 +210,8 @@ const SECCIONES = [
   // N1 (auditoría 12/12): Mantenimiento es un apoyo y salió de la barra de
   // abajo; se abre desde acá. Presupuestos pasó a la barra (un solo lugar).
   { id: "mantenimiento", pantalla: "mantenimiento", grupo: "apoyo", icono: "🔧", label: "Mantenimiento", detalle: "Flota vehicular y maquinaria", conMantenimiento: true },
+  // N3 (auditoría 12/12): la Minuta de la reunión de Buenos Días salió de las pestañas de Producción
+  { id: "minuta", pantalla: "proyectos:minuta", grupo: "personas", icono: "📝", label: "Minuta", detalle: "La reunión de Buenos Días y sus compromisos", soloGerencia: true, conProyectos: true },
   { id: "asistencia", grupo: "personas", icono: "⏱️", label: "Reglas de asistencia y permisos", detalle: "Tolerancia, bloqueos y tipos de permiso", config: true },
   { id: "proyectos", grupo: "planta", icono: "📋", label: "OT", detalle: "Órdenes de trabajo", soloSinProyectos: true },
   { id: "produccion", grupo: "planta", icono: "🏭", label: "Producción", detalle: "Divisiones, etapas, rutas, paradas, liberación, carga, defectos", config: true },

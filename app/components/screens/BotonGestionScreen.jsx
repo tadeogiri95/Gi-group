@@ -27,6 +27,9 @@ export function pestanasCelular(boton, opciones, actualId) {
   // C1 (auditoría 04/12): un renglón que junta pantallas (🧺 Por acomodar en
   // Materiales) es una sola pestaña arriba; sus pantallas, pestañas debajo
   if (boton !== "finanzas") {
+    // N3 (12/12): lo que no va en el menú (la Minuta, que se abre desde Más)
+    // solo se ve como pestaña mientras está abierto
+    if (opciones.some((o) => o.enMenu === false && o.id !== actualId)) opciones = opciones.filter((o) => o.enMenu !== false || o.id === actualId);
     if (!opciones.some((o) => renglonDe(o.id))) return opciones;
     const vistos = new Set();
     return opciones.flatMap((o) => {

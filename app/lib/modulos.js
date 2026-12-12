@@ -151,6 +151,7 @@ export const MODULO_SECCION_GESTION = {
   reglas: "chat",
   finanzas: "finanzas",
   presupuestos: "presupuestos",
+  minuta: "minutas",
 };
 
 /** ¿Esa sección de Gestión va con candado para esta empresa? */
