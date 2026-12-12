@@ -109,10 +109,12 @@ test("🛒 Pedir material — elige del stock, pone cantidad y muestra en qué e
   assert.ok(screen.getByText(/Falla de máquina: SEC-01 · Correa cortada/));
   fireEvent.click(screen.getByText("Pedir"));
   await waitFor(() => assert.equal(enviados.length, 1));
-  assert.deepEqual(enviados[0], {
+  const { op_id: opId, ...enviado } = enviados[0];
+  assert.deepEqual(enviado, {
     accion: "pedido_crear", sku: "9.1.1", descripcion: null, cantidad: 2, ot: null,
     notas: "Falla de máquina: SEC-01 · Correa cortada", origen: "falla_maquina", origen_id: 3,
   });
+  assert.match(opId, /^[0-9a-f-]{36}$/, "D2 (12/12): va con su número de operación");
   assert.ok(await screen.findByText(/🛒 2 pedidos: Aceite \(en orden de compra\), Correa trapezoidal A-42 \(por comprar\)/));
 });
 

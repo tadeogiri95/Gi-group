@@ -74,6 +74,7 @@ import { clavePersona, cuitLimpio } from "../../lib/finanzasPersonas";
 import { comoDueno } from "../../lib/alcance";
 import { ORIGENES_PEDIDO } from "../../lib/pedidoProblema";
 import { unirProveedoresEnBase } from "../../lib/unirServidor";
+import { grabarUnaVez, opIdsTanda, yaGrabadas } from "../../lib/comprasSinRepetidos";
 import { leerOrden, noEncontreOc, nombreEmpleado, rechazoTransaccion, recibirOrdenCompra } from "../../lib/comprasRecepcion";
 
 function faltaMigracion(err) {
@@ -296,6 +297,10 @@ async function crearPedido(sesion, d) {
   if (!puedePedir(sesion.rol)) {
     return NextResponse.json({ error: "Los pedidos de material los hacen los jefes de taller y la oficina" }, { status: 403 });
   }
+  // D2 (auditoría 12/12, 238): el mismo pedido que llega dos veces no se graba de nuevo
+  const opIds = opIdsTanda(d.op_id, 1);
+  const [previo] = await yaGrabadas(sesion, "pedidos_compra", opIds);
+  if (previo) return NextResponse.json({ ok: true, ya: true, pedido: previo });
   // Desde un problema (185): el problema tiene que ser de la empresa; el pendiente de obra trae su OT
   let origen = {};
   if (d.origen) {
@@ -321,7 +326,9 @@ async function crearPedido(sesion, d) {
   };
   let creado;
   try {
-    [creado] = (await sbPost("pedidos_compra", fila, opts)) || [];
+    const r = await grabarUnaVez(sesion, "pedidos_compra", fila, opIds);
+    [creado] = r.filas;
+    if (r.ya) return NextResponse.json({ ok: true, ya: true, pedido: creado || fila });
   } catch (err) {
     if (origen.origen && /origen/.test(String(err?.message)) && /42703|PGRST204|schema cache/.test(String(err?.message))) {
       return NextResponse.json({ error: "Para pedir material desde un problema falta correr la migración 185 en Supabase." }, { status: 409 });
@@ -376,7 +383,12 @@ async function crearPedidos(sesion, d) {
       empleado_nombre: empleado?.nombre ? String(empleado.nombre).slice(0, 120) : null,
     };
   });
-  const creados = (await sbPost("pedidos_compra", filas, opts)) || [];
+  // D2 (auditoría 12/12, 238): la misma tanda que llega dos veces no se graba de nuevo
+  const opIds = opIdsTanda(d.op_id, filas.length);
+  const previos = await yaGrabadas(sesion, "pedidos_compra", opIds);
+  if (previos.length) return NextResponse.json({ ok: true, ya: true, creados: previos.length });
+  const { filas: creados, ya } = await grabarUnaVez(sesion, "pedidos_compra", filas, opIds);
+  if (ya) return NextResponse.json({ ok: true, ya: true, creados: creados.length });
   broadcastRefresh(e, "pedidos_compra");
   return NextResponse.json({ ok: true, creados: creados.length || filas.length });
 }
@@ -445,7 +457,7 @@ async function liberarPedidos(sesion, filtro) {
   await sbPatch(`pedidos_compra?empresa_id=eq.${sesion.empresa_id}&${filtro}&estado=eq.en_oc`, { estado: "pendiente", orden_id: null }, { sesion });
 }
 
-async function crearOrdenes(sesion, { moneda, lineas }) {
+async function crearOrdenes(sesion, { moneda, lineas, op_id: opId }) {
   const e = sesion.empresa_id;
   const opts = { sesion };
   // null = la orden "A cotizar" con los renglones sin proveedor (125); va última
@@ -458,6 +470,16 @@ async function crearOrdenes(sesion, { moneda, lineas }) {
   porId.set(null, { id: null, nombre: NOMBRE_A_COTIZAR, activo: true });
   const falta = idsProv.find((id) => !porId.get(id)?.activo);
   if (falta) return NextResponse.json({ error: "Uno de los proveedores no existe o está dado de baja. Actualizá la lista." }, { status: 409 });
+
+  // D2 (auditoría 12/12, 238): las mismas OC que llegan dos veces no se arman de nuevo
+  // (una por proveedor: "<op_id>-1", "<op_id>-2"…)
+  const opIds = opIdsTanda(opId, idsProv.length);
+  const yaEstaban = async () => {
+    const previas = await yaGrabadas(sesion, "ordenes_compra", opIds);
+    return previas.length ? NextResponse.json({ ok: true, ya: true, ordenes: previas.map((o) => ({ id: o.id, numero: o.numero, proveedor_nombre: o.proveedor_nombre })) }) : null;
+  };
+  const previas = await yaEstaban();
+  if (previas) return previas;
 
   const idsPedidos = [...new Set(lineas.map((l) => l.pedido_id).filter(Boolean))];
   const notaPedido = new Map();
@@ -480,17 +502,20 @@ async function crearOrdenes(sesion, { moneda, lineas }) {
   let numero = Number(ultima?.numero || 0);
 
   const creadas = [];
-  for (const proveedorId of idsProv) {
+  for (const [i, proveedorId] of idsProv.entries()) {
     const prov = porId.get(proveedorId);
     let oc = null;
     // Dos personas armando OC a la vez pueden chocar en el número: se reintenta con el siguiente
     for (let intento = 0; intento < 5 && !oc; intento++) {
       numero += 1;
       try {
-        [oc] = (await sbPost("ordenes_compra", {
+        const r = await grabarUnaVez(sesion, "ordenes_compra", {
           empresa_id: e, numero, proveedor_id: prov.id, proveedor_nombre: String(prov.nombre).slice(0, 120), moneda, estado: "borrador",
           creada_por: sesion.empleado_id || null, creada_por_nombre: empleado?.nombre ? String(empleado.nombre).slice(0, 120) : null,
-        }, opts)) || [];
+        }, opIds[i] ? [opIds[i]] : []);
+        // Otro pedido igual la armó recién (llegó dos veces a la vez): no se arma otra
+        if (r.ya) return (await yaEstaban()) || NextResponse.json({ ok: true, ya: true, ordenes: [] });
+        [oc] = r.filas;
       } catch (err) {
         if (!String(err?.message).includes("23505")) throw err;
       }

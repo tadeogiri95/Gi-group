@@ -38,6 +38,7 @@ import BotonCargarFactura from "./CargarFactura";
 import { caminosFactura, limpiarPedidoFactura, pedidoFactura } from "../lib/cargarFactura";
 import { moduloApagado, tieneModulo } from "../lib/modulos";
 import { useMiCaja } from "./MiCaja";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 // Lo de Finanzas se baja solo si se usa (D2: 🧾 Cargar factura → gasto o Mi caja)
 const VentanaCargar = dynamic(() => import("./FinanzasCargar").then((m) => m.VentanaCargar), { ssr: false });
@@ -108,26 +109,27 @@ function PedirMaterial({ articulos, ots, onListo, onCancelar, pedido = null, onC
     const descripcion = form.articulo ? null : form.texto.trim();
     if (!form.articulo && !descripcion) { setError("Elegí el artículo o escribí qué necesitás"); return; }
     if (!cantidad) { setError("Poné una cantidad mayor a cero"); return; }
+    // D2 (auditoría 12/12): un pedido nuevo va con su número de operación, el mismo si se reintenta
+    const datos = {
+      sku: form.articulo?.sku || null,
+      descripcion,
+      unidad: form.articulo ? null : form.unidad.trim() || null,
+      cantidad,
+      ot: form.ot.trim() || null,
+      para_fecha: form.para_fecha || null,
+      notas: form.notas.trim() || null,
+      link: form.link.trim() || null,
+    };
     setEnviando(true);
     setError(null);
     try {
       const res = await apiFetch("/api/compras", {
         method: "POST",
-        body: JSON.stringify({
-          accion: pedido ? "pedido_editar" : "pedido_crear",
-          ...(pedido ? { id: pedido.id } : {}),
-          sku: form.articulo?.sku || null,
-          descripcion,
-          unidad: form.articulo ? null : form.unidad.trim() || null,
-          cantidad,
-          ot: form.ot.trim() || null,
-          para_fecha: form.para_fecha || null,
-          notas: form.notas.trim() || null,
-          link: form.link.trim() || null,
-        }),
+        body: JSON.stringify(pedido ? { accion: "pedido_editar", id: pedido.id, ...datos } : conOpId("pedido", { accion: "pedido_crear", ...datos })),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo guardar el pedido");
+      if (!pedido) olvidarOp("pedido");
       if (pedido) {
         onCorregido?.(data);
         return;
@@ -258,16 +260,17 @@ function PegarPedido({ articulos, ots, onListo, onCancelar }) {
     try {
       const res = await apiFetch("/api/compras", {
         method: "POST",
-        body: JSON.stringify({
+        body: JSON.stringify(conOpId("pedidos-pegados", {
           accion: "pedidos_crear",
           items: listos.map((a) => ({ sku: a.sku, cantidad: a.cantidad })),
           ot: comun.ot.trim() || null,
           para_fecha: comun.para_fecha || null,
           notas: comun.notas.trim() || null,
-        }),
+        })),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudieron guardar los pedidos");
+      olvidarOp("pedidos-pegados");
       setHecho(data.creados || listos.length);
       onListo();
     } catch (e) {

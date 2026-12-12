@@ -17,6 +17,7 @@ import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import LinkProducto from "./ui/LinkProducto";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const MOSTRAR = 100;
 const COLUMNAS_ARTICULO = "sku,nombre,unidad,semaforo,sugerido,proxima_necesidad,activo";
@@ -159,9 +160,11 @@ export default function AComprar({ empresaId, onCreadas }) {
     }
     setEnviando(true);
     try {
-      const res = await apiFetch("/api/compras", { method: "POST", body: JSON.stringify({ accion: "oc_crear", moneda, lineas: payload }) });
+      // D2 (auditoría 12/12): el mismo número si se reintenta lo mismo
+      const res = await apiFetch("/api/compras", { method: "POST", body: JSON.stringify(conOpId("oc-armar", { accion: "oc_crear", moneda, lineas: payload })) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudieron armar las órdenes de compra");
+      olvidarOp("oc-armar");
       await cargar();
       onCreadas?.(data.ordenes || []);
     } catch (e) {

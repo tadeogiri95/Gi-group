@@ -374,6 +374,8 @@ test("/api/compras — si falta la migración 113 lo dice", async () => {
 
 // ─── Pantallas ───
 
+const sinOpId = (b) => { const { op_id: opId, ...resto } = b; if (/^(pedido_crear|pedidos_crear|oc_crear)$/.test(b.accion)) assert.match(String(opId), /^[0-9a-f-]{36}$/, "D2 (12/12): va con su número de operación"); return resto; };
+
 function mockPantalla({ comprador = false, puedePedir: pide = true, pedidos = [], proveedores = [], cambios = [] } = {}) {
   const enviados = [];
   const leidos = [];
@@ -381,7 +383,7 @@ function mockPantalla({ comprador = false, puedePedir: pide = true, pedidos = []
     const body = opts.body ? JSON.parse(opts.body) : null;
     if (String(url).includes("/api/compras")) {
       if (!body) return new Response(JSON.stringify({ comprador, puede_pedir: pide }), { status: 200 });
-      enviados.push(body);
+      enviados.push(sinOpId(body));
       const extra = body.accion === "proveedores_importar" ? { agregados: body.nombres.length, ya_estaban: 0 }
         : body.accion === "pedido_editar" ? { cambios: [{ campo: "cantidad", antes: 4, despues: body.cantidad }] } : {};
       return new Response(JSON.stringify({ ok: true, pedido: { ...body, descripcion: body.descripcion || PLACA.nombre, unidad: body.unidad || PLACA.unidad }, ...extra }), { status: 200 });

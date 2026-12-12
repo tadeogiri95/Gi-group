@@ -444,12 +444,14 @@ test("/api/compras — si falta la migración 114 lo dice", async () => {
 
 // ─── Pantallas ───
 
+const sinOpId = (b) => { const { op_id: opId, ...resto } = b; if (/^(pedido_crear|pedidos_crear|oc_crear)$/.test(b.accion)) assert.match(String(opId), /^[0-9a-f-]{36}$/, "D2 (12/12): va con su número de operación"); return resto; };
+
 function mockPantalla({ ordenes = [], items = [], pedidos = [], articulos = [PLACA, PERFIL], proveedores = [ALUAR, EGGER] } = {}) {
   const enviados = [];
   global.fetch = async (url, opts = {}) => {
     const body = opts.body ? JSON.parse(opts.body) : null;
     if (String(url).includes("/api/compras")) {
-      enviados.push(body);
+      enviados.push(sinOpId(body));
       if (body.accion === "oc_crear") return new Response(JSON.stringify({ ok: true, ordenes: [{ id: 101, numero: 8, proveedor_nombre: "Egger" }] }), { status: 200 });
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }

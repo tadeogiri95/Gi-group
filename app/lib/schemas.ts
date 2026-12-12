@@ -594,6 +594,8 @@ export const comprasBody = z.discriminatedUnion("accion", [
     // Desde un problema: pendiente de obra, falla de máquina o arreglo de vehículo (185)
     origen: z.enum(["pendiente_obra", "falla_maquina", "arreglo_vehiculo"]).optional(),
     origen_id: idCompras.optional(),
+    // D2 (auditoría 12/12, migración 238): el mismo número en los reintentos
+    op_id: z.string().uuid().optional(),
   }).strict().refine((p) => !p.origen === !p.origen_id, { message: "Falta de qué problema es el pedido", path: ["origen_id"] }).refine((p) => p.sku || p.descripcion, { message: "Elegí un artículo o escribí qué necesitás", path: ["descripcion"] }),
   // Varios pedidos de una vez, pegados de la hoja INVENTARIO: un pedido por artículo
   z.object({
@@ -602,6 +604,7 @@ export const comprasBody = z.discriminatedUnion("accion", [
     ot: datosPedido.ot,
     para_fecha: datosPedido.para_fecha,
     notas: datosPedido.notas,
+    op_id: z.string().uuid().optional(),
   }).strict(),
   z.object({ accion: z.literal("pedido_anular"), id: idCompras }).strict(),
   // Corregir un pedido pendiente (121): los mismos datos que al pedir
@@ -628,6 +631,8 @@ export const comprasBody = z.discriminatedUnion("accion", [
       pedido_id: idCompras.nullable().optional().transform((v) => v ?? null),
       ot: otSuelto.nullable().optional().transform((v) => v || null),
     }).strict()).min(1).max(200),
+    // D2 (auditoría 12/12, migración 238): el mismo número en los reintentos
+    op_id: z.string().uuid().optional(),
   }).strict(),
   z.object({
     accion: z.literal("oc_guardar"),
