@@ -173,6 +173,10 @@ const TABLAS_CON_EMPRESA = [
   "retrabajos_ot", // Retrabajo de un proceso (147)
   "pausas_ot", // OT en pausa (151)
   "lustrados_ot", // Lustrado tercerizado (221)
+  // S1 (auditoría 12/12): Compras, Flota, Maquinaria y Logística también llevan
+  // el filtro por empresa acá, además de la RLS de la base (dos barreras)
+  ...TABLAS_COMPRAS, ...TABLAS_FLOTA, ...TABLAS_MAQUINARIA,
+  "logistica_lugares", "logistica_viajes", "logistica_paradas",
 ];
 
 function validarPath(path) {
