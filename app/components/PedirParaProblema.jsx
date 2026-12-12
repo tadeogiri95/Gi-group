@@ -11,6 +11,7 @@ import { apiFetch, sbGetAll } from "../lib/supabase";
 import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
 import { notaDelProblema, textoPedidosProblema } from "../lib/pedidoProblema";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 let articulosCache = null;
 async function articulos() {
@@ -71,14 +72,16 @@ function Pedir({ origen, origenId, texto, ot = null, onPedido }) {
     try {
       const res = await apiFetch("/api/compras", {
         method: "POST",
-        body: JSON.stringify({
+        // D2 (auditoría 12/12): el mismo número si se reintenta lo mismo
+        body: JSON.stringify(conOpId("pedido-problema", {
           accion: "pedido_crear", sku: art?.sku || null, descripcion: art ? null : busca.trim().slice(0, 200), cantidad: Math.round(cant * 1000) / 1000,
           ...(!art && unidad.trim() ? { unidad: unidad.trim().slice(0, 20) } : {}),
           ot: ot || null, notas: notaDelProblema(origen, texto), origen, origen_id: origenId,
-        }),
+        })),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.ok) throw new Error(d.error || "No se pudo pedir");
+      olvidarOp("pedido-problema");
       const p = d.pedido || { descripcion: art?.nombre || busca.trim(), estado: "pendiente" };
       setHechos((h) => [...h, p]);
       onPedido?.(p);

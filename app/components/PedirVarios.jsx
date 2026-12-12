@@ -19,6 +19,7 @@ import { useOts } from "../hooks/useOts";
 import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
 import { otCompleta, textoOt } from "../lib/nombreOt";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
 
 const numTexto = (n) => String(Number(n) || 0).replace(".", ",");
 const LOTE = 80;
@@ -27,16 +28,18 @@ const LOTE = 80;
 async function enviarPedidos(items, comun) {
   const res = await apiFetch("/api/compras", {
     method: "POST",
-    body: JSON.stringify({
+    // D2 (auditoría 12/12): el mismo número si se reintenta la misma tanda
+    body: JSON.stringify(conOpId("pedidos-varios", {
       accion: "pedidos_crear",
       items: items.map((a) => ({ sku: a.sku, cantidad: a.cantidad })),
       ot: comun.ot.trim() || null,
       para_fecha: comun.para_fecha || null,
       notas: comun.notas.trim() || null,
-    }),
+    })),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(data.error || "No se pudieron guardar los pedidos");
+  olvidarOp("pedidos-varios");
   return data.creados || items.length;
 }
 

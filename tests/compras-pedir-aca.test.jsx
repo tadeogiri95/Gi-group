@@ -12,13 +12,15 @@ afterEach(() => cleanup());
 const { PedirLista } = await import("../app/components/PedirVarios.jsx");
 const { default: FichaArticulo } = await import("../app/components/FichaArticulo.jsx");
 
+const sinOpId = (b) => { const { op_id: opId, ...resto } = b; if (/^(pedido_crear|pedidos_crear|oc_crear)$/.test(b.accion)) assert.match(String(opId), /^[0-9a-f-]{36}$/, "D2 (12/12): va con su número de operación"); return resto; };
+
 function mockCompras(datos = {}) {
   const enviados = [];
   global.fetch = async (url, opts) => {
     const u = String(url);
     if (u === "/api/compras") {
       const b = JSON.parse(opts.body);
-      enviados.push(b);
+      enviados.push(sinOpId(b));
       return Response.json({ ok: true, creados: b.items.length });
     }
     const path = String(JSON.parse(opts?.body || "{}").path || "");
