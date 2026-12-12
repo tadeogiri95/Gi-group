@@ -1485,6 +1485,8 @@ export const logisticaBody = z.discriminatedUnion("accion", [
     vuelve: z.boolean().default(true),
     notas: textoSuelto(500),
     paradas: z.array(paradaViaje).min(1, "Agregá al menos una parada").max(15, "Hasta 15 paradas por viaje"),
+    // D4 (auditoría 12/12, migración 239): el mismo número en los reintentos (solo al crear)
+    op_id: z.string().uuid().optional(),
   }).strict(),
   // El chofer carga su propio viaje desde el celular (03/12): sale hoy, lo
   // maneja él y las paradas no llevan OC (eso lo arma la oficina)
@@ -1497,9 +1499,10 @@ export const logisticaBody = z.discriminatedUnion("accion", [
     lat: latitud,
     lng: longitud,
     paradas: z.array(paradaPropia).min(1, "Agregá al menos una parada").max(15, "Hasta 15 paradas por viaje"),
+    op_id: z.string().uuid().optional(),
   }).strict().refine(conPinCompleto, MENSAJE_PIN),
   // El chofer suma una parada a su viaje mientras no terminó (03/12)
-  z.object({ accion: z.literal("viaje_parada_agregar"), id: idFlota, parada: paradaPropia }).strict(),
+  z.object({ accion: z.literal("viaje_parada_agregar"), id: idFlota, parada: paradaPropia, op_id: z.string().uuid().optional() }).strict(),
   z.object({ accion: z.literal("viaje_cancelar"), id: idFlota, motivo: z.string().trim().min(1, "Poné el motivo").max(300) }).strict(),
   // Parte 3 (205): el chofer sale, cumple cada parada y termina el viaje
   // Parte 6 (208): con la ubicación del celular al salir y al terminar (si dio permiso)

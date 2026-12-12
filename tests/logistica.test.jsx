@@ -364,7 +364,7 @@ test("validación — viaje con fecha, hora y paradas (un lugar o las OT de una 
   assert.equal(autorizar("logistica_paradas", "DELETE", { rol: "gerencial" }).ok, false, "se escribe por /api/logistica");
 });
 
-function mockViajes({ viaje = null, ultimo = 6, sin204 = false, conVehiculo = false, paradasActuales = [] } = {}) {
+function mockViajes({ viaje = null, ultimo = 6, sin204 = false, conVehiculo = false, paradasActuales = [], conOp = {} } = {}) {
   const escrito = [];
   const anotar = (tabla, u, o) => {
     const body = o.body ? JSON.parse(o.body) : null;
@@ -393,7 +393,7 @@ function mockViajes({ viaje = null, ultimo = 6, sin204 = false, conVehiculo = fa
       respond: (u, o) => {
         if (sin204) return { status: 404, body: { code: "PGRST205", message: "Could not find the table 'public.logistica_viajes' in the schema cache" } };
         const body = anotar("logistica_viajes", u, o);
-        if (!o.method || o.method === "GET") return { status: 200, body: u.includes("order=numero.desc") ? [{ numero: ultimo }] : (viaje ? [viaje] : []) };
+        if (!o.method || o.method === "GET") return { status: 200, body: u.includes("op_id=") ? conOp.viajes || [] : u.includes("order=numero.desc") ? [{ numero: ultimo }] : (viaje ? [viaje] : []) };
         if (o.method === "PATCH" && viaje?.estado !== "planificado" && body.estado !== "cancelado") return { status: 200, body: [] };
         return { status: 201, body: [{ id: viaje?.id || 40, ...body }] };
       },
@@ -402,7 +402,7 @@ function mockViajes({ viaje = null, ultimo = 6, sin204 = false, conVehiculo = fa
       match: (u) => u.includes("/rest/v1/logistica_paradas"),
       respond: (u, o) => {
         const body = anotar("logistica_paradas", u, o);
-        if (!o.method || o.method === "GET") return { status: 200, body: paradasActuales };
+        if (!o.method || o.method === "GET") return { status: 200, body: u.includes("op_id=") ? conOp.paradas || [] : paradasActuales };
         return o.method === "DELETE" ? { status: 204 } : { status: 201, body: Array.isArray(body) ? body : [] };
       },
     },
@@ -1515,5 +1515,73 @@ test("pantalla Mis viajes — sin poder cargar no ve el botón; en un viaje en c
   fireEvent.click(await screen.findByRole("button", { name: /Depósito Sur/ }));
   fireEvent.click(screen.getByRole("button", { name: "Agregar al viaje" }));
   await waitFor(() => assert.equal(enviados.length, 1));
-  assert.deepEqual(enviados[0], { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 5, ot_ids: [], accion: "entregar", notas: null } });
+  const { op_id: opId, ...enviado } = enviados[0];
+  assert.deepEqual(enviado, { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 5, ot_ids: [], accion: "entregar", notas: null } });
+  assert.match(opId, /^[0-9a-f-]{36}$/, "D4 (12/12): va con su número de operación");
+});
+
+// ─── D4 (auditoría 12/12, migración 239): viajes y paradas sin repetidos ───
+
+const OP = "8a3f0c52-6a7e-4c7b-9f0e-2b1d3c4e5f60";
+
+test("migración 239 — columna e índice único por empresa en viajes y paradas; validación del número", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/239_op_id_viajes.sql", import.meta.url), "utf8");
+  for (const t of ["logistica_viajes", "logistica_paradas"]) {
+    assert.match(sql, new RegExp(`alter table public\\.${t} add column if not exists op_id text`));
+    assert.match(sql, new RegExp(`create unique index if not exists ${t}_op_id\\s+on public\\.${t} \\(empresa_id, op_id\\) where op_id is not null`));
+  }
+  const viaje = { accion: "viaje_guardar", tipo: "interno", fecha: "2026-11-26", paradas: [{ lugar_id: 1 }] };
+  assert.equal(logisticaBody.safeParse({ ...viaje, op_id: OP }).success, true);
+  assert.equal(logisticaBody.safeParse({ ...viaje, op_id: "x" }).success, false);
+  assert.equal(logisticaBody.safeParse({ accion: "viaje_propio", tipo: "interno", paradas: [{ lugar_id: 1 }], op_id: OP }).success, true);
+  assert.equal(logisticaBody.safeParse({ accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 1 }, op_id: OP }).success, true);
+});
+
+test("/api/logistica viaje_guardar — D4: el viaje nuevo va con su número; el mismo otra vez devuelve el que estaba", async () => {
+  let escrito = mockViajes();
+  let res = await api.POST(req(await token(), { accion: "viaje_guardar", tipo: "interno", fecha: "2026-11-26", paradas: [{ lugar_id: 1 }], op_id: OP }));
+  assert.equal(res.status, 200);
+  assert.equal(escrito.find((x) => x.tabla === "logistica_viajes" && x.metodo === "POST").body.op_id, OP);
+  escrito = mockViajes({ conOp: { viajes: [{ id: 40, numero: 7, estado: "planificado", op_id: OP }] }, paradasActuales: [{ id: 1, orden: 1, viaje_id: 40 }] });
+  res = await api.POST(req(await token(), { accion: "viaje_guardar", tipo: "interno", fecha: "2026-11-26", paradas: [{ lugar_id: 1 }], op_id: OP }));
+  const data = await res.json();
+  assert.deepEqual([res.status, data.ya, data.viaje.numero, data.paradas.length], [200, true, 7, 1]);
+  assert.equal(escrito.filter((x) => x.metodo === "POST").length, 0, "no se crea otro viaje");
+});
+
+test("/api/logistica viaje_guardar — D4: si se cortó entre el viaje y sus paradas, el reintento carga las paradas", async () => {
+  const escrito = mockViajes({ conOp: { viajes: [{ id: 40, numero: 7, estado: "planificado", op_id: OP }] } });
+  const res = await api.POST(req(await token(), { accion: "viaje_guardar", tipo: "interno", fecha: "2026-11-26", paradas: [{ lugar_id: 1 }, { lugar_id: 2 }], op_id: OP }));
+  assert.equal((await res.json()).ya, true);
+  assert.equal(escrito.filter((x) => x.tabla === "logistica_viajes" && x.metodo === "POST").length, 0);
+  const ps = escrito.find((x) => x.tabla === "logistica_paradas" && x.metodo === "POST").body;
+  assert.deepEqual(ps.map((p) => [p.viaje_id, p.orden]), [[40, 1], [40, 2]]);
+});
+
+test("/api/logistica viaje_propio — D4: el mismo viaje otra vez no se crea; si ya salió, no vuelve a salir", async () => {
+  const escrito = mockViajes({ conVehiculo: true, conOp: { viajes: [{ id: 40, numero: 7, estado: "en_camino", chofer_id: EMP, op_id: OP }] }, paradasActuales: [{ id: 1, orden: 1 }] });
+  const res = await api.POST(req(await token("operativo"), { accion: "viaje_propio", tipo: "interno", paradas: [{ lugar_id: 1 }], op_id: OP }));
+  const data = await res.json();
+  assert.deepEqual([res.status, data.ya, data.viaje.estado], [200, true, "en_camino"]);
+  assert.equal(escrito.filter((x) => x.metodo === "POST" || x.metodo === "PATCH").length, 0);
+});
+
+test("/api/logistica viaje_parada_agregar — D4: la misma parada otra vez no se suma", async () => {
+  let escrito = mockViajes({ viaje: { id: 40, numero: 7, estado: "en_camino", chofer_id: EMP }, paradasActuales: [{ id: 1, orden: 1 }] });
+  let res = await api.POST(req(await token("operativo"), { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 2, accion: "retirar" }, op_id: OP }));
+  assert.equal(res.status, 200);
+  assert.equal(escrito.find((x) => x.tabla === "logistica_paradas" && x.metodo === "POST").body.op_id, OP);
+  escrito = mockViajes({ viaje: { id: 40, numero: 7, estado: "en_camino", chofer_id: EMP }, paradasActuales: [{ id: 1, orden: 1 }], conOp: { paradas: [{ id: 9, orden: 2, op_id: OP }] } });
+  res = await api.POST(req(await token("operativo"), { accion: "viaje_parada_agregar", id: 40, parada: { lugar_id: 2, accion: "retirar" }, op_id: OP }));
+  const data = await res.json();
+  assert.deepEqual([data.ya, data.parada.id], [true, 9]);
+  assert.equal(escrito.filter((x) => x.metodo === "POST").length, 0);
+});
+
+test("pantallas — viaje nuevo, viaje propio y sumar parada mandan su número y lo olvidan al guardar", () => {
+  for (const [archivo, canal] of [["LogisticaViajes.jsx", "viaje-nuevo"], ["MisViajes.jsx", "viaje-propio"], ["MisViajes.jsx", "parada-agregar"]]) {
+    const src = readFileSync(new URL(`../app/components/${archivo}`, import.meta.url), "utf8");
+    assert.match(src, new RegExp(`conOpId\\("${canal}"`), `${archivo} ${canal}`);
+    assert.match(src, new RegExp(`olvidarOp\\("${canal}"\\)`), `${archivo} ${canal}`);
+  }
 });
