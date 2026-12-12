@@ -1,5 +1,6 @@
-// app/lib/comprasSinRepetidos.js — Pedidos y órdenes de compra que se graban
-// una sola vez aunque lleguen dos veces (D2, auditoría 12/12; migración 238).
+// app/lib/comprasSinRepetidos.js — Pedidos y órdenes de compra (D2, migración
+// 238) y viajes y paradas de Logística (D4, migración 239) que se graban una
+// sola vez aunque lleguen dos veces (auditoría 12/12).
 //
 // La pantalla manda un número de operación (op_id) que no cambia en los
 // reintentos. Cada fila lleva "<op_id>-1", "<op_id>-2"… Si ya hay alguna con
