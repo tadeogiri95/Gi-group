@@ -5,9 +5,9 @@ import "./helpers/domSetup.js";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 
-const { seccionesMas, conBoton, opcionesBoton, esSupervisor, comoDueno, partirDestino, GRUPOS } = await import("../app/lib/menuGestion.js");
+const { seccionesMas, conBoton, opcionesBoton, esSupervisor, comoDueno, partirDestino, GRUPOS, esConfiguracion } = await import("../app/lib/menuGestion.js");
 const { getItems } = await import("../app/components/nav/BottomNav.jsx");
 const { modulosEfectivos } = await import("../app/lib/modulos.js");
 const { pasosActivacion } = await import("../app/lib/onboarding.js");
@@ -118,6 +118,33 @@ test("Más — Permisos y Equipo abren su pantalla; Permisos muestra los pendien
   const home = readFileSync(new URL("../app/[slug]/HomeContent.jsx", import.meta.url), "utf8");
   assert.match(home, /uIsGer && DESDE_MAS\.has\(screen\) \? "config" : screen/, "en Permisos y Equipo la barra marca Más");
   assert.match(home, /← Más/);
+});
+
+test("Más — N4 (auditoría 12/12): arriba lo del día a día y toda la configuración en un renglón", () => {
+  const secciones = [];
+  render(
+    <AuthContext.Provider value={{ logout: async () => {}, usuario: DUENO, empresa: PLANTA }}>
+      <ConfigScreen usuario={DUENO} empresa={PLANTA} onSeccion={(id) => secciones.push(id)} onIr={() => {}} />
+    </AuthContext.Provider>
+  );
+  const mas = screen.getByRole("navigation", { name: "Más opciones" });
+  for (const n of [/^Equipo y horarios/, /^Permisos/, /^Mantenimiento/, /^Minuta/, /^Mi cuenta y privacidad/]) assert.ok(within(mas).getByRole("button", { name: n }));
+  for (const n of [/^Datos y apariencia/, /^Producción/, /^Planillas conectadas/, /^Módulos/, /^Reglas de asistencia/]) assert.equal(within(mas).queryByRole("button", { name: n }), null);
+  fireEvent.click(within(mas).getByRole("button", { name: /^Configuración/ }));
+  assert.deepEqual(secciones, ["configuracion"]);
+  cleanup();
+  render(
+    <AuthContext.Provider value={{ logout: async () => {}, usuario: DUENO, empresa: PLANTA }}>
+      <ConfigScreen usuario={DUENO} empresa={PLANTA} seccion="configuracion" onSeccion={(id) => secciones.push(id)} onIr={() => {}} />
+    </AuthContext.Provider>
+  );
+  const config = screen.getByRole("navigation", { name: "Configuración" });
+  assert.deepEqual(within(config).getAllByRole("heading", { level: 2 }).map((h) => h.textContent), ["⚙️ Configuración", "Personas", "Cómo trabaja la planta", "Empresa"]);
+  fireEvent.click(within(config).getByRole("button", { name: /^Planillas conectadas/ }));
+  fireEvent.click(within(config).getByRole("button", { name: "← Más" }));
+  assert.deepEqual(secciones, ["configuracion", "planillas", null]);
+  assert.equal(esConfiguracion({ id: "modulos" }), true);
+  assert.equal(esConfiguracion({ id: "equipo" }), false);
 });
 
 test("Más — sin Proyectos, las OT aparecen acá (con candado si no están en el plan)", () => {

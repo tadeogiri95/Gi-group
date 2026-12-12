@@ -252,6 +252,16 @@ export function seccionesMas({ empresa, usuario } = {}) {
     .map((s) => ({ ...s, bloqueado: seccionBloqueada(s.id, empresa), soloLectura: !!s.config && !configura }));
 }
 
+/**
+ * N4 (auditoría 12/12): lo que se configura una vez va junto, en un solo
+ * renglón "⚙️ Configuración" de Más. Arriba queda solo lo del día a día.
+ */
+export const CONFIGURACION = "configuracion";
+const SECCIONES_CONFIG = new Set(["modulos", "accesos", "facturacion"]);
+export function esConfiguracion(s) {
+  return !!s?.config || SECCIONES_CONFIG.has(s?.id);
+}
+
 export function seccionPorId(id, opciones) {
   return seccionesMas(opciones).find((s) => s.id === id) || null;
 }
