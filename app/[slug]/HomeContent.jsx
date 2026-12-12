@@ -510,7 +510,7 @@ export default function HomeContent() {
             <ConfigScreen
               seccion={seccionMas}
               onSeccion={setSeccionMas}
-              onIr={(pantalla) => setScreen(pantalla)}
+              onIr={irA}
               pendientes={pend}
               ctx={ctx}
               reload={loadData}
