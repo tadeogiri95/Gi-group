@@ -6,7 +6,7 @@ import CuentaDatos from "../CuentaDatos";
 import { useAuth } from "../../context/AuthContext";
 import ModuloBloqueado from "../ModuloBloqueado";
 import { MODULO_SECCION_GESTION, seccionBloqueada } from "../../lib/modulos";
-import { seccionesMas, GRUPOS } from "../../lib/menuGestion";
+import { seccionesMas, GRUPOS, CONFIGURACION, esConfiguracion } from "../../lib/menuGestion";
 import ListItem from "../ui/ListItem";
 import { Spinner } from "../ui";
 import { MENSAJE_SIN_CONFIGURAR } from "../../lib/accesos";
@@ -76,37 +76,61 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
   const seccion = secciones.find((x) => x.id === seccionId) || null;
 
   if (!seccion) {
+    // N4 (auditoría 12/12): arriba lo del día a día; todo lo que se configura
+    // una vez, en un renglón "⚙️ Configuración" que abre su propia lista
+    const enConfig = seccionId === CONFIGURACION;
+    const deConfig = secciones.filter(esConfiguracion);
+    const renglon = (x) => (
+      <ListItem
+        key={x.id}
+        icon={x.icono}
+        title={x.label}
+        detail={x.bloqueado ? "No está en tu plan" : x.detalle}
+        right={<span aria-hidden="true" className="flex items-center gap-2 text-gypi-dim">
+          {x.conPendientes && pendientes > 0 && <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-gypi-red text-white text-xs font-extrabold font-mono flex items-center justify-center">{pendientes > 99 ? "99+" : pendientes}</span>}
+          {x.bloqueado ? "🔒" : "›"}
+        </span>}
+        label={x.bloqueado ? `${x.label} (no está en tu plan)` : x.conPendientes && pendientes > 0 ? `${x.label} (${pendientes} pendientes)` : x.label}
+        onClick={() => abrir(x.id)}
+      />
+    );
+    const grupo = (g, items) => items.length === 0 ? null : (
+      <div key={g.id} className="flex flex-col gap-2">
+        <h2 className="g-overline m-0">{g.titulo}</h2>
+        {items.map(renglon)}
+      </div>
+    );
+    if (enConfig) {
+      return (
+        <nav aria-label="Configuración" className="flex-1 overflow-y-auto px-[18px] pb-[110px] flex flex-col gap-5">
+          <div>
+            <button onClick={() => abrir(null)} className="min-h-[44px] -ml-1 px-1 bg-transparent border-none cursor-pointer text-[15px] font-semibold text-gypi-text">
+              ← Más
+            </button>
+            <h2 className="m-0 text-[20px] font-bold text-gypi-text font-heading">⚙️ Configuración</h2>
+            <p className="m-0 mt-1 text-[13px] text-gypi-dim">Lo que se configura una vez: cómo trabaja la planta, la empresa, los módulos y quién ve qué.</p>
+          </div>
+          {GRUPOS.map((g) => grupo(g, deConfig.filter((x) => x.grupo === g.id)))}
+        </nav>
+      );
+    }
+    const diario = secciones.filter((x) => !esConfiguracion(x));
     return (
       <nav aria-label="Más opciones" className="flex-1 overflow-y-auto px-[18px] pb-[110px] flex flex-col gap-5">
-        {GRUPOS.map((g) => {
-          const items = secciones.filter((x) => x.grupo === g.id);
-          if (items.length === 0) return null;
-          return (
-            <div key={g.id} className="flex flex-col gap-2">
-              <h2 className="g-overline m-0">{g.titulo}</h2>
-              {items.map((x) => (
-                <ListItem
-                  key={x.id}
-                  icon={x.icono}
-                  title={x.label}
-                  detail={x.bloqueado ? "No está en tu plan" : x.detalle}
-                  right={<span aria-hidden="true" className="flex items-center gap-2 text-gypi-dim">
-                    {x.conPendientes && pendientes > 0 && <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-gypi-red text-white text-xs font-extrabold font-mono flex items-center justify-center">{pendientes > 99 ? "99+" : pendientes}</span>}
-                    {x.bloqueado ? "🔒" : "›"}
-                  </span>}
-                  label={x.bloqueado ? `${x.label} (no está en tu plan)` : x.conPendientes && pendientes > 0 ? `${x.label} (${pendientes} pendientes)` : x.label}
-                  onClick={() => abrir(x.id)}
-                />
-              ))}
-            </div>
-          );
-        })}
+        {GRUPOS.filter((g) => g.id !== "cuenta").map((g) => grupo(g, diario.filter((x) => x.grupo === g.id)))}
+        {deConfig.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h2 className="g-overline m-0">Configuración</h2>
+            <ListItem icon="⚙️" title="Configuración" detail="Producción, planificación, planillas, empresa, módulos y accesos"
+              right={<span aria-hidden="true" className="text-gypi-dim">›</span>} label="Configuración" onClick={() => abrir(CONFIGURACION)} />
+          </div>
+        )}
+        {GRUPOS.filter((g) => g.id === "cuenta").map((g) => grupo(g, diario.filter((x) => x.grupo === g.id)))}
         <BotonInstalar />
         <CerrarSesion usuario={usuario} />
       </nav>
     );
   }
-
   const id = seccion.id;
   // Sin permiso para configurar (Más → Accesos, 181) se mira sin cambiar nada.
   // Ubicaciones no se traba entera: tiene filtros y el mapa; el servidor no guarda.
@@ -115,8 +139,9 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <div className="px-[18px] pb-1 shrink-0">
-        <button onClick={() => abrir(null)} className="min-h-[44px] -ml-1 px-1 bg-transparent border-none cursor-pointer text-[15px] font-semibold text-gypi-text">
-          ← Más
+        {/* Lo que está en ⚙️ Configuración vuelve a esa lista (N4, 12/12) */}
+        <button onClick={() => abrir(esConfiguracion(seccion) ? CONFIGURACION : null)} className="min-h-[44px] -ml-1 px-1 bg-transparent border-none cursor-pointer text-[15px] font-semibold text-gypi-text">
+          {esConfiguracion(seccion) ? "← Configuración" : "← Más"}
         </button>
         <h2 className="m-0 mb-2 text-[20px] font-bold text-gypi-text font-heading">{seccion.label}</h2>
       </div>
