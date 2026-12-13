@@ -81,7 +81,7 @@ export async function enviarPushLegajos(empresaId, legajos, { title, body, data 
     }
   }));
   for (const token of muertos) {
-    await sbDelete(`push_tokens?token=eq.${encodeURIComponent(token)}`, { silent: true }).catch(() => {});
+    await sbDelete(`push_tokens?token=eq.${encodeURIComponent(token)}&empresa_id=eq.${empresaId}`, { silent: true }).catch(() => {});
   }
   return enviados;
 }
