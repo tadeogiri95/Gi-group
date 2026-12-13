@@ -26,6 +26,7 @@ import { informeResultados } from "../lib/finanzasInformesSueltos";
 import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
+import FinanzasPresupuesto from "./FinanzasPresupuesto";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 const dma = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -263,6 +264,8 @@ export default function FinanzasResultados() {
   const [reparto, setReparto] = useState(false);
   const [division, setDivision] = useState("");
   const [mesDetalle, setMesDetalle] = useState("");
+  // 13/12: el presupuesto (Budget) que se importa del libro
+  const [presupuesto, setPresupuesto] = useState(false);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -304,6 +307,7 @@ export default function FinanzasResultados() {
         <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. Tocá una sección para abrirla o cerrarla.</p>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_metodo === "necesidades" ? "necesidades de las OT" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
         <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos)} />
         {cargando && <Spinner size={16} />}
       </div>
@@ -384,6 +388,7 @@ export default function FinanzasResultados() {
           </ul>
         </details>
       )}
+      {presupuesto && <FinanzasPresupuesto onCerrar={() => setPresupuesto(false)} />}
       {reparto && <ConfigPonderador divisiones={datos.divisiones || []} valor={datos.config?.ponderador} onCerrar={() => setReparto(false)} onGuardado={() => { setReparto(false); setDivision(""); cargar(); }} />}
       {config && <ConfigMateriales valor={datos.config?.materiales_pct} real={datos.config?.materiales_real} metodo={datos.config?.materiales_metodo} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}
     </div>
