@@ -210,6 +210,9 @@ export function finDeMes(mes) {
   return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
 }
 
+/** 13/12: el % de un importe sobre las entregas (1 decimal); sin entregas, vacío. */
+export const pctSobreEntregas = (v, base) => (v == null || Math.abs(Number(base) || 0) < 0.01 ? null : Math.round((Number(v) / base) * 1000) / 10);
+
 /** El neto de la operación en pesos (sin IVA ni otros impuestos); si no tiene neto, el total. */
 export function importeResultado(op) {
   const total = Number(op.total) || 0;
@@ -579,8 +582,21 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     if (sec.id === "FIN") resultado("RAI", "Resultado antes del impuesto a las ganancias", antes(), ing);
     if (sec.id === "GAN") resultado("RDO_NETO", "Resultado del período", antes().map((v, i) => v - t("GAN")[i]), ing);
   }
+  // 13/12 (pedido de Tadeo): cada fila también como % del total de entregas
+  // de OT valorizadas (a precio del Plan + estimadas) de cada mes, y en el
+  // total, sobre las entregas de todo el lapso. Sin signo como en la
+  // pantalla, salvo los resultados (pérdida = % negativo).
+  const entregasMes = cero();
+  for (const l of lineas.values()) if (l.origen === "ING" && l.grupo === "ENT") l.valores.forEach((v, i) => { entregasMes[i] += v; });
+  const entregasLapso = total(entregasMes);
+  for (const f of filas) {
+    if (f.tipo === "pct") continue;
+    f.pct_entregas = f.valores.map((v, i) => pctSobreEntregas(importeVisible(f, v), entregasMes[i]));
+    f.pct_entregas_total = pctSobreEntregas(importeVisible(f, f.total), entregasLapso);
+  }
   return {
     meses, filas,
+    entregas_mes: redondear(entregasMes),
     sin_linea: [...sinLinea.values()].filter((s) => Math.abs(s.total) >= 0.01).sort((a, b) => a.codigo.localeCompare(b.codigo)),
     para_revisar: paraRevisar,
     clasificado: cuentas.some((c) => c.linea_eerr),

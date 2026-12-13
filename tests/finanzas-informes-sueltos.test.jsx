@@ -19,6 +19,28 @@ test("la hoja de un informe suelto: título, empresa y sin pasarse del ancho", (
   assert.equal(nombreArchivo('Cuentas a pagar al 19/11/2026'), "Cuentas a pagar al 19-11-2026");
 });
 
+test("13/12: Estado de Resultados con la columna % sobre entregas (PDF y Excel)", () => {
+  const d = {
+    meses: ["2026-10", "2026-11"],
+    filas: [
+      { tipo: "seccion", id: "ING", nombre: "Ingresos", valores: [100, 200], total: 300, pct_entregas: [100, 100], pct_entregas_total: 100 },
+      { tipo: "seccion", id: "CMV", nombre: "Costo", valores: [40, 50], total: 90, pct_entregas: [40, 25], pct_entregas_total: 30 },
+    ],
+  };
+  const sin = informeResultados(d);
+  assert.doesNotMatch(sin.html(), /n dim">%</);
+  const con = informeResultados(d, { conPct: true });
+  const html = con.html();
+  assert.match(html, /<th class="n dim">%<\/th>/);
+  assert.match(html, /Costo<\/td><td class="n rojo">40<\/td><td class="n dim">40 %<\/td>/);
+  assert.match(html, /<b>90<\/b><\/td><td class="n dim">30 %<\/td>/);
+  const [hoja] = con.hojas();
+  const cab = hoja.filas.find((f) => Array.isArray(f) && f.length === 7);
+  assert.equal(cab.length, 7, "concepto + 2 meses × 2 + total y %");
+  assert.equal(hoja.anchos.length, 7);
+  assert.ok(hoja.filas.some((f) => f.includes("25 %")));
+});
+
 test("Estado de Resultados: por mes, con secciones, % y total; el Excel abre", () => {
   const inf = informeResultados({
     meses: ["2026-10", "2026-11"],
@@ -98,7 +120,7 @@ test("Flujo de cheques: por semana y cada cheque vivo", () => {
 });
 
 test("cada pantalla tiene su 📄 PDF y 📊 Excel", () => {
-  assert.match(leer("FinanzasResultados.jsx"), /<BotonesExportar nombre="el Estado de Resultados" informe=\{\(\) => informeResultados\(datos\)\} \/>/);
+  assert.match(leer("FinanzasResultados.jsx"), /<BotonesExportar nombre="el Estado de Resultados" informe=\{\(\) => informeResultados\(datos, \{ conPct \}\)\} \/>/);
   assert.match(leer("FinanzasFlujo.jsx"), /informeFlujo\(\{ ...datos, puente \}, moneda, \{ cerradas, conDetalle, cerradasInd \}\)/);
   assert.match(leer("FinanzasPatrimonio.jsx"), /informePatrimonio\(datos\?\.situacion/);
   assert.match(leer("FinanzasCheques.jsx"), /informeCheques\(\{ calendario, cheques, hoy, quien \}\)/);
