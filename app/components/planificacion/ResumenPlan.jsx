@@ -384,6 +384,11 @@ export function TableroCarga({ carga, total = null }) {
       <Recuadro label="Cuello de botella" color={c} aria="Cuello de botella">
         <div className={`font-heading text-2xl font-bold ${CLASE_TEXTO[c]}`}>{cuello.nombre}</div>
         <div className="text-[13px]">{cuello.extra > 0.05 ? <b className="text-gypi-red">Faltan {fmtH(cuello.extra)}</b> : `Le quedan ${fmtH(cuello.libres)} libres`} en el período</div>
+        {/* Tadeo, 13/12: "¿cómo el cuello puede tener horas libres?". Es la
+            etapa más cargada, no la que está al 100 %: lo libre son ratos de espera. */}
+        {!frenaGente && cuello.extra <= 0.05 && cuello.libres > 0.5 && (
+          <div className="text-xs text-gypi-dim mt-0.5">Es la etapa más cargada ({pctTexto(cuello.uso)}). Esas horas libres son ratos en que espera que le llegue trabajo (por ejemplo al arrancar el plan o entre OT): no adelantan nada. Con más gente o máquinas acá, el plan termina antes.</div>
+        )}
         {total?.cuello && <div className="text-xs text-gypi-dim mt-0.5">En toda la carga: {total.cuello.nombre}</div>}
       </Recuadro>
       <Recuadro label="Gente ocupada" color={frenaGente ? c : desbalance ? "amber" : "green"} aria="Gente ocupada">
