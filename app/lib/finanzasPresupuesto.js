@@ -12,7 +12,7 @@
 // Montos: positivos, como en el libro. Suman al resultado los ingresos
 // (sección ING menos Descuentos y notas de crédito); el resto resta.
 // Sin red ni base: se prueba con la grilla de un libro de verdad.
-import { seccionDe } from "./finanzasResultados";
+import { SECCIONES_NIIF, claveDivision, niifDe, seccionDe } from "./finanzasResultados";
 
 export const HOJA_PRESUPUESTO = "BUDGET_EERR";
 /** Hojas con el desglose de los rubros (13/12: Tadeo no quería perder el detalle). */
@@ -309,4 +309,118 @@ export function linkLibro(texto) {
   if (pub) return `https://docs.google.com/spreadsheets/d/e/${pub[1]}/pub?output=xlsx`;
   const id = u.pathname.match(/^\/spreadsheets\/d\/([\w-]{20,})(\/|$)/);
   return id ? `https://docs.google.com/spreadsheets/d/${id[1]}/export?format=xlsx` : null;
+}
+
+// ─── Parte 2 (13/12): Real vs Presupuesto en el Estado de Resultados ───
+
+/** El libro dice Madera y Hierro; las OT, MUEBLES y HERRERÍA. */
+const MISMA_DIVISION = { MADERA: "MUEBLES", HIERRO: "HERRERIA", HERRERIA: "HERRERIA" };
+export const divisionComparable = (d) => { const k = claveDivision(d); return MISMA_DIVISION[k] || k; };
+
+const centavosP = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Pone el presupuesto al lado de cada fila del estado (lo que devuelve
+ * estadoResultados), con el mismo signo que el real en su sección (en las
+ * de ingresos, + = gana; en las de gastos, + = gasta), así el desvío es
+ * real − presupuesto y efectoDe dice si es a favor.
+ *   - sección: todo lo presupuestado que cae en esa sección NIIF;
+ *   - grupo: lo del mismo rubro (GO_ADM, CMV_MOD…);
+ *   - renglón: solo si hay un único renglón real con ese código (si no, el
+ *     presupuesto se ve en el rubro);
+ *   - resultados: con las mismas cuentas que el real.
+ * Un rubro presupuestado sin movimientos reales se agrega como grupo con
+ * real en 0 (solo_presupuesto). También trae las entregas por división.
+ * @param {{ meses: string[], filas: object[] }} estado
+ * @param {{ mes, codigo, concepto, division?, monto }[]} renglones
+ */
+export function presupuestoEnEstado(estado, renglones) {
+  const meses = estado?.meses || [];
+  const idx = new Map(meses.map((m, i) => [m, i]));
+  const cero = () => meses.map(() => 0);
+  const items = [];
+  for (const r of renglones || []) {
+    const i = idx.get(r.mes);
+    const ub = seccionDe(r.codigo);
+    if (i == null || !ub || ub.seccion.id === "IVA") continue;
+    const niif = niifDe(ub.seccion.id, ub.grupo);
+    const sec = SECCIONES_NIIF.find((x) => x.id === niif);
+    if (!sec) continue;
+    const m = Number(r.monto) || 0;
+    const v = (sec.ingreso ? 1 : -1) * (sumaAlResultado(r.codigo) ? m : -m);
+    items.push({ i, v, codigo: String(r.codigo).toUpperCase(), concepto: r.concepto, division: r.division || "", niif, origen: ub.seccion.id, grupo: ub.grupo, clave: `${niif}_${ub.seccion.id}_${ub.grupo}` });
+  }
+  const suma = (lista) => { const t = cero(); for (const x of lista) t[x.i] += x.v; return t.map(centavosP); };
+  const conTotal = (vals) => ({ ppto: vals, ppto_total: centavosP(vals.reduce((a, b) => a + b, 0)) });
+  const hay = items.length > 0;
+
+  const filas = (estado?.filas || []).map((f) => ({ ...f }));
+  const lineas = filas.filter((f) => f.tipo === "linea");
+  const usados = new Set();
+  for (const f of filas) {
+    if (f.tipo === "seccion") Object.assign(f, conTotal(suma(items.filter((x) => x.niif === f.id))));
+    else if (f.tipo === "grupo") {
+      const de = items.filter((x) => x.clave === f.id);
+      de.forEach((x) => usados.add(x.clave));
+      Object.assign(f, conTotal(suma(de)));
+    } else if (f.tipo === "linea" && f.linea && !/^ING_ENT/i.test(f.linea)) {
+      // (las entregas se comparan por división, abajo)
+      // Solo si es el único renglón real con ese código (y esa división)
+      const mismos = lineas.filter((l) => l.linea === f.linea && l.seccion === f.seccion);
+      const de = items.filter((x) => x.codigo === String(f.linea).toUpperCase() && x.niif === f.seccion && (!x.division || !f.division || divisionComparable(x.division) === divisionComparable(f.division)));
+      if (mismos.length === 1 && de.length) {
+        de.forEach((x) => usados.add(x.clave));
+        Object.assign(f, conTotal(suma(de)));
+      }
+    }
+  }
+  // Rubros presupuestados que no están en el real: un grupo con real en 0
+  const real0 = cero();
+  for (const clave of [...new Set(items.map((x) => x.clave))]) {
+    if (usados.has(clave) || filas.some((f) => f.tipo === "grupo" && f.id === clave)) continue;
+    const de = items.filter((x) => x.clave === clave);
+    const { niif, origen, grupo } = de[0];
+    // Si es lo único de una sección sin renglones reales, la sección ya lo muestra
+    if (!filas.some((f) => f.seccion === niif) && new Set(items.filter((x) => x.niif === niif).map((x) => x.clave)).size === 1) continue;
+    let pos = -1;
+    filas.forEach((f, k) => { if (f.id === niif || f.seccion === niif) pos = k; });
+    if (pos < 0) continue;
+    const nombre = de.length === 1 || new Set(de.map((x) => x.concepto)).size === 1 ? de[0].concepto : `${de[0].concepto} y otros`;
+    filas.splice(pos + 1, 0, { tipo: "grupo", id: clave, seccion: niif, origen, grupo, nombre, solo_presupuesto: true, valores: real0, total: 0, ...conTotal(suma(de)) });
+  }
+  // Resultados, con las secciones del presupuesto
+  const t = (id) => filas.find((f) => f.tipo === "seccion" && f.id === id)?.ppto || cero();
+  const ing = t("ING");
+  const bruta = ing.map((v, i) => v - t("CMV")[i]);
+  const operativo = bruta.map((v, i) => v - t("COM")[i] - t("ADM")[i] + t("OTR")[i]);
+  const antes = operativo.map((v, i) => v - t("FIN")[i]);
+  const neto = antes.map((v, i) => v - t("GAN")[i]);
+  const resultados = { UTIL_BRU: bruta, EBIT: operativo, RAI: antes, RDO_NETO: neto };
+  for (const f of filas) if (f.tipo === "resultado" && resultados[f.id]) Object.assign(f, conTotal(resultados[f.id].map(centavosP)));
+
+  // Entregas por división (real: los renglones de entregas; presupuesto: ING_ENT)
+  const divs = new Map();
+  const de = (clave, nombre) => { if (!divs.has(clave)) divs.set(clave, { division: nombre, real: cero(), ppto: cero() }); return divs.get(clave); };
+  for (const f of lineas) {
+    if (f.origen !== "ING" || f.grupo !== "ENT") continue;
+    const d = de(divisionComparable(f.division) || "SIN", f.division || "Sin división");
+    f.valores.forEach((v, i) => { d.real[i] += Number(v) || 0; });
+  }
+  for (const x of items) {
+    if (!/^ING_ENT/.test(x.codigo)) continue;
+    const d = de(divisionComparable(x.division) || "SIN", x.division || "Sin división");
+    d.ppto[x.i] += x.v;
+  }
+  const por_division = [...divs.values()]
+    .map((d) => ({ division: d.division, real: d.real.map(centavosP), ppto: d.ppto.map(centavosP), real_total: centavosP(d.real.reduce((a, b) => a + b, 0)), ppto_total: centavosP(d.ppto.reduce((a, b) => a + b, 0)) }))
+    .filter((d) => Math.abs(d.real_total) >= 0.01 || Math.abs(d.ppto_total) >= 0.01)
+    .sort((a, b) => b.ppto_total - a.ppto_total || b.real_total - a.real_total);
+  return { hay, filas, por_division };
+}
+
+/** Desvío % (real − presupuesto) sobre el presupuesto; null si no hay presupuesto. */
+export function desvioPct(real, ppto) {
+  const p = Number(ppto) || 0;
+  if (Math.abs(p) < 0.5) return null;
+  return Math.round(((Number(real) || 0) - p) / Math.abs(p) * 1000) / 10;
 }

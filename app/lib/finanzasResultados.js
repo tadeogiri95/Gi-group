@@ -565,7 +565,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
         filas.push({ tipo: "grupo", id: `${sec.id}_${g}`, seccion: sec.id, nombre: conNombre || deG[0].grupo || "Otros", valores: redondear(tG), total: total(tG) });
       }
       for (const l of deG) {
-        filas.push({ tipo: "linea", id: idUnico(`${l.cuenta || l.linea}|${l.division}`), seccion: sec.id, grupo: l.grupo, cuenta: l.cuenta, nombre: l.nombre, estimado: !!l.estimado, ...(l.entregaEstimada ? { entrega_estimada: true } : {}), ...(l.entregaPlan ? { entrega_plan: true } : {}), valores: redondear(l.valores), total: total(l.valores) });
+        filas.push({ tipo: "linea", id: idUnico(`${l.cuenta || l.linea}|${l.division}`), seccion: sec.id, origen: l.origen, grupo: l.grupo, linea: l.linea, division: l.division || "", cuenta: l.cuenta, nombre: l.nombre, estimado: !!l.estimado, ...(l.entregaEstimada ? { entrega_estimada: true } : {}), ...(l.entregaPlan ? { entrega_plan: true } : {}), valores: redondear(l.valores), total: total(l.valores) });
       }
     }
     const resultado = (id, nombre, vals, base) => {
