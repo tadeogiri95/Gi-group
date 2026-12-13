@@ -80,12 +80,17 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
   // Tadeo, 11/12: solo la gente que hay. Con puestos cargados, cada etapa con
   // los suyos (Armado también con los sin puesto); una etapa sin nadie queda
   // en 0 (no se inventa gente). Sin puestos cargados, todos hacen de todo.
-  const sinGente = (q) => pers.categorizados && q.activo !== false && !(q === armado ? pers.armadores : pers.porPuesto[q.id]);
+  // Tadeo, 13/12: una etapa de gente sin nadie con ese puesto la hacen los
+  // sin puesto fijo (los mismos que arman, no se cuentan dos veces); sin
+  // ellos, queda en 0 y el aviso
+  const deSinPuesto = (q) => (pers.categorizados && q.tipo_puesto === "gente" && q !== armado && !(pers.porPuesto[q.id] > 0) ? pers.sinPuesto : 0);
+  const hayEn = (q) => (q === armado ? pers.armadores : pers.porPuesto[q.id] || deSinPuesto(q));
+  const sinGente = (q) => pers.categorizados && q.activo !== false && !hayEn(q);
   const puestosDe = (q) => {
     if (sinGente(q)) return 0;
     if (q.tipo_puesto === "maquina") return q.puestos || 1;
     const tope = (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
-    const hay = pers.categorizados ? (q === armado ? pers.armadores : pers.porPuesto[q.id]) : personasEtapaGente(pers, idDe(q));
+    const hay = pers.categorizados ? hayEn(q) : personasEtapaGente(pers, idDe(q));
     return Math.max(1, Math.min(tope, hay || 1));
   };
   const gente = gentePorEtapa(operarios, pers, procesos, pers.idArmado);
@@ -106,6 +111,8 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
       puestos: puestosDe(q),
       personasPorPuesto: q.tipo_puesto === "maquina" ? q.personas_maquina || 1 : 1,
       sinGente: sinGente(q),
+      // Personas sin puesto que hacen esta etapa además de armar (13/12)
+      deSinPuesto: deSinPuesto(q),
       gente: gente[q.id] || null,
     };
   });
@@ -231,7 +238,8 @@ export const ocupaEtapa = (e) => (e?.activo === false ? 0 : Math.max(0, n(e?.pue
  * las que usa y la diferencia (faltan > 0: el escenario usa gente que no hay).
  */
 export function cuentaPersonas(esc) {
-  const usa = (esc?.etapas || []).reduce((t, e) => t + ocupaEtapa(e), 0);
+  // Los sin puesto que hacen una etapa de gente sin nadie ya cuentan en Armado (13/12)
+  const usa = (esc?.etapas || []).reduce((t, e) => t + Math.max(0, ocupaEtapa(e) - Math.min(ocupaEtapa(e), n(e.deSinPuesto))), 0);
   const hay = Number.isFinite(Number(esc?.personasHay)) ? Number(esc.personasHay) : null;
   return { hay, usa, faltan: hay == null ? 0 : Math.max(0, usa - hay), sobran: hay == null ? 0 : Math.max(0, hay - usa) };
 }
