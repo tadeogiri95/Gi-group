@@ -31,6 +31,7 @@ import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuesto";
+import { presupuestoEnEstado, desvioPct } from "../lib/finanzasPresupuesto";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 const dma = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -152,6 +153,44 @@ function PorDivision({ filas }) {
   );
 }
 
+/** 13/12 (parte 2): las entregas de cada división, real contra presupuesto, mes por mes. */
+function EntregasPorDivision({ filas, meses }) {
+  if (!filas.length) return null;
+  const desvio = (r, p) => { const d = desvioPct(r, p); return d == null ? "" : `${d > 0 ? "+" : ""}${pct(d)}`; };
+  const color = (r, p) => { const d = desvioPct(r, p); return d == null || Math.abs(d) < 0.05 ? "" : d > 0 ? "text-gypi-green-ink" : "text-gypi-red"; };
+  return (
+    <section aria-label="Entregas por división contra el presupuesto" className="mt-3">
+      <h3 className="m-0 mb-1 text-[14px] font-bold text-gypi-text">Entregas por división: real contra presupuesto</h3>
+      <div className="overflow-x-auto border border-gypi-border rounded-lg">
+        <table className="w-full border-collapse text-[13px]" aria-label="Entregas por división">
+          <thead>
+            <tr className="bg-gypi-surface">
+              <th className="text-left px-2 py-1.5 sticky left-0 bg-gypi-surface">División</th>
+              {meses.map((m) => <th key={m} className="text-right px-2 py-1.5 whitespace-nowrap" colSpan={3}>{nombreMes(m)}</th>)}
+              <th className="text-right px-2 py-1.5 whitespace-nowrap" colSpan={3}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => (
+              <tr key={f.division} className="border-t border-gypi-border text-gypi-text">
+                <td className="px-2 py-1 sticky left-0 bg-gypi-bg font-semibold">{f.division}</td>
+                {[...f.real.map((r, i) => [r, f.ppto[i]]), [f.real_total, f.ppto_total]].map(([r, p], i) => (
+                  <Fragment key={i}>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(r)}</td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{miles(p)}</td>
+                    <td className={`pl-1 pr-2 py-1 text-right font-mono whitespace-nowrap text-[12px] ${color(r, p)}`}>{desvio(r, p)}</td>
+                  </Fragment>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="m-0 mt-1 text-[12px] text-gypi-dim">En cada mes: real, presupuesto (gris) y desvío. Madera del libro = MUEBLES de las OT; Hierro = HERRERÍA.</p>
+    </section>
+  );
+}
+
 const ESTILO = {
   seccion: "bg-gypi-surface font-bold text-gypi-text cursor-pointer",
   grupo: "font-semibold text-gypi-text",
@@ -258,6 +297,18 @@ export function DetalleEntregas({ filas, meses, mes, onMes, division }) {
 const TH_PCT = "text-right pl-1 pr-2 py-1.5 whitespace-nowrap text-[12px] font-semibold text-gypi-dim";
 const TD_PCT = "pl-1 pr-2 py-1 text-right font-mono whitespace-nowrap text-[12px] text-gypi-dim";
 
+/** 13/12 (parte 2): desvío real − presupuesto en %, con signo (+ = más que lo presupuestado). */
+function textoDesvio(real, ppto) {
+  const d = desvioPct(real, ppto);
+  if (d == null) return Math.abs(Number(real) || 0) >= 0.5 ? "s/ppto." : "";
+  return `${d > 0 ? "+" : ""}${pct(d)}`;
+}
+/** Verde si el desvío es a favor (más ingreso o menos gasto), rojo si es en contra. */
+function colorDesvio(f, real, ppto) {
+  if (desvioPct(real, ppto) == null) return "";
+  return COLOR_EFECTO[efectoDe(f, (Number(real) || 0) - (Number(ppto) || 0))] || "";
+}
+
 /** Verde si suma al resultado, rojo si resta (26/11). */
 const COLOR_EFECTO = { suma: "text-gypi-green-ink", resta: "text-gypi-red" };
 
@@ -275,6 +326,11 @@ export default function FinanzasResultados() {
   const [conPct, setConPct] = useState(true);
   // 13/12: el presupuesto (Budget) que se importa del libro
   const [presupuesto, setPresupuesto] = useState(false);
+  // 13/12 (parte 2): Real vs Presupuesto
+  const [comparar, setComparar] = useState(false);
+  const [renglonesPpto, setRenglonesPpto] = useState(null);
+  const [errorPpto, setErrorPpto] = useState(null);
+  const [versionPpto, setVersionPpto] = useState(0);
   // Si el presupuesto está vinculado por link publicado, se relee al abrir
   useEffect(() => { actualizarPresupuesto(); }, []);
 
@@ -293,6 +349,23 @@ export default function FinanzasResultados() {
     }
   }, [desde, hasta, division]);
   useEffect(() => { cargar(); }, [cargar]);
+  const desdeVisto = datos?.meses?.[0];
+  const hastaVisto = datos?.meses?.[datos.meses.length - 1];
+  useEffect(() => {
+    if (!comparar || !desdeVisto) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/finanzas/presupuesto?desde=${desdeVisto}&hasta=${hastaVisto}`);
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || "No se pudo leer el presupuesto");
+        if (vivo) { setRenglonesPpto(d.renglones || []); setErrorPpto(null); }
+      } catch (e) {
+        if (vivo) setErrorPpto(e.message);
+      }
+    })();
+    return () => { vivo = false; };
+  }, [comparar, desdeVisto, hastaVisto, versionPpto]);
 
   const abrirCerrar = (id) => setCerradas((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -302,7 +375,11 @@ export default function FinanzasResultados() {
   // Si Desde/Hasta quedó al revés o es muy largo, el servidor muestra 12 meses: se avisa
   const pedidos = mesesEntre(desde, hasta);
   const ajustado = desde > hasta || pedidos.length !== datos.meses.length;
-  const visibles = datos.filas.filter((f) => f.tipo === "seccion" || f.tipo === "resultado" || f.tipo === "pct" || !cerradas.has(f.seccion));
+  // Real vs Presupuesto: no en la vista de una división (el libro no reparte los gastos)
+  const vista = comparar && !datos.division && renglonesPpto ? presupuestoEnEstado(datos, renglonesPpto) : null;
+  const filasVer = vista ? vista.filas : datos.filas;
+  const verPct = conPct && !vista;
+  const visibles = filasVer.filter((f) => f.tipo === "seccion" || f.tipo === "resultado" || f.tipo === "pct" || !cerradas.has(f.seccion));
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
@@ -319,8 +396,12 @@ export default function FinanzasResultados() {
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_metodo === "necesidades" ? "necesidades de las OT" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
+        <div className="flex items-center gap-1 self-center" role="group" aria-label="Ver real o contra el presupuesto">
+          <Chip active={!comparar} onClick={() => setComparar(false)}>Real</Chip>
+          <Chip active={comparar} onClick={() => setComparar(true)}>Real vs Presupuesto</Chip>
+        </div>
         <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center">
-          <input type="checkbox" checked={conPct} onChange={(e) => setConPct(e.target.checked)} />
+          <input type="checkbox" checked={conPct} disabled={!!vista} onChange={(e) => setConPct(e.target.checked)} />
           % sobre entregas
         </label>
         <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos, { conPct })} />
@@ -348,6 +429,11 @@ export default function FinanzasResultados() {
       {datos.hay_entregas === false && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay entregas en estos meses. Las entregas se anotan solas al finalizar cada OT si está prendido Finanzas → 👥 Clientes → 🧾 Ventas de las OT.</p>}
       {datos.para_revisar > 0 && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Hay {datos.para_revisar} operaciones para revisar en estos meses que todavía no cuentan. Confirmalas en Movimientos.</p>}
 
+      {comparar && datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ El presupuesto es de toda la empresa: elegí "Toda la empresa" para compararlo (ahí también se ven las entregas de cada división contra lo presupuestado).</p>}
+      {comparar && !datos.division && errorPpto && <p role="alert" className="m-0 mb-2 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
+      {comparar && !datos.division && !errorPpto && !renglonesPpto && <div className="mb-2"><Spinner size={16} /></div>}
+      {vista && !vista.hay && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay presupuesto cargado para estos meses. Cargalo en 📥 Presupuesto.</p>}
+      {vista && vista.hay && <p className="m-0 mb-2 text-[13px] text-gypi-dim">En cada mes: real, presupuesto (gris) y desvío en % (<span className="text-gypi-green-ink font-semibold">verde</span> = mejor que lo presupuestado, <span className="text-gypi-red font-semibold">rojo</span> = peor). El presupuesto se ve en cada sección y rubro; en un renglón, solo si es el único de su código.</p>}
       <div className="overflow-x-auto border border-gypi-border rounded-lg">
         <table className="w-full border-collapse text-[13px]" aria-label="Estado de resultados">
           <thead>
@@ -356,11 +442,16 @@ export default function FinanzasResultados() {
               {datos.meses.map((m) => (
                 <Fragment key={m}>
                   <th className="text-right px-2 py-1.5 whitespace-nowrap"><button type="button" className="bg-transparent border-none p-0 font-bold text-gypi-text cursor-pointer underline decoration-dotted" aria-label={`Ver las entregas de ${nombreMes(m)}`} onClick={() => setMesDetalle(m)}>{nombreMes(m)}</button></th>
-                  {conPct && <th className={TH_PCT} title={`% sobre las entregas de ${nombreMes(m)}`}>%</th>}
+                  {verPct && <th className={TH_PCT} title={`% sobre las entregas de ${nombreMes(m)}`}>%</th>}
+                  {vista && <th className={TH_PCT} title={`Presupuesto de ${nombreMes(m)}`}>Ppto.</th>}
+                  {vista && <th className={TH_PCT} title="Desvío contra el presupuesto">Desv.</th>}
                 </Fragment>
               ))}
               <th className="text-right px-2 py-1.5 whitespace-nowrap">Total</th>
-              {conPct && <th className={TH_PCT} title="% sobre las entregas de todo el lapso">%</th>}
+              {verPct && <th className={TH_PCT} title="% sobre las entregas de todo el lapso">%</th>}
+              {vista && <th className={TH_PCT}>Ppto.</th>}
+              {vista && <th className={TH_PCT}>Desv. $</th>}
+              {vista && <th className={TH_PCT}>Desv.</th>}
             </tr>
           </thead>
           <tbody>
@@ -378,21 +469,28 @@ export default function FinanzasResultados() {
                     {f.tipo === "seccion" && <span aria-hidden="true">{cerradas.has(f.id) ? "▸ " : "▾ "}</span>}
                     {f.tipo === "seccion" ? <button type="button" className="bg-transparent border-none p-0 font-bold text-gypi-text cursor-pointer" aria-expanded={!cerradas.has(f.id)}>{f.nombre}</button> : f.nombre}
                     {f.estimado && <span className={f.entrega_estimada ? "" : "text-gypi-dim"}> {f.entrega_estimada ? "**" : "*"}</span>}
+                    {f.solo_presupuesto && <span className="text-[12px] text-gypi-dim"> (solo presupuesto)</span>}
                   </td>
                   {f.valores.map((v, i) => (
                     <Fragment key={i}>
                       <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${color(v)}`}>{ver(v)}</td>
-                      {conPct && <td className={TD_PCT}>{pct(f.pct_entregas?.[i])}</td>}
+                      {verPct && <td className={TD_PCT}>{pct(f.pct_entregas?.[i])}</td>}
+                      {vista && <td className={TD_PCT}>{f.ppto ? ver(f.ppto[i]) : ""}</td>}
+                      {vista && <td className={`${TD_PCT} ${f.ppto ? colorDesvio(f, v, f.ppto[i]) : ""}`}>{f.ppto ? textoDesvio(v, f.ppto[i]) : ""}</td>}
                     </Fragment>
                   ))}
                   <td className={`px-2 py-1 text-right font-mono whitespace-nowrap font-semibold ${color(f.total)}`}>{ver(f.total)}</td>
-                  {conPct && <td className={TD_PCT}>{pct(f.pct_entregas_total)}</td>}
+                  {verPct && <td className={TD_PCT}>{pct(f.pct_entregas_total)}</td>}
+                  {vista && <td className={TD_PCT}>{f.ppto ? ver(f.ppto_total) : ""}</td>}
+                  {vista && <td className={`${TD_PCT} ${f.ppto ? colorDesvio(f, f.total, f.ppto_total) : ""}`}>{f.ppto ? miles(f.total - f.ppto_total) : ""}</td>}
+                  {vista && <td className={`${TD_PCT} ${f.ppto ? colorDesvio(f, f.total, f.ppto_total) : ""}`}>{f.ppto ? textoDesvio(f.total, f.ppto_total) : ""}</td>}
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      {vista?.hay && <EntregasPorDivision filas={vista.por_division} meses={datos.meses} />}
       {datos.materiales_metodo === "compras" && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Materiales: lo comprado en Materias Primas + Insumos en el período ($ {miles(datos.compras_materiales)}) dividido por {datos.meses?.length || 0} {datos.meses?.length === 1 ? "mes" : "meses"}.</p>}
       {datos.materiales_metodo === "necesidades" && <FaltantesNecesidades articulos={datos.materiales_sin_precio || []} ots={datos.materiales_sin_necesidades || []} pctMateriales={datos.config?.materiales_pct} />}
       {datos.materiales_estimados && datos.materiales_metodo !== "necesidades" && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Estimado: no hay costo real de materiales cargado.</p>}
@@ -415,7 +513,7 @@ export default function FinanzasResultados() {
           </ul>
         </details>
       )}
-      {presupuesto && <FinanzasPresupuesto onCerrar={() => setPresupuesto(false)} />}
+      {presupuesto && <FinanzasPresupuesto onCerrar={() => { setPresupuesto(false); setVersionPpto((n) => n + 1); }} />}
       {reparto && <ConfigPonderador divisiones={datos.divisiones || []} valor={datos.config?.ponderador} onCerrar={() => setReparto(false)} onGuardado={() => { setReparto(false); setDivision(""); cargar(); }} />}
       {config && <ConfigMateriales valor={datos.config?.materiales_pct} real={datos.config?.materiales_real} metodo={datos.config?.materiales_metodo} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}
     </div>

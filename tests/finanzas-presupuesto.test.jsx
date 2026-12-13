@@ -351,3 +351,102 @@ test("FinanzasPresupuesto — muestra lo cargado, lee el libro y guarda", async 
   fireEvent.click(screen.getByRole("button", { name: "Guardar presupuesto" }));
   await waitFor(() => assert.equal(pedidos.filter((p) => p === "POST").length, 2));
 });
+
+// ─── Parte 2: Real vs Presupuesto ───
+
+const { presupuestoEnEstado, desvioPct, divisionComparable } = await import("../app/lib/finanzasPresupuesto.js");
+
+const ESTADO = {
+  meses: ["2027-01", "2027-02"],
+  filas: [
+    { tipo: "seccion", id: "ING", nombre: "Ingresos por entregas", valores: [1000, 1100], total: 2100 },
+    { tipo: "grupo", id: "ING_ING_ENT", seccion: "ING", nombre: "Entregas", valores: [1000, 1100], total: 2100 },
+    { tipo: "linea", id: "a", seccion: "ING", origen: "ING", grupo: "ENT", linea: "ING_ENT_PLAN", division: "MUEBLES", nombre: "Entregas a precio del Plan · MUEBLES", valores: [800, 900], total: 1700 },
+    { tipo: "linea", id: "b", seccion: "ING", origen: "ING", grupo: "ENT", linea: "ING_ENT_PLAN", division: "HERRERÍA", nombre: "Entregas a precio del Plan · HERRERÍA", valores: [200, 200], total: 400 },
+    { tipo: "seccion", id: "CMV", nombre: "Costo de ventas", valores: [400, 450], total: 850 },
+    { tipo: "grupo", id: "CMV_CMV_MAT", seccion: "CMV", nombre: "Materiales", valores: [400, 450], total: 850 },
+    { tipo: "linea", id: "c", seccion: "CMV", origen: "CMV", grupo: "MAT", linea: "CMV_MAT", division: "", nombre: "Costo de materiales (estimado)", valores: [400, 450], total: 850 },
+    { tipo: "resultado", id: "UTIL_BRU", nombre: "Ganancia bruta", valores: [600, 650], total: 1250 },
+    { tipo: "pct", id: "UTIL_BRU_PCT", nombre: "% sobre ingresos", valores: [60, 59], total: 59.5 },
+    { tipo: "seccion", id: "COM", nombre: "Gastos de comercialización", valores: [0, 0], total: 0 },
+    { tipo: "seccion", id: "ADM", nombre: "Gastos de administración", valores: [100, 100], total: 200 },
+    { tipo: "linea", id: "d", seccion: "ADM", origen: "GO", grupo: "ADM", linea: "GO_ADM_SUE", division: "", nombre: "Sueldos Administración", valores: [100, 100], total: 200 },
+    { tipo: "seccion", id: "OTR", nombre: "Otros", valores: [0, 0], total: 0 },
+    { tipo: "resultado", id: "EBIT", nombre: "Resultado operativo", valores: [500, 550], total: 1050 },
+    { tipo: "seccion", id: "FIN", nombre: "Financieros", valores: [0, 0], total: 0 },
+    { tipo: "resultado", id: "RAI", nombre: "Antes de ganancias", valores: [500, 550], total: 1050 },
+    { tipo: "seccion", id: "GAN", nombre: "Ganancias", valores: [0, 0], total: 0 },
+    { tipo: "resultado", id: "RDO_NETO", nombre: "Resultado del período", valores: [500, 550], total: 1050 },
+  ],
+};
+const PPTO = [
+  { mes: "2027-01", codigo: "ING_ENT", concepto: "Entregas Madera", division: "Madera", monto: 900 },
+  { mes: "2027-01", codigo: "ING_ENT", concepto: "Entregas Hierro", division: "Hierro", monto: 100 },
+  { mes: "2027-02", codigo: "ING_ENT", concepto: "Entregas Madera", division: "Madera", monto: 900 },
+  { mes: "2027-01", codigo: "CMV_MAT", concepto: "Materiales Madera", division: "Madera", monto: 360 },
+  { mes: "2027-01", codigo: "GO_ADM_SUE", concepto: "Sueldos administrativos", monto: 80 },
+  { mes: "2027-01", codigo: "GO_SEG_AUT", concepto: "Seguros automotor", monto: 10 },
+  { mes: "2027-01", codigo: "IMP_GAN", concepto: "Ganancias", monto: 140 },
+  { mes: "2026-12", codigo: "GO_ADM_SUE", concepto: "Fuera del lapso", monto: 999 },
+];
+
+test("presupuestoEnEstado — sección, rubro, renglón único, resultados y rubros sin real", () => {
+  const v = presupuestoEnEstado(ESTADO, PPTO);
+  assert.equal(v.hay, true);
+  const f = (id) => v.filas.find((x) => x.id === id);
+  assert.deepEqual(f("ING").ppto, [1000, 900]);
+  assert.equal(f("ING").ppto_total, 1900);
+  assert.deepEqual(f("ING_ING_ENT").ppto, [1000, 900]);
+  assert.equal(f("a").ppto, undefined); // las entregas van por división
+  assert.deepEqual(f("CMV_CMV_MAT").ppto, [360, 0]);
+  assert.deepEqual(f("d").ppto, [80, 0]); // único renglón GO_ADM_SUE
+  assert.deepEqual(f("UTIL_BRU").ppto, [640, 900]);
+  assert.equal(f("UTIL_BRU_PCT").ppto, undefined);
+  assert.deepEqual(f("ADM").ppto, [90, 0]);
+  // Seguros: presupuestado sin movimientos reales → grupo con real 0 en Administración
+  const seg = f("ADM_GO_SEG");
+  assert.equal(seg.solo_presupuesto, true);
+  assert.deepEqual(seg.valores, [0, 0]);
+  assert.deepEqual(seg.ppto, [10, 0]);
+  assert.ok(v.filas.indexOf(seg) > v.filas.indexOf(f("d")) && v.filas.indexOf(seg) < v.filas.indexOf(f("OTR")));
+  assert.deepEqual(f("RDO_NETO").ppto, [410, 900]);
+  // Entregas por división: Madera = MUEBLES, Hierro = HERRERÍA
+  assert.deepEqual(v.por_division.map((d) => [d.division, d.real_total, d.ppto_total]), [["MUEBLES", 1700, 1800], ["HERRERÍA", 400, 100]]);
+  // Sin presupuesto en el lapso
+  assert.equal(presupuestoEnEstado(ESTADO, []).hay, false);
+});
+
+test("desvioPct y divisionComparable", () => {
+  assert.equal(desvioPct(110, 100), 10);
+  assert.equal(desvioPct(90, 100), -10);
+  assert.equal(desvioPct(-50, -100), 50);
+  assert.equal(desvioPct(10, 0), null);
+  assert.equal(divisionComparable("Madera"), "MUEBLES");
+  assert.equal(divisionComparable(" Herrería "), "HERRERIA");
+  assert.equal(divisionComparable("Aluminio"), "ALUMINIO");
+});
+
+test("FinanzasResultados — Real vs Presupuesto muestra presupuesto, desvío y entregas por división", async () => {
+  const { default: FinanzasResultados } = await import("../app/components/FinanzasResultados.jsx");
+  const pedidos = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    pedidos.push(`${opts.method || "GET"} ${u}`);
+    if (u.startsWith("/api/finanzas/resultados")) return new Response(JSON.stringify({ ...ESTADO, config: { materiales_pct: 30, ponderador: {} }, clasificado: true, sin_linea: [], hay_entregas: true, para_revisar: 0 }), { status: 200 });
+    if (u.startsWith("/api/finanzas/presupuesto?desde=")) return new Response(JSON.stringify({ renglones: PPTO }), { status: 200 });
+    return new Response(JSON.stringify({ ok: true, sin_link: true }), { status: 200 });
+  };
+  render(<FinanzasResultados />);
+  await screen.findByText("Sueldos Administración");
+  assert.equal(screen.queryByText("Ppto."), null);
+  fireEvent.click(screen.getByRole("button", { name: "Real vs Presupuesto" }));
+  await screen.findByText(/Entregas por división: real contra presupuesto/);
+  assert.ok(pedidos.some((p) => p === "GET /api/finanzas/presupuesto?desde=2027-01&hasta=2027-02"));
+  assert.ok(screen.getAllByText("Ppto.").length >= 2);
+  assert.ok(screen.getByText("(solo presupuesto)"));
+  // Sueldos: real 100 contra 80 presupuestado = +25 % (gasto de más, en rojo)
+  const fila = screen.getByText("Sueldos Administración").closest("tr");
+  const celda = [...fila.querySelectorAll("td")].find((td) => td.textContent === "+25 %");
+  assert.ok(celda);
+  assert.match(celda.className, /text-gypi-red/);
+});
