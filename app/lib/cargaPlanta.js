@@ -303,7 +303,19 @@ export function personalPlanta(operarios, params) {
     avisos.push(`Las máquinas (${enMaquinas})${categorizados ? ` más los armadores (${porPuesto[idArmado] || 0})` : ""} suman más que los ${total} operarios de la grilla de horarios`);
   }
   if (!armadores) avisos.push("No queda nadie para Armado");
-  return { total, porPuesto, sinPuesto, necesarios, enMaquinas, armadores, categorizados, avisos, idArmado, puestoDe, movidos };
+  // Etapas de gente sin nadie con ese puesto (Tadeo, 13/12): la hacen los sin
+  // puesto fijo (que también arman); sin ellos, nadie la puede hacer
+  const sinNadie = [];
+  if (categorizados) {
+    for (const q of deGente) {
+      if (q.id === idArmado || q.activo === false || porPuesto[q.id] > 0) continue;
+      sinNadie.push({ id: q.id, nombre: q.nombre, sinPuesto });
+      avisos.push(sinPuesto > 0
+        ? `${q.nombre}: nadie tiene este puesto; la ${sinPuesto === 1 ? "hace el único" : `hacen los ${sinPuesto}`} sin puesto fijo (que también ${sinPuesto === 1 ? "arma" : "arman"})`
+        : `${q.nombre}: no hay nadie que la pueda hacer. Cargá ese puesto en la ficha de alguien (Personal → editar)`);
+    }
+  }
+  return { total, porPuesto, sinPuesto, necesarios, enMaquinas, armadores, categorizados, avisos, idArmado, puestoDe, movidos, sinNadie };
 }
 
 /**

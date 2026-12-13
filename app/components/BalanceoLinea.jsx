@@ -328,7 +328,8 @@ export default function BalanceoLinea({ empresaId }) {
               {e.gente && (
                 <div className="text-xs text-gypi-dim mb-2">
                   👥 {textoGente(e.gente, nombreDe, ocupaEtapa(e))}
-                  {ocupaEtapa(e) > e.gente.total && <span className="block text-gypi-red font-semibold">Usa {ocupaEtapa(e) - e.gente.total} más de las que tiene: salen de otra etapa (mirá 👥 Personas).</span>}
+                  {e.deSinPuesto > 0 && <span className="block text-gypi-amber-ink">Nadie tiene este puesto: la {e.deSinPuesto === 1 ? "hace el único" : `hacen los ${e.deSinPuesto}`} sin puesto fijo, que también {e.deSinPuesto === 1 ? "arma" : "arman"}.</span>}
+                  {ocupaEtapa(e) > e.gente.total + (e.deSinPuesto || 0) && <span className="block text-gypi-red font-semibold">Usa {ocupaEtapa(e) - e.gente.total - (e.deSinPuesto || 0)} más de las que tiene: salen de otra etapa (mirá 👥 Personas).</span>}
                 </div>
               )}
               <div className="flex items-center gap-3 flex-wrap mb-2">

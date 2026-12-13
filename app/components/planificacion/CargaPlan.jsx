@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, periodoEntreFechas, sumarDias, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible, personasPorEtapaGente, fueraDelCalculo,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible, personasPorEtapaGente, fueraDelCalculo, personalPlanta,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -217,6 +217,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   const feriados = useMemo(() => feriadosDe(params), [params]);
   const paradas = useMemo(() => maquinasParadas(datos?.maquinas, division), [datos, division]);
   const personasEtapa = useMemo(() => personasPorEtapaGente(operarios, params), [operarios, params]);
+  // Etapas de gente sin nadie con ese puesto (13/12): las hacen los sin puesto, o nadie
+  const sinNadie = useMemo(() => (operarios.length ? personalPlanta(operarios, params).sinNadie : []), [operarios, params]);
   const capacidadAnio = useMemo(() => capacidadPlanta(operarios, diasDesde(hoy, 366), { ausencias, feriados }), [operarios, hoy, ausencias, feriados]);
   // Solo las OT tildadas, en el orden de prioridad (un solo criterio, 29/10)
   const otsPlan = useMemo(() => ots.filter((p) => elegidas?.has(p.id)), [ots, elegidas]);
@@ -462,6 +464,11 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
           <Dato label="Horas que usa el plan" valor={fmtH(carga.necesarias)} />
           <Dato label="Horas de la planta" valor={fmtH(carga.disponibles)} />
         </div>
+        {sinNadie.map((x) => (
+          <div key={x.id} role={x.sinPuesto ? "status" : "alert"} className={`text-[13px] mb-1 ${x.sinPuesto ? "text-gypi-amber-ink" : "text-gypi-red font-semibold"}`}>
+            ⚠ {nombres[x.id] || x.nombre}: {x.sinPuesto ? `nadie tiene este puesto; la ${x.sinPuesto === 1 ? "hace el único" : `hacen los ${x.sinPuesto}`} sin puesto fijo (que también ${x.sinPuesto === 1 ? "arma" : "arman"}).` : "no hay nadie que la pueda hacer. El plan la cuenta con 1 persona hasta que cargues ese puesto en la ficha de alguien (Personal → editar)."}
+          </div>
+        ))}
         {avisosCap.length > 0 && (
           <div role="status" aria-label="Lo que baja la capacidad" className="rounded-lg border border-gypi-amber bg-gypi-amber/10 p-2 mb-2 text-[13px]">
             <div className="font-semibold text-gypi-amber-ink mb-0.5">⚠ La capacidad ya descuenta:</div>
