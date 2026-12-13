@@ -23,7 +23,7 @@ import { mesesEntre } from "../../../lib/finanzasResultados";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
 import { CLAVE_FLUJO, conciliacionTesoreria, flujoPrevisto, flujoReal, operacionesSinFondos, saldoCajas, validarLineasFlujo } from "../../../lib/finanzasFlujo";
-import { cobrosDeOts, pagosAProveedores, pagosDeOcAbiertas } from "../../../lib/finanzasFlujoAdelante";
+import { cobrosDeOts, finDeOtsEnPlan, pagosAProveedores, pagosDeOcAbiertas } from "../../../lib/finanzasFlujoAdelante";
 import { CLAVE_PLAZOS_FIJOS, capitalPorVolver, interesesPorCobrar, leerGuardados, leerOpsPlazos, listaPlazos } from "../../../lib/finanzasPlazosFijos";
 import { CLAVE_TITULOS, leerTitulos } from "../../../lib/finanzasInversiones";
 import { controlIndirecto, flujoIndirecto } from "../../../lib/finanzasFlujoIndirecto";
@@ -118,6 +118,26 @@ export async function GET(request) {
 }
 
 /**
+ * El día en que los planes de producción confirmados terminan cada OT (13/12,
+ * Tadeo: el cobro se espera cuando el plan la termina). Planes que siguen
+ * vigentes o terminaron hace poco; si no se puede leer, el flujo usa la fecha
+ * de entrega de la OT.
+ */
+async function finDeLosPlanes(sesion, hoy) {
+  const e = sesion.empresa_id;
+  const d = new Date(`${hoy}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 90);
+  const desde = d.toISOString().slice(0, 10);
+  try {
+    const planes = await leer(sesion, `planes_produccion?empresa_id=eq.${e}&estado=eq.confirmado&hasta=gte.${desde}&select=id,hasta,pendientes`, 500);
+    if (!planes.length) return new Map();
+    const items = await leer(sesion, `plan_produccion_items?empresa_id=eq.${e}&plan_id=in.(${planes.map((p) => p.id).join(",")})&fecha=gte.${desde}&select=plan_id,ot,fecha&order=fecha.asc,id.asc`, 50000);
+    return finDeOtsEnPlan(planes, items);
+  } catch {
+    return new Map();
+  }
+}
+
+/**
  * Lo que ya se sabe que viene (auditoría del 12/11, parte 11): cobros de cada
  * OT para su entrega, facturas de proveedores sin orden de pago y OC abiertas.
  * Si algo no se puede leer, el flujo sigue sin eso.
@@ -135,9 +155,10 @@ async function loQueSeSabe(sesion, { ops, cuentas, ordenes, hoy }) {
     ? await leer(sesion, `ordenes_compra_items?empresa_id=eq.${e}&orden_id=in.(${ids.slice(0, 500).join(",")})&select=orden_id,cantidad,precio_unitario,iva_alicuota`, 20000).catch(() => [])
     : [];
   const { pagos, en_dolares: enDolares } = pagosDeOcAbiertas({ ocs, items, proveedores, hoy });
+  const finPlan = await finDeLosPlanes(sesion, hoy);
   if (enDolares) avisos.push(`${enDolares} orden${enDolares === 1 ? "" : "es"} de compra en dólares no ${enDolares === 1 ? "entra" : "entran"}: todavía no ${enDolares === 1 ? "tiene" : "tienen"} tipo de cambio`);
   return {
-    cobros: cobrosDeOts({ ops, cuentas, proyectos, hoy }).cobros,
+    cobros: cobrosDeOts({ ops, cuentas, proyectos, hoy, finPlan }).cobros,
     aPagar: pagosAProveedores({ ops, cuentas, proveedores, ordenes, hoy }),
     ocs: pagos,
     avisos,

@@ -16,6 +16,10 @@
 //     cobros). Se espera para la entrega de la OT (si ya se entregó o pasó la
 //     fecha, en la primera semana). Lo que se debe sin OT o sin fecha va en
 //     "más adelante".
+//   - 13/12 (Tadeo): si la OT está en un plan de producción confirmado, el
+//     cobro se espera para el día en que el plan la termina (si las demoras o
+//     las prioridades la corren a febrero, se espera en febrero), no para la
+//     fecha de entrega cargada en la OT.
 // Lo vencido va siempre en la primera semana, como en el resto del flujo.
 import { cuentasProveedores, claveDe, movimientosProveedor, pendientesProveedor } from "./finanzasProveedores";
 import { cuentasDeudores, efectoCliente } from "./finanzasClientes";
@@ -113,10 +117,31 @@ export function pagosDeOcAbiertas({ ocs = [], items = [], proveedores = [], hoy 
 }
 
 /**
- * Lo que falta cobrar de cada OT, para su entrega.
+ * El día en que los planes de producción confirmados terminan cada OT
+ * (13/12). Si una OT quedó sin terminar en un plan (va en sus pendientes), se
+ * toma por lo menos el último día de ese plan.
+ * @param {{ id, hasta, pendientes?: { ot }[] }[]} planes
+ * @param {{ plan_id, ot, fecha }[]} items
+ * @returns {Map<string, string>} OT → AAAA-MM-DD
+ */
+export function finDeOtsEnPlan(planes = [], items = []) {
+  const fin = new Map();
+  const poner = (ot, fecha) => {
+    const k = String(ot ?? "").trim();
+    if (!k || !FECHA.test(String(fecha || ""))) return;
+    if (!fin.has(k) || fecha > fin.get(k)) fin.set(k, fecha);
+  };
+  for (const i of items) poner(i.ot, i.fecha);
+  for (const p of planes) for (const x of Array.isArray(p.pendientes) ? p.pendientes : []) if (fin.has(String(x?.ot ?? "").trim())) poner(x.ot, p.hasta);
+  return fin;
+}
+
+/**
+ * Lo que falta cobrar de cada OT, para su entrega (o para el día en que el
+ * plan de producción la termina, si está en uno confirmado: `finPlan`).
  * @returns {{ cobros: { fecha: string|null, importe: number, texto: string }[] }} fecha null = más adelante
  */
-export function cobrosDeOts({ ops = [], cuentas = [], proyectos = [], hoy }) {
+export function cobrosDeOts({ ops = [], cuentas = [], proyectos = [], hoy, finPlan = null }) {
   const cuentasDeu = cuentasDeudores(cuentas);
   if (!cuentasDeu.size) return { cobros: [] };
   const ots = new Map(proyectos.map((p) => [Number(p.id), p]));
@@ -140,6 +165,11 @@ export function cobrosDeOts({ ops = [], cuentas = [], proyectos = [], hoy }) {
     const ent = entregada.get(id);
     if (ent) { cobros.push({ fecha: ent < hoy ? hoy : ent, importe, texto: `${nombre} · entregada el ${dm(ent)}` }); continue; }
     const fe = FECHA.test(String(p?.fecha_entrega || "")) ? p.fecha_entrega : null;
+    const fp = p ? finPlan?.get(String(p.ot ?? "").trim()) : null;
+    if (fp) {
+      cobros.push({ fecha: fp < hoy ? hoy : fp, importe, texto: `${nombre} · el plan la termina el ${dm(fp)}${fe && fe !== fp ? ` (entrega cargada ${dm(fe)})` : ""}` });
+      continue;
+    }
     cobros.push({ fecha: fe ? (fe < hoy ? hoy : fe) : null, importe, texto: `${nombre}${fe ? ` · entrega ${dm(fe)}` : " · sin fecha de entrega"}` });
   }
   if (centavos(sinOt) >= 0.01) cobros.push({ fecha: null, importe: centavos(sinOt), texto: "Deudas de clientes sin OT (saldos de antes)" });

@@ -2,7 +2,7 @@
 // sabe: cobros por OT, facturas a pagar y OC abiertas (auditoría 12/11, parte 11).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cobrosDeOts, diasDePago, pagosAProveedores, pagosDeOcAbiertas } from "../app/lib/finanzasFlujoAdelante.js";
+import { cobrosDeOts, diasDePago, finDeOtsEnPlan, pagosAProveedores, pagosDeOcAbiertas } from "../app/lib/finanzasFlujoAdelante.js";
 import { flujoPrevisto } from "../app/lib/finanzasFlujo.js";
 
 const HOY = "2026-11-12";
@@ -81,6 +81,29 @@ test("cobros por OT — lo que falta cobrar, para la entrega; entregada o vencid
   assert.match(cobros[0].texto, /7961.*entrega 30\/11/);
   assert.match(cobros[1].texto, /entregada el 09\/11/);
   assert.match(cobros[2].texto, /sin fecha de entrega/);
+});
+
+test("cobros por OT (13/12) — si el plan confirmado la termina más tarde, el cobro se espera ese día", () => {
+  const ops = [
+    op({ id: 1, fecha: "2026-11-01", proyecto_id: 10, total_ars: 5000, cuenta_debe: "01.01.02", cuenta_haber: "04.01", origen: "venta_ot" }),
+    op({ id: 2, fecha: "2026-11-01", proyecto_id: 11, total_ars: 900, cuenta_debe: "01.01.02", cuenta_haber: "04.01", origen: "venta_ot" }),
+    op({ id: 3, fecha: "2026-11-01", proyecto_id: 12, total_ars: 400, cuenta_debe: "01.01.02", cuenta_haber: "04.01", origen: "venta_ot" }),
+  ];
+  const planes = [{ id: 1, hasta: "2027-03-25", pendientes: [] }, { id: 2, hasta: "2026-11-20", pendientes: [{ ot: "7860", horas: 5 }] }];
+  const items = [
+    { plan_id: 1, ot: "7961", fecha: "2027-01-20" }, { plan_id: 1, ot: "7961", fecha: "2027-02-03" },
+    { plan_id: 2, ot: "7860", fecha: "2026-11-10" },
+  ];
+  const finPlan = finDeOtsEnPlan(planes, items);
+  assert.equal(finPlan.get("7961"), "2027-02-03", "el último día del plan para esa OT");
+  assert.equal(finPlan.get("7860"), "2026-11-20", "no terminó en el plan: por lo menos el fin del plan");
+  const { cobros } = cobrosDeOts({
+    ops, cuentas: CUENTAS, hoy: HOY, finPlan,
+    proyectos: [{ id: 10, ot: "7961", cliente: "RIOFRIO", fecha_entrega: "2027-01-15" }, { id: 11, ot: "7942", cliente: "CEVT", fecha_entrega: "2026-12-10" }, { id: 12, ot: "7860", cliente: "CEVT" }],
+  });
+  assert.deepEqual(cobros.map((c) => [c.fecha, c.importe]), [["2027-02-03", 5000], ["2026-12-10", 900], ["2026-11-20", 400]]);
+  assert.match(cobros[0].texto, /el plan la termina el 03\/02 \(entrega cargada 15\/01\)/);
+  assert.match(cobros[1].texto, /entrega 10\/12/, "sin plan: la fecha de entrega de la OT");
 });
 
 test("flujo previsto — los tres renglones nuevos, con su signo; sin fecha va a Después", () => {
