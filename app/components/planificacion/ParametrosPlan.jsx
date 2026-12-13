@@ -2,7 +2,7 @@
 // ⚙ Parámetros de la planta (config_sistema clave "planificacion").
 import { useEffect, useState } from "react";
 import { sb, sbGetAll } from "../../lib/supabase";
-import { operariosDePlanta, personalPlanta, PUESTOS_PLANTA } from "../../lib/cargaPlanta";
+import { operariosDePlanta, personalPlanta, PUESTOS_PLANTA, fueraDelCalculo } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta } from "../../lib/ganttPlan";
 import {
   CLAVE_PLANIFICACION, ETAPAS_PLAN, PARAMETROS, GRUPOS_PARAMETROS, leerNumero, errorParametro,
@@ -13,7 +13,7 @@ import { TIPOS_PROYECTO, TIPO_GLOBAL } from "../../lib/tipoProyecto";
 import { Chip } from "../ui";
 import { errorInstalacion } from "../../lib/instalacionPlan";
 import { CLASES_DT, errorDisenoTecnica } from "../../lib/disenoTecnicaPlan";
-import { conComa, Cargando } from "./comun";
+import { conComa, Cargando, FueraDelCalculo } from "./comun";
 import { conProcesos, resumenPlanEtapa } from "../../lib/etapasProduccion";
 
 /** Con etapas configuradas (09/12) esto se carga en cada etapa de Configuración → Etapas. */
@@ -526,6 +526,8 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
         </div>
       )}
       {p.avisos.map((a) => <div key={a} role="alert" className="text-xs text-gypi-red mt-1">⚠ {a}</div>)}
+      {/* Quiénes no cuentan o no suman horas (Tadeo, 13/12) */}
+      <div className="mt-2"><FueraDelCalculo fuera={fueraDelCalculo(empleados, divisiones, division, valores)} /></div>
     </div>
   );
 }

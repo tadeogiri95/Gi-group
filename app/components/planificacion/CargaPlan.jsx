@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, periodoEntreFechas, sumarDias, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible, personasPorEtapaGente,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible, personasPorEtapaGente, fueraDelCalculo,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -33,7 +33,7 @@ import { feriadosDe } from "../../lib/secuencia";
 import { TIPOS_FUERA, ausenciasDe, avisosCapacidad, maquinasParadas, conDiasFuera } from "../../lib/capacidadReal";
 import NombreOt from "../NombreOt";
 import SeleccionarTodos from "../ui/SeleccionarTodos";
-import { Cargando, textoPeriodo } from "./comun";
+import { Cargando, textoPeriodo, FueraDelCalculo } from "./comun";
 import PrioridadTildadas from "./PrioridadTildadas";
 import {
   Valorizacion, AvisosOt, TipoOt, CartelHorasExtra, FrenoDelPlan, TableroCarga, BarrasProcesos, ResumenHorizonte, FinDeCadaOt, EstadoGuardado, GuardarPlan, Dato,
@@ -208,6 +208,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
     modulosEtiquetas: datos?.modulos.get(String(p.ot)) || null, avance: datos?.avance, piezas, paneles,
   })])), [ots, params, datos, piezas, paneles]);
   const operarios = useMemo(() => operariosDePlanta(datos?.empleados, divisiones, division, paramsCfg), [datos, divisiones, division, paramsCfg]);
+  // Quiénes no cuentan o no suman horas (Tadeo, 13/12)
+  const fuera = useMemo(() => fueraDelCalculo(datos?.empleados, divisiones, division, paramsCfg, etapas), [datos, divisiones, division, paramsCfg, etapas]);
   // Plan día por día de las OT elegidas, en el orden de prioridad, desde hoy
   // hasta que terminan (se calcula un año de grilla)
   // Sin los feriados ni las vacaciones o ausencias aprobadas (12/11, parte 7)
@@ -454,6 +456,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
         <div className="text-[13px] text-gypi-dim mb-2">
           {carga.ots.length === 1 ? "1 OT elegida" : `${carga.ots.length} OT elegidas`} · {capacidad.personas === 1 ? "1 operario" : `${capacidad.personas} operarios`} de {division?.label || "la planta"} · eficiencia {params.eficiencia ?? "—"} %
         </div>
+        <FueraDelCalculo fuera={fuera} />
         <div className="text-xs text-gypi-dim mb-1">Horas de la gente (todos los operarios juntos)</div>
         <div className="grid grid-cols-2 gap-2 mb-2">
           <Dato label="Horas que usa el plan" valor={fmtH(carga.necesarias)} />
