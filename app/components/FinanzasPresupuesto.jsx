@@ -3,7 +3,10 @@
 // → 📥 Presupuesto (pedido de Tadeo, 13/12; migración 242;
 // /api/finanzas/presupuesto; reglas en app/lib/finanzasPresupuesto.js).
 //
-// El Dueño sube el libro del presupuesto (Budget Gi 2027, descargado de
+// El Dueño pega el link del libro publicado en la Web (documento completo):
+// Gypi la vuelve a leer sola cada vez que se abre el Estado de Resultados
+// (actualizarPresupuesto), así los cambios del libro llegan sin subir nada.
+// Si no, sube el libro del presupuesto (Budget Gi 2027, descargado de
 // Google Sheets en Excel). Gypi lee la hoja BUDGET_EERR, muestra lo que trae
 // mes por mes (entregas y resultado, y si cuadra con el resultado neto del
 // libro) y, al confirmar, lo guarda reemplazando esos meses. Lo cargado se
@@ -15,8 +18,28 @@ import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import { confirmar } from "./ui/Confirmador";
 
+const ESPERA_ACTUALIZAR_MS = 5 * 60 * 1000;
+
+/**
+ * Al abrir el Estado de Resultados: si hay link publicado, se relee (como
+ * mucho cada 5 minutos por pestaña). Sin avisos: si falla, el error queda
+ * guardado y se ve al abrir 📥 Presupuesto.
+ */
+export async function actualizarPresupuesto({ ahora = Date.now(), almacen = typeof sessionStorage !== "undefined" ? sessionStorage : null } = {}) {
+  try {
+    const ultima = Number(almacen?.getItem("gypi_presupuesto_actualizado") || 0);
+    if (ahora - ultima < ESPERA_ACTUALIZAR_MS) return null;
+    almacen?.setItem("gypi_presupuesto_actualizado", String(ahora));
+    const res = await apiFetch("/api/finanzas/presupuesto", { method: "POST", body: JSON.stringify({ accion: "actualizar" }) });
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
 const millones = (n) => `${(Math.round((Number(n) || 0) / 100000) / 10).toLocaleString("es-AR")} M`;
 const fecha = (t) => (t ? new Date(t).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "");
+const fechaHora = (t) => (t ? new Date(t).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 
 /** Lo que trae el libro, antes de guardarlo. */
 function Vista({ vista }) {
@@ -64,6 +87,8 @@ export default function FinanzasPresupuesto({ onCerrar }) {
   const [vista, setVista] = useState(null);
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const [link, setLink] = useState({ link: "", actualizado: null, error: null });
+  const [linkNuevo, setLinkNuevo] = useState("");
 
   const cargar = useCallback(async () => {
     try {
@@ -71,6 +96,8 @@ export default function FinanzasPresupuesto({ onCerrar }) {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "No se pudo leer el presupuesto");
       setAnios(d.anios || []);
+      setLink({ link: d.link || "", actualizado: d.link_actualizado || null, error: d.link_error || null });
+      setLinkNuevo((v) => v || d.link || "");
     } catch (e) {
       setError(e.message);
       setAnios([]);
@@ -104,6 +131,25 @@ export default function FinanzasPresupuesto({ onCerrar }) {
     }
   }
 
+  async function conLink(cuerpo, ok) {
+    setOcupado(true);
+    setError(null);
+    try {
+      const res = await apiFetch("/api/finanzas/presupuesto", { method: "POST", body: JSON.stringify(cuerpo) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudo leer el link");
+      toast.success(ok(d));
+      await cargar();
+    } catch (e) {
+      setError(e.message);
+      await cargar();
+    } finally {
+      setOcupado(false);
+    }
+  }
+  const guardarLink = () => conLink({ accion: "link", link: linkNuevo }, (d) => (d.link ? `Link guardado: ${d.meses.length} meses leídos` : "Link quitado"));
+  const actualizar = () => conLink({ accion: "actualizar" }, (d) => `Presupuesto actualizado (${d.meses?.length || 0} meses)`);
+
   function elegir(e) {
     const f = e.target.files?.[0];
     setVista(null);
@@ -133,7 +179,7 @@ export default function FinanzasPresupuesto({ onCerrar }) {
     <Modal open onClose={onCerrar} title="📥 Presupuesto del Estado de Resultados" maxWidth={620}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <p className="m-0 text-[13px] text-gypi-dim">
-          Subí el libro del presupuesto (por ejemplo, Budget Gi 2027). En Google Sheets: Archivo → Descargar → Microsoft Excel (.xlsx). Gypi lee la hoja <span className="font-semibold">BUDGET_EERR</span>, con los mismos renglones que el Estado de Resultados. Si cambiás un supuesto en el libro, lo volvés a subir y se reemplaza.
+          Gypi lee la hoja <span className="font-semibold">BUDGET_EERR</span> del libro del presupuesto (por ejemplo, Budget Gi 2027), con los mismos renglones que el Estado de Resultados, y abre cada rubro con su detalle de <span className="font-semibold">BUDGET_CMV</span> y <span className="font-semibold">BUDGET_GASTOS_OP</span> (sueldos, combustibles, seguros…). Las entregas y los materiales van por división. Cada lectura reemplaza los meses que trae el libro.
         </p>
 
         {anios === null ? <Spinner /> : anios.length === 0 ? (
@@ -152,8 +198,23 @@ export default function FinanzasPresupuesto({ onCerrar }) {
           </ul>
         )}
 
+        <section className="g-card p-3 flex flex-col gap-2" aria-label="Link publicado">
+          <p className="m-0 font-bold">🔗 Link publicado (se actualiza solo)</p>
+          <p className="m-0 text-[12px] text-gypi-dim">En el libro: Archivo → Compartir → Publicar en la Web → <span className="font-semibold">Documento completo</span> → Publicar, y pegá acá el link. Gypi lo vuelve a leer cada vez que abrís el Estado de Resultados. Ojo: quien tenga ese link puede ver el libro.</p>
+          <div className="flex flex-wrap gap-2">
+            <input className="g-input flex-1 min-w-[220px]" aria-label="Link publicado de la hoja" placeholder="https://docs.google.com/spreadsheets/d/e/…/pubhtml" value={linkNuevo} disabled={ocupado} onChange={(e) => setLinkNuevo(e.target.value)} />
+            <button type="button" className="g-btn g-btn-primary" disabled={ocupado || linkNuevo.trim() === link.link} onClick={guardarLink}>{linkNuevo.trim() || !link.link ? "Guardar link" : "Quitar link"}</button>
+          </div>
+          {link.link && (
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <span className={`flex-1 min-w-[200px] ${link.error ? "text-gypi-red" : "text-gypi-dim"}`}>{link.error ? `⚠ La última lectura falló: ${link.error}` : link.actualizado ? `✓ Leído el ${fechaHora(link.actualizado)}` : "Todavía no se leyó"}</span>
+              <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={actualizar}>🔄 Actualizar ahora</button>
+            </div>
+          )}
+        </section>
+
         <label className="flex flex-col gap-1 text-[13px] font-semibold">
-          Libro del presupuesto (.xlsx)
+          O subí el libro descargado (.xlsx)
           <input ref={input} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="g-input" aria-label="Libro del presupuesto" disabled={ocupado} onChange={elegir} />
         </label>
 

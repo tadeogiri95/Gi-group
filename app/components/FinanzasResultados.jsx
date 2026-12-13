@@ -26,7 +26,7 @@ import { informeResultados } from "../lib/finanzasInformesSueltos";
 import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
-import FinanzasPresupuesto from "./FinanzasPresupuesto";
+import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuesto";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 const dma = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -266,6 +266,8 @@ export default function FinanzasResultados() {
   const [mesDetalle, setMesDetalle] = useState("");
   // 13/12: el presupuesto (Budget) que se importa del libro
   const [presupuesto, setPresupuesto] = useState(false);
+  // Si el presupuesto está vinculado por link publicado, se relee al abrir
+  useEffect(() => { actualizarPresupuesto(); }, []);
 
   const cargar = useCallback(async () => {
     setCargando(true);
