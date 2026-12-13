@@ -386,7 +386,7 @@ export function presupuestoEnEstado(estado, renglones) {
     filas.forEach((f, k) => { if (f.id === niif || f.seccion === niif) pos = k; });
     if (pos < 0) continue;
     const nombre = de.length === 1 || new Set(de.map((x) => x.concepto)).size === 1 ? de[0].concepto : `${de[0].concepto} y otros`;
-    filas.splice(pos + 1, 0, { tipo: "grupo", id: clave, seccion: niif, origen, grupo, nombre, solo_presupuesto: true, valores: real0, total: 0, ...conTotal(suma(de)) });
+    filas.splice(pos + 1, 0, { tipo: "grupo", id: clave, seccion: niif, origen, grupo, rubro: `${origen}_${grupo}`, nombre, solo_presupuesto: true, valores: real0, total: 0, ...conTotal(suma(de)) });
   }
   // Resultados, con las secciones del presupuesto
   const t = (id) => filas.find((f) => f.tipo === "seccion" && f.id === id)?.ppto || cero();
