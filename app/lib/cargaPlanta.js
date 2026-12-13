@@ -556,10 +556,31 @@ function maquinasDe(params) {
     .map((q) => ({ id: q.id, nombre: q.legacy ? NOMBRE_MAQUINA[q.id] : q.nombre, cantidad: q.puestos || 1 }));
 }
 
-/** Procesos que hace la gente (Armado y los que se configuren así), con cuántos pueden trabajar a la vez. */
+/**
+ * Procesos que hace la gente (Armado y los que se configuren así), con cuántos pueden trabajar a la vez.
+ * personas: un número (todos los operarios, como antes) o, mejor, las
+ * personas de cada etapa ({ armado: 5, … }, de personasPorEtapaGente).
+ */
 function gentesDe(params, personas) {
-  return procesosDe(params).filter((q) => q.tipo_puesto === "gente")
-    .map((q) => ({ q, puestos: Math.max(1, Math.min((q.max_por_ot || 1) * (q.ot_a_la_vez || 1), personas || 1)) }));
+  const deEtapa = personas && typeof personas === "object" ? personas : null;
+  return procesosDe(params).filter((q) => q.tipo_puesto === "gente").map((q) => {
+    const tope = (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
+    const hay = deEtapa ? deEtapa[q.id] ?? tope : personas || 1;
+    return { q, puestos: Math.max(1, Math.min(tope, hay)) };
+  });
+}
+
+/**
+ * Personas que de verdad tiene cada etapa de gente (Tadeo, 13/12): Armado,
+ * los armadores (los de Armado y los sin puesto), no todos los operarios; las
+ * otras etapas de gente, los de su puesto. Lo mismo que usan el Gantt y el
+ * Balanceo, para que ③, "Qué frena" y el Panel no cuenten gente que no hay.
+ * @returns {Record<string, number>|null}  null sin operarios
+ */
+export function personasPorEtapaGente(operarios, params) {
+  if (!operarios?.length) return null;
+  const p = personalPlanta(operarios, params);
+  return Object.fromEntries(procesosDe(params).filter((q) => q.tipo_puesto === "gente").map((q) => [q.id, personasEtapaGente(p, q.id) || 0]));
 }
 
 /**
@@ -592,7 +613,7 @@ export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
   // "máximo de armadores por OT" cada una, así que a la vez arman como mucho
   // esos (o los operarios que haya, si son menos), aunque sobre gente.
   // Lo mismo cada etapa que hace la gente (09/12).
-  const gentes = gentesDe(params, capacidad.personas).map(({ q, puestos }) => {
+  const gentes = gentesDe(params, capacidad.personasEtapa || capacidad.personas).map(({ q, puestos }) => {
     const disp = capacidad.maquina * puestos;
     const nec = porEtapa[q.id].gente;
     return { id: q.id, nombre: porEtapa[q.id].nombre, activo: porEtapa[q.id].activo, personas: puestos, ots: q.ot_a_la_vez || 1, necesarias: nec, disponibles: disp,
@@ -621,7 +642,7 @@ export function cargaPeriodo({ ots, params, capacidad, nombres = null }) {
  * máquina, sus horas de reloj ÷ las máquinas que trabajan; para Armado, las
  * horas ÷ los armadores que pueden trabajar a la vez. Lo que más semanas
  * tarda es el cuello de botella.
- * @param {{ ots: { etapas: Record<string,{gente:number, maquina:number}> }[], params: object, horasSemana: number, personas?: number, paradas?: Record<string, number>, nombres?: Record<string,string>|null }} p
+ * @param {{ ots: { etapas: Record<string,{gente:number, maquina:number}> }[], params: object, horasSemana: number, personas?: number|Record<string, number>, paradas?: Record<string, number>, nombres?: Record<string,string>|null }} p
  *   horasSemana: horas de reloj de una máquina (o un puesto) en una semana normal
  * @returns {{ procesos: { id, nombre, horas: number, puestos: number, semanas: number }[], cuello: object|null }}
  */

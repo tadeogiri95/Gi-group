@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, periodoEntreFechas, sumarDias, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible, personasPorEtapaGente,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -214,6 +214,7 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   const ausencias = useMemo(() => ausenciasDe(datos?.solicitudes, operarios), [datos, operarios]);
   const feriados = useMemo(() => feriadosDe(params), [params]);
   const paradas = useMemo(() => maquinasParadas(datos?.maquinas, division), [datos, division]);
+  const personasEtapa = useMemo(() => personasPorEtapaGente(operarios, params), [operarios, params]);
   const capacidadAnio = useMemo(() => capacidadPlanta(operarios, diasDesde(hoy, 366), { ausencias, feriados }), [operarios, hoy, ausencias, feriados]);
   // Solo las OT tildadas, en el orden de prioridad (un solo criterio, 29/10)
   const otsPlan = useMemo(() => ots.filter((p) => elegidas?.has(p.id)), [ots, elegidas]);
@@ -241,7 +242,9 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   const capacidad = useMemo(() => ({
     ...conHorasExtra(capacidadPlanta(operarios, yaPaso ? [] : diasDelPeriodo(desdeVisible, per.hasta), { ausencias, feriados }), diasExtraPeriodo, capacidadAnio.porDia, horasExtraPeriodo),
     paradas,
-  }), [operarios, yaPaso, desdeVisible, per.hasta, diasExtraPeriodo, horasExtraPeriodo, capacidadAnio, ausencias, feriados, paradas]);
+    // Las personas de cada etapa de gente (13/12): Armado con los armadores, no con todos
+    personasEtapa,
+  }), [operarios, yaPaso, desdeVisible, per.hasta, diasExtraPeriodo, horasExtraPeriodo, capacidadAnio, ausencias, feriados, paradas, personasEtapa]);
   const avisosCap = useMemo(() => (yaPaso ? [] : avisosCapacidad({
     operarios, ausencias, dias: diasDelPeriodo(desdeVisible, per.hasta), paradas, feriados,
     cantidades: { corte: params.maquinas_corte || 1, canteado: 1, mecanizado: params.maquinas_cnc || 1 },
@@ -255,8 +258,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   // Qué frena toda la carga (02/12, como el archivo de capacidad de Tadeo): todas las OT tildadas
   const cuelloTotal = useMemo(() => cuelloTodaLaCarga({
     ots: carga.ots, params, horasSemana: (capacidadAnio.maquina || 0) * 7 / 366,
-    personas: capacidadAnio.personas, paradas, nombres,
-  }), [carga.ots, params, capacidadAnio, paradas, nombres]);
+    personas: personasEtapa || capacidadAnio.personas, paradas, nombres,
+  }), [carga.ots, params, capacidadAnio, paradas, nombres, personasEtapa]);
   const valor = useMemo(() => (verPrecios ? valorizarPlan({
     ots: ots.filter((p) => elegidas?.has(p.id)).map((p) => ({ id: p.id, ot: p.ot, completo: horas.get(p.id).completo })),
     segmentos: plan?.segmentos, pendientes: plan?.pendientes, precios, estimadas, eficiencia: params.eficiencia, modo,
