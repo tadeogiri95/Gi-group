@@ -108,19 +108,23 @@ test("POST /api/data — GET respeta order= y devuelve nextCursor", async () => 
   assert.equal(json.nextCursor, "2026-01-02T00:00:00Z");
 });
 
-test("POST /api/data — PATCH inyecta empresa_id en el body, no en el del cliente", async () => {
+test("POST /api/data — PATCH no manda empresa_id en el body (va en el filtro); descarta el del cliente", async () => {
   const token = await tokenValido();
   let bodyRecibido = null;
+  let urlRecibida = null;
   global.fetch = createFetchMock([
     ...authPassHandlers(),
     {
       match: (url) => url.includes("/rest/v1/empleados"),
-      respond: (url, opts) => { bodyRecibido = JSON.parse(opts.body); return { status: 200, body: [{ id: "x" }] }; },
+      respond: (url, opts) => { bodyRecibido = JSON.parse(opts.body); urlRecibida = url; return { status: 200, body: [{ id: "x" }] }; },
     },
   ]);
 
   await POST(req({ method: "PATCH", path: "empleados?id=eq.x", body: { empresa_id: "intento-de-cross-tenant", nombre: "Nuevo" } }, token));
-  assert.equal(bodyRecibido.empresa_id, EMPRESA_ID, "el empresa_id del body del cliente debe ser ignorado/sobreescrito");
+  // Con el pase del usuario la base no deja cambiar empleados.empresa_id (219):
+  // mandarlo hacía fallar todo el cambio (horarios, 13/12)
+  assert.equal("empresa_id" in bodyRecibido, false, "el empresa_id no va en el cambio");
+  assert.match(urlRecibida, new RegExp(`empresa_id=eq\\.${EMPRESA_ID}`), "la empresa va como filtro");
   assert.equal(bodyRecibido.nombre, "Nuevo");
 });
 

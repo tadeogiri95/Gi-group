@@ -335,8 +335,14 @@ function inyectarCursor(path, cursor) {
 function inyectarEmpresaEnBody(body, tabla, empresaId, method) {
   if (!TABLAS_CON_EMPRESA.includes(tabla)) return body;
   if (!body) return body;
-  if (method === "POST" || method === "PATCH") {
-    return { ...body, empresa_id: empresaId };
+  if (method === "POST") return { ...body, empresa_id: empresaId };
+  // PATCH (Tadeo, 13/12): la empresa ya va como filtro en el path, así que no
+  // se manda en el cambio (y se descarta la que mande el cliente). Mandarla
+  // hacía fallar con "sin permiso" todo cambio de empleados con el pase del
+  // usuario: la 219 no deja tocar empleados.empresa_id (horarios, GPS…).
+  if (method === "PATCH") {
+    const { empresa_id: _descartada, ...resto } = body;
+    return resto;
   }
   return body;
 }
