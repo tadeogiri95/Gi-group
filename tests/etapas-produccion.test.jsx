@@ -48,8 +48,10 @@ test("etapasDePlanta — sin tildes, las 4 de siempre con los Parámetros", () =
   assert.equal(corte.calculo, "placas");
   assert.equal(corte.min_unidad, 6);
   assert.equal(canto.calculo, "metros_canto");
-  assert.equal(canto.min_unidad, 0.25, "2 personas al 50 %: tarda la mitad");
-  assert.equal(canto.personas_maquina, 2);
+  // Tadeo, 13/12: el tiempo es con 1 persona; la 2ª es opcional (tarda el 50 %)
+  assert.equal(canto.min_unidad, 0.5);
+  assert.equal(canto.personas_maquina, 1);
+  assert.equal(canto.pct_dos_personas, 50);
   assert.equal(cnc.puestos, 2);
   assert.equal(armado.tipo_puesto, "gente");
   assert.equal(armado.max_por_ot, 4);
@@ -65,7 +67,7 @@ test("planesDeParametros — por paneles usa los min por panel y qué paneles cu
   const p = planesDeParametros({ ...CFG, modo_calculo: "paneles", min_panel_corte: 1.5, min_panel_canto: 1.2, min_panel_mecanizado: 2, min_panel_armado: 3 });
   assert.equal(p.corte.paneles, "todos");
   assert.equal(p.canteado.paneles, "con_canto");
-  assert.equal(p.canteado.min_unidad, 0.6);
+  assert.equal(p.canteado.min_unidad, 1.2, "con 1 persona");
   assert.equal(p.mecanizado.paneles, "con_mecanizado");
   assert.equal(p.armado.paneles, "modulo");
   assert.equal(p.armado.min_unidad, 3);

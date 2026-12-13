@@ -81,7 +81,7 @@ function PersonasMaquina({ etapa, factor, onCambiar }) {
         <Button size="sm" variant="secondary" aria-label={`Una persona más por máquina en ${etapa.nombre}`} disabled={v >= tope} onClick={() => onCambiar({ personasPorPuesto: v + 1 })}>+</Button>
       </div>
       <div className="text-xs text-gypi-dim mt-1">
-        {etapa.dosPersonas ? `Con 2 personas tarda el ${num(factor * 100)} % (Parámetros).` : "Más personas usan más gente pero no acortan el tiempo de esta máquina."}
+        {etapa.dosPersonas ? `Con 2 personas tarda el ${num((etapa.factorDos ?? factor) * 100)} % (${etapa.legacy ? "Parámetros" : "Configuración → Etapas"}).` : "Más personas usan más gente pero no acortan el tiempo de esta máquina."}
       </div>
     </div>
   );

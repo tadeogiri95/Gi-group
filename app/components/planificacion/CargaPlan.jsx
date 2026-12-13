@@ -11,7 +11,7 @@ import { fechaCorta } from "../../lib/ot";
 import { leerAvanceYHoras } from "../../lib/otEnCursoDatos";
 import {
   periodo, periodoEntreFechas, sumarDias, diasDelPeriodo, diasDesde, operariosDePlanta, capacidadPlanta, horasOt, cargaPeriodo,
-  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible, personasPorEtapaGente, fueraDelCalculo, personalPlanta,
+  preseleccion, modulosPorOt, fmtH, conHorasExtra, leerPiezasPlan, panelesPorOt, cuelloTodaLaCarga, usaPaneles, conPersonalDisponible, cargaDeHoras, personasPorEtapaGente, fueraDelCalculo, personalPlanta,
 } from "../../lib/cargaPlanta";
 import { leerOperariosPlanta, horasSemanaDeGrilla, personalGantt } from "../../lib/ganttPlan";
 import { piezasConManual, normalizarAvanceManual } from "../../lib/avanceManual";
@@ -74,7 +74,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   const [modoEmpresa, setModoEmpresa] = useState("semana_domingo"); // para cambiar la semana de una OT (144)
   const [datos, setDatos] = useState(null);
   // Tadeo, 10/12: cada máquina se usa solo si hay operarios de su puesto (de esta división y línea)
-  const params = useMemo(() => conPersonalDisponible(paramsCfg, operariosDePlanta(datos?.empleados, divisiones, division, paramsCfg)),
+  // (sin la 2ª persona de las máquinas que la aceptan: eso se decide con la carga, más abajo)
+  const paramsBase = useMemo(() => conPersonalDisponible(paramsCfg, operariosDePlanta(datos?.empleados, divisiones, division, paramsCfg), false),
     [paramsCfg, datos, divisiones, division]);
   const [error, setError] = useState(null);
   const [elegidas, setElegidas] = useState(null);
@@ -109,9 +110,9 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   }, [verPrecios, empresaId]);
   const [manualAbierto, setManualAbierto] = useState(null);
   // Paneles (02/12): con "Calcular por: Paneles" o con etapas configuradas por paneles (09/12)
-  const modoCalculo = usaPaneles(params) ? "paneles" : "medidas";
+  const modoCalculo = usaPaneles(paramsBase) ? "paneles" : "medidas";
   // Proceso → código de etapa: el de las etapas configuradas o el elegido/parecido de siempre
-  const codigosPlan = useMemo(() => (params.procesos ? params.etapas : etapasPlanDe(etapas, division, params.etapas)), [params, etapas, division]);
+  const codigosPlan = useMemo(() => (paramsBase.procesos ? paramsBase.etapas : etapasPlanDe(etapas, division, paramsBase.etapas)), [paramsBase, etapas, division]);
 
   useEffect(() => {
     if (!empresaId) return;
@@ -204,6 +205,15 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   // Equivalencia por paneles (02/12): las piezas del despiece de cada OT
   const paneles = useMemo(() => (datos?.piezasPlan?.length ? panelesPorOt(datos.piezasPlan, codigosPlan) : null),
     [datos, codigosPlan]);
+  // La 2ª persona en la canteadora (Tadeo, 13/12): solo si con ella las OT
+  // elegidas terminan antes, o si esa persona no tendría otra cosa que hacer
+  const params = useMemo(() => {
+    const ops = operariosDePlanta(datos?.empleados, divisiones, division, paramsCfg);
+    const opc = { avance: datos?.avance, piezas, paneles };
+    const carga = cargaDeHoras(ots.filter((p) => elegidas?.has(p.id))
+      .map((p) => horasOt(p, paramsBase, { ...opc, modulosEtiquetas: datos?.modulos.get(String(p.ot)) || null })));
+    return conPersonalDisponible(paramsCfg, ops, carga);
+  }, [paramsCfg, paramsBase, datos, divisiones, division, ots, elegidas, piezas, paneles]);
   const horas = useMemo(() => new Map(ots.map((p) => [p.id, horasOt(p, params, {
     modulosEtiquetas: datos?.modulos.get(String(p.ot)) || null, avance: datos?.avance, piezas, paneles,
   })])), [ots, params, datos, piezas, paneles]);

@@ -56,9 +56,12 @@ export const IDS_PLAN = ETAPAS_PLAN.map((e) => e.id);
 export const PLAN_VACIO = {
   planifica: false, calculo: "paneles", paneles: "todos", min_unidad: null,
   tipo_puesto: "maquina", puestos: 1, personas_maquina: 1, max_por_ot: 4, ot_a_la_vez: 1, id_plan: null,
+  // Tadeo, 13/12: % del tiempo que tarda la máquina con una 2ª persona (la
+  // canteadora, 50); vacío = una 2ª persona no la acelera (corte, CNC)
+  pct_dos_personas: null,
 };
 
-const LIMITES = { min_unidad: [0, 1440], puestos: [1, 30], personas_maquina: [1, 10], max_por_ot: [1, 30], ot_a_la_vez: [1, 10] };
+const LIMITES = { min_unidad: [0, 1440], puestos: [1, 30], personas_maquina: [1, 10], max_por_ot: [1, 30], ot_a_la_vez: [1, 10], pct_dos_personas: [10, 99] };
 const ENTEROS = new Set(["puestos", "personas_maquina", "max_por_ot", "ot_a_la_vez"]);
 
 function numero(v) {
@@ -112,8 +115,14 @@ export function errorPlanEtapa(plan) {
 
 const ETIQUETAS = {
   min_unidad: "Tiempo por unidad", puestos: "Cantidad de máquinas", personas_maquina: "Personas por máquina",
-  max_por_ot: "Máximo de personas por OT", ot_a_la_vez: "OT a la vez",
+  max_por_ot: "Máximo de personas por OT", ot_a_la_vez: "OT a la vez", pct_dos_personas: "Con 2 personas tarda",
 };
+
+/** Si una 2ª persona acelera la máquina de la etapa (13/12). */
+export const aceleraConDos = (q) => Boolean(q) && q.tipo_puesto === "maquina" && q.pct_dos_personas > 0 && q.pct_dos_personas < 100;
+
+/** Lo que tarda la máquina con la gente que tiene: con 2 o más personas y "Con 2 personas tarda", ese %. */
+export const factorDosPersonas = (q) => (aceleraConDos(q) && (q.personas_maquina || 1) >= 2 ? q.pct_dos_personas / 100 : 1);
 
 /** Minutos por unidad ↔ unidades por hora (la pantalla deja cargarlo de las dos formas). */
 export const porHoraDeMinutos = (min) => (min > 0 ? Math.round((60 / min) * 100) / 100 : null);
@@ -134,7 +143,7 @@ export function resumenPlanEtapa(planValor) {
     : c.label;
   const tiempo = p.min_unidad != null ? `${String(p.min_unidad).replace(".", ",")} min por ${c.unidad}` : "sin tiempo";
   const puesto = p.tipo_puesto === "maquina"
-    ? `${p.puestos} ${p.puestos === 1 ? "máquina" : "máquinas"}${p.personas_maquina > 1 ? ` × ${p.personas_maquina} personas` : ""}`
+    ? `${p.puestos} ${p.puestos === 1 ? "máquina" : "máquinas"}${p.personas_maquina > 1 ? ` × ${p.personas_maquina} personas` : ""}${aceleraConDos(p) && p.personas_maquina === 1 ? ` (con 2 personas, ${p.pct_dos_personas} %)` : ""}`
     : `hasta ${p.max_por_ot} ${p.max_por_ot === 1 ? "persona" : "personas"} por OT`;
   return `${que} · ${tiempo} · ${puesto}`;
 }
@@ -157,7 +166,7 @@ export function ordenarEtapas(etapas, division) {
 export function planesDeParametros(cfgValor) {
   const p = normalizarParametros(cfgValor);
   const porPaneles = p.modo_calculo === "paneles";
-  const factorCanteadora = p.personas_canteadora === 2 ? (p.pct_tiempo_canteadora_2 || 100) / 100 : 1;
+  const dosPersonas = p.personas_canteadora === 2 && p.pct_tiempo_canteadora_2 > 0 && p.pct_tiempo_canteadora_2 < 100;
   const base = (id, extra) => ({ ...PLAN_VACIO, planifica: !(p.sin_proceso || []).includes(id), id_plan: id, ...extra });
   const redondo = (n) => (n == null ? null : Math.round(n * 10000) / 10000);
   return {
@@ -166,9 +175,10 @@ export function planesDeParametros(cfgValor) {
       : { calculo: "placas", min_unidad: p.min_placa, puestos: p.maquinas_corte || 1 }),
     canteado: base("canteado", {
       ...(porPaneles
-        ? { calculo: "paneles", paneles: "con_canto", min_unidad: redondo(p.min_panel_canto == null ? null : p.min_panel_canto * factorCanteadora) }
-        : { calculo: "metros_canto", min_unidad: redondo(p.min_metro_canto == null ? null : p.min_metro_canto * factorCanteadora) }),
-      puestos: 1, personas_maquina: p.personas_canteadora || 1,
+        ? { calculo: "paneles", paneles: "con_canto", min_unidad: redondo(p.min_panel_canto) }
+        : { calculo: "metros_canto", min_unidad: redondo(p.min_metro_canto) }),
+      // Tadeo, 13/12: con 1 persona; la 2ª es una posibilidad, no un requisito
+      puestos: 1, personas_maquina: 1, pct_dos_personas: dosPersonas ? p.pct_tiempo_canteadora_2 || null : null,
     }),
     mecanizado: base("mecanizado", porPaneles
       ? { calculo: "paneles", paneles: "con_mecanizado", min_unidad: p.min_panel_mecanizado, puestos: p.maquinas_cnc || 1 }

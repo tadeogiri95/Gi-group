@@ -891,6 +891,8 @@ const planEtapa = z.object({
   max_por_ot: z.number().int().min(1).max(30),
   ot_a_la_vez: z.number().int().min(1).max(10),
   id_plan: z.enum(["corte", "canteado", "mecanizado", "armado"]).nullable(),
+  // 13/12: % del tiempo con una 2ª persona (la canteadora); null = no acelera
+  pct_dos_personas: z.number().min(10).max(99).nullable().optional(),
 }).strict().nullable().optional();
 
 export const configPostBody = z.discriminatedUnion("action", [
