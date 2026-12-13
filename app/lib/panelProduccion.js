@@ -35,7 +35,7 @@ import { hoyArg } from "./dates";
 import { periodoDe, calcularInforme } from "./informeProduccion";
 import { tableroEtapas, instalacionPorOt, pctPorProceso, otsDelPlan } from "./tableroEtapas";
 import { leadTimeProcesos, ventanasDeGrilla } from "./leadTimeHoras";
-import { ventanasSemana, capacidadPlanta, operariosDePlanta, diasDelPeriodo, personasMaquinas } from "./cargaPlanta";
+import { ventanasSemana, capacidadPlanta, operariosDePlanta, diasDelPeriodo, personasMaquinas, personasPorEtapaGente } from "./cargaPlanta";
 import { piezasConManual } from "./avanceManual";
 import { divisionPlan } from "./planificacion";
 import { paramsPlanta } from "./ganttPlan";
@@ -198,7 +198,8 @@ export function itemsDelHistorial(planes = []) {
  * Cuántos pueden trabajar a la vez en cada proceso, como arma el plan
  * (secuencia.js): 1 por seccionadora, las personas de la canteadora, 1 por
  * CNC y en Armado "OT a la vez" × "máximo de armadores por OT" (o los
- * operarios que haya, si son menos). `que`: cómo decirlo en la pantalla.
+ * armadores que haya, si son menos; personas: un número o, desde el 13/12,
+ * las personas de cada etapa de gente). `que`: cómo decirlo en la pantalla.
  */
 export function aLaVezPorEtapa(params = {}, personas = null) {
   const m = personasMaquinas(params);
@@ -213,7 +214,9 @@ export function aLaVezPorEtapa(params = {}, personas = null) {
       const otsAVez = q.ot_a_la_vez || 1;
       const porOt = q.max_por_ot || 1;
       const tope = porOt * otsAVez;
-      const n = Math.max(1, q === armado ? Math.min(tope, personas || tope) : tope);
+      // Con las personas de cada etapa (13/12): las que de verdad tiene, no todos los operarios
+      const hay = personas && typeof personas === "object" ? personas[q.id] ?? tope : q === armado ? personas || tope : tope;
+      const n = Math.max(1, Math.min(tope, hay));
       const quien = q.legacy ? "armadores" : "personas";
       out[q.id] = { personas: n, que: `${plural(otsAVez, "OT", "OT")} a la vez con hasta ${porOt} ${quien} (${plural(n, "persona", "personas")})` };
       continue;
@@ -255,7 +258,7 @@ export function cargaDeSemana(items, s, capacidad, params = {}) {
   const gente = cap.gente == null ? null : cap.gente;
   const pctGente = gente > 0 ? redondear((horas / gente) * 100) : null;
   const abierta = Number.isFinite(cap.maquina) ? cap.maquina : null;
-  const aLaVez = aLaVezPorEtapa(params, cap.personas);
+  const aLaVez = aLaVezPorEtapa(params, cap.personasEtapa || cap.personas);
   const filas = procesos.map(({ id, nombre }) => {
     const disp = abierta == null ? null : abierta * aLaVez[id].personas;
     return {
@@ -439,12 +442,14 @@ export function armarPanel(d) {
   // que se planifica, sin los días de vacaciones o ausencias aprobadas
   const planta = operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, params.division_id), params);
   const ausencias = ausenciasDe(solicitudes, planta);
+  // Las personas de cada etapa de gente (13/12): Armado con los armadores, no con todos
+  const personasEtapa = personasPorEtapaGente(planta, params);
   const ahoraMs = ahora.getTime();
 
   const filas = semanas.map((s) => {
     const informe = calcularInforme({ periodo: { tipo: "semana", ...s }, items, etapasCodigo, piezas, pasos, manual, avance, proyectos: porOtProyecto, vivo, retrabajos, pausas, procesos: params.procesos || null });
     const produccion = produccionDeSemana(tablero.porOt, pasos, s, precios, estimadas);
-    const capacidad = capacidadPlanta(planta, diasDelPeriodo(s.desde, s.hasta), { feriados, ausencias });
+    const capacidad = { ...capacidadPlanta(planta, diasDelPeriodo(s.desde, s.hasta), { feriados, ausencias }), personasEtapa };
     return {
       ...s,
       futura: s.desde > hoy,
