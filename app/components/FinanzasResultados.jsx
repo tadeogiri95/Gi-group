@@ -14,8 +14,12 @@
 // Colores (26/11): lo que suma al resultado en verde y lo que resta en rojo,
 // sin signo (los intereses ganados salen en positivo y verde); los
 // resultados llevan su signo.
+// 13/12 (pedido de Tadeo): al lado de cada mes y del Total, una columna con el
+// % que representa cada fila sobre el total de entregas (de ese mes; en el
+// Total, de todo el lapso). Se oculta con la casilla "% sobre entregas" y el
+// PDF/Excel salen igual que la pantalla.
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr } from "../lib/finanzasOperaciones";
 import { nombreMes, claveDivision, efectoDe, importeVisible, mesesHasta, mesesEntre, MESES_MAX } from "../lib/finanzasResultados";
@@ -250,6 +254,10 @@ export function DetalleEntregas({ filas, meses, mes, onMes, division }) {
   );
 }
 
+/** 13/12: la columna de % sobre entregas, más chica y en gris. */
+const TH_PCT = "text-right pl-1 pr-2 py-1.5 whitespace-nowrap text-[12px] font-semibold text-gypi-dim";
+const TD_PCT = "pl-1 pr-2 py-1 text-right font-mono whitespace-nowrap text-[12px] text-gypi-dim";
+
 /** Verde si suma al resultado, rojo si resta (26/11). */
 const COLOR_EFECTO = { suma: "text-gypi-green-ink", resta: "text-gypi-red" };
 
@@ -264,6 +272,7 @@ export default function FinanzasResultados() {
   const [reparto, setReparto] = useState(false);
   const [division, setDivision] = useState("");
   const [mesDetalle, setMesDetalle] = useState("");
+  const [conPct, setConPct] = useState(true);
   // 13/12: el presupuesto (Budget) que se importa del libro
   const [presupuesto, setPresupuesto] = useState(false);
   // Si el presupuesto está vinculado por link publicado, se relee al abrir
@@ -306,11 +315,15 @@ export default function FinanzasResultados() {
           Hasta
           <input type="month" className="g-input" aria-label="Hasta el mes" value={hasta} min={desde} onChange={(e) => e.target.value && setHasta(e.target.value)} />
         </label>
-        <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. Tocá una sección para abrirla o cerrarla.</p>
+        <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. La columna % de cada mes es cuánto representa la fila sobre el total de entregas de ese mes (en el Total, de todo el lapso). Tocá una sección para abrirla o cerrarla.</p>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_metodo === "necesidades" ? "necesidades de las OT" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
-        <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos)} />
+        <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center">
+          <input type="checkbox" checked={conPct} onChange={(e) => setConPct(e.target.checked)} />
+          % sobre entregas
+        </label>
+        <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos, { conPct })} />
         {cargando && <Spinner size={16} />}
       </div>
 
@@ -340,8 +353,14 @@ export default function FinanzasResultados() {
           <thead>
             <tr className="bg-gypi-surface">
               <th className="text-left px-2 py-1.5 sticky left-0 bg-gypi-surface min-w-[220px]">Concepto</th>
-              {datos.meses.map((m) => <th key={m} className="text-right px-2 py-1.5 whitespace-nowrap"><button type="button" className="bg-transparent border-none p-0 font-bold text-gypi-text cursor-pointer underline decoration-dotted" aria-label={`Ver las entregas de ${nombreMes(m)}`} onClick={() => setMesDetalle(m)}>{nombreMes(m)}</button></th>)}
+              {datos.meses.map((m) => (
+                <Fragment key={m}>
+                  <th className="text-right px-2 py-1.5 whitespace-nowrap"><button type="button" className="bg-transparent border-none p-0 font-bold text-gypi-text cursor-pointer underline decoration-dotted" aria-label={`Ver las entregas de ${nombreMes(m)}`} onClick={() => setMesDetalle(m)}>{nombreMes(m)}</button></th>
+                  {conPct && <th className={TH_PCT} title={`% sobre las entregas de ${nombreMes(m)}`}>%</th>}
+                </Fragment>
+              ))}
               <th className="text-right px-2 py-1.5 whitespace-nowrap">Total</th>
+              {conPct && <th className={TH_PCT} title="% sobre las entregas de todo el lapso">%</th>}
             </tr>
           </thead>
           <tbody>
@@ -360,8 +379,14 @@ export default function FinanzasResultados() {
                     {f.tipo === "seccion" ? <button type="button" className="bg-transparent border-none p-0 font-bold text-gypi-text cursor-pointer" aria-expanded={!cerradas.has(f.id)}>{f.nombre}</button> : f.nombre}
                     {f.estimado && <span className={f.entrega_estimada ? "" : "text-gypi-dim"}> {f.entrega_estimada ? "**" : "*"}</span>}
                   </td>
-                  {f.valores.map((v, i) => <td key={i} className={`px-2 py-1 text-right font-mono whitespace-nowrap ${color(v)}`}>{ver(v)}</td>)}
+                  {f.valores.map((v, i) => (
+                    <Fragment key={i}>
+                      <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${color(v)}`}>{ver(v)}</td>
+                      {conPct && <td className={TD_PCT}>{pct(f.pct_entregas?.[i])}</td>}
+                    </Fragment>
+                  ))}
                   <td className={`px-2 py-1 text-right font-mono whitespace-nowrap font-semibold ${color(f.total)}`}>{ver(f.total)}</td>
+                  {conPct && <td className={TD_PCT}>{pct(f.pct_entregas_total)}</td>}
                 </tr>
               );
             })}

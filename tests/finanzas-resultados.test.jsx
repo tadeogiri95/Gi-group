@@ -692,3 +692,34 @@ test("04/12: Resultados — lista los artículos sin precio y las OT sin necesid
   assert.equal(escrito[0].valor.materiales_metodo, "necesidades");
   assert.equal((await post({ accion: "config", materiales_metodo: "otro" })).status, 400);
 });
+
+test("13/12: cada fila con su % sobre el total de entregas del mes y del lapso", () => {
+  const r = estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos: PROYECTOS, hasta: "2026-10", materialesPct: 40 });
+  const fila = (id) => r.filas.find((f) => f.id === id);
+  // Octubre: entregas 1.000.000
+  assert.equal(r.entregas_mes[11], 1000000);
+  assert.equal(fila("ING").pct_entregas[11], 100);
+  assert.equal(fila("CMV").pct_entregas[11], 70, "700.000 / 1.000.000, sin signo");
+  assert.equal(fila("UTIL_BRU").pct_entregas[11], 30);
+  assert.equal(fila("RDO_NETO").pct_entregas[11], 19.3);
+  assert.equal(r.filas.find((f) => f.nombre === "Sueldos Administración").pct_entregas[11], 10);
+  // Un mes sin entregas: sin %
+  assert.equal(fila("ADM").pct_entregas[0], null);
+  // Total: sobre las entregas de todo el lapso (1.000.000 − 10.000 del descuento de septiembre)
+  assert.equal(fila("FIN").pct_entregas_total, Math.round((5000 / 990000) * 1000) / 10);
+  // Las filas de "% sobre ingresos" no llevan otra columna de %
+  assert.equal(fila("UTIL_BRU_PCT").pct_entregas, undefined);
+});
+
+test("13/12: Resultados — columna % al lado de cada mes y del Total; se oculta con la casilla", async () => {
+  const datos = { hasta: "2026-10", config: { materiales_pct: 40 }, ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos: PROYECTOS, hasta: "2026-10", materialesPct: 40 }) };
+  global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
+  render(<FinanzasResultados />);
+  assert.ok(await screen.findByText("Resultado del período"));
+  const tabla = screen.getByRole("table", { name: "Estado de resultados" });
+  assert.equal(tabla.querySelectorAll("thead th").length, 1 + 12 * 2 + 2, "concepto + (mes y %) × 12 + total y %");
+  assert.ok(screen.getAllByText("70 %").length >= 1, "costo de ventas sobre las entregas de octubre");
+  fireEvent.click(screen.getByRole("checkbox", { name: "% sobre entregas" }));
+  assert.equal(tabla.querySelectorAll("thead th").length, 1 + 12 + 1);
+  assert.equal(screen.queryAllByText("70 %").length, 0);
+});
