@@ -208,7 +208,7 @@ export function fueraDelCalculo(empleados, divisiones, division, params = null, 
     const nombre = e.nombre || "Un operario";
     const add = (motivo, grave = false) => lista.push({ id: e.id, nombre, motivo, grave });
     if (cuentan.has(e.id)) {
-      if (!conHorario(e)) add("no tiene horario cargado: cuenta, pero no suma horas", true);
+      if (!conHorario(e)) add("no tiene horario cargado: cuenta, pero no suma horas (se carga en Equipo y horarios → Horarios)", true);
       continue;
     }
     if (division && !String(e.division ?? "").trim()) { add("no tiene división cargada", true); continue; }

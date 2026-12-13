@@ -39,7 +39,7 @@ export function FueraDelCalculo({ fuera }) {
           {graves.map((x) => <li key={`${x.id}`}><b>{x.nombre}</b>: {x.motivo}</li>)}
         </ul>
       )}
-      {graves.length > 0 && <div className="text-xs text-gypi-dim mt-1">Se corrige en Personal → editar la ficha del operario.</div>}
+      {graves.some((x) => !/horario/.test(x.motivo)) && <div className="text-xs text-gypi-dim mt-1">La división se corrige en Personal → editar la ficha del operario.</div>}
       {otros.length > 0 && (
         <ul className="m-0 mt-1 pl-4 text-gypi-dim">
           {otros.map((x) => <li key={`${x.id}`}><b>{x.nombre}</b>: {x.motivo}</li>)}

@@ -28,7 +28,7 @@ test("Lista a los que no cuentan, con el motivo; los que faltan cargar primero",
   const por = Object.fromEntries(r.lista.map((x) => [x.nombre, x]));
   assert.equal(por.Kevin.motivo, "no tiene división cargada");
   assert.match(por.Lalo.motivo, /Planta 2/);
-  assert.equal(por.Mora.motivo, "no tiene horario cargado: cuenta, pero no suma horas");
+  assert.equal(por.Mora.motivo, "no tiene horario cargado: cuenta, pero no suma horas (se carga en Equipo y horarios → Horarios)");
   assert.equal(por.Hugo.motivo, "es de Otra línea");
   assert.match(por.Gabi.motivo, /instalador/);
   assert.equal(por.Juan, undefined, "el que cuenta no aparece");
