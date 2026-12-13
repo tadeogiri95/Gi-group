@@ -36,14 +36,32 @@ const nombreDe = (params, id) => procesosDe(params).find((q) => q.id === id)?.no
  * ya vienen con procesos (conProcesos) se mantienen; si no, con `etapas` y
  * `divisiones` se arman.
  */
-export function paramsPlanta(valor, etapas = null, divisiones = null, empleados = null) {
+export function paramsPlanta(valor, etapas = null, divisiones = null, empleados = null, carga = null) {
   const base = normalizarParametros(valor);
   const armados = Array.isArray(valor?.procesos) && valor.procesos.length
     ? { ...base, procesos: valor.procesos, etapas: valor.etapas, sin_proceso: [] }
     : etapas ? conProcesos(base, etapas, divisiones) : base;
   // Con los operarios (Tadeo, 10/12): las máquinas que alcanzan a manejar los de cada puesto
   if (!empleados) return armados;
-  return conPersonalDisponible(armados, operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, armados.division_id), armados));
+  return conPersonalDisponible(armados, operariosDePlanta(empleados, divisiones, divisionPlan(divisiones, armados.division_id), armados), carga);
+}
+
+/**
+ * Lo que le falta a cada etapa en los planes confirmados, desde hoy (13/12):
+ * la carga con que se decide la 2ª persona de la canteadora en el Gantt. Las
+ * horas guardadas son de gente; en una máquina se toman como de máquina.
+ */
+export function cargaDeItems(items = [], hoy = "") {
+  const out = {};
+  for (const i of items || []) {
+    if (hoy && String(i.fecha || "") < hoy) continue;
+    const h = Number(i.horas) || 0;
+    if (!(h > 0) || !i.etapa) continue;
+    if (!out[i.etapa]) out[i.etapa] = { maquina: 0, gente: 0 };
+    out[i.etapa].maquina += h;
+    out[i.etapa].gente += h;
+  }
+  return out;
 }
 const DIAS_JUSTO = 2; // con el anterior atrasado, si este arranca en 2 días o menos ya no hay margen
 

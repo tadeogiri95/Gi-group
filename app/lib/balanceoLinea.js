@@ -15,8 +15,8 @@
 // etapas se comparan entre sí. La línea va al ritmo de la más lenta (el cuello
 // de botella); las demás esperan.
 import { MIN_PANEL } from "./planificacion";
-import { panelesOt, horasOt, personalPlanta, ventanasSemana, conPersonalDisponible, personasEtapaGente } from "./cargaPlanta";
-import { procesosDe } from "./etapasProduccion";
+import { panelesOt, horasOt, personalPlanta, ventanasSemana, conPersonalDisponible, personasEtapaGente, cargaDeHoras } from "./cargaPlanta";
+import { procesosDe, aceleraConDos } from "./etapasProduccion";
 
 /** Nombre del puesto de cada etapa de siempre (para los textos). */
 export const PUESTO_ETAPA = {
@@ -46,10 +46,16 @@ const MAX_PUESTOS = 30;
  */
 export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operarios = [], paneles = null, avance = [], piezas = [], modulos = null, nombres = null }) {
   // Tadeo, 10/12: las máquinas que alcanzan a manejar los operarios de cada puesto
-  const params = conPersonalDisponible(paramsCfg, operarios) || {};
+  // Tadeo, 13/12: la 2ª persona en la canteadora solo si con ella la carga termina antes
+  const base = conPersonalDisponible(paramsCfg, operarios, false) || {};
+  const opciones = (p) => ({ modulosEtiquetas: modulos?.get(String(p.ot)) || null, avance, piezas, paneles });
+  const carga = operarios?.length ? cargaDeHoras(proyectos.map((p) => horasOt(p, base, opciones(p)))) : null;
+  const params = conPersonalDisponible(paramsCfg, operarios, carga) || {};
   const factor = n(params.pct_tiempo_canteadora_2, 50) / 100 || 1;
   const procesos = procesosDe(params);
-  const dosPersonas = (q) => Boolean(q.legacy) && q.id === "canteado";
+  // Máquinas que una 2ª persona acelera: la canteadora de siempre o la etapa con "Con 2 personas tarda" (13/12)
+  const dosPersonas = (q) => (Boolean(q.legacy) && q.id === "canteado") || aceleraConDos(q);
+  const factorDe = (q) => (q.legacy ? factor : aceleraConDos(q) ? q.pct_dos_personas / 100 : 1);
   // Qué paneles pasan por cada etapa: las de siempre los suyos; las configuradas, los que elige la etapa
   const clavePaneles = (q) => (q.legacy ? q.id : DE_PANELES[q.paneles] || "corte");
   const acum = Object.fromEntries(procesos.map(({ id }) => [id, { paneles: 0, minutos: 0 }]));
@@ -69,7 +75,7 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
       // Minutos de máquina (o de puesto en las etapas de gente) que la OT pide a la etapa,
       // con la canteadora pasados a 1 persona
       const min = (q.tipo_puesto === "gente" ? he.gente : he.maquina) * 60;
-      acum[q.id].minutos += dosPersonas(q) && q.personas_maquina === 2 ? min / factor : min;
+      acum[q.id].minutos += dosPersonas(q) && q.personas_maquina === 2 ? min / factorDe(q) : min;
     }
   }
   const pers = personalPlanta(operarios, params);
@@ -105,6 +111,7 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
       tipo: q.tipo_puesto === "gente" ? "gente" : "maquina",
       clavePaneles: clavePaneles(q),
       dosPersonas: dosPersonas(q),
+      factorDos: dosPersonas(q) ? factorDe(q) : 1,
       paneles: acum[q.id].paneles,
       minPanel: redondear(deParametros > 0 ? deParametros : derivado, 2),
       origenTiempo: deParametros > 0 ? "parametros" : derivado > 0 ? "calculado" : "falta",
@@ -182,7 +189,7 @@ export function simularBalanceo(esc, { metaDia = null } = {}) {
     // etapas configuradas los minutos ya son de la máquina con toda su gente
     const dos = esCanteadora(e);
     const personasPorPuesto = personasDe(e);
-    const minEfectivo = n(e.minPanel) * (dos && personasPorPuesto === 2 ? n(esc.factorCanteadora, 1) : 1);
+    const minEfectivo = n(e.minPanel) * (dos && personasPorPuesto === 2 ? n(e.factorDos ?? esc.factorCanteadora, 1) : 1);
     const fraccion = total > 0 ? n(e.paneles) / total : 0;
     const ciclo = (minEfectivo * fraccion) / n(e.puestos) / ef;
     const horas = (n(e.paneles) * minEfectivo) / 60 / ef / n(e.puestos);

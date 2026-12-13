@@ -25,7 +25,7 @@ import { buscarDivision } from "./rutas";
 import { ETAPAS_PLAN, MIN_PANEL, relacionesTipo } from "./planificacion";
 import { tipoDeOt } from "./tipoProyecto";
 import { materialProduccion } from "./materialMrp";
-import { procesosDe, personasProceso } from "./etapasProduccion";
+import { procesosDe, personasProceso, factorDosPersonas, aceleraConDos } from "./etapasProduccion";
 
 const DIAS_KEY = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"];
 const DIA = 86400000;
@@ -339,9 +339,93 @@ export function personasEtapaGente(p, id) {
  * persona. Sin nadie en el puesto queda 1 máquina (y el aviso de Parámetros),
  * para que el plan no se trabe. Sin puestos cargados, como antes.
  * operarios: los de operariosDePlanta (división del plan, sin otra línea).
+ * carga: la de cargaDeHoras para decidir la 2ª persona de las máquinas que la
+ * aceptan (conSegundaPersona); false = sin 2ª persona.
  */
-export function conPersonalDisponible(params, operarios) {
+export function conPersonalDisponible(params, operarios, carga = null) {
   if (!params || !operarios?.length) return params;
+  const base = maquinasConSuGente(params, operarios);
+  if (carga === false) return base; // sin decidir la 2ª persona (para calcular la carga con 1)
+  // La 2ª persona en las máquinas que la aceptan (Tadeo, 13/12: la canteadora)
+  const decidido = conSegundaPersona(params, operarios, carga);
+  return decidido === params ? base : maquinasConSuGente(decidido, operarios);
+}
+
+/**
+ * Horas que pide cada etapa a un grupo de OT (de horasOt, con 1 persona por
+ * máquina): { [etapa]: { maquina, gente } }. Para decidir la 2ª persona.
+ */
+export function cargaDeHoras(lista) {
+  const out = {};
+  for (const h of lista || []) {
+    for (const [id, e] of Object.entries(h?.etapas || {})) {
+      if (!out[id]) out[id] = { maquina: 0, gente: 0 };
+      out[id].maquina += e.maquina || 0;
+      out[id].gente += e.gente || 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * Horas de reloj que tarda cada etapa con la gente de `params` (la que hace
+ * más lento a todo es el cuello). Sin carga de una etapa, 0.
+ */
+function relojPorEtapa(params, operarios, carga) {
+  const p = personalPlanta(operarios, params);
+  const out = {};
+  for (const q of procesosDe(params)) {
+    if (q.activo === false) continue;
+    const c = carga?.[q.id];
+    if (!c) { out[q.id] = 0; continue; }
+    if (q.tipo_puesto === "maquina") {
+      out[q.id] = (c.maquina * factorDosPersonas(q)) / (q.puestos || 1);
+    } else {
+      const tope = (q.max_por_ot || 1) * (q.ot_a_la_vez || 1);
+      const hay = Math.min(tope, personasEtapaGente(p, q.id) || 0);
+      out[q.id] = c.gente > 0 ? (hay > 0 ? c.gente / hay : Infinity) : 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * La 2ª persona en las máquinas que tardan menos con 2 (Tadeo, 13/12: "la
+ * pegadora de canto puede reducir el tiempo por panel a 50 % con 2 personas;
+ * la de corte y el CNC no. Es una posibilidad, no un requisito"). La máquina
+ * trabaja con 1 y suma la 2ª solo si la necesita: si con ella la línea
+ * termina antes (el cuello baja), o si esa persona no tendría otra cosa que
+ * hacer. La 2ª sale de quien tiene ese puesto (1°, o 2°/3° si en el suyo
+ * sobra gente) o, sin puestos cargados, de los que arman.
+ * carga: de cargaDeHoras (con 1 persona); sin carga, solo si estaría sin hacer nada.
+ * @returns los parámetros con personas_maquina 2 en esas etapas (los mismos si ninguna)
+ */
+export function conSegundaPersona(params, operarios, carga = null) {
+  if (!params || !operarios?.length || !Array.isArray(params.procesos)) return params;
+  let actual = params;
+  for (const q of params.procesos) {
+    if (!aceleraConDos(q) || (q.personas_maquina || 1) !== 1 || q.activo === false) continue;
+    const con2 = { ...actual, procesos: actual.procesos.map((x) => (x.id === q.id ? { ...x, personas_maquina: 2, segunda_persona: true } : x)) };
+    const a = maquinasConSuGente(actual, operarios);
+    const b = maquinasConSuGente(con2, operarios);
+    // Sin alguien para la 2ª, nada que decidir
+    if ((b.procesos.find((x) => x.id === q.id)?.personas_maquina || 1) < 2) continue;
+    // Con 1, ¿la 2ª persona se quedaría en la máquina sin hacer nada?
+    const pa = personalPlanta(operarios, a);
+    const ociosa = pa.categorizados && (pa.porPuesto[q.id] || 0) > (pa.necesarios[q.id] || 0);
+    let mejor = ociosa;
+    if (!mejor && carga) {
+      const cuello = (r) => Math.max(0, ...Object.values(r));
+      const antes = cuello(relojPorEtapa(a, operarios, carga));
+      const despues = cuello(relojPorEtapa(b, operarios, carga));
+      mejor = despues < antes * 0.999;
+    }
+    if (mejor) actual = con2;
+  }
+  return actual;
+}
+
+function maquinasConSuGente(params, operarios) {
   const p = personalPlanta(operarios, params);
   if (!p.categorizados) return params;
   const ajuste = (q) => {
@@ -588,7 +672,8 @@ export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = []
   let completo = 0; // horas de gente de toda la OT, lo hecho y lo que falta (valorización, 142)
   for (const q of procesos) {
     // O2: lo que la empresa no hace no suma horas (y el plan lo saltea)
-    const b = q.activo === false ? 0 : (base[q.id] || 0) * (q.legacy && q.id === "canteado" ? factorCanteadora : 1);
+    // La canteadora con 2 personas tarda menos (13/12: en cualquier etapa de máquina con "Con 2 personas tarda")
+    const b = q.activo === false ? 0 : (base[q.id] || 0) * (q.legacy && q.id === "canteado" ? factorCanteadora : factorDosPersonas(q));
     // Las máquinas ocupan a sus personas (la canteadora con 2 personas: el doble de horas de gente)
     const personas = q.tipo_puesto === "maquina" ? q.personas_maquina || 1 : 1;
     const pendiente = pend(q);

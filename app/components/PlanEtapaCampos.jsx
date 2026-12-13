@@ -69,7 +69,9 @@ export default function PlanEtapaCampos({ plan, onCambio }) {
         <div className="text-xs text-gypi-dim mb-2.5">{tipo.ayuda}</div>
         {plan.tipo_puesto === "maquina" ? <div className="flex flex-wrap gap-x-4">
           <Numero id="plan-etapa-puestos" label="Cantidad de máquinas" valor={plan.puestos} onCambio={(v) => set("puestos", v)} />
-          <Numero id="plan-etapa-personas" label="Personas por máquina" valor={plan.personas_maquina} onCambio={(v) => set("personas_maquina", v)} />
+          <Numero id="plan-etapa-personas" label="Personas por máquina" valor={plan.personas_maquina} onCambio={(v) => set("personas_maquina", v)} ayuda="Las que necesita siempre." />
+          <Numero id="plan-etapa-dos" label="Con 2 personas tarda (%)" valor={plan.pct_dos_personas ?? ""} onCambio={(v) => set("pct_dos_personas", v)}
+            ayuda="Ej: 50 = la mitad. Vacío si una 2ª persona no la acelera (corte, CNC). Gypi suma la 2ª solo si hace falta." />
         </div> : <div className="flex flex-wrap gap-x-4">
           <Numero id="plan-etapa-max" label="Máximo de personas por OT" valor={plan.max_por_ot} onCambio={(v) => set("max_por_ot", v)} />
           <Numero id="plan-etapa-paralelo" label="OT a la vez" valor={plan.ot_a_la_vez} onCambio={(v) => set("ot_a_la_vez", v)} />
