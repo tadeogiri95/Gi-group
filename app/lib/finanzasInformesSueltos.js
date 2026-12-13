@@ -23,7 +23,7 @@ const deMes = (meses) => (meses.length ? `${nombreMes(meses[0])} a ${nombreMes(m
 const RESUMIDO = new Set(["seccion", "resultado", "pct"]);
 
 /** El cuadro del Estado de Resultados con los colores de la pantalla (26/11): verde suma, rojo resta. */
-function tablaResultados({ meses, filas }) {
+function tablaResultados({ meses, filas, conPct = false }) {
   const celda = (f, v) => {
     if (v == null) return "";
     if (f.tipo === "pct") return esc(pctTxt(v));
@@ -31,12 +31,15 @@ function tablaResultados({ meses, filas }) {
     return Math.abs(ver) >= 0.5 ? miles(ver) : "–";
   };
   const clase = (f, v) => ({ suma: " verde", resta: " rojo" })[efectoDe(f, v)] || "";
-  return `<table><thead><tr><th>Concepto</th>${meses.map((m) => `<th class="n">${esc(nombreMes(m))}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
-${filas.map((f) => `<tr class="${CLASE[f.tipo] ?? "sub"}"><td>${esc(f.nombre)}</td>${f.valores.map((v) => `<td class="n${clase(f, v)}">${celda(f, v)}</td>`).join("")}<td class="n${clase(f, f.total)}"><b>${celda(f, f.total)}</b></td></tr>`).join("\n")}
+  // 13/12: con conPct, al lado de cada mes y del total, el % sobre las entregas
+  const colPct = (v) => (conPct ? `<td class="n dim">${esc(pctTxt(v))}</td>` : "");
+  const thPct = conPct ? '<th class="n dim">%</th>' : "";
+  return `<table><thead><tr><th>Concepto</th>${meses.map((m) => `<th class="n">${esc(nombreMes(m))}</th>${thPct}`).join("")}<th class="n">Total</th>${thPct}</tr></thead><tbody>
+${filas.map((f) => `<tr class="${CLASE[f.tipo] ?? "sub"}"><td>${esc(f.nombre)}</td>${f.valores.map((v, i) => `<td class="n${clase(f, v)}">${celda(f, v)}</td>${colPct(f.pct_entregas?.[i])}`).join("")}<td class="n${clase(f, f.total)}"><b>${celda(f, f.total)}</b></td>${colPct(f.pct_entregas_total)}</tr>`).join("\n")}
 </tbody></table>`;
 }
 
-function hojaResultados(nombre, titulo, subtitulo, { meses, filas }) {
+function hojaResultados(nombre, titulo, subtitulo, { meses, filas, conPct = false }) {
   const fuerte = (f) => f.tipo === "seccion" || f.tipo === "resultado";
   const val = (f, v) => {
     if (v == null) return "";
@@ -49,11 +52,15 @@ function hojaResultados(nombre, titulo, subtitulo, { meses, filas }) {
   };
   return {
     nombre,
-    anchos: [44, ...meses.map(() => 14), 16],
+    anchos: [44, ...meses.flatMap(() => (conPct ? [14, 8] : [14])), 16, ...(conPct ? [8] : [])],
     filas: [
-      [T(titulo)], [subtitulo], ["Verde: suma al resultado · Rojo: resta"], [],
-      [B("Concepto"), ...meses.map((m) => B(nombreMes(m))), B("Total")],
-      ...filas.map((f) => [fuerte(f) ? B(f.nombre) : `${f.tipo === "linea" || f.tipo === "pct" ? "    " : "  "}${f.nombre}`, ...f.valores.map((v) => val(f, v)), val(f, f.total)]),
+      [T(titulo)], [subtitulo], [`Verde: suma al resultado · Rojo: resta${conPct ? " · %: sobre el total de entregas" : ""}`], [],
+      [B("Concepto"), ...meses.flatMap((m) => (conPct ? [B(nombreMes(m)), B("%")] : [B(nombreMes(m))])), B("Total"), ...(conPct ? [B("%")] : [])],
+      ...filas.map((f) => [
+        fuerte(f) ? B(f.nombre) : `${f.tipo === "linea" || f.tipo === "pct" ? "    " : "  "}${f.nombre}`,
+        ...f.valores.flatMap((v, i) => (conPct ? [val(f, v), pctTxt(f.pct_entregas?.[i])] : [val(f, v)])),
+        val(f, f.total), ...(conPct ? [pctTxt(f.pct_entregas_total)] : []),
+      ]),
     ],
   };
 }
@@ -65,13 +72,13 @@ function hojaResultados(nombre, titulo, subtitulo, { meses, filas }) {
  * completo, cada uno entero en su propia hoja (si no entra en una A4, la
  * hoja se alarga en vez de cortarlo); el Excel, una hoja de cada uno.
  */
-export function informeResultados(d, { empresa = "" } = {}) {
+export function informeResultados(d, { empresa = "", conPct = false } = {}) {
   const titulo = `Estado de Resultados${d.division ? ` · ${d.division}` : ""}`;
   const subtitulo = `${deMes(d.meses || [])} · devengado, en pesos y sin IVA`;
-  const filas = (d.filas || []).map((f) => ({ tipo: f.tipo, id: f.id, seccion: f.seccion, nombre: `${f.nombre}${f.entrega_estimada ? " (estimado)" : ""}`, valores: f.valores || [], total: f.total }));
-  const completo = { meses: d.meses || [], filas };
-  const resumido = { meses: d.meses || [], filas: filas.filter((f) => RESUMIDO.has(f.tipo)) };
-  const nota = '<p class="dim">Verde: suma al resultado · Rojo: resta. Los resultados van con su signo (negativo = pérdida).</p>';
+  const filas = (d.filas || []).map((f) => ({ tipo: f.tipo, id: f.id, seccion: f.seccion, nombre: `${f.nombre}${f.entrega_estimada ? " (estimado)" : ""}`, valores: f.valores || [], total: f.total, pct_entregas: f.pct_entregas, pct_entregas_total: f.pct_entregas_total }));
+  const completo = { meses: d.meses || [], filas, conPct };
+  const resumido = { meses: d.meses || [], filas: filas.filter((f) => RESUMIDO.has(f.tipo)), conPct };
+  const nota = `<p class="dim">Verde: suma al resultado · Rojo: resta. Los resultados van con su signo (negativo = pérdida).${conPct ? " La columna % al lado de cada mes es cuánto representa la fila sobre el total de entregas de ese mes (en el Total, sobre las entregas de todo el lapso)." : ""}</p>`;
   return {
     titulo: `${titulo} - ${deMes(d.meses || [])}`,
     apaisado: true,
