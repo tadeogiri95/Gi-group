@@ -47,9 +47,19 @@ function programar(trabajos, { desde, params, horasSemana, personal, extras, ord
       const total = e.gente / ef;
       const porMaq = e.maquina > EPS ? e.gente / e.maquina : 1;
       const largo = tr.t1 - tr.t0;
-      for (const d of cal.reparto(tr.t0, tr.t1)) {
-        const gente = (total * d.horas) / largo;
-        segmentos.push({ id: t.id, ot: t.ot, etapa: tr.etapa, fecha: d.fecha, gente, maquina: gente / porMaq });
+      // Con vacaciones (13/12): las horas van a los días en que se trabaja, a su ritmo
+      const dias = new Map();
+      if (tr.piezas?.length) {
+        const suma = tr.piezas.reduce((s, p) => s + (p.t1 - p.t0) * p.ritmo, 0);
+        for (const p of tr.piezas) {
+          for (const d of cal.reparto(p.t0, p.t1)) dias.set(d.fecha, (dias.get(d.fecha) || 0) + (suma > 0 ? (total * d.horas * p.ritmo) / suma : 0));
+        }
+      } else {
+        for (const d of cal.reparto(tr.t0, tr.t1)) dias.set(d.fecha, (total * d.horas) / largo);
+      }
+      for (const [fecha, gente] of dias) {
+        if (gente <= EPS) continue;
+        segmentos.push({ id: t.id, ot: t.ot, etapa: tr.etapa, fecha, gente, maquina: gente / porMaq });
       }
     }
   }

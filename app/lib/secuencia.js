@@ -131,7 +131,7 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1, ausentes = 
   const deMaquinas = (t) => ayudantes.reduce((s, a) => s + (a.desde <= t + 1e-9 ? a.n : 0), 0);
   const pool = (t) => Math.max(0, armadores - fuera(t)) + deMaquinas(t);
   // Con ausentes, cada día la OT avanza con los que hay (hasta los k que tomó)
-  const terminar = (t0, G, k) => {
+  const terminar = (t0, G, k, piezas) => {
     let t = t0, falta = G;
     for (let i = 0; i < 5000 && falta > 1e-9; i++) {
       const d = cal.diaEn(t);
@@ -139,7 +139,11 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1, ausentes = 
       const otras = activas.filter((a) => a.t0 <= t + 1e-9 && a.t1 > t + 1e-9).reduce((s, a) => s + a.k, 0);
       const ritmo = Math.min(k, Math.max(0, pool(t) - otras));
       if (ritmo > 1e-9) {
-        if ((fin - t) * ritmo >= falta - 1e-9) return t + falta / ritmo;
+        if ((fin - t) * ritmo >= falta - 1e-9) {
+          piezas.push({ t0: t, t1: t + falta / ritmo, ritmo });
+          return t + falta / ritmo;
+        }
+        piezas.push({ t0: t, t1: fin, ritmo });
         falta -= (fin - t) * ritmo;
       }
       t = fin;
@@ -163,10 +167,11 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1, ausentes = 
     // Con ausentes, la OT toma los armadores de un día normal y cada día avanza con los que vienen
     const libresNormal = conAusentes ? armadores + deMaquinas(t0) - ocupadas(t0).reduce((s, a) => s + a.k, 0) : libres(t0);
     const k = Math.max(1, Math.min(maxPorOt, libresNormal));
-    const t1 = conAusentes ? terminar(t0, G, k) : t0 + G / k;
+    const piezas = conAusentes ? [] : null;
+    const t1 = conAusentes ? terminar(t0, G, k, piezas) : t0 + G / k;
     activas.push({ t0, t1, k });
     ultimoInicio = t0;
-    return { t0, t1, k };
+    return { t0, t1, k, piezas };
   };
 }
 
@@ -190,22 +195,31 @@ function ritmoMaquina(q, personal, cal) {
  */
 function avanzar(t0, G, ritmo, cal) {
   let t = t0, falta = G, inicio = null;
+  // Tramos en que de verdad se trabaja, con su ritmo (13/12: las horas van a esos días, no a los de vacaciones)
+  const piezas = [];
   for (let i = 0; i < 5000; i++) {
     const d = cal.diaEn(t);
     const fin = d.desde + d.horas;
     const r = ritmo(t);
     if (r > 1e-9) {
       if (inicio == null) inicio = t;
-      if ((fin - t) * r >= falta - 1e-9) return { t0: inicio, t1: t + falta / r };
+      if ((fin - t) * r >= falta - 1e-9) {
+        piezas.push({ t0: t, t1: t + falta / r, ritmo: r });
+        return { t0: inicio, t1: t + falta / r, piezas };
+      }
+      piezas.push({ t0: t, t1: fin, ritmo: r });
       falta -= (fin - t) * r;
     }
     t = fin;
   }
-  return { t0: inicio ?? t0, t1: t };
+  return { t0: inicio ?? t0, t1: t, piezas };
 }
 
 /**
- * Tramos de cada OT, en el orden recibido: Map<clave, [{ etapa, t0, t1, horas, personas }]>.
+ * Tramos de cada OT, en el orden recibido: Map<clave, [{ etapa, t0, t1, horas, personas, piezas? }]>.
+ * piezas (13/12, con vacaciones): los ratos en que de verdad se trabaja,
+ * { t0, t1, ritmo } con ritmo = horas de gente por hora de reloj; sin piezas,
+ * el trabajo va parejo de t0 a t1.
  * @param {{ clave: string, horas: Record<string, number> }[]} ots  horas de gente (de reloj) por etapa
  * @param {{ params?: object, personal?: { armadores: number, maxPorOt: number, ayudantes?: Record<string, number> }|null, inicio?: (o: object, etapa: string) => number }} opciones
  *   inicio: lo más temprano que puede arrancar cada proceso (t); por defecto 0.
@@ -247,12 +261,12 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
         if (h <= 0) continue;
         // No antes de lo que diga `inicio`, ni de que termine el anterior de la OT, ni de que se libere la máquina
         let t0 = Math.max(listoOt.get(o.clave) || 0, libre[id] || 0, inicio(o, id));
-        let t1 = t0 + h;
+        let t1 = t0 + h, piezas = null;
         // Con operarios de vacaciones (12/12): cada día la máquina rinde con los que vienen
-        if (rinde) ({ t0, t1 } = avanzar(t0, o.horas[id] || 0, rinde, cal));
+        if (rinde) ({ t0, t1, piezas } = avanzar(t0, o.horas[id] || 0, rinde, cal));
         libre[id] = t1;
         listoOt.set(o.clave, t1);
-        tramos.get(o.clave).push({ etapa: id, t0, t1, horas: t1 - t0, personas: null });
+        tramos.get(o.clave).push({ etapa: id, t0, t1, horas: t1 - t0, personas: null, ...(piezas ? { piezas } : {}) });
       }
       continue;
     }
@@ -276,9 +290,9 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
       if (G <= 0) continue;
       const lista = tramos.get(o.clave);
       const listo = Math.max(listoOt.get(o.clave) || 0, inicio(o, id));
-      const { t0, t1, k } = armar(listo, G);
+      const { t0, t1, k, piezas } = armar(listo, G);
       listoOt.set(o.clave, t1);
-      lista.push({ etapa: id, t0, t1, horas: t1 - t0, personas: personal ? k : null });
+      lista.push({ etapa: id, t0, t1, horas: t1 - t0, personas: personal ? k : null, ...(piezas ? { piezas } : {}) });
     }
   }
   return tramos;
