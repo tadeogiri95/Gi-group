@@ -12,7 +12,7 @@ import { otsEnPausa } from "../lib/pausaOt";
 import { leerAvanceYHoras } from "../lib/otEnCursoDatos";
 import { piezasConManual } from "../lib/avanceManual";
 import { leerOperariosPlanta } from "../lib/ganttPlan";
-import { operariosDePlanta, leerPiezasPlan, panelesPorOt, modulosPorOt } from "../lib/cargaPlanta";
+import { operariosDePlanta, leerPiezasPlan, panelesPorOt, modulosPorOt, fueraDelCalculo } from "../lib/cargaPlanta";
 import {
   CLAVE_PLANIFICACION, normalizarParametros, divisionPlan, otsPlanificables, etapasPlanDe, procesosDeEmpresa, leerNumero,
 } from "../lib/planificacion";
@@ -21,7 +21,7 @@ import { TIPOS_FUERA, ausenciasDe } from "../lib/capacidadReal";
 import { hoyArg } from "../lib/dates";
 import { escenarioActual, sinLosQueFaltan, diasHabilesSemana, simularBalanceo, sugerencia, cambiarEtapa, limpiarEscenario, conTotal, puestoDe, textoGente, ocupaEtapa, personasDe } from "../lib/balanceoLinea";
 import { Chip, Button } from "./ui";
-import { Cargando } from "./planificacion/comun";
+import { Cargando, FueraDelCalculo } from "./planificacion/comun";
 
 const ANCHOS = ["w-[0%]", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]", "w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]", "w-[85%]", "w-[90%]", "w-[95%]", "w-[100%]"];
 const ancho = (u) => ANCHOS[Math.max(0, Math.min(20, Math.round((u || 0) * 20)))];
@@ -195,7 +195,8 @@ export default function BalanceoLinea({ empresaId }) {
       avance: datos.avance, piezas: piezasConManual(datos.piezasEscaneo, datos.proyectos),
       modulos: modulosPorOt(datos.piezasPlan), nombres,
     });
-    return { ...escenario, semana };
+    // Quiénes no cuentan o no suman horas (Tadeo, 13/12)
+    return { ...escenario, semana, fuera: fueraDelCalculo(datos.empleados, divisiones, division, params, etapasEmpresa) };
   }, [datos, divisiones, etapasEmpresa, soloConSemana, conVacaciones]);
 
   const esc = useMemo(() => (base ? limpiarEscenario(cambios, base) : null), [base, cambios]);
@@ -265,6 +266,7 @@ export default function BalanceoLinea({ empresaId }) {
       </div>
 
       <CuentaPersonas actual={actual} simulado={simulado} />
+      <FueraDelCalculo fuera={base.fuera} />
 
       {simulado.sinGente.length > 0 && (
         <div role="alert" className="g-card mb-3 text-sm text-gypi-red">

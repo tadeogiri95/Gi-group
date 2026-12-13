@@ -184,6 +184,49 @@ export function operariosDePlanta(empleados, divisiones, division, params = null
   return out;
 }
 
+/**
+ * Operarios que quedan fuera del cálculo de la planificación, o que cuentan
+ * pero no suman horas, con el motivo (Tadeo, 13/12: "que avise quién no tiene
+ * división cargada o queda fuera del cálculo"). Solo operarios activos. Los
+ * de otra división no se listan (está bien que no cuenten): va la cantidad.
+ * @returns {{ lista: { id: any, nombre: string, motivo: string, grave: boolean }[], otraDivision: number }}
+ *   grave: probablemente un dato que falta cargar en la ficha
+ */
+export function fueraDelCalculo(empleados, divisiones, division, params = null, etapasEmpresa = null) {
+  const cuentan = new Set(operariosDePlanta(empleados, divisiones, division, params).map((e) => e.id));
+  const procesos = params ? procesosDe(params) : [];
+  const etapasPuesto = new Map(puestosPlanta(params?.procesos, etapasEmpresa).map((p) => [p.id, p.nombre]));
+  const lista = [];
+  let otraDivision = 0;
+  const conHorario = (e) => DIAS_KEY.some((k) => {
+    const t = e?.diagrama?.[k];
+    const a = minutos(t?.in), b = minutos(t?.out);
+    return a != null && b != null && a !== b;
+  });
+  for (const e of empleados || []) {
+    if (!(e?.rol === "operativo" && e?.activo !== false)) continue;
+    const nombre = e.nombre || "Un operario";
+    const add = (motivo, grave = false) => lista.push({ id: e.id, nombre, motivo, grave });
+    if (cuentan.has(e.id)) {
+      if (!conHorario(e)) add("no tiene horario cargado: cuenta, pero no suma horas", true);
+      continue;
+    }
+    if (division && !String(e.division ?? "").trim()) { add("no tiene división cargada", true); continue; }
+    if (division && !buscarDivision(divisiones, e.division)) { add(`su división ("${e.division}") no coincide con ninguna`, true); continue; }
+    if (division && buscarDivision(divisiones, e.division)?.id !== division.id) { otraDivision += 1; continue; }
+    if (e.puesto_planta === "otra_linea") { add("es de Otra línea"); continue; }
+    if (!params && e.es_instalador) { add("es instalador"); continue; }
+    if (e.es_instalador && !procesos.some((q) => q.activo !== false && /instal/i.test(String(q.nombre || "")))) {
+      add("es instalador y la etapa de Instalación no se planifica");
+      continue;
+    }
+    const puesto = etapasPuesto.get(e.puesto_planta) || e.puesto_planta;
+    add(puesto ? `su puesto (${puesto}) es una etapa que no se planifica` : "no cuenta para esta línea");
+  }
+  lista.sort((a, b) => Number(b.grave) - Number(a.grave) || a.nombre.localeCompare(b.nombre, "es"));
+  return { lista, otraDivision };
+}
+
 /** Personas que necesita cada máquina: 1 por seccionadora, las de la canteadora y 1 por CNC. */
 export function personasMaquinas(params) {
   // O2: una máquina de un proceso que la empresa no hace no necesita a nadie

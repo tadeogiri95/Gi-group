@@ -18,3 +18,38 @@ export function textoPeriodo(p) {
   if (p.tipo === "rango") return `Del ${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}`;
   return `Semana del ${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}`;
 }
+
+/**
+ * Quiénes quedan fuera del cálculo o no suman horas (Tadeo, 13/12), de
+ * fueraDelCalculo (cargaPlanta.js). Primero lo que seguro falta cargar en la
+ * ficha (en rojo); después los que no cuentan por su puesto o su línea.
+ */
+export function FueraDelCalculo({ fuera }) {
+  if (!fuera || (!fuera.lista.length && !fuera.otraDivision)) return null;
+  const graves = fuera.lista.filter((x) => x.grave);
+  const otros = fuera.lista.filter((x) => !x.grave);
+  return (
+    <details open={graves.length > 0} aria-label="Quedan fuera del cálculo" className="rounded-lg border border-gypi-border p-2 mb-2 text-[13px]">
+      <summary className="cursor-pointer font-semibold">
+        {graves.length > 0 ? `⚠ ${graves.length === 1 ? "1 operario" : `${graves.length} operarios`} con datos que faltan en la ficha` : "👤 Quiénes no cuentan en el cálculo"}
+        {fuera.lista.length > graves.length || fuera.otraDivision ? ` · ver todos (${fuera.lista.length + fuera.otraDivision})` : ""}
+      </summary>
+      {graves.length > 0 && (
+        <ul aria-label="Faltan datos en la ficha" className="m-0 mt-1 pl-4 text-gypi-red">
+          {graves.map((x) => <li key={`${x.id}`}><b>{x.nombre}</b>: {x.motivo}</li>)}
+        </ul>
+      )}
+      {graves.length > 0 && <div className="text-xs text-gypi-dim mt-1">Se corrige en Personal → editar la ficha del operario.</div>}
+      {otros.length > 0 && (
+        <ul className="m-0 mt-1 pl-4 text-gypi-dim">
+          {otros.map((x) => <li key={`${x.id}`}><b>{x.nombre}</b>: {x.motivo}</li>)}
+        </ul>
+      )}
+      {fuera.otraDivision > 0 && (
+        <div className="text-xs text-gypi-dim mt-1">
+          {fuera.otraDivision === 1 ? "1 operario es" : `${fuera.otraDivision} operarios son`} de otra división (no cuentan para esta línea, está bien).
+        </div>
+      )}
+    </details>
+  );
+}
