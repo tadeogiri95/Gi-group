@@ -18,6 +18,8 @@
 // % que representa cada fila sobre el total de entregas (de ese mes; en el
 // Total, de todo el lapso). Se oculta con la casilla "% sobre entregas" y el
 // PDF/Excel salen igual que la pantalla.
+// 13/12 (Budget, parte 3): ⚙ Variable / Fijo marca cada rubro de costo; al
+// lado del nombre del rubro se ve "variable" o "fijo".
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -32,6 +34,8 @@ import { useToast } from "./ui/Toast";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuesto";
 import { presupuestoEnEstado, desvioPct } from "../lib/finanzasPresupuesto";
+import ConfigComportamiento from "./FinanzasComportamiento";
+import { comportamientoDe, VARIABLE } from "../lib/finanzasComportamiento";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 const dma = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -321,6 +325,7 @@ export default function FinanzasResultados() {
   const [cerradas, setCerradas] = useState(() => new Set());
   const [config, setConfig] = useState(false);
   const [reparto, setReparto] = useState(false);
+  const [marcar, setMarcar] = useState(false);
   const [division, setDivision] = useState("");
   const [mesDetalle, setMesDetalle] = useState("");
   const [conPct, setConPct] = useState(true);
@@ -379,6 +384,9 @@ export default function FinanzasResultados() {
   const vista = comparar && !datos.division && renglonesPpto ? presupuestoEnEstado(datos, renglonesPpto) : null;
   const filasVer = vista ? vista.filas : datos.filas;
   const verPct = conPct && !vista;
+  // El rubro de cada fila y si ya tiene su renglón de rubro (para no repetir la marca)
+  const conRubro = new Set(filasVer.filter((f) => f.tipo === "grupo" && f.rubro).map((f) => `${f.seccion}|${f.rubro}`));
+  const rubroFila = (f) => (f.tipo === "grupo" ? f.rubro : f.tipo === "linea" && !conRubro.has(`${f.seccion}|${f.origen}_${f.grupo}`) ? `${f.origen}_${f.grupo}` : null);
   const visibles = filasVer.filter((f) => f.tipo === "seccion" || f.tipo === "resultado" || f.tipo === "pct" || !cerradas.has(f.seccion));
 
   return (
@@ -395,6 +403,7 @@ export default function FinanzasResultados() {
         <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. La columna % de cada mes es cuánto representa la fila sobre el total de entregas de ese mes (en el Total, de todo el lapso). Tocá una sección para abrirla o cerrarla.</p>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_metodo === "necesidades" ? "necesidades de las OT" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setMarcar(true)}>⚙ Variable / Fijo</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
         <div className="flex items-center gap-1 self-center" role="group" aria-label="Ver real o contra el presupuesto">
           <Chip active={!comparar} onClick={() => setComparar(false)}>Real</Chip>
@@ -469,6 +478,10 @@ export default function FinanzasResultados() {
                     {f.tipo === "seccion" && <span aria-hidden="true">{cerradas.has(f.id) ? "▸ " : "▾ "}</span>}
                     {f.tipo === "seccion" ? <button type="button" className="bg-transparent border-none p-0 font-bold text-gypi-text cursor-pointer" aria-expanded={!cerradas.has(f.id)}>{f.nombre}</button> : f.nombre}
                     {f.estimado && <span className={f.entrega_estimada ? "" : "text-gypi-dim"}> {f.entrega_estimada ? "**" : "*"}</span>}
+                    {(() => {
+                      const m = comportamientoDe(rubroFila(f), datos.config?.comportamiento);
+                      return m && <span className="text-[12px] text-gypi-dim font-normal" title={m === VARIABLE ? "Costo variable: se mueve con las entregas" : "Costo fijo"}> · {m === VARIABLE ? "variable" : "fijo"}</span>;
+                    })()}
                     {f.solo_presupuesto && <span className="text-[12px] text-gypi-dim"> (solo presupuesto)</span>}
                   </td>
                   {f.valores.map((v, i) => (
@@ -514,6 +527,7 @@ export default function FinanzasResultados() {
         </details>
       )}
       {presupuesto && <FinanzasPresupuesto onCerrar={() => { setPresupuesto(false); setVersionPpto((n) => n + 1); }} />}
+      {marcar && <ConfigComportamiento valor={datos.config?.comportamiento} onCerrar={() => setMarcar(false)} onGuardado={() => { setMarcar(false); cargar(); }} />}
       {reparto && <ConfigPonderador divisiones={datos.divisiones || []} valor={datos.config?.ponderador} onCerrar={() => setReparto(false)} onGuardado={() => { setReparto(false); setDivision(""); cargar(); }} />}
       {config && <ConfigMateriales valor={datos.config?.materiales_pct} real={datos.config?.materiales_real} metodo={datos.config?.materiales_metodo} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}
     </div>

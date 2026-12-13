@@ -562,7 +562,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
       const conNombre = nombreGrupo(deG[0].origen, deG[0].grupo);
       if (conNombre || deG.length > 1) {
         const tG = sumaDe(deG);
-        filas.push({ tipo: "grupo", id: `${sec.id}_${g}`, seccion: sec.id, nombre: conNombre || deG[0].grupo || "Otros", valores: redondear(tG), total: total(tG) });
+        filas.push({ tipo: "grupo", id: `${sec.id}_${g}`, seccion: sec.id, rubro: g, nombre: conNombre || deG[0].grupo || "Otros", valores: redondear(tG), total: total(tG) });
       }
       for (const l of deG) {
         filas.push({ tipo: "linea", id: idUnico(`${l.cuenta || l.linea}|${l.division}`), seccion: sec.id, origen: l.origen, grupo: l.grupo, linea: l.linea, division: l.division || "", cuenta: l.cuenta, nombre: l.nombre, estimado: !!l.estimado, ...(l.entregaEstimada ? { entrega_estimada: true } : {}), ...(l.entregaPlan ? { entrega_plan: true } : {}), valores: redondear(l.valores), total: total(l.valores) });
@@ -638,7 +638,11 @@ export function validarPonderador(p) {
 export function configResultados(valor) {
   const n = Number(valor?.materiales_pct);
   const p = validarPonderador(valor?.ponderador);
-  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...([METODO_COMPRAS, METODO_NECESIDADES].includes(valor?.materiales_metodo) ? { materiales_metodo: valor.materiales_metodo } : {}) };
+  // 13/12 (Budget, parte 3): la marca Variable/Fijo de cada rubro (finanzasComportamiento.js)
+  const marcas = valor?.comportamiento && typeof valor.comportamiento === "object" && !Array.isArray(valor.comportamiento)
+    ? Object.fromEntries(Object.entries(valor.comportamiento).filter(([, v]) => v === "V" || v === "F"))
+    : {};
+  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...([METODO_COMPRAS, METODO_NECESIDADES].includes(valor?.materiales_metodo) ? { materiales_metodo: valor.materiales_metodo } : {}), ...(Object.keys(marcas).length ? { comportamiento: marcas } : {}) };
 }
 
 /**
