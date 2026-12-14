@@ -326,17 +326,30 @@ const RITMO = {
   lento: { texto: "Atrasados", clase: "text-gypi-red", icono: "▼" },
 };
 
-/** 14/12: cómo va el mes en curso contra el presupuesto al día. */
+/** 14/12: cómo va el mes en curso contra el presupuesto al día, con una barra. */
 function RitmoDelMes({ ritmo, alDia }) {
   const r = RITMO[ritmo.estado];
+  const tope = Math.max(1, ritmo.mes_entero, ritmo.real, ritmo.proyeccion || 0);
+  const ancho = (n) => Math.min(100, Math.max(0, (n / tope) * 100));
   return (
-    <section aria-label="Ritmo del mes" className="mb-2 border border-gypi-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-gypi-text">
-      <span className="font-bold">{nombreMes(ritmo.mes)}: día {ritmo.dia} ({pct(ritmo.avance)} del mes)</span>
-      <span>Entregado <b className="font-mono">{miles(ritmo.real)}</b></span>
-      <span>Esperado al día <b className="font-mono">{miles(ritmo.esperado)}</b> <span className="text-gypi-dim">de {miles(ritmo.mes_entero)}</span></span>
-      {r && <span className={`font-bold ${r.clase}`}>{r.icono} {r.texto} ({ritmo.desvio > 0 ? "+" : ""}{pct(ritmo.desvio)})</span>}
-      {ritmo.proyeccion != null && <span>A este ritmo, el mes cierra en <b className="font-mono">{miles(ritmo.proyeccion)}</b></span>}
-      {!alDia && <span className="text-[12px] text-gypi-dim">(la tabla compara contra el mes entero)</span>}
+    <section aria-label="Ritmo del mes" className="mb-3 rounded-lg border border-gypi-border bg-gypi-surface px-3 py-2.5 flex flex-col gap-2 text-[13px] text-gypi-text">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <span className="text-[15px] font-bold">Ritmo de {nombreMes(ritmo.mes)}</span>
+        <span className="text-gypi-dim">día {ritmo.dia} · {pct(ritmo.avance)} del mes</span>
+        {r && <span className={`font-bold ${r.clase}`}>{r.icono} {r.texto} ({ritmo.desvio > 0 ? "+" : ""}{pct(ritmo.desvio)})</span>}
+      </div>
+      <svg className="block w-full h-4 rounded-full border border-gypi-border" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label={`Entregado ${miles(ritmo.real)} de ${miles(ritmo.mes_entero)} presupuestados; esperado al día ${miles(ritmo.esperado)}`}>
+        <rect x={0} y={0} width={100} height={10} className="fill-gypi-surf-lo" />
+        <rect x={0} y={0} width={ancho(ritmo.real)} height={10} className={ritmo.estado === "lento" ? "fill-gypi-red" : "fill-gypi-green"} />
+        <line x1={ancho(ritmo.esperado)} x2={ancho(ritmo.esperado)} y1={0} y2={10} className="stroke-gypi-text" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="flex flex-wrap gap-x-5 gap-y-1">
+        <span>Entregado <b className="font-mono">{miles(ritmo.real)}</b></span>
+        <span>Esperado al día <b className="font-mono">{miles(ritmo.esperado)}</b> <span className="text-gypi-dim">(raya)</span></span>
+        <span>Presupuesto del mes <b className="font-mono">{miles(ritmo.mes_entero)}</b></span>
+        {ritmo.proyeccion != null && <span>A este ritmo cierra en <b className="font-mono">{miles(ritmo.proyeccion)}</b></span>}
+        {!alDia && <span className="text-[12px] text-gypi-dim">(la tabla compara contra el mes entero)</span>}
+      </div>
     </section>
   );
 }
@@ -428,52 +441,66 @@ export default function FinanzasResultados() {
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
-      <div className="flex flex-wrap items-end gap-2 mb-2">
-        <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">
-          Desde
-          <input type="month" className="g-input" aria-label="Desde el mes" value={desde} max={hasta} onChange={(e) => e.target.value && setDesde(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">
-          Hasta
-          <input type="month" className="g-input" aria-label="Hasta el mes" value={hasta} min={desde} onChange={(e) => e.target.value && setHasta(e.target.value)} />
-        </label>
-        <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. La columna % de cada mes es cuánto representa la fila sobre el total de entregas de ese mes (en el Total, de todo el lapso). Tocá una sección para abrirla o cerrarla.</p>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_metodo === "necesidades" ? "necesidades de las OT" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setMarcar(true)}>⚙ Variable / Fijo</button>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
-        <div className="flex items-center gap-1 self-center" role="group" aria-label="Ver real o contra el presupuesto">
-          <Chip active={!comparar && !verEquilibrio} onClick={() => { setComparar(false); setVerEquilibrio(false); }}>Real</Chip>
-          <Chip active={comparar} onClick={() => { setComparar(true); setVerEquilibrio(false); }}>Real vs Presupuesto</Chip>
-          <Chip active={verEquilibrio} onClick={() => { setVerEquilibrio(true); setComparar(false); }}>Equilibrio y márgenes</Chip>
-        </div>
-        {(comparar || verEquilibrio) && pptoVer && <button type="button" className="g-btn g-btn-secondary" onClick={() => setControl(true)}>🔎 Control</button>}
-        {(comparar || verEquilibrio) && (
-          <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center" title="El mes en curso se compara contra la parte del presupuesto que corresponde a los días que pasaron">
-            <input type="checkbox" checked={alDia} onChange={(e) => setAlDia(e.target.checked)} />
-            Presupuesto al día
+      {/* 14/12 (rediseño): arriba el período, la vista y exportar; abajo los ajustes */}
+      <header className="flex flex-col gap-2 mb-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">
+            Desde
+            <input type="month" className="g-input" aria-label="Desde el mes" value={desde} max={hasta} onChange={(e) => e.target.value && setDesde(e.target.value)} />
           </label>
-        )}
-        <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center">
-          <input type="checkbox" checked={conPct} disabled={!!vista} onChange={(e) => setConPct(e.target.checked)} />
-          % sobre entregas
-        </label>
-        <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos, { conPct })} />
-        {cargando && <Spinner size={16} />}
-      </div>
-
-      {ajustado && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ {desde > hasta ? "\"Desde\" es después de \"Hasta\"" : `Se pueden ver hasta ${MESES_MAX} meses juntos`}: te muestro los 12 meses que terminan en {nombreMes(hasta)}.</p>}
-
-      {repartidas.length > 0 && (
-        <>
-          <PorDivision filas={datos.por_division || []} />
-          <div className="flex flex-wrap items-center gap-2 mb-2" role="group" aria-label="Ver división">
+          <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">
+            Hasta
+            <input type="month" className="g-input" aria-label="Hasta el mes" value={hasta} min={desde} onChange={(e) => e.target.value && setHasta(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-full bg-gypi-surface border border-gypi-border" role="group" aria-label="Ver real o contra el presupuesto">
+            <Chip active={!comparar && !verEquilibrio} onClick={() => { setComparar(false); setVerEquilibrio(false); }}>Real</Chip>
+            <Chip active={comparar} onClick={() => { setComparar(true); setVerEquilibrio(false); }}>Real vs Presupuesto</Chip>
+            <Chip active={verEquilibrio} onClick={() => { setVerEquilibrio(true); setComparar(false); }}>Equilibrio y márgenes</Chip>
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            {cargando && <Spinner size={16} />}
+            <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos, { conPct })} />
+          </div>
+        </div>
+        {repartidas.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Ver división">
+            <span className="text-[13px] font-semibold text-gypi-dim">División:</span>
             <Chip active={!datos.division} onClick={() => setDivision("")}>Toda la empresa</Chip>
             {repartidas.map((d) => <Chip key={d} active={datos.division === d} onClick={() => setDivision(d)}>{d}</Chip>)}
           </div>
-          {datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-dim">{datos.division}: lo suyo entero (por la OT o el centro de costo) más el {pct(datos.config.ponderador[datos.division])} de lo compartido.</p>}
-        </>
-      )}
+        )}
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-gypi-surface border border-gypi-border px-2 py-1.5">
+          <span className="text-[13px] font-semibold text-gypi-dim">Ajustes:</span>
+          <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Materiales ({datos.config?.materiales_metodo === "compras" ? "promedio de compras" : datos.config?.materiales_metodo === "necesidades" ? "necesidades de las OT" : datos.config?.materiales_real ? "costo real" : pct(datos.config?.materiales_pct)})</button>
+          <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
+          <button type="button" className="g-btn g-btn-secondary" onClick={() => setMarcar(true)}>⚙ Variable / Fijo</button>
+          <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
+          {(comparar || verEquilibrio) && pptoVer && <button type="button" className="g-btn g-btn-secondary" onClick={() => setControl(true)}>🔎 Control</button>}
+          <span className="flex flex-wrap items-center gap-3 ml-auto">
+            {(comparar || verEquilibrio) && (
+              <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text" title="El mes en curso se compara contra la parte del presupuesto que corresponde a los días que pasaron">
+                <input type="checkbox" checked={alDia} onChange={(e) => setAlDia(e.target.checked)} />
+                Presupuesto al día
+              </label>
+            )}
+            {!comparar && !verEquilibrio && (
+              <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text">
+                <input type="checkbox" checked={conPct} onChange={(e) => setConPct(e.target.checked)} />
+                % sobre entregas
+              </label>
+            )}
+          </span>
+        </div>
+        <details className="text-[13px] text-gypi-dim">
+          <summary className="cursor-pointer font-semibold">ℹ Cómo se lee esta pantalla</summary>
+          <p className="m-0 mt-1">Devengado, mes por mes, en pesos y sin IVA, ordenado según NIIF (gastos por función). Ingresos = entregas de las OT (precio del Plan, el mes en que se finaliza la OT; las que no tienen precio van aparte, en celeste, con valor estimado): se compara lo producido contra los costos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma al resultado, <span className="text-gypi-red font-semibold">rojo</span> = resta. La columna % de cada mes es cuánto representa la fila sobre el total de entregas de ese mes (en el Total, de todo el lapso). Tocá una sección para abrirla o cerrarla. <b>Real vs Presupuesto</b> pone al lado de cada mes lo presupuestado y el desvío; <b>Equilibrio y márgenes</b> muestra margen de contribución, punto de equilibrio, rentabilidad y bono.</p>
+        </details>
+      </header>
+
+      {ajustado && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ {desde > hasta ? "\"Desde\" es después de \"Hasta\"" : `Se pueden ver hasta ${MESES_MAX} meses juntos`}: te muestro los 12 meses que terminan en {nombreMes(hasta)}.</p>}
+
+      {repartidas.length > 0 && !verEquilibrio && <PorDivision filas={datos.por_division || []} />}
+      {datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-dim">{datos.division}: lo suyo entero (por la OT o el centro de costo) más el {pct(datos.config.ponderador[datos.division])} de lo compartido.</p>}
 
       {!datos.clasificado && (
         <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">
@@ -490,6 +517,9 @@ export default function FinanzasResultados() {
       {comparar && !errorPpto && !renglonesPpto && <div className="mb-2"><Spinner size={16} /></div>}
       {vista && !vista.hay && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay presupuesto cargado para estos meses. Cargalo en 📥 Presupuesto.</p>}
       {vista && vista.hay && <p className="m-0 mb-2 text-[13px] text-gypi-dim">En cada mes: real, presupuesto (gris) y desvío en % (<span className="text-gypi-green-ink font-semibold">verde</span> = mejor que lo presupuestado, <span className="text-gypi-red font-semibold">rojo</span> = peor). El presupuesto se ve en cada sección y rubro; en un renglón, solo si es el único de su código.</p>}
+      {/* En Equilibrio y márgenes, el tablero reemplaza a la tabla */}
+      {!verEquilibrio && (
+        <>
       <div className="overflow-x-auto border border-gypi-border rounded-lg">
         <table className="w-full border-collapse text-[13px]" aria-label="Estado de resultados">
           <thead>
@@ -551,13 +581,15 @@ export default function FinanzasResultados() {
         </table>
       </div>
       {vista?.hay && <EntregasPorDivision filas={vista.por_division} meses={datos.meses} />}
+        </>
+      )}
       {datos.materiales_metodo === "compras" && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Materiales: lo comprado en Materias Primas + Insumos en el período ($ {miles(datos.compras_materiales)}) dividido por {datos.meses?.length || 0} {datos.meses?.length === 1 ? "mes" : "meses"}.</p>}
       {datos.materiales_metodo === "necesidades" && <FaltantesNecesidades articulos={datos.materiales_sin_precio || []} ots={datos.materiales_sin_necesidades || []} pctMateriales={datos.config?.materiales_pct} />}
       {datos.materiales_estimados && datos.materiales_metodo !== "necesidades" && <p className="m-0 mt-1 text-[12px] text-gypi-dim">* Estimado: no hay costo real de materiales cargado.</p>}
       {datos.entregas_estimadas > 0 && <EntregasEstimadas ots={datos.estimadas_ot || []} pctMateriales={datos.config?.materiales_pct} />}
       {(datos.no_estimadas_ot || []).length > 0 && <NoEstimadas ots={datos.no_estimadas_ot} />}
 
-      {Array.isArray(datos.entregas_detalle) && datos.meses.length > 0 && (
+      {!verEquilibrio && Array.isArray(datos.entregas_detalle) && datos.meses.length > 0 && (
         <DetalleEntregas filas={datos.entregas_detalle} meses={datos.meses} mes={datos.meses.includes(mesDetalle) ? mesDetalle : datos.meses[datos.meses.length - 1]} onMes={setMesDetalle} division={datos.division} />
       )}
 
