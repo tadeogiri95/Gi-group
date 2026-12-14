@@ -39,8 +39,8 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
   const n = datos.meses.length;
   const marcas = datos.config?.comportamiento || {};
   const real = equilibrio(partidasReales(datos), n, marcas);
-  // El presupuesto es de toda la empresa: en la vista de una división no se compara
-  const ppto = !datos.division && renglonesPpto ? equilibrio(partidasPresupuesto(datos.meses, renglonesPpto), n, marcas) : null;
+  // renglonesPpto ya viene con lo de la división (presupuestoDeDivision)
+  const ppto = renglonesPpto ? equilibrio(partidasPresupuesto(datos.meses, renglonesPpto), n, marcas) : null;
   const conPpto = !!ppto?.hay;
   const entregasMes = n ? real.total.entregas / n : 0;
 
@@ -49,9 +49,8 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
       <p className="m-0 text-[13px] text-gypi-dim">
         Con la marca de cada rubro (⚙ Variable / Fijo). <b>Margen de contribución</b> = entregas − costos variables. <b>Punto de equilibrio</b> = lo que hay que entregar para no ganar ni perder (fijos ÷ % de margen). <b>Margen de seguridad</b> = cuánto pueden bajar las entregas antes de llegar al equilibrio. {nombreMes(datos.meses[0])} a {nombreMes(datos.meses[n - 1])}.
       </p>
-      {datos.division && <p className="m-0 text-[13px] text-gypi-amber-ink">⚠ {datos.division}: solo el real (el presupuesto es de toda la empresa).</p>}
-      {!datos.division && errorPpto && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
-      {!datos.division && renglonesPpto && !conPpto && <p className="m-0 text-[13px] text-gypi-amber-ink">⚠ No hay presupuesto cargado para estos meses: se ve solo el real. Cargalo en 📥 Presupuesto.</p>}
+      {errorPpto && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
+      {renglonesPpto && !conPpto && <p className="m-0 text-[13px] text-gypi-amber-ink">⚠ No hay presupuesto cargado para estos meses: se ve solo el real. Cargalo en 📥 Presupuesto.</p>}
 
       <div className="overflow-x-auto border border-gypi-border rounded-lg">
         <table className="w-full border-collapse" aria-label="Indicadores del lapso">
