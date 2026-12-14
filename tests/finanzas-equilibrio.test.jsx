@@ -17,13 +17,19 @@ test("indicadores — los números del Budget 2027", () => {
   assert.ok(Math.abs(x.pe_semana - 52.5) < 0.5, "por mes × 12 ÷ 52");
   assert.equal(x.rentabilidad, 21.2);
   assert.equal(x.margen_seguridad, 39.8);
-  // Metas del bono: 5 % → 3.012, 10 % → 3.360, 15 % → 3.799
-  assert.deepEqual(x.metas.map((m) => Math.round(m.entregas)), [3012, 3360, 3799]);
+  // Tramos como las metas del Budget: 5 % → 3.012, 10 % → 3.360, 15 % → 3.799
+  const conMetas = indicadores({ entregas: 4535, variables: 4535 * 0.467, fijos: 1455, ganancias: 0, meses: 12, tramos: [{ rentabilidad: 5, bono: 0.5 }, { rentabilidad: 10, bono: 1 }, { rentabilidad: 15, bono: 1.5 }] });
+  assert.deepEqual(conMetas.tramos.map((m) => Math.round(m.entregas)), [3012, 3360, 3799]);
+  // Con 21,2 % se alcanza el más alto: 1,5 % de 4.535
+  assert.equal(conMetas.bono_tramo, 15);
+  assert.equal(Math.round(conMetas.bono_monto * 100) / 100, 68.03);
+  assert.equal(Math.round(conMetas.tramos[0].bono_mes * 100) / 100, Math.round((3012.42 / 12) * 0.005 * 100) / 100);
   // Sin entregas o con margen negativo no hay equilibrio
   assert.equal(indicadores({ entregas: 0, variables: 10, fijos: 5, ganancias: 0 }).pe, null);
   const malo = indicadores({ entregas: 100, variables: 120, fijos: 5, ganancias: 0 });
   assert.equal(malo.pe, null);
-  assert.equal(malo.metas[0].entregas, null);
+  assert.equal(malo.tramos[0].entregas, null);
+  assert.equal(malo.bono_monto, 0);
 });
 
 const ESTADO = {
@@ -97,7 +103,7 @@ test("FinanzasResultados — Equilibrio y márgenes con real y presupuesto", asy
   const fila = within(tabla).getByText("Entregas netas").closest("tr");
   assert.match(fila.textContent, /1\.800/);
   assert.match(fila.textContent, /1\.200/);
-  assert.ok(screen.getByRole("table", { name: "Metas del bono" }));
+  assert.ok(screen.getByRole("table", { name: "Tramos del bono" }));
   const meses = screen.getByRole("table", { name: "Equilibrio mes por mes" });
   assert.equal(meses.querySelectorAll("tbody tr").length, 2);
 });
@@ -115,4 +121,35 @@ test("presupuestoDeDivision — lo suyo entero, lo compartido con el ponderador"
   const a = presupuestoDeDivision(R, "ALUMINIO", { MUEBLES: 80, ALUMINIO: 20 });
   assert.deepEqual(a.map((r) => [r.codigo, r.monto]), [["ING_ENT", 500], ["GO_ADM_SUE", 60]]);
   assert.equal(presupuestoDeDivision(R, "", {}), R, "toda la empresa: todo");
+});
+
+test("validarBonos y tramosBono", async () => {
+  const { validarBonos, tramosBono, BONOS_DE_ENTRADA } = await import("../app/lib/finanzasBonos.js");
+  assert.deepEqual(validarBonos([{ rentabilidad: "15", bono: "1" }, { rentabilidad: "10", bono: "0,5" }, { rentabilidad: "", bono: "" }]).bonos, [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 15, bono: 1 }]);
+  assert.match(validarBonos([{ rentabilidad: 10, bono: 1 }, { rentabilidad: 10, bono: 2 }]).error, /dos tramos/);
+  assert.match(validarBonos([{ rentabilidad: 0, bono: 1 }]).error, /rentabilidad/);
+  assert.match(validarBonos([{ rentabilidad: 10, bono: "x" }]).error, /bono/);
+  assert.deepEqual(tramosBono(null), BONOS_DE_ENTRADA);
+  assert.deepEqual(tramosBono([{ rentabilidad: 8, bono: 2 }]), [{ rentabilidad: 8, bono: 2 }]);
+  const { configResultados } = await import("../app/lib/finanzasResultados.js");
+  assert.deepEqual(configResultados({ bonos: [{ rentabilidad: 8, bono: 2 }] }).bonos, [{ rentabilidad: 8, bono: 2 }]);
+  assert.equal("bonos" in configResultados({}), false);
+});
+
+test("⚙ Tramos del bono — se editan y se guardan", async () => {
+  const { default: ConfigBonos } = await import("../app/components/FinanzasBonos.jsx");
+  const pedidos = [];
+  global.fetch = async (url, opts = {}) => { pedidos.push(JSON.parse(opts.body)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
+  let guardado = false;
+  render(<ConfigBonos valor={null} onCerrar={() => {}} onGuardado={() => { guardado = true; }} />);
+  assert.equal(screen.getByLabelText("Rentabilidad del tramo 1").value, "10");
+  assert.equal(screen.getByLabelText("Bono del tramo 1").value, "0,5");
+  fireEvent.change(screen.getByLabelText("Bono del tramo 3"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "➕ Agregar tramo" }));
+  fireEvent.change(screen.getByLabelText("Rentabilidad del tramo 4"), { target: { value: "25" } });
+  fireEvent.change(screen.getByLabelText("Bono del tramo 4"), { target: { value: "2,5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(guardado);
+  assert.deepEqual(pedidos[0].bonos, [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 15, bono: 1 }, { rentabilidad: 20, bono: 2 }, { rentabilidad: 25, bono: 2.5 }]);
 });

@@ -38,6 +38,7 @@ import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuest
 import { presupuestoEnEstado, presupuestoDeDivision, desvioPct } from "../lib/finanzasPresupuesto";
 import ConfigComportamiento from "./FinanzasComportamiento";
 import FinanzasEquilibrio from "./FinanzasEquilibrio";
+import ConfigBonos from "./FinanzasBonos";
 import { comportamientoDe, VARIABLE } from "../lib/finanzasComportamiento";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
@@ -329,6 +330,7 @@ export default function FinanzasResultados() {
   const [config, setConfig] = useState(false);
   const [reparto, setReparto] = useState(false);
   const [marcar, setMarcar] = useState(false);
+  const [configBonos, setConfigBonos] = useState(false);
   const [division, setDivision] = useState("");
   const [mesDetalle, setMesDetalle] = useState("");
   const [conPct, setConPct] = useState(true);
@@ -445,7 +447,7 @@ export default function FinanzasResultados() {
       {datos.hay_entregas === false && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay entregas en estos meses. Las entregas se anotan solas al finalizar cada OT si está prendido Finanzas → 👥 Clientes → 🧾 Ventas de las OT.</p>}
       {datos.para_revisar > 0 && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Hay {datos.para_revisar} operaciones para revisar en estos meses que todavía no cuentan. Confirmalas en Movimientos.</p>}
 
-      {verEquilibrio && (pptoVer || errorPpto ? <FinanzasEquilibrio datos={datos} renglonesPpto={pptoVer} errorPpto={errorPpto} /> : <div className="mb-2"><Spinner size={16} /></div>)}
+      {verEquilibrio && (pptoVer || errorPpto ? <FinanzasEquilibrio datos={datos} renglonesPpto={pptoVer} errorPpto={errorPpto} onConfigBonos={() => setConfigBonos(true)} /> : <div className="mb-2"><Spinner size={16} /></div>)}
       {(comparar || verEquilibrio) && datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-dim">Presupuesto de {datos.division}: sus entregas y materiales, más el {pct(datos.config.ponderador[datos.division])} de lo compartido.</p>}
       {comparar && errorPpto && <p role="alert" className="m-0 mb-2 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
       {comparar && !errorPpto && !renglonesPpto && <div className="mb-2"><Spinner size={16} /></div>}
@@ -535,6 +537,7 @@ export default function FinanzasResultados() {
         </details>
       )}
       {presupuesto && <FinanzasPresupuesto onCerrar={() => { setPresupuesto(false); setVersionPpto((n) => n + 1); }} />}
+      {configBonos && <ConfigBonos valor={datos.config?.bonos} onCerrar={() => setConfigBonos(false)} onGuardado={() => { setConfigBonos(false); cargar(); }} />}
       {marcar && <ConfigComportamiento valor={datos.config?.comportamiento} onCerrar={() => setMarcar(false)} onGuardado={() => { setMarcar(false); cargar(); }} />}
       {reparto && <ConfigPonderador divisiones={datos.divisiones || []} valor={datos.config?.ponderador} onCerrar={() => setReparto(false)} onGuardado={() => { setReparto(false); setDivision(""); cargar(); }} />}
       {config && <ConfigMateriales valor={datos.config?.materiales_pct} real={datos.config?.materiales_real} metodo={datos.config?.materiales_metodo} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}

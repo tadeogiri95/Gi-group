@@ -71,6 +71,7 @@
 //     Dueño le pone a cada una (config_sistema "finanzas_resultados",
 //     ponderador). Como el libro, los % deben sumar 100.
 import { materialesOtEnMes, tieneNecesidades } from "./finanzasMaterialesNecesidades";
+import { validarBonos } from "./finanzasBonos";
 export const CLAVE_RESULTADOS = "finanzas_resultados";
 /** finanzasConsumoOt.ORIGEN_CONSUMO (acá sin importar el lado del servidor). */
 export const ORIGEN_CONSUMO_OT = "consumo_ot";
@@ -642,7 +643,7 @@ export function configResultados(valor) {
   const marcas = valor?.comportamiento && typeof valor.comportamiento === "object" && !Array.isArray(valor.comportamiento)
     ? Object.fromEntries(Object.entries(valor.comportamiento).filter(([, v]) => v === "V" || v === "F"))
     : {};
-  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...([METODO_COMPRAS, METODO_NECESIDADES].includes(valor?.materiales_metodo) ? { materiales_metodo: valor.materiales_metodo } : {}), ...(Object.keys(marcas).length ? { comportamiento: marcas } : {}) };
+  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...([METODO_COMPRAS, METODO_NECESIDADES].includes(valor?.materiales_metodo) ? { materiales_metodo: valor.materiales_metodo } : {}), ...(Object.keys(marcas).length ? { comportamiento: marcas } : {}), ...(validarBonos(valor?.bonos).bonos?.length ? { bonos: validarBonos(valor.bonos).bonos } : {}) };
 }
 
 /**
