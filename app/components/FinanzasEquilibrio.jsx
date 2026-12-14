@@ -96,7 +96,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
           {onConfigBonos && <button type="button" className="g-btn g-btn-secondary" onClick={onConfigBonos}>⚙ Tramos del bono</button>}
         </div>
         <p className="m-0 text-[13px]">
-          El bono se decide <b>mes por mes</b>: cada mes tiene que llegar al tramo por sí solo, sin importar los otros meses. {t.bono_meses ? <>Con lo real, <b>{t.bono_meses} de {n} {n === 1 ? "mes" : "meses"}</b> dieron bono, en total <b>{miles(t.bono_monto)}</b>.</> : <b>Con lo real, ningún mes alcanzó un tramo.</b>}
+          El bono se decide <b>mes por mes</b> con la <b>rentabilidad neta</b> (después del impuesto a las ganancias): cada mes tiene que llegar al tramo por sí solo, sin importar los otros meses. {t.bono_meses ? <>Con lo real, <b>{t.bono_meses} de {n} {n === 1 ? "mes" : "meses"}</b> dieron bono, en total <b>{miles(t.bono_monto)}</b>.</> : <b>Con lo real, ningún mes alcanzó un tramo.</b>}
           {conPpto && <span className="text-gypi-dim"> Presupuesto: {tp.bono_meses ? `${miles(tp.bono_monto)} en ${tp.bono_meses} de ${n}` : "sin bono"}.</span>}
         </p>
         <BonoMesPorMes meses={datos.meses} real={real} ppto={conPpto ? ppto : null} />
@@ -131,7 +131,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
               </tbody>
             </table>
           </div>
-          <p className="m-0 mt-1 text-[12px] text-gypi-dim">Con los fijos y el margen promedio del lapso. Entregas necesarias = fijos ÷ (% de margen − % del tramo).{t.tramos.some((x) => x.entregas == null) ? ` "No se llega": con un margen de ${pct(t.mc_pct)} ninguna cantidad de entregas alcanza para ese tramo.` : ""}</p>
+          <p className="m-0 mt-1 text-[12px] text-gypi-dim">Con los fijos, el margen y la tasa de ganancias promedio del lapso. Entregas necesarias = fijos ÷ (% de margen − % del tramo ÷ (1 − tasa de ganancias)).{t.tramos.some((x) => x.entregas == null) ? ` "No se llega": con un margen de ${pct(t.mc_pct)} ninguna cantidad de entregas alcanza para ese tramo.` : ""}</p>
         </details>
       </section>
 
@@ -225,12 +225,12 @@ function BonoMesPorMes({ meses, real, ppto }) {
           <tr className="bg-gypi-surface">
             <th className="text-left px-2 py-1.5">Mes</th>
             <th className="text-right px-2 py-1.5">Entregas</th>
-            <th className="text-right px-2 py-1.5">Rentab.</th>
+            <th className="text-right px-2 py-1.5">Rentab. neta</th>
             <th className="text-left px-2 py-1.5">Tramo alcanzado</th>
             <th className="text-right px-2 py-1.5">Bono</th>
             <th className="text-left px-2 py-1.5">Próximo tramo</th>
             <th className="text-right px-2 py-1.5">Le faltó entregar</th>
-            {ppto && <th className="text-right px-2 py-1.5">Rentab. ppto.</th>}
+            {ppto && <th className="text-right px-2 py-1.5">Rentab. neta ppto.</th>}
             {ppto && <th className="text-right px-2 py-1.5">Bono ppto.</th>}
           </tr>
         </thead>
@@ -243,12 +243,12 @@ function BonoMesPorMes({ meses, real, ppto }) {
               <tr key={meses[i]} className={`border-t border-gypi-border ${m.bono_tramo != null ? "bg-gypi-surface" : ""}`}>
                 <td className="px-2 py-1 whitespace-nowrap">{nombreMes(meses[i])}{curso && <span className="ml-1 text-[12px] text-gypi-dim">(en curso)</span>}</td>
                 <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(m.entregas)}</td>
-                <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${m.rentabilidad == null ? "" : m.rentabilidad >= 0 ? "text-gypi-green-ink" : "text-gypi-red"}`}>{pct(m.rentabilidad)}</td>
+                <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${m.rentabilidad_neta == null ? "" : m.rentabilidad_neta >= 0 ? "text-gypi-green-ink" : "text-gypi-red"}`}>{pct(m.rentabilidad_neta)}</td>
                 <td className="px-2 py-1 whitespace-nowrap">{m.bono_tramo == null ? <span className="text-gypi-dim">ninguno</span> : <b>✓ desde {pct(m.bono_tramo)}</b>}</td>
                 <td className="px-2 py-1 text-right font-mono whitespace-nowrap font-semibold">{m.bono_tramo == null ? "—" : `${miles(m.bono_monto)} (${pct(m.bono_pct)})`}</td>
                 <td className="px-2 py-1 whitespace-nowrap">{sig ? `desde ${pct(sig.rentabilidad)} (${pct(sig.bono)})` : <span className="text-gypi-green-ink">el más alto ✓</span>}</td>
                 <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{!sig ? "—" : sig.entregas == null ? "no se llega" : <span title={`Hacía falta entregar ${miles(sig.entregas)} ese mes`}>{miles(sig.falta)}</span>}</td>
-                {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{pct(p?.rentabilidad)}</td>}
+                {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{pct(p?.rentabilidad_neta)}</td>}
                 {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{p?.bono_tramo == null ? "—" : miles(p.bono_monto)}</td>}
               </tr>
             );
@@ -258,12 +258,12 @@ function BonoMesPorMes({ meses, real, ppto }) {
           <tr className="border-t-2 border-gypi-border font-semibold">
             <td className="px-2 py-1">Total del lapso</td>
             <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(t.entregas)}</td>
-            <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{pct(t.rentabilidad)}</td>
+            <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{pct(t.rentabilidad_neta)}</td>
             <td className="px-2 py-1 whitespace-nowrap">{t.bono_meses} de {real.meses.length} con bono</td>
             <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(t.bono_monto)}</td>
             <td className="px-2 py-1" />
             <td className="px-2 py-1" />
-            {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{pct(ppto.total.rentabilidad)}</td>}
+            {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{pct(ppto.total.rentabilidad_neta)}</td>}
             {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{miles(ppto.total.bono_monto)}</td>}
           </tr>
         </tfoot>

@@ -131,7 +131,7 @@ export default function FinanzasSimulador({ real, meses, enCurso, tramos, divisi
           <button type="button" className="g-btn g-btn-secondary" onClick={() => fijar(base.entregas)}>{origen === "ppto" ? "Presupuesto" : "Promedio"} ({miles(base.entregas)})</button>
           {sim.pe != null && <button type="button" className="g-btn g-btn-secondary" onClick={() => fijar(sim.pe)}>Equilibrio ({miles(sim.pe)})</button>}
           {sim.tramos.map((t) => t.entregas != null && (
-            <button key={t.rentabilidad} type="button" className="g-btn g-btn-secondary" onClick={() => fijar(Math.ceil(t.entregas))}>Bono {pct(t.rentabilidad)} ({miles(t.entregas)})</button>
+            <button key={t.rentabilidad} type="button" className="g-btn g-btn-secondary" onClick={() => fijar(Math.ceil(t.entregas))}>Bono {pct(t.rentabilidad)} neta ({miles(t.entregas)})</button>
           ))}
         </div>
       </div>
@@ -150,7 +150,7 @@ export default function FinanzasSimulador({ real, meses, enCurso, tramos, divisi
         <Dato titulo="Resultado antes de ganancias" valor={miles(sim.rai)} sub={`rentabilidad ${pct(sim.rentabilidad)}`} color={sim.rai >= 0 ? "text-gypi-green-ink" : "text-gypi-red"} />
         <Dato titulo="Resultado neto" valor={miles(sim.neto)} sub={`neta ${pct(sim.rentabilidad_neta)}`} color={sim.neto >= 0 ? "text-gypi-green-ink" : "text-gypi-red"} />
         <Dato titulo="Contra el equilibrio" valor={arriba == null ? "—" : `${arriba >= 0 ? "+" : ""}${miles(arriba)}`} sub={sim.pe == null ? "sin margen positivo" : `equilibrio ${miles(sim.pe)} · seguridad ${pct(sim.margen_seguridad)}`} color={arriba == null ? "" : arriba >= 0 ? "text-gypi-green-ink" : "text-gypi-red"} />
-        <Dato titulo="Bono del mes" valor={sim.bono_tramo == null ? "Sin bono" : miles(sim.bono_monto)} sub={sim.bono_tramo == null ? (sig?.entregas != null ? `faltan ${miles(sig.falta)} para ${pct(sig.rentabilidad)}` : "no se llega a ningún tramo") : `tramo desde ${pct(sim.bono_tramo)} (${pct(sim.bono_pct)})${sig?.entregas != null ? ` · faltan ${miles(sig.falta)} para el próximo` : ""}`} />
+        <Dato titulo="Bono del mes" valor={sim.bono_tramo == null ? "Sin bono" : miles(sim.bono_monto)} sub={sim.bono_tramo == null ? (sig?.entregas != null ? `faltan ${miles(sig.falta)} para ${pct(sig.rentabilidad)} neta` : "no se llega a ningún tramo") : `neta ${pct(sim.rentabilidad_neta)} · tramo desde ${pct(sim.bono_tramo)} (${pct(sim.bono_pct)})${sig?.entregas != null ? ` · faltan ${miles(sig.falta)} para el próximo` : ""}`} />
       </div>
 
       <div className="overflow-x-auto border border-gypi-border rounded-lg">
