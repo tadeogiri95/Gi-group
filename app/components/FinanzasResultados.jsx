@@ -39,6 +39,8 @@ import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuesto";
 import { presupuestoEnEstado, presupuestoDeDivision, presupuestoAlDia, ritmoDelMes, desvioPct } from "../lib/finanzasPresupuesto";
 import ConfigComportamiento from "./FinanzasComportamiento";
+import ConfigExcluidas from "./FinanzasExcluidas";
+import { presupuestoSinExcluidas } from "../lib/finanzasExcluidas";
 import FinanzasEquilibrio from "./FinanzasEquilibrio";
 import ConfigBonos from "./FinanzasBonos";
 import FinanzasControl from "./FinanzasControl";
@@ -367,6 +369,7 @@ export default function FinanzasResultados() {
   const [config, setConfig] = useState(false);
   const [reparto, setReparto] = useState(false);
   const [marcar, setMarcar] = useState(false);
+  const [excluir, setExcluir] = useState(false);
   const [configBonos, setConfigBonos] = useState(false);
   const [control, setControl] = useState(false);
   const [division, setDivision] = useState("");
@@ -427,7 +430,8 @@ export default function FinanzasResultados() {
   const ajustado = desde > hasta || pedidos.length !== datos.meses.length;
   // 14/12: en la vista de una división, el presupuesto de esa división (sus
   // entregas y materiales, más su % de lo compartido)
-  const pptoDiv = renglonesPpto ? presupuestoDeDivision(renglonesPpto, datos.division, datos.config?.ponderador) : null;
+  // 14/12: sin los renglones del presupuesto excluidos (🚫 Excluir cuentas)
+  const pptoDiv = renglonesPpto ? presupuestoDeDivision(presupuestoSinExcluidas(renglonesPpto, datos.config?.excluidas), datos.division, datos.config?.ponderador) : null;
   const hoy = hoyAr();
   const pptoVer = pptoDiv && alDia ? presupuestoAlDia(pptoDiv, hoy) : pptoDiv;
   const ritmo = (comparar || verEquilibrio) && pptoDiv ? ritmoDelMes(datos, pptoDiv, hoy) : null;
@@ -475,6 +479,7 @@ export default function FinanzasResultados() {
           <button type="button" className="g-btn g-btn-secondary" onClick={() => setReparto(true)}>⚙ Compartidos</button>
           <button type="button" className="g-btn g-btn-secondary" onClick={() => setMarcar(true)}>⚙ Variable / Fijo</button>
           <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
+          <button type="button" className="g-btn g-btn-secondary" onClick={() => setExcluir(true)}>🚫 Excluir cuentas{datos.config?.excluidas?.length ? ` (${datos.config.excluidas.length})` : ""}</button>
           {(comparar || verEquilibrio) && pptoVer && <button type="button" className="g-btn g-btn-secondary" onClick={() => setControl(true)}>🔎 Control</button>}
           <span className="flex flex-wrap items-center gap-3 ml-auto">
             {(comparar || verEquilibrio) && (
@@ -500,6 +505,12 @@ export default function FinanzasResultados() {
       {ajustado && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ {desde > hasta ? "\"Desde\" es después de \"Hasta\"" : `Se pueden ver hasta ${MESES_MAX} meses juntos`}: te muestro los 12 meses que terminan en {nombreMes(hasta)}.</p>}
 
       {repartidas.length > 0 && !verEquilibrio && <PorDivision filas={datos.por_division || []} />}
+      {datos.config?.excluidas?.length > 0 && (
+        <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">
+          🚫 Fuera del cálculo: {(datos.excluidas || []).length ? datos.excluidas.map((x) => x.nombre).join(", ") : "ninguna cuenta con movimientos en estos meses"}{datos.config.excluidas.some((x) => x.startsWith("p:")) ? ` y ${datos.config.excluidas.filter((x) => x.startsWith("p:")).length} renglones del presupuesto` : ""}.{" "}
+          <button type="button" className="underline font-semibold" onClick={() => setExcluir(true)}>Cambiar</button>
+        </p>
+      )}
       {datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-dim">{datos.division}: lo suyo entero (por la OT o el centro de costo) más el {pct(datos.config.ponderador[datos.division])} de lo compartido.</p>}
 
       {!datos.clasificado && (
@@ -608,6 +619,7 @@ export default function FinanzasResultados() {
       {presupuesto && <FinanzasPresupuesto onCerrar={() => { setPresupuesto(false); setVersionPpto((n) => n + 1); }} />}
       {control && pptoVer && <FinanzasControl datos={datos} renglones={pptoVer} onCerrar={() => setControl(false)} />}
       {configBonos && <ConfigBonos valor={datos.config?.bonos} onCerrar={() => setConfigBonos(false)} onGuardado={() => { setConfigBonos(false); cargar(); }} />}
+      {excluir && <ConfigExcluidas datos={datos} onCerrar={() => setExcluir(false)} onGuardado={() => { setExcluir(false); cargar(); }} />}
       {marcar && <ConfigComportamiento valor={datos.config?.comportamiento} onCerrar={() => setMarcar(false)} onGuardado={() => { setMarcar(false); cargar(); }} />}
       {reparto && <ConfigPonderador divisiones={datos.divisiones || []} valor={datos.config?.ponderador} onCerrar={() => setReparto(false)} onGuardado={() => { setReparto(false); setDivision(""); cargar(); }} />}
       {config && <ConfigMateriales valor={datos.config?.materiales_pct} real={datos.config?.materiales_real} metodo={datos.config?.materiales_metodo} onCerrar={() => setConfig(false)} onGuardado={() => { setConfig(false); cargar(); }} />}

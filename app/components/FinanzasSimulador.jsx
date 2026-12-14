@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { baseSimulacion, equilibrio, partidasPresupuesto, simularMes } from "../lib/finanzasEquilibrio";
 import { presupuestoDeDivision } from "../lib/finanzasPresupuesto";
+import { presupuestoSinExcluidas } from "../lib/finanzasExcluidas";
 import { nombreMes } from "../lib/finanzasMeses";
 import { apiFetch } from "../lib/supabase";
 import { Chip } from "./ui";
@@ -40,7 +41,7 @@ const leer = (t) => {
  * division / ponderador / marcas: para leer el presupuesto del mes elegido
  * igual que el tablero.
  */
-export default function FinanzasSimulador({ real, meses, enCurso, tramos, division = "", ponderador = {}, marcas = {} }) {
+export default function FinanzasSimulador({ real, meses, enCurso, tramos, division = "", ponderador = {}, marcas = {}, excluidas = [] }) {
   const [mes, setMes] = useState(() => mesSiguiente(enCurso));
   const [renglones, setRenglones] = useState(null);
   const [errorMes, setErrorMes] = useState(null);
@@ -62,13 +63,13 @@ export default function FinanzasSimulador({ real, meses, enCurso, tramos, divisi
 
   const cerrados = meses.map((m, i) => (m === enCurso ? null : i)).filter((i) => i != null && Math.abs(real.meses[i].entregas) >= 0.01);
   const bases = useMemo(() => {
-    const delMes = renglones ? equilibrio(partidasPresupuesto([mes], presupuestoDeDivision(renglones, division, ponderador)), 1, marcas, tramos) : null;
+    const delMes = renglones ? equilibrio(partidasPresupuesto([mes], presupuestoDeDivision(presupuestoSinExcluidas(renglones, excluidas), division, ponderador)), 1, marcas, tramos) : null;
     return {
       ppto: delMes?.hay ? baseSimulacion(delMes.meses) : null,
       real: baseSimulacion(real.meses, cerrados.length ? cerrados : null),
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [renglones, mes, division, ponderador, marcas, tramos, real]);
+  }, [renglones, mes, division, ponderador, marcas, tramos, real, excluidas]);
   const [elegido, setElegido] = useState("ppto");
   const origen = bases[elegido] ? elegido : bases.ppto ? "ppto" : "real";
   const base = bases[origen];

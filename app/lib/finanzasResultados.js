@@ -72,6 +72,7 @@
 //     ponderador). Como el libro, los % deben sumar 100.
 import { materialesOtEnMes, tieneNecesidades } from "./finanzasMaterialesNecesidades";
 import { validarBonos } from "./finanzasBonos";
+import { claveDeLinea, validarExcluidas } from "./finanzasExcluidas";
 export const CLAVE_RESULTADOS = "finanzas_resultados";
 /** finanzasConsumoOt.ORIGEN_CONSUMO (acá sin importar el lado del servidor). */
 export const ORIGEN_CONSUMO_OT = "consumo_ot";
@@ -281,7 +282,7 @@ const esDeResultado = (c) => /resultado/i.test(String(c.rubro || "")) || /^0[45]
 export const ENTREGAS_PLAN = "Entregas a precio del Plan";
 export const ENTREGAS_ESTIMADAS = "Entregas estimadas por materiales";
 
-export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centros = [], hasta, desde = "", materialesPct = MATERIALES_PCT, materialesMetodo = METODO_PCT, ponderador = {}, division = "", materialesOt = null, necesidadesOt = null, entregasEstimadas = [], entregasPlan = [] }) {
+export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centros = [], hasta, desde = "", materialesPct = MATERIALES_PCT, materialesMetodo = METODO_PCT, ponderador = {}, division = "", materialesOt = null, necesidadesOt = null, entregasEstimadas = [], entregasPlan = [], excluidas = [] }) {
   const meses = mesesEntre(desde, hasta);
   const idx = new Map(meses.map((m, i) => [m, i]));
   const porCodigo = new Map(cuentas.map((c) => [c.codigo, c]));
@@ -534,6 +535,17 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     }
   }
 
+  // 14/12 (pedido de Tadeo): las cuentas excluidas no entran en nada
+  const fuera = new Set(excluidas || []);
+  const excluidasInfo = new Map();
+  for (const [k, l] of lineas) {
+    l.clave = claveDeLinea(k, l);
+    if (!fuera.has(l.clave)) continue;
+    const x = excluidasInfo.get(l.clave) || { clave: l.clave, nombre: l.division && l.nombre.endsWith(` · ${l.division}`) ? l.nombre.slice(0, -(l.division.length + 3)) : l.nombre, linea: l.linea, seccion: l.seccion, total: 0 };
+    x.total = centavos(x.total + l.valores.reduce((a, b) => a + b, 0));
+    excluidasInfo.set(l.clave, x);
+    lineas.delete(k);
+  }
   // Entregas: primero a precio del Plan, después estimadas, después las del libro
   const rangoEntrega = (l) => (l.entregaPlan ? 0 : l.entregaEstimada ? 1 : 2);
   const redondear = (vals) => vals.map(centavos);
@@ -566,7 +578,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
         filas.push({ tipo: "grupo", id: `${sec.id}_${g}`, seccion: sec.id, rubro: g, nombre: conNombre || deG[0].grupo || "Otros", valores: redondear(tG), total: total(tG) });
       }
       for (const l of deG) {
-        filas.push({ tipo: "linea", id: idUnico(`${l.cuenta || l.linea}|${l.division}`), seccion: sec.id, origen: l.origen, grupo: l.grupo, linea: l.linea, division: l.division || "", cuenta: l.cuenta, nombre: l.nombre, estimado: !!l.estimado, ...(l.entregaEstimada ? { entrega_estimada: true } : {}), ...(l.entregaPlan ? { entrega_plan: true } : {}), valores: redondear(l.valores), total: total(l.valores) });
+        filas.push({ tipo: "linea", id: idUnico(`${l.cuenta || l.linea}|${l.division}`), seccion: sec.id, origen: l.origen, grupo: l.grupo, linea: l.linea, division: l.division || "", cuenta: l.cuenta, clave: l.clave, nombre: l.nombre, estimado: !!l.estimado, ...(l.entregaEstimada ? { entrega_estimada: true } : {}), ...(l.entregaPlan ? { entrega_plan: true } : {}), valores: redondear(l.valores), total: total(l.valores) });
       }
     }
     const resultado = (id, nombre, vals, base) => {
@@ -598,6 +610,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   return {
     meses, filas,
     entregas_mes: redondear(entregasMes),
+    excluidas: [...excluidasInfo.values()].sort((a, b) => a.nombre.localeCompare(b.nombre)),
     sin_linea: [...sinLinea.values()].filter((s) => Math.abs(s.total) >= 0.01).sort((a, b) => a.codigo.localeCompare(b.codigo)),
     para_revisar: paraRevisar,
     clasificado: cuentas.some((c) => c.linea_eerr),
@@ -643,7 +656,7 @@ export function configResultados(valor) {
   const marcas = valor?.comportamiento && typeof valor.comportamiento === "object" && !Array.isArray(valor.comportamiento)
     ? Object.fromEntries(Object.entries(valor.comportamiento).filter(([, v]) => v === "V" || v === "F"))
     : {};
-  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...([METODO_COMPRAS, METODO_NECESIDADES].includes(valor?.materiales_metodo) ? { materiales_metodo: valor.materiales_metodo } : {}), ...(Object.keys(marcas).length ? { comportamiento: marcas } : {}), ...(validarBonos(valor?.bonos).bonos?.length ? { bonos: validarBonos(valor.bonos).bonos } : {}) };
+  return { materiales_pct: Number.isFinite(n) && n >= 0 && n <= 100 ? n : MATERIALES_PCT, ponderador: p.ponderador || {}, ...(valor?.materiales_real === true ? { materiales_real: true } : {}), ...([METODO_COMPRAS, METODO_NECESIDADES].includes(valor?.materiales_metodo) ? { materiales_metodo: valor.materiales_metodo } : {}), ...(Object.keys(marcas).length ? { comportamiento: marcas } : {}), ...(validarBonos(valor?.bonos).bonos?.length ? { bonos: validarBonos(valor.bonos).bonos } : {}), ...(validarExcluidas(valor?.excluidas).excluidas?.length ? { excluidas: validarExcluidas(valor.excluidas).excluidas } : {}) };
 }
 
 /**

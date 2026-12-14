@@ -52,6 +52,7 @@ import { plazosSinInteres } from "../../../lib/finanzasPlazosFijosServidor";
 import { necesidadesDeEntregas } from "../../../lib/finanzasMaterialesOt";
 import { validarComportamiento } from "../../../lib/finanzasComportamiento";
 import { validarBonos } from "../../../lib/finanzasBonos";
+import { validarExcluidas } from "../../../lib/finanzasExcluidas";
 import { CLAVE_RESULTADOS, METODO_NECESIDADES, METODOS_MATERIALES, configResultados, estadoResultados, finDeMes, mesesEntre, resumenDivisiones, validarPonderador } from "../../../lib/finanzasResultados";
 
 export const maxDuration = 60;
@@ -133,7 +134,7 @@ export async function GET(request) {
       logger.warn(`[finanzas] resultados: necesidades de las OT ${err?.message}`);
       return null;
     }) : null;
-    const base = { ops: ops || [], cuentas: cuentas || [], proyectos: proyectos || [], centros: centros || [], hasta, desde, materialesPct: config.materiales_pct, materialesMetodo: config.materiales_metodo, ponderador: config.ponderador, materialesOt, necesidadesOt, entregasEstimadas: estimadas, entregasPlan: plan.entregas };
+    const base = { ops: ops || [], cuentas: cuentas || [], proyectos: proyectos || [], centros: centros || [], hasta, desde, materialesPct: config.materiales_pct, materialesMetodo: config.materiales_metodo, ponderador: config.ponderador, materialesOt, necesidadesOt, entregasEstimadas: estimadas, entregasPlan: plan.entregas, excluidas: config.excluidas || [] };
     const pedida = q.get("division") || "";
     const division = Object.keys(config.ponderador).includes(pedida) ? pedida : "";
     const estado = estadoResultados({ ...base, division });
@@ -191,6 +192,12 @@ export async function POST(request) {
     if (t.error) return NextResponse.json({ error: t.error }, { status: 400 });
     cambios.bonos = t.bonos;
   }
+  // 14/12: cuentas excluidas del Estado de Resultados (y de lo que sale de él)
+  if ("excluidas" in d) {
+    const x = validarExcluidas(d.excluidas);
+    if (x.error) return NextResponse.json({ error: x.error }, { status: 400 });
+    cambios.excluidas = x.excluidas;
+  }
   if (!Object.keys(cambios).length) return NextResponse.json({ error: "No vino nada para guardar" }, { status: 400 });
   try {
     // Lo que no vino queda como estaba
@@ -199,6 +206,7 @@ export async function POST(request) {
     if (!METODOS_MATERIALES.includes(valor.materiales_metodo) || valor.materiales_metodo === METODOS_MATERIALES[0]) delete valor.materiales_metodo;
     if (!Object.keys(valor.comportamiento || {}).length) delete valor.comportamiento;
     if (!(valor.bonos || []).length) delete valor.bonos;
+    if (!(valor.excluidas || []).length) delete valor.excluidas;
     const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
     if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}`, { valor }, { sesion });
     else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_RESULTADOS, valor }, { sesion });
