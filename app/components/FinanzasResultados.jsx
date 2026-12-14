@@ -35,7 +35,7 @@ import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuesto";
-import { presupuestoEnEstado, desvioPct } from "../lib/finanzasPresupuesto";
+import { presupuestoEnEstado, presupuestoDeDivision, desvioPct } from "../lib/finanzasPresupuesto";
 import ConfigComportamiento from "./FinanzasComportamiento";
 import FinanzasEquilibrio from "./FinanzasEquilibrio";
 import { comportamientoDe, VARIABLE } from "../lib/finanzasComportamiento";
@@ -384,8 +384,10 @@ export default function FinanzasResultados() {
   // Si Desde/Hasta quedó al revés o es muy largo, el servidor muestra 12 meses: se avisa
   const pedidos = mesesEntre(desde, hasta);
   const ajustado = desde > hasta || pedidos.length !== datos.meses.length;
-  // Real vs Presupuesto: no en la vista de una división (el libro no reparte los gastos)
-  const vista = comparar && !datos.division && renglonesPpto ? presupuestoEnEstado(datos, renglonesPpto) : null;
+  // 14/12: en la vista de una división, el presupuesto de esa división (sus
+  // entregas y materiales, más su % de lo compartido)
+  const pptoVer = renglonesPpto ? presupuestoDeDivision(renglonesPpto, datos.division, datos.config?.ponderador) : null;
+  const vista = comparar && pptoVer ? presupuestoEnEstado(datos, pptoVer) : null;
   const filasVer = vista ? vista.filas : datos.filas;
   const verPct = conPct && !vista;
   // El rubro de cada fila y si ya tiene su renglón de rubro (para no repetir la marca)
@@ -443,10 +445,10 @@ export default function FinanzasResultados() {
       {datos.hay_entregas === false && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay entregas en estos meses. Las entregas se anotan solas al finalizar cada OT si está prendido Finanzas → 👥 Clientes → 🧾 Ventas de las OT.</p>}
       {datos.para_revisar > 0 && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Hay {datos.para_revisar} operaciones para revisar en estos meses que todavía no cuentan. Confirmalas en Movimientos.</p>}
 
-      {verEquilibrio && (renglonesPpto || errorPpto || datos.division ? <FinanzasEquilibrio datos={datos} renglonesPpto={renglonesPpto} errorPpto={errorPpto} /> : <div className="mb-2"><Spinner size={16} /></div>)}
-      {comparar && datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ El presupuesto es de toda la empresa: elegí "Toda la empresa" para compararlo (ahí también se ven las entregas de cada división contra lo presupuestado).</p>}
-      {comparar && !datos.division && errorPpto && <p role="alert" className="m-0 mb-2 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
-      {comparar && !datos.division && !errorPpto && !renglonesPpto && <div className="mb-2"><Spinner size={16} /></div>}
+      {verEquilibrio && (pptoVer || errorPpto ? <FinanzasEquilibrio datos={datos} renglonesPpto={pptoVer} errorPpto={errorPpto} /> : <div className="mb-2"><Spinner size={16} /></div>)}
+      {(comparar || verEquilibrio) && datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-dim">Presupuesto de {datos.division}: sus entregas y materiales, más el {pct(datos.config.ponderador[datos.division])} de lo compartido.</p>}
+      {comparar && errorPpto && <p role="alert" className="m-0 mb-2 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
+      {comparar && !errorPpto && !renglonesPpto && <div className="mb-2"><Spinner size={16} /></div>}
       {vista && !vista.hay && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay presupuesto cargado para estos meses. Cargalo en 📥 Presupuesto.</p>}
       {vista && vista.hay && <p className="m-0 mb-2 text-[13px] text-gypi-dim">En cada mes: real, presupuesto (gris) y desvío en % (<span className="text-gypi-green-ink font-semibold">verde</span> = mejor que lo presupuestado, <span className="text-gypi-red font-semibold">rojo</span> = peor). El presupuesto se ve en cada sección y rubro; en un renglón, solo si es el único de su código.</p>}
       <div className="overflow-x-auto border border-gypi-border rounded-lg">

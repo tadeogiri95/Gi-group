@@ -101,3 +101,18 @@ test("FinanzasResultados — Equilibrio y márgenes con real y presupuesto", asy
   const meses = screen.getByRole("table", { name: "Equilibrio mes por mes" });
   assert.equal(meses.querySelectorAll("tbody tr").length, 2);
 });
+
+test("presupuestoDeDivision — lo suyo entero, lo compartido con el ponderador", async () => {
+  const { presupuestoDeDivision } = await import("../app/lib/finanzasPresupuesto.js");
+  const R = [
+    { mes: "2027-01", codigo: "ING_ENT", concepto: "Entregas Madera", division: "Madera", monto: 1000 },
+    { mes: "2027-01", codigo: "ING_ENT", concepto: "Entregas Aluminio", division: "Aluminio", monto: 500 },
+    { mes: "2027-01", codigo: "CMV_MAT", concepto: "Materiales Madera", division: "Madera", monto: 400 },
+    { mes: "2027-01", codigo: "GO_ADM_SUE", concepto: "Sueldos", monto: 300 },
+  ];
+  const m = presupuestoDeDivision(R, "MUEBLES", { MUEBLES: 80, ALUMINIO: 20 });
+  assert.deepEqual(m.map((r) => [r.codigo, r.monto]), [["ING_ENT", 1000], ["CMV_MAT", 400], ["GO_ADM_SUE", 240]]);
+  const a = presupuestoDeDivision(R, "ALUMINIO", { MUEBLES: 80, ALUMINIO: 20 });
+  assert.deepEqual(a.map((r) => [r.codigo, r.monto]), [["ING_ENT", 500], ["GO_ADM_SUE", 60]]);
+  assert.equal(presupuestoDeDivision(R, "", {}), R, "toda la empresa: todo");
+});

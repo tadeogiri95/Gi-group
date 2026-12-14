@@ -317,6 +317,28 @@ export function linkLibro(texto) {
 const MISMA_DIVISION = { MADERA: "MUEBLES", HIERRO: "HERRERIA", HERRERIA: "HERRERIA" };
 export const divisionComparable = (d) => { const k = claveDivision(d); return MISMA_DIVISION[k] || k; };
 
+/**
+ * 14/12 (pedido de Tadeo): el presupuesto de una división, como el real de
+ * esa división. Los renglones con división (entregas y materiales) van
+ * enteros si son de esa división y no van si son de otra; los demás
+ * (sueldos, alquiler, servicios…) son compartidos y se reparten con el % del
+ * ponderador de la división (⚙ Compartidos).
+ */
+export function presupuestoDeDivision(renglones, division, ponderador = {}) {
+  if (!division) return renglones || [];
+  const clave = divisionComparable(division);
+  const pct = (Number(ponderador?.[division]) || 0) / 100;
+  const out = [];
+  for (const r of renglones || []) {
+    if (r.division) {
+      if (divisionComparable(r.division) === clave) out.push(r);
+    } else if (pct > 0) {
+      out.push({ ...r, monto: redondear((Number(r.monto) || 0) * pct) });
+    }
+  }
+  return out;
+}
+
 const centavosP = (n) => Math.round(n * 100) / 100;
 
 /**
