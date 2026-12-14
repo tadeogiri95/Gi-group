@@ -25,7 +25,7 @@
 // 14/12: "Presupuesto al día" (prendido de entrada) devenga el mes en curso
 // según los días que pasaron, y arriba se ve el ritmo del mes (RitmoDelMes).
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr } from "../lib/finanzasOperaciones";
 import { nombreMes, claveDivision, efectoDe, importeVisible, mesesHasta, mesesEntre, MESES_MAX } from "../lib/finanzasResultados";
@@ -33,6 +33,7 @@ import { textoPctEstimado } from "../lib/finanzasOtClientes";
 import ConfigMateriales from "./FinanzasPctMateriales";
 import BotonesExportar from "./FinanzasExportar";
 import { informeResultados } from "../lib/finanzasInformesSueltos";
+import { informePantalla } from "../lib/informePantalla";
 import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
@@ -264,7 +265,7 @@ export function DetalleEntregas({ filas, meses, mes, onMes, division }) {
   const delMes = filas.filter((f) => f.mes === mes && (!division || claveDivision(f.division) === claveDivision(division)));
   const total = delMes.reduce((s, f) => s + (Number(f.importe) || 0), 0);
   return (
-    <section className="mt-3 border border-gypi-border rounded-lg p-2" aria-label="Detalle de entregas del mes">
+    <section className="mt-3 border border-gypi-border rounded-lg p-2" aria-label="Detalle de entregas del mes" data-pdf-bloque="">
       <div className="flex flex-wrap items-center gap-2 mb-1">
         <h3 className="m-0 text-[14px] font-bold">📦 Entregas de</h3>
         <select aria-label="Mes del detalle" className="text-[13px] border border-gypi-border rounded px-1 py-0.5 bg-gypi-bg text-gypi-text" value={mes} onChange={(ev) => onMes(ev.target.value)}>
@@ -370,6 +371,8 @@ export default function FinanzasResultados() {
   const [reparto, setReparto] = useState(false);
   const [marcar, setMarcar] = useState(false);
   const [excluir, setExcluir] = useState(false);
+  // 14/12: el PDF sale de lo que se ve (informePantalla.js)
+  const pantallaRef = useRef(null);
   const [configBonos, setConfigBonos] = useState(false);
   const [control, setControl] = useState(false);
   const [division, setDivision] = useState("");
@@ -444,7 +447,7 @@ export default function FinanzasResultados() {
   const visibles = filasVer.filter((f) => f.tipo === "seccion" || f.tipo === "resultado" || f.tipo === "pct" || !cerradas.has(f.seccion));
 
   return (
-    <div className="flex-1 overflow-y-auto px-[18px] pb-6">
+    <div ref={pantallaRef} className="flex-1 overflow-y-auto px-[18px] pb-6">
       {/* 14/12 (rediseño): arriba el período, la vista y exportar; abajo los ajustes */}
       <header className="flex flex-col gap-2 mb-3">
         <div className="flex flex-wrap items-end gap-3">
@@ -463,7 +466,18 @@ export default function FinanzasResultados() {
           </div>
           <div className="flex items-center gap-2 ml-auto">
             {cargando && <Spinner size={16} />}
-            <BotonesExportar nombre="el Estado de Resultados" informe={() => informeResultados(datos, { conPct })} />
+            <BotonesExportar nombre="el Estado de Resultados" informe={() => {
+              // 14/12 (pedido de Tadeo): el PDF es lo que se ve, según la vista elegida; el Excel, el estado real
+              const nombreVista = verEquilibrio ? "Equilibrio y márgenes" : comparar ? "Real vs Presupuesto" : "Real";
+              const rango = datos.meses?.length ? `${nombreMes(datos.meses[0])} a ${nombreMes(datos.meses[datos.meses.length - 1])}` : "";
+              const extras = [
+                datos.division || "Toda la empresa",
+                (comparar || verEquilibrio) && alDia ? "presupuesto al día" : "",
+                !comparar && !verEquilibrio && conPct ? "con % sobre entregas" : "",
+                datos.config?.excluidas?.length ? `${datos.config.excluidas.length} excluidas del cálculo` : "",
+              ].filter(Boolean);
+              return informePantalla({ nodo: pantallaRef.current, titulo: `Estado de Resultados · ${nombreVista}`, subtitulo: [rango, ...extras].join(" · "), hojas: informeResultados(datos, { conPct }).hojas });
+            }} />
           </div>
         </div>
         {repartidas.length > 0 && (
@@ -531,7 +545,7 @@ export default function FinanzasResultados() {
       {/* En Equilibrio y márgenes, el tablero reemplaza a la tabla */}
       {!verEquilibrio && (
         <>
-      <div className="overflow-x-auto border border-gypi-border rounded-lg">
+      <div className="overflow-x-auto border border-gypi-border rounded-lg" data-pdf-bloque={repartidas.length > 0 ? "" : undefined}>
         <table className="w-full border-collapse text-[13px]" aria-label="Estado de resultados">
           <thead>
             <tr className="bg-gypi-surface">

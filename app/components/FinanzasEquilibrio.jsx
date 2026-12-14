@@ -90,7 +90,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
 
       <FinanzasSimulador real={real} meses={datos.meses} enCurso={hoyAr().slice(0, 7)} tramos={tramos} division={datos.division || ""} ponderador={datos.config?.ponderador || {}} marcas={marcas} excluidas={datos.config?.excluidas} />
 
-      <section aria-label="Bono por tramos" className="rounded-lg border border-gypi-border p-3 flex flex-col gap-2">
+      <section aria-label="Bono por tramos" data-pdf-bloque="" className="rounded-lg border border-gypi-border p-3 flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="m-0 text-[15px] font-bold">Bono por tramos</h3>
           {onConfigBonos && <button type="button" className="g-btn g-btn-secondary" onClick={onConfigBonos}>⚙ Tramos del bono</button>}
@@ -135,7 +135,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
         </details>
       </section>
 
-      <details className="rounded-lg border border-gypi-border" open>
+      <details className="rounded-lg border border-gypi-border" open data-pdf-bloque="">
         <summary className="cursor-pointer px-3 py-2 font-bold text-[14px]">Todos los indicadores del lapso</summary>
         <div className="overflow-x-auto border-t border-gypi-border">
           <table className="w-full border-collapse" aria-label="Indicadores del lapso">
@@ -161,7 +161,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
         </div>
       </details>
 
-      <details className="rounded-lg border border-gypi-border" open>
+      <details className="rounded-lg border border-gypi-border" open data-pdf-bloque="">
         <summary className="cursor-pointer px-3 py-2 font-bold text-[14px]">Mes por mes (cada mes con sus números)</summary>
         <div className="overflow-x-auto border-t border-gypi-border">
           <table className="w-full border-collapse" aria-label="Equilibrio mes por mes">
