@@ -12,6 +12,9 @@
 // presupuesto y la diferencia; la fórmula del equilibrio a la vista; un
 // gráfico de entregas contra equilibrio por mes; los tramos del bono; y el
 // detalle (todos los indicadores y mes por mes) en secciones que se abren.
+// 14/12 (pedido de Tadeo): el bono se decide mes por mes. La tabla "Bono mes
+// por mes" muestra cada mes con su rentabilidad, el tramo que alcanzó, su
+// bono y cuánto le faltó para el próximo; el bono del lapso es la suma.
 import { equilibrio, partidasPresupuesto, partidasReales } from "../lib/finanzasEquilibrio";
 import { tramosBono } from "../lib/finanzasBonos";
 import { nombreMes } from "../lib/finanzasResultados";
@@ -72,7 +75,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
         <Tarjeta titulo="Margen de contribución" valor={pct(t.mc_pct)} sub={`${corto(t.mc)} en el lapso`} ppto={tp && pct(tp.mc_pct)} delta={tp && deltaPuntos(t.mc_pct, tp.mc_pct)} mas />
         <Tarjeta titulo="Punto de equilibrio" valor={`${corto(t.pe_mes)} / mes`} sub={t.pe_semana == null ? "sin margen positivo" : `${corto(t.pe_semana)} por semana`} ppto={tp && `${corto(tp.pe_mes)} / mes`} delta={tp && deltaPct(t.pe_mes, tp.pe_mes)} mas={false} />
         <Tarjeta titulo="Rentabilidad sobre precio" valor={pct(t.rentabilidad)} sub={`neta ${pct(t.rentabilidad_neta)} (después de ganancias)`} ppto={tp && pct(tp.rentabilidad)} delta={tp && deltaPuntos(t.rentabilidad, tp.rentabilidad)} mas />
-        <Tarjeta titulo="Bono del lapso" valor={t.bono_tramo == null ? "Sin bono" : corto(t.bono_monto)} sub={t.bono_tramo == null ? `primer tramo desde ${pct(tramos[0]?.rentabilidad)}` : `${pct(t.bono_pct)} de las entregas`} ppto={tp && (tp.bono_tramo == null ? "sin bono" : corto(tp.bono_monto))} />
+        <Tarjeta titulo="Bono del lapso" valor={t.bono_meses ? corto(t.bono_monto) : "Sin bono"} sub={`${t.bono_meses} de ${n} ${n === 1 ? "mes" : "meses"} con bono (se decide mes por mes)`} ppto={tp && (tp.bono_meses ? `${corto(tp.bono_monto)} (${tp.bono_meses} de ${n})` : "sin bono")} delta={tp && tp.bono_monto > 0 ? deltaPct(t.bono_monto, tp.bono_monto) : null} mas />
       </div>
 
       <div className="rounded-lg border border-gypi-border bg-gypi-surface px-3 py-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -89,40 +92,43 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
           {onConfigBonos && <button type="button" className="g-btn g-btn-secondary" onClick={onConfigBonos}>⚙ Tramos del bono</button>}
         </div>
         <p className="m-0 text-[13px]">
-          Con lo real (rentabilidad {pct(t.rentabilidad)}): {t.bono_tramo == null ? <b>todavía no se alcanza ningún tramo.</b> : <><b>bono de {miles(t.bono_monto)}</b> en el lapso ({pct(t.bono_pct)} de {miles(t.entregas)} entregados, tramo desde {pct(t.bono_tramo)}).</>}
-          {conPpto && <span className="text-gypi-dim"> Presupuesto: {tp.bono_tramo == null ? "sin bono" : `${miles(tp.bono_monto)} (tramo desde ${pct(tp.bono_tramo)})`}.</span>}
+          El bono se decide <b>mes por mes</b>: cada mes tiene que llegar al tramo por sí solo, sin importar los otros meses. {t.bono_meses ? <>Con lo real, <b>{t.bono_meses} de {n} {n === 1 ? "mes" : "meses"}</b> dieron bono, en total <b>{miles(t.bono_monto)}</b>.</> : <b>Con lo real, ningún mes alcanzó un tramo.</b>}
+          {conPpto && <span className="text-gypi-dim"> Presupuesto: {tp.bono_meses ? `${miles(tp.bono_monto)} en ${tp.bono_meses} de ${n}` : "sin bono"}.</span>}
         </p>
-        <div className="overflow-x-auto border border-gypi-border rounded-lg">
-          <table className="w-full border-collapse" aria-label="Tramos del bono">
-            <thead>
-              <tr className="bg-gypi-surface">
-                <th className="text-left px-2 py-1.5">Tramo</th>
-                <th className="text-right px-2 py-1.5">Bono</th>
-                <th className="text-right px-2 py-1.5">Entregas por mes</th>
-                <th className="text-right px-2 py-1.5">Bono por mes</th>
-                <th className="text-right px-2 py-1.5">Falta por mes</th>
-                {conPpto && <th className="text-right px-2 py-1.5">Entregas por mes (ppto.)</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {t.tramos.map((x, k) => {
-                const falta = x.entregas_mes == null ? null : x.entregas_mes - entregasMes;
-                const p = tp?.tramos[k];
-                return (
-                  <tr key={x.rentabilidad} className={`border-t border-gypi-border ${t.bono_tramo === x.rentabilidad ? "bg-gypi-surface font-semibold" : ""}`}>
-                    <td className="px-2 py-1 whitespace-nowrap">desde {pct(x.rentabilidad)}</td>
-                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{pct(x.bono)}</td>
-                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{x.entregas_mes == null ? "no se llega" : miles(x.entregas_mes)}</td>
-                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{x.bono_mes == null ? "—" : miles(x.bono_mes)}</td>
-                    <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${x.alcanzado ? "text-gypi-green-ink" : falta == null ? "" : "text-gypi-red"}`}>{x.alcanzado ? "✓ alcanzado" : falta == null ? "—" : miles(Math.max(falta, 0))}</td>
-                    {conPpto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{p?.entregas_mes == null ? "no se llega" : miles(p.entregas_mes)}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p className="m-0 text-[12px] text-gypi-dim">Cada tramo: desde qué rentabilidad sobre precio (antes de ganancias) se paga y qué % de las entregas. Se paga el tramo más alto alcanzado. Entregas necesarias = fijos ÷ (% de margen − % del tramo).{t.tramos.some((x) => x.entregas == null) ? ` "No se llega": con un margen de ${pct(t.mc_pct)} ninguna cantidad de entregas alcanza para ese tramo.` : ""}</p>
+        <BonoMesPorMes meses={datos.meses} real={real} ppto={conPpto ? ppto : null} />
+        <details>
+          <summary className="cursor-pointer text-[13px] font-semibold">Los tramos: cuánto hay que entregar en un mes promedio del lapso</summary>
+          <div className="mt-2 overflow-x-auto border border-gypi-border rounded-lg">
+            <table className="w-full border-collapse" aria-label="Tramos del bono">
+              <thead>
+                <tr className="bg-gypi-surface">
+                  <th className="text-left px-2 py-1.5">Tramo</th>
+                  <th className="text-right px-2 py-1.5">Bono</th>
+                  <th className="text-right px-2 py-1.5">Entregas por mes</th>
+                  <th className="text-right px-2 py-1.5">Bono por mes</th>
+                  <th className="text-right px-2 py-1.5">Meses que llegaron</th>
+                  {conPpto && <th className="text-right px-2 py-1.5">Entregas por mes (ppto.)</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {t.tramos.map((x, k) => {
+                  const p = tp?.tramos[k];
+                  return (
+                    <tr key={x.rentabilidad} className="border-t border-gypi-border">
+                      <td className="px-2 py-1 whitespace-nowrap">desde {pct(x.rentabilidad)}</td>
+                      <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{pct(x.bono)}</td>
+                      <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{x.entregas_mes == null ? "no se llega" : miles(x.entregas_mes)}</td>
+                      <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{x.bono_mes == null ? "—" : miles(x.bono_mes)}</td>
+                      <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${x.meses_alcanzado ? "text-gypi-green-ink" : ""}`}>{x.meses_alcanzado} de {n}</td>
+                      {conPpto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{p?.entregas_mes == null ? "no se llega" : miles(p.entregas_mes)}</td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="m-0 mt-1 text-[12px] text-gypi-dim">Con los fijos y el margen promedio del lapso. Entregas necesarias = fijos ÷ (% de margen − % del tramo).{t.tramos.some((x) => x.entregas == null) ? ` "No se llega": con un margen de ${pct(t.mc_pct)} ninguna cantidad de entregas alcanza para ese tramo.` : ""}</p>
+        </details>
       </section>
 
       <details className="rounded-lg border border-gypi-border" open>
@@ -151,14 +157,17 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
         </div>
       </details>
 
-      <details className="rounded-lg border border-gypi-border">
-        <summary className="cursor-pointer px-3 py-2 font-bold text-[14px]">Mes por mes</summary>
+      <details className="rounded-lg border border-gypi-border" open>
+        <summary className="cursor-pointer px-3 py-2 font-bold text-[14px]">Mes por mes (cada mes con sus números)</summary>
         <div className="overflow-x-auto border-t border-gypi-border">
           <table className="w-full border-collapse" aria-label="Equilibrio mes por mes">
             <thead>
               <tr className="bg-gypi-surface">
                 <th className="text-left px-2 py-1.5">Mes</th>
                 <th className="text-right px-2 py-1.5">Entregas</th>
+                <th className="text-right px-2 py-1.5">Margen contrib.</th>
+                <th className="text-right px-2 py-1.5">Fijos</th>
+                <th className="text-right px-2 py-1.5">Resultado</th>
                 <th className="text-right px-2 py-1.5">Equilibrio</th>
                 <th className="text-right px-2 py-1.5">Por semana</th>
                 <th className="text-right px-2 py-1.5">Arriba / abajo</th>
@@ -175,6 +184,9 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
                   <tr key={datos.meses[i]} className="border-t border-gypi-border">
                     <td className="px-2 py-1 whitespace-nowrap">{nombreMes(datos.meses[i])}</td>
                     <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(m.entregas)}</td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(m.mc)}</td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(m.fijos)}</td>
+                    <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${m.rai >= 0 ? "text-gypi-green-ink" : "text-gypi-red"}`}>{miles(m.rai)}</td>
                     <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(m.pe)}</td>
                     <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(m.pe_semana)}</td>
                     <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${dif == null ? "" : dif >= 0 ? "text-gypi-green-ink" : "text-gypi-red"}`}>{dif == null ? "—" : `${dif > 0 ? "+" : ""}${miles(dif)}`}</td>
@@ -191,6 +203,69 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
         <p className="m-0 px-3 py-2 text-[12px] text-gypi-dim">"—" en equilibrio: ese mes no hubo entregas o el margen de contribución fue negativo. Por semana = por mes × 12 ÷ 52.</p>
       </details>
     </section>
+  );
+}
+
+/**
+ * 14/12: el bono mes por mes. Cada mes con su rentabilidad, el tramo que
+ * alcanzó, el bono y el próximo tramo (entregas que hacían falta ese mes con
+ * sus propios fijos y margen, y cuánto faltó). El mes en curso es parcial.
+ */
+function BonoMesPorMes({ meses, real, ppto }) {
+  const enCurso = hoyAr().slice(0, 7);
+  const t = real.total;
+  return (
+    <div className="overflow-x-auto border border-gypi-border rounded-lg">
+      <table className="w-full border-collapse" aria-label="Bono mes por mes">
+        <thead>
+          <tr className="bg-gypi-surface">
+            <th className="text-left px-2 py-1.5">Mes</th>
+            <th className="text-right px-2 py-1.5">Entregas</th>
+            <th className="text-right px-2 py-1.5">Rentab.</th>
+            <th className="text-left px-2 py-1.5">Tramo alcanzado</th>
+            <th className="text-right px-2 py-1.5">Bono</th>
+            <th className="text-left px-2 py-1.5">Próximo tramo</th>
+            <th className="text-right px-2 py-1.5">Le faltó entregar</th>
+            {ppto && <th className="text-right px-2 py-1.5">Rentab. ppto.</th>}
+            {ppto && <th className="text-right px-2 py-1.5">Bono ppto.</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {real.meses.map((m, i) => {
+            const p = ppto?.meses[i];
+            const curso = meses[i] === enCurso;
+            const sig = m.siguiente;
+            return (
+              <tr key={meses[i]} className={`border-t border-gypi-border ${m.bono_tramo != null ? "bg-gypi-surface" : ""}`}>
+                <td className="px-2 py-1 whitespace-nowrap">{nombreMes(meses[i])}{curso && <span className="ml-1 text-[12px] text-gypi-dim">(en curso)</span>}</td>
+                <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(m.entregas)}</td>
+                <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${m.rentabilidad == null ? "" : m.rentabilidad >= 0 ? "text-gypi-green-ink" : "text-gypi-red"}`}>{pct(m.rentabilidad)}</td>
+                <td className="px-2 py-1 whitespace-nowrap">{m.bono_tramo == null ? <span className="text-gypi-dim">ninguno</span> : <b>✓ desde {pct(m.bono_tramo)}</b>}</td>
+                <td className="px-2 py-1 text-right font-mono whitespace-nowrap font-semibold">{m.bono_tramo == null ? "—" : `${miles(m.bono_monto)} (${pct(m.bono_pct)})`}</td>
+                <td className="px-2 py-1 whitespace-nowrap">{sig ? `desde ${pct(sig.rentabilidad)} (${pct(sig.bono)})` : <span className="text-gypi-green-ink">el más alto ✓</span>}</td>
+                <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{!sig ? "—" : sig.entregas == null ? "no se llega" : <span title={`Hacía falta entregar ${miles(sig.entregas)} ese mes`}>{miles(sig.falta)}</span>}</td>
+                {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{pct(p?.rentabilidad)}</td>}
+                {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{p?.bono_tramo == null ? "—" : miles(p.bono_monto)}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-gypi-border font-semibold">
+            <td className="px-2 py-1">Total del lapso</td>
+            <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(t.entregas)}</td>
+            <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{pct(t.rentabilidad)}</td>
+            <td className="px-2 py-1 whitespace-nowrap">{t.bono_meses} de {real.meses.length} con bono</td>
+            <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{miles(t.bono_monto)}</td>
+            <td className="px-2 py-1" />
+            <td className="px-2 py-1" />
+            {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{pct(ppto.total.rentabilidad)}</td>}
+            {ppto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{miles(ppto.total.bono_monto)}</td>}
+          </tr>
+        </tfoot>
+      </table>
+      <p className="m-0 px-3 py-2 text-[12px] text-gypi-dim">"Le faltó entregar": cuánto más tendría que haber entregado ese mes, con sus propios costos fijos y su margen, para llegar al próximo tramo. El mes en curso todavía no terminó: su bono es provisorio.</p>
+    </div>
   );
 }
 

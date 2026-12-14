@@ -19,6 +19,10 @@
 //     que entregar para que el resultado antes de ganancias sea el % del
 //     tramo = fijos ÷ (% MC − % del tramo), y cuánto es el bono ahí (ese % de
 //     las entregas). El bono del lapso es el del tramo más alto alcanzado.
+//   - 14/12 (pedido de Tadeo): el bono se decide MES POR MES. Cada mes es
+//     independiente y tiene que llegar al tramo por sí solo; el bono del
+//     lapso es la suma de los bonos de cada mes (no el del lapso entero).
+//     Cada mes dice además cuál es el próximo tramo y cuánto le faltó.
 import { SECCIONES_NIIF } from "./finanzasResultados";
 import { comportamientoDe, VARIABLE } from "./finanzasComportamiento";
 import { itemsPresupuesto } from "./finanzasPresupuesto";
@@ -85,7 +89,12 @@ export function indicadores({ entregas, variables, fijos, ganancias, meses = 1, 
       };
     });
     const tramo = [...lista].reverse().find((t) => t.alcanzado) || null;
-    return { tramos: lista, bono_tramo: tramo ? tramo.rentabilidad : null, bono_pct: tramo ? tramo.bono : 0, bono_monto: tramo ? r2(entregas * tramo.bono / 100) : 0 };
+    const prox = lista.find((t) => !t.alcanzado) || null;
+    const siguiente = prox && {
+      rentabilidad: prox.rentabilidad, bono: prox.bono, entregas: prox.entregas,
+      falta: prox.entregas == null ? null : r2(Math.max(prox.entregas - entregas, 0)),
+    };
+    return { tramos: lista, bono_tramo: tramo ? tramo.rentabilidad : null, bono_pct: tramo ? tramo.bono : 0, bono_monto: tramo ? r2(entregas * tramo.bono / 100) : 0, siguiente };
   }
 }
 
@@ -106,6 +115,18 @@ export function equilibrio(partidas, cantMeses, marcas = {}, tramos = BONOS_DE_E
   }
   const suma = (a) => a.reduce((s, x) => s + x, 0);
   const meses = ent.map((_, i) => indicadores({ entregas: ent[i], variables: vari[i], fijos: fij[i], ganancias: gan[i], tramos }));
-  const total = indicadores({ entregas: suma(ent), variables: suma(vari), fijos: suma(fij), ganancias: suma(gan), meses: cantMeses || 1, tramos });
+  const lapso = indicadores({ entregas: suma(ent), variables: suma(vari), fijos: suma(fij), ganancias: suma(gan), meses: cantMeses || 1, tramos });
+  // El bono se decide mes por mes: el del lapso es la suma de los meses.
+  const bonoMeses = meses.reduce((s, m) => s + m.bono_monto, 0);
+  const total = {
+    ...lapso,
+    bono_monto: r2(bonoMeses),
+    bono_meses: meses.filter((m) => m.bono_tramo != null).length,
+    bono_pct: Math.abs(lapso.entregas) >= 0.01 ? r1(bonoMeses / lapso.entregas) : 0,
+    bono_tramo: null,
+    siguiente: null,
+    // Cuántos meses alcanzaron cada tramo (los tramos del lapso son el promedio por mes)
+    tramos: lapso.tramos.map((t, k) => ({ ...t, alcanzado: false, meses_alcanzado: meses.filter((m) => m.tramos[k]?.alcanzado).length })),
+  };
   return { meses, total, hay: (partidas || []).some((p) => Math.abs(p.v) >= 0.01) };
 }

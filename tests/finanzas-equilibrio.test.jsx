@@ -106,6 +106,34 @@ test("FinanzasResultados — Equilibrio y márgenes con real y presupuesto", asy
   assert.ok(screen.getByRole("table", { name: "Tramos del bono" }));
   const meses = screen.getByRole("table", { name: "Equilibrio mes por mes" });
   assert.equal(meses.querySelectorAll("tbody tr").length, 2);
+  const bono = screen.getByRole("table", { name: "Bono mes por mes" });
+  assert.equal(bono.querySelectorAll("tbody tr").length, 2);
+  assert.match(bono.querySelector("tfoot").textContent, /Total del lapso/);
+});
+
+test("Bono mes por mes — cada mes por separado; el del lapso es la suma", async () => {
+  const { equilibrio } = await import("../app/lib/finanzasEquilibrio.js");
+  const tramos = [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 20, bono: 1 }];
+  // Enero: 1000 entregas, 400 variables, 300 fijos → 30 % (tramo 20 %, bono 10)
+  // Febrero: 500 entregas, 200 variables, 300 fijos → 0 % (sin bono)
+  const partidas = [
+    { i: 0, niif: "ING", rubro: "ING_ENT", v: 1000 }, { i: 0, niif: "CMV", rubro: "CMV_MAT", v: 400 }, { i: 0, niif: "GO", rubro: "GO_ADM", v: 300 },
+    { i: 1, niif: "ING", rubro: "ING_ENT", v: 500 }, { i: 1, niif: "CMV", rubro: "CMV_MAT", v: 200 }, { i: 1, niif: "GO", rubro: "GO_ADM", v: 300 },
+  ];
+  const r = equilibrio(partidas, 2, {}, tramos);
+  assert.equal(r.meses[0].bono_tramo, 20);
+  assert.equal(r.meses[0].bono_monto, 10);
+  assert.equal(r.meses[0].siguiente, null);
+  assert.equal(r.meses[1].bono_tramo, null);
+  // Febrero: para 10 % hacía falta 300 ÷ (60 % − 10 %) = 600; faltaron 100
+  assert.equal(r.meses[1].siguiente.rentabilidad, 10);
+  assert.equal(r.meses[1].siguiente.entregas, 600);
+  assert.equal(r.meses[1].siguiente.falta, 100);
+  // El lapso (20 % en conjunto) daría 1 % de 1500 = 15; mes por mes da 10
+  assert.equal(r.total.rentabilidad, 20);
+  assert.equal(r.total.bono_monto, 10);
+  assert.equal(r.total.bono_meses, 1);
+  assert.deepEqual(r.total.tramos.map((t) => t.meses_alcanzado), [1, 1]);
 });
 
 test("presupuestoDeDivision — lo suyo entero, lo compartido con el ponderador", async () => {
