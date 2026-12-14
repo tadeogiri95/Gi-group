@@ -22,6 +22,7 @@ import {
 } from "../../../lib/finanzasProveedores";
 import { ORIGEN_SOS, TIPO_COMPRA_SOS, compararSos, leerCsvSos, operacionSos } from "../../../lib/finanzasSos";
 import { registrarOperaciones } from "../../../lib/finanzasMotor";
+import { confirmarComprasConCuenta } from "../../../lib/finanzasConfirmarCompras";
 
 const MAX_TEXTO = 3_000_000;
 const COLUMNAS = "id,fecha,tipo,proveedor_id,entidad,total_ars,cuenta_debe,cuenta_haber,referencia,origen,origen_id,anulada_at";
@@ -144,9 +145,13 @@ export async function POST(request) {
     // H2d (07/12): por el motor único (forma, guardado y aviso a las pantallas)
     const g = await registrarOperaciones(sesion, filas, { quien: "Gypi (CSV del S.O.S)" });
     if (g.respuesta) return g.respuesta;
+    // 14/12: con "Recordar", la cuenta ya es la del proveedor: esas compras no quedan para revisar
+    const confirmadas = recordadas
+      ? await confirmarComprasConCuenta(sesion, { cuentas: { ...datos.guardadas, ...nuevasCuentas }, proveedorIds: Object.keys(nuevasCuentas).map((k) => Number(k.slice(1))) })
+      : 0;
     return NextResponse.json({
       ok: true, cargadas: filas.length, proveedores_nuevos: creados, ...(recordadas ? { cuentas_recordadas: recordadas } : {}),
-      para_revisar: filas.filter((f) => f.estado === "para_revisar").length,
+      para_revisar: Math.max(0, filas.filter((f) => f.estado === "para_revisar").length - confirmadas),
     });
   } catch (err) {
     return errorFinanzas(err, `sos ${d.accion}`);

@@ -93,6 +93,7 @@ import { clienteDeOperacion, indiceClientes } from "../../../lib/finanzasCliente
 import { listasFinanzas } from "../../../lib/finanzasListas";
 import { GRUPO_DOLARES, ORIGEN_DOLARES } from "../../../lib/finanzasDolares";
 import { columnasComprobantes, falta187, validarComprobantes } from "../../../lib/finanzasAdjuntos";
+import { seConfirmaAlImputarCuenta } from "../../../lib/finanzasConfirmarCompras";
 import { MARCA_CORREGIDA, MAX_ANULAR_JUNTAS, SE_ANULAN, SE_CONFIRMAN, operacionCorregida, puedeCorregir } from "../../../lib/finanzasCorregir";
 import { AVISO_FALTA_199, conEntrada, entradaCorreccion, falta199 } from "../../../lib/historialCambios";
 import { CLAVE_LIBRO_FIN } from "../../../lib/finanzasLibro";
@@ -287,6 +288,8 @@ async function imputar(sesion, d) {
   for (let i = 0; i < cambios.length; i += 10) {
     const tanda = await Promise.all(cambios.slice(i, i + 10).map(async ({ op, campos, detalle }) => {
       const fila = { ...campos, updated_at: ahora };
+      // 14/12: elegirle la cuenta a una compra para revisar es revisarla
+      if (campo === "cuenta" && seConfirmaAlImputarCuenta(op)) fila.estado = "confirmada";
       if ("historial" in op) fila.historial = conEntrada(op.historial, entradaCorreccion({ por: quien, at: ahora, cambios: detalle, nota }));
       const mismaVersion = op.updated_at ? `&updated_at=eq.${encodeURIComponent(op.updated_at)}` : "";
       let filas;
