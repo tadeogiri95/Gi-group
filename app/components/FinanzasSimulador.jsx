@@ -101,7 +101,7 @@ export default function FinanzasSimulador({ real, meses, enCurso, tramos, divisi
   const sig = sim.siguiente;
 
   return (
-    <section aria-label="Simulador del mes" className="rounded-lg border border-gypi-border p-3 flex flex-col gap-3">
+    <section aria-label="Simulador del mes" data-pdf-bloque="" className="rounded-lg border border-gypi-border p-3 flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="m-0 text-[15px] font-bold">Simulador del mes: {nombreMes(mes)}</h3>
         <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
