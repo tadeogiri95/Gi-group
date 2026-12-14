@@ -192,3 +192,44 @@ test("FinanzasResultados — ritmo del mes en curso", async () => {
   assert.match(ritmo.textContent, /Esperado al día/);
   assert.ok(screen.getByLabelText("Presupuesto al día").checked);
 });
+
+test("controlPresupuesto — rubros de los dos lados, solo de uno y códigos desconocidos", async () => {
+  const { controlPresupuesto } = await import("../app/lib/finanzasControl.js");
+  const estado = {
+    meses: ["2027-01"],
+    filas: [
+      { tipo: "linea", seccion: "ING", origen: "ING", grupo: "ENT", total: 1000 },
+      { tipo: "linea", seccion: "CMV", origen: "CMV", grupo: "MAT", total: 400 },
+      { tipo: "linea", seccion: "ADM", origen: "GO", grupo: "SER", total: 50 },
+      { tipo: "resultado", id: "RDO_NETO", total: 550 },
+    ],
+    sin_linea: [{ codigo: "9", total: 30 }],
+  };
+  const R = [
+    { mes: "2027-01", codigo: "ING_ENT", concepto: "Entregas", monto: 1200 },
+    { mes: "2027-01", codigo: "CMV_MAT", concepto: "Materiales", monto: 480 },
+    { mes: "2027-01", codigo: "GO_ADM_SUE", concepto: "Sueldos", monto: 100 },
+    { mes: "2027-01", codigo: "XX_RARO", concepto: "Algo", monto: 7 },
+    { mes: "2027-02", codigo: "GO_SER", concepto: "Fuera", monto: 9 },
+  ];
+  const c = controlPresupuesto(estado, R);
+  const por = Object.fromEntries(c.rubros.map((r) => [r.rubro, r]));
+  assert.equal(por.CMV_MAT.estado, "ambos");
+  assert.equal(por.GO_SER.estado, "solo_real");
+  assert.equal(por.GO_ADM.estado, "solo_ppto");
+  assert.equal(por.GO_ADM.nombre, "Administración");
+  assert.deepEqual(c.desconocidos, [{ codigo: "XX_RARO", concepto: "Algo", monto: 7 }]);
+  assert.equal(c.suma_real, 550);
+  assert.equal(c.resultado_real, 550);
+  assert.equal(c.suma_ppto, 620);
+  assert.deepEqual(c.sin_linea, { cantidad: 1, total: 30 });
+});
+
+test("FinanzasControl — muestra rubros y avisos", async () => {
+  const { default: FinanzasControl } = await import("../app/components/FinanzasControl.jsx");
+  render(<FinanzasControl datos={{ ...ESTADO, filas: ESTADO.filas.map((f) => ({ ...f, total: f.valores.reduce((a, b) => a + b, 0) })), sin_linea: [] }} renglones={[{ mes: "2027-01", codigo: "ING_ENT", monto: 1000 }, { mes: "2027-01", codigo: "GO_SEG", monto: 5 }]} onCerrar={() => {}} />);
+  const tabla = screen.getByRole("table", { name: "Control por rubro" });
+  assert.match(within(tabla).getByText(/^Seguros/).closest("tr").textContent, /sin movimientos reales/);
+  assert.match(within(tabla).getByText(/^Mano de obra directa/).closest("tr").textContent, /sin presupuesto/);
+  assert.ok(screen.getByText(/Todas las cuentas con movimientos tienen su renglón/));
+});
