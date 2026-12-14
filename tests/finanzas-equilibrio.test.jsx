@@ -227,7 +227,7 @@ test("controlPresupuesto — rubros de los dos lados, solo de uno y códigos des
 
 test("FinanzasControl — muestra rubros y avisos", async () => {
   const { default: FinanzasControl } = await import("../app/components/FinanzasControl.jsx");
-  render(<FinanzasControl datos={{ ...ESTADO, sin_linea: [] }} renglones={[{ mes: "2027-01", codigo: "ING_ENT", monto: 1000 }, { mes: "2027-01", codigo: "GO_SEG", monto: 5 }]} onCerrar={() => {}} />);
+  render(<FinanzasControl datos={{ ...ESTADO, filas: ESTADO.filas.map((f) => ({ ...f, total: f.valores.reduce((a, b) => a + b, 0) })), sin_linea: [] }} renglones={[{ mes: "2027-01", codigo: "ING_ENT", monto: 1000 }, { mes: "2027-01", codigo: "GO_SEG", monto: 5 }]} onCerrar={() => {}} />);
   const tabla = screen.getByRole("table", { name: "Control por rubro" });
   assert.match(within(tabla).getByText(/^Seguros/).closest("tr").textContent, /sin movimientos reales/);
   assert.match(within(tabla).getByText(/^Mano de obra directa/).closest("tr").textContent, /sin presupuesto/);
