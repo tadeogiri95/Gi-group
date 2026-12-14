@@ -232,7 +232,7 @@ export function CuentasDeProveedores({ datos, cuentasProv, aprendidas, onCerrar,
       const res = await apiFetch("/api/finanzas/proveedores", { method: "POST", body: JSON.stringify({ accion: "cuentas", cuentas }) });
       const x = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(x.error || "No se pudo guardar");
-      toast.success(`Listo: ${x.cuentas} proveedores con su cuenta`);
+      toast.success(`Listo: ${x.cuentas} proveedores con su cuenta${x.confirmadas ? `. ${x.confirmadas} compras que estaban para revisar quedaron confirmadas` : ""}`);
       // 03/12: ofrecer aplicar la cuenta nueva a las compras ya cargadas
       const conCuenta = cambios.filter((k) => /^p\d+$/.test(k) && elegidas[k]);
       if (conCuenta.length) { setAplicar(conCuenta); setGuardando(false); }

@@ -8,7 +8,8 @@
 //       → carga el saldo de cada proveedor a la fecha de corte, contra Ajuste
 //       De Capital. Si ya tenía un saldo inicial, se reemplaza (el viejo queda anulado).
 //   POST { accion: "cuentas", cuentas: { "p12": "04.02…" } } → la cuenta de
-//       cada proveedor (parte 3), en config_sistema.
+//       cada proveedor (parte 3), en config_sistema. Las compras "para
+//       revisar" que ya están en esa cuenta se confirman solas (14/12).
 //   POST { accion: "compra", clase: "sin_factura"|"nota_credito", fecha,
 //       proveedor_id, importe, iva?, numero?, cuenta, descripcion? } → una
 //       compra sin factura o una nota de crédito del proveedor.
@@ -29,6 +30,7 @@ import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
+import { confirmarComprasConCuenta } from "../../../lib/finanzasConfirmarCompras";
 import { FECHA, IVA_CREDITO } from "../../../lib/finanzasOperaciones";
 import { problemaDeForma, registrarOperaciones } from "../../../lib/finanzasMotor";
 import {
@@ -71,7 +73,10 @@ async function guardarCuentas(sesion, d) {
   const [ya] = (await sbGet(`${filtroConfig(e)}&select=clave&limit=1`, { sesion, silent: true, fallback: [] })) || [];
   if (ya) await sbPatch(filtroConfig(e), { valor }, { sesion });
   else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CUENTAS_PROV, valor }, { sesion });
-  return NextResponse.json({ ok: true, cuentas: Object.keys(nuevas).length });
+  // 14/12: las compras que estaban para revisar y ya están en esa cuenta se confirman solas
+  const confirmadas = await confirmarComprasConCuenta(sesion, { cuentas: nuevas });
+  if (confirmadas) broadcastRefresh(e, "fin_operaciones");
+  return NextResponse.json({ ok: true, cuentas: Object.keys(nuevas).length, ...(confirmadas ? { confirmadas } : {}) });
 }
 
 /** Compra sin factura o nota de crédito del proveedor. */

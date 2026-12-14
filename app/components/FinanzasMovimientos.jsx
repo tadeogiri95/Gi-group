@@ -227,7 +227,9 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
               ? "Para revisar: la OT se terminó sin PRECIO en el Plan y Gypi estimó la entrega con sus materiales ÷ el % de materiales (Finanzas → Configuración). Si el valor está bien, confirmala. Si no, ponele el precio en el Plan (esta se anula sola y va la venta de verdad) o anulala."
               : deMantenimiento
               ? "Para revisar: Gypi lo pasó solo desde Mantenimiento. Mirá el tipo y el importe y confirmalo. Si tenía factura con IVA, anulalo: vuelve a aparecer en el aviso 🔧 de Flota y Maquinaria para cargarlo con la factura."
-              : "Para revisar: el proveedor no tiene tipo de compra. Elegí el que corresponde."}
+              : op.origen === "sos"
+              ? "Para revisar: cuando se importó del S.O.S, el proveedor no tenía su cuenta guardada. Mirá la cuenta: si está bien, guardala en Proveedores → 📚 Cuenta de cada proveedor; si no, cambiala con Imputar → Cuenta. En los dos casos se confirma sola."
+              : "Para revisar: el proveedor no tenía tipo de compra ni cuenta guardada cuando se cargó. Elegí el tipo que corresponde, o guardale la cuenta en Proveedores → 📚 Cuenta de cada proveedor (se confirma sola)."}
           </p>
         )}
         <div className="mt-1"><Asiento op={op} datos={datos} /></div>
