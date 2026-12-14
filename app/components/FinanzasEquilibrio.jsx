@@ -88,7 +88,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
 
       <GraficoEquilibrio meses={datos.meses} real={real.meses} ppto={conPpto ? ppto.meses : null} />
 
-      <FinanzasSimulador real={real} ppto={conPpto ? ppto : null} meses={datos.meses} enCurso={hoyAr().slice(0, 7)} tramos={tramos} />
+      <FinanzasSimulador real={real} meses={datos.meses} enCurso={hoyAr().slice(0, 7)} tramos={tramos} division={datos.division || ""} ponderador={datos.config?.ponderador || {}} marcas={marcas} />
 
       <section aria-label="Bono por tramos" className="rounded-lg border border-gypi-border p-3 flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
