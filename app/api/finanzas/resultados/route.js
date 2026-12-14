@@ -51,6 +51,7 @@ import { entregasDelPlan, detalleEntregas } from "../../../lib/finanzasEntregasP
 import { plazosSinInteres } from "../../../lib/finanzasPlazosFijosServidor";
 import { necesidadesDeEntregas } from "../../../lib/finanzasMaterialesOt";
 import { validarComportamiento } from "../../../lib/finanzasComportamiento";
+import { validarBonos } from "../../../lib/finanzasBonos";
 import { CLAVE_RESULTADOS, METODO_NECESIDADES, METODOS_MATERIALES, configResultados, estadoResultados, finDeMes, mesesEntre, resumenDivisiones, validarPonderador } from "../../../lib/finanzasResultados";
 
 export const maxDuration = 60;
@@ -184,6 +185,12 @@ export async function POST(request) {
     if (c.error) return NextResponse.json({ error: c.error }, { status: 400 });
     cambios.comportamiento = c.comportamiento;
   }
+  // 14/12: los tramos del bono (Equilibrio y márgenes)
+  if ("bonos" in d) {
+    const t = validarBonos(d.bonos);
+    if (t.error) return NextResponse.json({ error: t.error }, { status: 400 });
+    cambios.bonos = t.bonos;
+  }
   if (!Object.keys(cambios).length) return NextResponse.json({ error: "No vino nada para guardar" }, { status: 400 });
   try {
     // Lo que no vino queda como estaba
@@ -191,6 +198,7 @@ export async function POST(request) {
     if (!valor.materiales_real) delete valor.materiales_real;
     if (!METODOS_MATERIALES.includes(valor.materiales_metodo) || valor.materiales_metodo === METODOS_MATERIALES[0]) delete valor.materiales_metodo;
     if (!Object.keys(valor.comportamiento || {}).length) delete valor.comportamiento;
+    if (!(valor.bonos || []).length) delete valor.bonos;
     const ya = await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}&select=clave&limit=1`, { sesion, silent: true, fallback: [] });
     if (ya?.length) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_RESULTADOS}`, { valor }, { sesion });
     else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_RESULTADOS, valor }, { sesion });

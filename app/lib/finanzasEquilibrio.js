@@ -15,13 +15,15 @@
 //     llegar al equilibrio (en % de las entregas).
 //   - Rentabilidad sobre precio = resultado ÷ entregas, antes y después del
 //     impuesto a las ganancias.
-//   - Metas del bono: lo que hay que entregar para que el resultado antes de
-//     ganancias sea el 5, 10 o 15 % de las entregas = fijos ÷ (% MC − meta).
+//   - Tramos del bono (14/12, configurables; finanzasBonos.js): lo que hay
+//     que entregar para que el resultado antes de ganancias sea el % del
+//     tramo = fijos ÷ (% MC − % del tramo), y cuánto es el bono ahí (ese % de
+//     las entregas). El bono del lapso es el del tramo más alto alcanzado.
 import { SECCIONES_NIIF } from "./finanzasResultados";
 import { comportamientoDe, VARIABLE } from "./finanzasComportamiento";
 import { itemsPresupuesto } from "./finanzasPresupuesto";
+import { BONOS_DE_ENTRADA } from "./finanzasBonos";
 
-export const METAS_BONO = [5, 10, 15];
 export const SEMANAS_POR_MES = 52 / 12;
 
 const INGRESO = new Set(SECCIONES_NIIF.filter((s) => s.ingreso).map((s) => s.id));
@@ -44,7 +46,7 @@ export function partidasPresupuesto(meses, renglones) {
 }
 
 /** Los indicadores de un conjunto de importes (un mes o todo el lapso). */
-export function indicadores({ entregas, variables, fijos, ganancias, meses = 1 }) {
+export function indicadores({ entregas, variables, fijos, ganancias, meses = 1, tramos = BONOS_DE_ENTRADA }) {
   const mc = entregas - variables;
   const mcPct = Math.abs(entregas) >= 0.01 ? mc / entregas : null;
   const pe = mcPct != null && mcPct > 0 ? fijos / mcPct : null;
@@ -67,19 +69,31 @@ export function indicadores({ entregas, variables, fijos, ganancias, meses = 1 }
     ganancias: r2(ganancias),
     neto: r2(neto),
     rentabilidad_neta: r1(conVentas(neto)),
-    metas: METAS_BONO.map((meta) => {
-      const falta = mcPct != null ? mcPct - meta / 100 : null;
-      const ventas = falta != null && falta > 0 ? fijos / falta : null;
-      return { meta, entregas: ventas == null ? null : r2(ventas), entregas_mes: ventas == null ? null : r2(ventas / meses) };
-    }),
+    ...bonos(),
   };
+  function bonos() {
+    const rent = conVentas(rai);
+    const lista = tramos.map((t) => {
+      const falta = mcPct != null ? mcPct - t.rentabilidad / 100 : null;
+      const ventas = falta != null && falta > 0 ? fijos / falta : null;
+      return {
+        rentabilidad: t.rentabilidad, bono: t.bono,
+        entregas: ventas == null ? null : r2(ventas),
+        entregas_mes: ventas == null ? null : r2(ventas / meses),
+        bono_mes: ventas == null ? null : r2((ventas / meses) * t.bono / 100),
+        alcanzado: rent != null && rent * 100 >= t.rentabilidad - 1e-9,
+      };
+    });
+    const tramo = [...lista].reverse().find((t) => t.alcanzado) || null;
+    return { tramos: lista, bono_tramo: tramo ? tramo.rentabilidad : null, bono_pct: tramo ? tramo.bono : 0, bono_monto: tramo ? r2(entregas * tramo.bono / 100) : 0 };
+  }
 }
 
 /**
  * Por mes y del lapso: { meses: [indicadores…], total: indicadores, hay }.
  * marcas = config.comportamiento (lo guardado; lo demás, de entrada).
  */
-export function equilibrio(partidas, cantMeses, marcas = {}) {
+export function equilibrio(partidas, cantMeses, marcas = {}, tramos = BONOS_DE_ENTRADA) {
   const cero = () => Array.from({ length: cantMeses }, () => 0);
   const ent = cero(); const vari = cero(); const fij = cero(); const gan = cero();
   for (const p of partidas || []) {
@@ -91,7 +105,7 @@ export function equilibrio(partidas, cantMeses, marcas = {}) {
     else fij[p.i] += costo;
   }
   const suma = (a) => a.reduce((s, x) => s + x, 0);
-  const meses = ent.map((_, i) => indicadores({ entregas: ent[i], variables: vari[i], fijos: fij[i], ganancias: gan[i] }));
-  const total = indicadores({ entregas: suma(ent), variables: suma(vari), fijos: suma(fij), ganancias: suma(gan), meses: cantMeses || 1 });
+  const meses = ent.map((_, i) => indicadores({ entregas: ent[i], variables: vari[i], fijos: fij[i], ganancias: gan[i], tramos }));
+  const total = indicadores({ entregas: suma(ent), variables: suma(vari), fijos: suma(fij), ganancias: suma(gan), meses: cantMeses || 1, tramos });
   return { meses, total, hay: (partidas || []).some((p) => Math.abs(p.v) >= 0.01) };
 }

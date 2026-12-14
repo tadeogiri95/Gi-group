@@ -3,10 +3,12 @@
 // tablero "Equilibrio y márgenes" del Estado de Resultados. Margen de
 // contribución, costos fijos, punto de equilibrio por mes y por semana,
 // margen de seguridad, rentabilidad sobre precio (antes y después de
-// ganancias) y las metas del bono (5, 10 y 15 %), real contra presupuesto.
+// ganancias) y el bono por tramos (14/12, configurables), real contra
+// presupuesto.
 // Cálculos en app/lib/finanzasEquilibrio.js; la marca Variable/Fijo, en
 // ⚙ Variable / Fijo.
 import { equilibrio, partidasPresupuesto, partidasReales } from "../lib/finanzasEquilibrio";
+import { tramosBono } from "../lib/finanzasBonos";
 import { nombreMes } from "../lib/finanzasResultados";
 
 const miles = (n) => (n == null ? "—" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
@@ -35,12 +37,13 @@ const FILAS = [
   { k: "rentabilidad_neta", nombre: "Rentabilidad sobre precio (neta)", f: pct, mas: true, fuerte: true },
 ];
 
-export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorPpto = null }) {
+export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorPpto = null, onConfigBonos = null }) {
   const n = datos.meses.length;
   const marcas = datos.config?.comportamiento || {};
-  const real = equilibrio(partidasReales(datos), n, marcas);
+  const tramos = tramosBono(datos.config?.bonos);
+  const real = equilibrio(partidasReales(datos), n, marcas, tramos);
   // renglonesPpto ya viene con lo de la división (presupuestoDeDivision)
-  const ppto = renglonesPpto ? equilibrio(partidasPresupuesto(datos.meses, renglonesPpto), n, marcas) : null;
+  const ppto = renglonesPpto ? equilibrio(partidasPresupuesto(datos.meses, renglonesPpto), n, marcas, tramos) : null;
   const conPpto = !!ppto?.hay;
   const entregasMes = n ? real.total.entregas / n : 0;
 
@@ -74,34 +77,46 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
       </div>
 
       <div>
-        <h3 className="m-0 mb-1 text-[14px] font-bold">Metas del bono: cuánto hay que entregar por mes</h3>
-        <p className="m-0 mb-1 text-[12px] text-gypi-dim">Para que el resultado antes de ganancias sea ese % de lo entregado, con el margen y los fijos de este lapso. Hoy se entrega en promedio {miles(entregasMes)} por mes.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <h3 className="m-0 text-[14px] font-bold">Bono por tramos</h3>
+          {onConfigBonos && <button type="button" className="g-btn g-btn-secondary" onClick={onConfigBonos}>⚙ Tramos del bono</button>}
+        </div>
+        <p className="m-0 mb-1 text-[13px]">
+          Con lo real (rentabilidad {pct(real.total.rentabilidad)}): {real.total.bono_tramo == null ? <b>todavía no se alcanza ningún tramo.</b> : <><b>bono de {miles(real.total.bono_monto)}</b> en el lapso ({pct(real.total.bono_pct)} de {miles(real.total.entregas)} entregados, tramo desde {pct(real.total.bono_tramo)}).</>}
+          {conPpto && <span className="text-gypi-dim"> Presupuesto: {ppto.total.bono_tramo == null ? "sin bono" : `${miles(ppto.total.bono_monto)} (tramo desde ${pct(ppto.total.bono_tramo)})`}.</span>}
+        </p>
+        <p className="m-0 mb-1 text-[12px] text-gypi-dim">Cada tramo: desde qué rentabilidad sobre precio (antes de ganancias) se paga y qué % de las entregas. Se paga el tramo más alto alcanzado. Entregas necesarias = fijos ÷ (% de margen − % del tramo). Hoy se entrega en promedio {miles(entregasMes)} por mes.</p>
         <div className="overflow-x-auto border border-gypi-border rounded-lg">
-          <table className="w-full border-collapse" aria-label="Metas del bono">
+          <table className="w-full border-collapse" aria-label="Tramos del bono">
             <thead>
               <tr className="bg-gypi-surface">
-                <th className="text-left px-2 py-1.5">Meta</th>
-                <th className="text-right px-2 py-1.5">Con lo real</th>
+                <th className="text-left px-2 py-1.5">Tramo</th>
+                <th className="text-right px-2 py-1.5">Bono</th>
+                <th className="text-right px-2 py-1.5">Entregas por mes</th>
+                <th className="text-right px-2 py-1.5">Bono por mes</th>
                 <th className="text-right px-2 py-1.5">Falta por mes</th>
-                {conPpto && <th className="text-right px-2 py-1.5">Con el presupuesto</th>}
+                {conPpto && <th className="text-right px-2 py-1.5">Entregas por mes (ppto.)</th>}
               </tr>
             </thead>
             <tbody>
-              {real.total.metas.map((m, k) => {
-                const falta = m.entregas_mes == null ? null : m.entregas_mes - entregasMes;
+              {real.total.tramos.map((t, k) => {
+                const falta = t.entregas_mes == null ? null : t.entregas_mes - entregasMes;
+                const p = ppto?.total.tramos[k];
                 return (
-                  <tr key={m.meta} className="border-t border-gypi-border">
-                    <td className="px-2 py-1 font-semibold">{m.meta} %</td>
-                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{m.entregas_mes == null ? "no se llega" : miles(m.entregas_mes)}</td>
-                    <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${falta == null ? "" : falta <= 0 ? "text-gypi-green-ink" : "text-gypi-red"}`}>{falta == null ? "—" : falta <= 0 ? "✓ alcanzada" : miles(falta)}</td>
-                    {conPpto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{ppto.total.metas[k].entregas_mes == null ? "no se llega" : miles(ppto.total.metas[k].entregas_mes)}</td>}
+                  <tr key={t.rentabilidad} className={`border-t border-gypi-border ${real.total.bono_tramo === t.rentabilidad ? "bg-gypi-surface font-semibold" : ""}`}>
+                    <td className="px-2 py-1 whitespace-nowrap">desde {pct(t.rentabilidad)}</td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{pct(t.bono)}</td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{t.entregas_mes == null ? "no se llega" : miles(t.entregas_mes)}</td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">{t.bono_mes == null ? "—" : miles(t.bono_mes)}</td>
+                    <td className={`px-2 py-1 text-right font-mono whitespace-nowrap ${t.alcanzado ? "text-gypi-green-ink" : falta == null ? "" : "text-gypi-red"}`}>{t.alcanzado ? "✓ alcanzado" : falta == null ? "—" : miles(Math.max(falta, 0))}</td>
+                    {conPpto && <td className="px-2 py-1 text-right font-mono whitespace-nowrap text-gypi-dim">{p?.entregas_mes == null ? "no se llega" : miles(p.entregas_mes)}</td>}
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
-        {real.total.metas.some((m) => m.entregas == null) && <p className="m-0 mt-1 text-[12px] text-gypi-dim">"No se llega": con un margen de contribución de {pct(real.total.mc_pct)} ninguna cantidad de entregas alcanza para esa meta.</p>}
+        {real.total.tramos.some((t) => t.entregas == null) && <p className="m-0 mt-1 text-[12px] text-gypi-dim">"No se llega": con un margen de contribución de {pct(real.total.mc_pct)} ninguna cantidad de entregas alcanza para ese tramo.</p>}
       </div>
 
       <div>
