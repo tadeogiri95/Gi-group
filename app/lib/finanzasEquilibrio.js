@@ -130,3 +130,41 @@ export function equilibrio(partidas, cantMeses, marcas = {}, tramos = BONOS_DE_E
   };
   return { meses, total, hay: (partidas || []).some((p) => Math.abs(p.v) >= 0.01) };
 }
+
+/**
+ * 14/12 (pedido de Tadeo): simulador del mes. La base sale de un conjunto de
+ * meses (los reales cerrados del lapso, o el presupuesto): promedio de
+ * entregas por mes, % de costos variables sobre entregas, fijos por mes y
+ * cuánto se lleva el impuesto a las ganancias del resultado.
+ * `meses` = indicadores de cada mes; `usar` = índices de los meses a promediar.
+ */
+export function baseSimulacion(meses, usar) {
+  const lista = (usar || meses.map((_, i) => i)).map((i) => meses[i]).filter(Boolean);
+  if (!lista.length) return null;
+  const s = (k) => lista.reduce((t, m) => t + (Number(m[k]) || 0), 0);
+  const entregas = s("entregas");
+  if (Math.abs(entregas) < 0.01) return null;
+  const rai = s("rai");
+  return {
+    meses: lista.length,
+    entregas: r2(entregas / lista.length),
+    variables_pct: Math.round((s("variables") / entregas) * 10000) / 100,
+    fijos: r2(s("fijos") / lista.length),
+    ganancias_pct: rai > 0 ? Math.round((s("ganancias") / rai) * 10000) / 100 : 0,
+  };
+}
+
+/**
+ * Cómo daría un mes con estas entregas: los mismos indicadores del tablero
+ * (resultado, rentabilidad, equilibrio, margen de seguridad, bono del tramo
+ * alcanzado y el próximo). Ganancias = su % sobre el resultado, solo si hay
+ * ganancia.
+ */
+export function simularMes({ entregas, variables_pct, fijos, ganancias_pct = 0, tramos = BONOS_DE_ENTRADA }) {
+  const e = Number(entregas) || 0;
+  const variables = e * (Number(variables_pct) || 0) / 100;
+  const f = Number(fijos) || 0;
+  const rai = e - variables - f;
+  const ganancias = rai > 0 ? rai * (Number(ganancias_pct) || 0) / 100 : 0;
+  return indicadores({ entregas: e, variables, fijos: f, ganancias, meses: 1, tramos });
+}

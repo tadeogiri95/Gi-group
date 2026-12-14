@@ -265,3 +265,46 @@ test("FinanzasControl — muestra rubros y avisos", async () => {
   assert.match(within(tabla).getByText(/^Mano de obra directa/).closest("tr").textContent, /sin presupuesto/);
   assert.ok(screen.getByText(/Todas las cuentas con movimientos tienen su renglón/));
 });
+
+test("Simulador del mes — base de los meses y cómo da con otras entregas", async () => {
+  const { baseSimulacion, simularMes } = await import("../app/lib/finanzasEquilibrio.js");
+  const meses = [
+    { entregas: 1000, variables: 400, fijos: 300, rai: 300, ganancias: 90 },
+    { entregas: 500, variables: 200, fijos: 300, rai: 0, ganancias: 0 },
+    { entregas: 100, variables: 40, fijos: 100, rai: -40, ganancias: 0 },
+  ];
+  const b = baseSimulacion(meses, [0, 1]);
+  assert.deepEqual(b, { meses: 2, entregas: 750, variables_pct: 40, fijos: 300, ganancias_pct: 30 });
+  assert.equal(baseSimulacion([{ entregas: 0, variables: 0, fijos: 0, rai: 0, ganancias: 0 }]), null);
+  const tramos = [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 20, bono: 1 }];
+  const s = simularMes({ entregas: 1000, variables_pct: 40, fijos: 300, ganancias_pct: 30, tramos });
+  assert.equal(s.rai, 300);
+  assert.equal(s.ganancias, 90);
+  assert.equal(s.neto, 210);
+  assert.equal(s.pe, 500);
+  assert.equal(s.bono_tramo, 20);
+  assert.equal(s.bono_monto, 10);
+  // Con pérdida no hay ganancias ni bono; dice cuánto falta para el primer tramo
+  const p = simularMes({ entregas: 400, variables_pct: 40, fijos: 300, ganancias_pct: 30, tramos });
+  assert.equal(p.ganancias, 0);
+  assert.equal(p.bono_tramo, null);
+  assert.equal(p.siguiente.falta, 200);
+});
+
+test("Simulador del mes — cambiar las entregas recalcula", async () => {
+  const { default: FinanzasSimulador } = await import("../app/components/FinanzasSimulador.jsx");
+  const { equilibrio } = await import("../app/lib/finanzasEquilibrio.js");
+  const partidas = [
+    { i: 0, niif: "ING", rubro: "ING_ENT", v: 1000 }, { i: 0, niif: "CMV", rubro: "CMV_MAT", v: 400 }, { i: 0, niif: "GO", rubro: "GO_ADM", v: 300 },
+  ];
+  const tramos = [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 20, bono: 1 }];
+  const real = equilibrio(partidas, 1, {}, tramos);
+  render(<FinanzasSimulador real={real} meses={["2027-01"]} enCurso="2027-12" tramos={tramos} />);
+  const lista = screen.getByRole("list", { name: "Resultado simulado" });
+  assert.match(lista.textContent, /300/);
+  fireEvent.change(screen.getByLabelText("Entregas del mes"), { target: { value: "400" } });
+  const tabla = screen.getByRole("table", { name: "Cómo se arma el mes simulado" });
+  assert.match(within(tabla).getByText("= Resultado antes de ganancias").closest("tr").textContent, /-60/);
+  fireEvent.click(screen.getByRole("button", { name: /^Equilibrio/ }));
+  assert.match(within(tabla).getByText("= Resultado antes de ganancias").closest("tr").lastChild.textContent, /^-?0$/);
+});

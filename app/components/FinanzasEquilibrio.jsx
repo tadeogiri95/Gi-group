@@ -15,10 +15,12 @@
 // 14/12 (pedido de Tadeo): el bono se decide mes por mes. La tabla "Bono mes
 // por mes" muestra cada mes con su rentabilidad, el tramo que alcanzó, su
 // bono y cuánto le faltó para el próximo; el bono del lapso es la suma.
+// 14/12: simulador del mes (FinanzasSimulador.jsx) debajo del gráfico.
 import { equilibrio, partidasPresupuesto, partidasReales } from "../lib/finanzasEquilibrio";
 import { tramosBono } from "../lib/finanzasBonos";
 import { nombreMes } from "../lib/finanzasResultados";
 import { hoyAr } from "../lib/finanzasOperaciones";
+import FinanzasSimulador from "./FinanzasSimulador";
 
 const miles = (n) => (n == null ? "—" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 /** 14/12 (rediseño): en las tarjetas, en millones ("4.120 M") si es grande. */
@@ -85,6 +87,8 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
       </div>
 
       <GraficoEquilibrio meses={datos.meses} real={real.meses} ppto={conPpto ? ppto.meses : null} />
+
+      <FinanzasSimulador real={real} ppto={conPpto ? ppto : null} meses={datos.meses} enCurso={hoyAr().slice(0, 7)} tramos={tramos} />
 
       <section aria-label="Bono por tramos" className="rounded-lg border border-gypi-border p-3 flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
