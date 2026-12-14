@@ -153,3 +153,42 @@ test("⚙ Tramos del bono — se editan y se guardan", async () => {
   assert.ok(guardado);
   assert.deepEqual(pedidos[0].bonos, [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 15, bono: 1 }, { rentabilidad: 20, bono: 2 }, { rentabilidad: 25, bono: 2.5 }]);
 });
+
+test("presupuesto al día y ritmo del mes", async () => {
+  const { avanceDelMes, presupuestoAlDia, ritmoDelMes } = await import("../app/lib/finanzasPresupuesto.js");
+  assert.equal(avanceDelMes("2027-01", "2027-02-10"), 1);
+  assert.equal(avanceDelMes("2027-03", "2027-02-10"), 0);
+  assert.equal(avanceDelMes("2027-02", "2027-02-14"), 0.5, "febrero de 28 días");
+  const R = [{ mes: "2027-01", codigo: "ING_ENT", monto: 1000 }, { mes: "2027-02", codigo: "ING_ENT", monto: 1000 }, { mes: "2027-02", codigo: "GO_ADM_SUE", monto: 300 }];
+  assert.deepEqual(presupuestoAlDia(R, "2027-02-14").map((r) => r.monto), [1000, 500, 150]);
+  assert.deepEqual(presupuestoAlDia(R, "2026-12-14").map((r) => r.monto), [1000, 1000, 300], "los meses que vienen quedan enteros");
+  const estado = { meses: ["2027-01", "2027-02"], filas: [{ tipo: "seccion", id: "ING", valores: [900, 600] }] };
+  const r = ritmoDelMes(estado, R, "2027-02-14");
+  assert.equal(r.esperado, 500);
+  assert.equal(r.estado, "rapido");
+  assert.equal(r.desvio, 20);
+  assert.equal(r.proyeccion, 1200);
+  assert.equal(ritmoDelMes({ ...estado, filas: [{ tipo: "seccion", id: "ING", valores: [0, 510] }] }, R, "2027-02-14").estado, "a_ritmo");
+  assert.equal(ritmoDelMes({ ...estado, filas: [{ tipo: "seccion", id: "ING", valores: [0, 300] }] }, R, "2027-02-14").estado, "lento");
+  assert.equal(ritmoDelMes(estado, R, "2027-05-01"), null, "mes en curso fuera del lapso");
+});
+
+test("FinanzasResultados — ritmo del mes en curso", async () => {
+  const { default: FinanzasResultados } = await import("../app/components/FinanzasResultados.jsx");
+  const { hoyAr } = await import("../app/lib/finanzasOperaciones.js");
+  const mes = hoyAr().slice(0, 7);
+  const datos = { meses: [mes], filas: [{ tipo: "seccion", id: "ING", nombre: "Ingresos por entregas", valores: [100], total: 100 }, { tipo: "linea", id: "x", seccion: "ING", origen: "ING", grupo: "ENT", nombre: "Entregas Generales", valores: [100], total: 100 }], config: { materiales_pct: 30, ponderador: {} }, clasificado: true, sin_linea: [], hay_entregas: true, para_revisar: 0 };
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith("/api/finanzas/resultados")) return new Response(JSON.stringify(datos), { status: 200 });
+    if (u.startsWith("/api/finanzas/presupuesto?desde=")) return new Response(JSON.stringify({ renglones: [{ mes, codigo: "ING_ENT", monto: 1000000 }] }), { status: 200 });
+    return new Response(JSON.stringify({ ok: true, sin_link: true }), { status: 200 });
+  };
+  render(<FinanzasResultados />);
+  await screen.findByText("Entregas Generales");
+  fireEvent.click(screen.getByRole("button", { name: "Real vs Presupuesto" }));
+  const ritmo = await screen.findByRole("region", { name: "Ritmo del mes" });
+  assert.match(ritmo.textContent, /Atrasados/);
+  assert.match(ritmo.textContent, /Esperado al día/);
+  assert.ok(screen.getByLabelText("Presupuesto al día").checked);
+});

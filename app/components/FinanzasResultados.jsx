@@ -22,6 +22,8 @@
 // lado del nombre del rubro se ve "variable" o "fijo".
 // 13/12 (Budget, parte 4): "Equilibrio y márgenes" muestra arriba de la tabla
 // el tablero de FinanzasEquilibrio.jsx (real y presupuesto).
+// 14/12: "Presupuesto al día" (prendido de entrada) devenga el mes en curso
+// según los días que pasaron, y arriba se ve el ritmo del mes (RitmoDelMes).
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -35,7 +37,7 @@ import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuesto";
-import { presupuestoEnEstado, presupuestoDeDivision, desvioPct } from "../lib/finanzasPresupuesto";
+import { presupuestoEnEstado, presupuestoDeDivision, presupuestoAlDia, ritmoDelMes, desvioPct } from "../lib/finanzasPresupuesto";
 import ConfigComportamiento from "./FinanzasComportamiento";
 import FinanzasEquilibrio from "./FinanzasEquilibrio";
 import ConfigBonos from "./FinanzasBonos";
@@ -317,6 +319,27 @@ function colorDesvio(f, real, ppto) {
   return COLOR_EFECTO[efectoDe(f, (Number(real) || 0) - (Number(ppto) || 0))] || "";
 }
 
+const RITMO = {
+  rapido: { texto: "Adelantados", clase: "text-gypi-green-ink", icono: "▲" },
+  a_ritmo: { texto: "A ritmo", clase: "text-gypi-text", icono: "●" },
+  lento: { texto: "Atrasados", clase: "text-gypi-red", icono: "▼" },
+};
+
+/** 14/12: cómo va el mes en curso contra el presupuesto al día. */
+function RitmoDelMes({ ritmo, alDia }) {
+  const r = RITMO[ritmo.estado];
+  return (
+    <section aria-label="Ritmo del mes" className="mb-2 border border-gypi-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-gypi-text">
+      <span className="font-bold">{nombreMes(ritmo.mes)}: día {ritmo.dia} ({pct(ritmo.avance)} del mes)</span>
+      <span>Entregado <b className="font-mono">{miles(ritmo.real)}</b></span>
+      <span>Esperado al día <b className="font-mono">{miles(ritmo.esperado)}</b> <span className="text-gypi-dim">de {miles(ritmo.mes_entero)}</span></span>
+      {r && <span className={`font-bold ${r.clase}`}>{r.icono} {r.texto} ({ritmo.desvio > 0 ? "+" : ""}{pct(ritmo.desvio)})</span>}
+      {ritmo.proyeccion != null && <span>A este ritmo, el mes cierra en <b className="font-mono">{miles(ritmo.proyeccion)}</b></span>}
+      {!alDia && <span className="text-[12px] text-gypi-dim">(la tabla compara contra el mes entero)</span>}
+    </section>
+  );
+}
+
 /** Verde si suma al resultado, rojo si resta (26/11). */
 const COLOR_EFECTO = { suma: "text-gypi-green-ink", resta: "text-gypi-red" };
 
@@ -339,6 +362,7 @@ export default function FinanzasResultados() {
   // 13/12 (parte 2): Real vs Presupuesto
   const [comparar, setComparar] = useState(false);
   const [verEquilibrio, setVerEquilibrio] = useState(false);
+  const [alDia, setAlDia] = useState(true);
   const [renglonesPpto, setRenglonesPpto] = useState(null);
   const [errorPpto, setErrorPpto] = useState(null);
   const [versionPpto, setVersionPpto] = useState(0);
@@ -388,7 +412,10 @@ export default function FinanzasResultados() {
   const ajustado = desde > hasta || pedidos.length !== datos.meses.length;
   // 14/12: en la vista de una división, el presupuesto de esa división (sus
   // entregas y materiales, más su % de lo compartido)
-  const pptoVer = renglonesPpto ? presupuestoDeDivision(renglonesPpto, datos.division, datos.config?.ponderador) : null;
+  const pptoDiv = renglonesPpto ? presupuestoDeDivision(renglonesPpto, datos.division, datos.config?.ponderador) : null;
+  const hoy = hoyAr();
+  const pptoVer = pptoDiv && alDia ? presupuestoAlDia(pptoDiv, hoy) : pptoDiv;
+  const ritmo = (comparar || verEquilibrio) && pptoDiv ? ritmoDelMes(datos, pptoDiv, hoy) : null;
   const vista = comparar && pptoVer ? presupuestoEnEstado(datos, pptoVer) : null;
   const filasVer = vista ? vista.filas : datos.filas;
   const verPct = conPct && !vista;
@@ -418,6 +445,12 @@ export default function FinanzasResultados() {
           <Chip active={comparar} onClick={() => { setComparar(true); setVerEquilibrio(false); }}>Real vs Presupuesto</Chip>
           <Chip active={verEquilibrio} onClick={() => { setVerEquilibrio(true); setComparar(false); }}>Equilibrio y márgenes</Chip>
         </div>
+        {(comparar || verEquilibrio) && (
+          <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center" title="El mes en curso se compara contra la parte del presupuesto que corresponde a los días que pasaron">
+            <input type="checkbox" checked={alDia} onChange={(e) => setAlDia(e.target.checked)} />
+            Presupuesto al día
+          </label>
+        )}
         <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center">
           <input type="checkbox" checked={conPct} disabled={!!vista} onChange={(e) => setConPct(e.target.checked)} />
           % sobre entregas
@@ -447,6 +480,7 @@ export default function FinanzasResultados() {
       {datos.hay_entregas === false && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay entregas en estos meses. Las entregas se anotan solas al finalizar cada OT si está prendido Finanzas → 👥 Clientes → 🧾 Ventas de las OT.</p>}
       {datos.para_revisar > 0 && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Hay {datos.para_revisar} operaciones para revisar en estos meses que todavía no cuentan. Confirmalas en Movimientos.</p>}
 
+      {ritmo && ritmo.mes_entero !== 0 && <RitmoDelMes ritmo={ritmo} alDia={alDia} />}
       {verEquilibrio && (pptoVer || errorPpto ? <FinanzasEquilibrio datos={datos} renglonesPpto={pptoVer} errorPpto={errorPpto} onConfigBonos={() => setConfigBonos(true)} /> : <div className="mb-2"><Spinner size={16} /></div>)}
       {(comparar || verEquilibrio) && datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-dim">Presupuesto de {datos.division}: sus entregas y materiales, más el {pct(datos.config.ponderador[datos.division])} de lo compartido.</p>}
       {comparar && errorPpto && <p role="alert" className="m-0 mb-2 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
