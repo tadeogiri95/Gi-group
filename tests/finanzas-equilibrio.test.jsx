@@ -109,6 +109,10 @@ test("FinanzasResultados — Equilibrio y márgenes con real y presupuesto", asy
   const bono = screen.getByRole("table", { name: "Bono mes por mes" });
   assert.equal(bono.querySelectorAll("tbody tr").length, 2);
   assert.match(bono.querySelector("tfoot").textContent, /Total del lapso/);
+  // El gráfico muestra real y presupuesto: dos barras por mes
+  const grafico = screen.getByRole("img", { name: /reales y presupuestadas/ });
+  assert.equal(grafico.querySelectorAll("rect").length, 4);
+  assert.ok(screen.getByText("Entregas presupuestadas"));
 });
 
 test("Bono mes por mes — cada mes por separado; el del lapso es la suma", async () => {

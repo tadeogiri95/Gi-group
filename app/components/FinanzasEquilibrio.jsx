@@ -84,7 +84,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
         <span className="text-gypi-dim">Entregando eso, el margen paga justo los fijos y el resultado da cero. Margen de seguridad: <b>{pct(t.margen_seguridad)}</b> (cuánto pueden bajar las entregas antes de perder).</span>
       </div>
 
-      <GraficoEquilibrio meses={datos.meses} real={real.meses} />
+      <GraficoEquilibrio meses={datos.meses} real={real.meses} ppto={conPpto ? ppto.meses : null} />
 
       <section aria-label="Bono por tramos" className="rounded-lg border border-gypi-border p-3 flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -299,47 +299,69 @@ function Tarjeta({ titulo, valor, sub, ppto = null, delta = null, mas = true }) 
 
 /**
  * Entregas de cada mes (barras) contra su punto de equilibrio (raya): la
- * barra que pasa la raya es un mes con ganancia. Tooltip con los números;
- * la tabla "Mes por mes" tiene lo mismo para leer.
+ * barra que pasa la raya es un mes con ganancia. 14/12 (pedido de Tadeo):
+ * con presupuesto, al lado de cada barra real va la del presupuesto (gris claro)
+ * con su propia raya de equilibrio, para ver real contra presupuestado.
+ * Tooltip con los números; la tabla "Mes por mes" tiene lo mismo para leer.
  */
-function GraficoEquilibrio({ meses, real }) {
+function GraficoEquilibrio({ meses, real, ppto = null }) {
   // El mes en curso todavía no terminó: no se marca arriba/abajo
   const enCurso = hoyAr().slice(0, 7);
-  const tope = Math.max(1, ...real.map((m) => Math.max(m.entregas || 0, m.pe || 0)));
+  const todos = [...real, ...(ppto || [])];
+  const tope = Math.max(1, ...todos.map((m) => Math.max(m.entregas || 0, m.pe || 0)));
   const alto = 160;
+  // Sin presupuesto, una barra ancha; con presupuesto, dos lado a lado
+  const barras = ppto
+    ? [{ datos: real, x: 12, ancho: 36, clase: "fill-gypi-cyan", raya: "stroke-gypi-text", tipo: "real" }, { datos: ppto, x: 52, ancho: 36, clase: "fill-gypi-border", raya: "stroke-gypi-text", tipo: "ppto." }]
+    : [{ datos: real, x: 22, ancho: 56, clase: "fill-gypi-cyan", raya: "stroke-gypi-text", tipo: "real" }];
+  const desvio = (i) => {
+    const p = ppto?.[i]?.entregas;
+    return p == null || Math.abs(p) < 0.5 ? null : Math.round(((real[i].entregas - p) / Math.abs(p)) * 100);
+  };
   return (
     <figure className="m-0 rounded-lg border border-gypi-border p-3" aria-label="Entregas contra punto de equilibrio">
       <figcaption className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <span className="text-[15px] font-bold">Entregas contra punto de equilibrio, por mes</span>
-        <span className="flex items-center gap-3 text-[12px] text-gypi-dim">
-          <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-gypi-cyan" aria-hidden="true" />Entregas</span>
-          <span className="flex items-center gap-1"><span className="inline-block w-4 border-t-2 border-dashed border-gypi-text" aria-hidden="true" />Equilibrio</span>
+        <span className="text-[15px] font-bold">Entregas contra punto de equilibrio, por mes{ppto ? ": real y presupuesto" : ""}</span>
+        <span className="flex flex-wrap items-center gap-3 text-[12px] text-gypi-dim">
+          <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-gypi-cyan" aria-hidden="true" />Entregas reales</span>
+          <span className="flex items-center gap-1"><span className="inline-block w-4 border-t-2 border-dashed border-gypi-text" aria-hidden="true" />Equilibrio real</span>
+          {ppto && <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-gypi-border" aria-hidden="true" />Entregas presupuestadas</span>}
+          {ppto && <span className="flex items-center gap-1"><span className="inline-block w-4 border-t-2 border-dotted border-gypi-text" aria-hidden="true" />Equilibrio presupuestado</span>}
         </span>
       </figcaption>
-      <svg className="block w-full h-[160px] border-b border-gypi-border" viewBox={`0 0 ${real.length * 100} ${alto}`} preserveAspectRatio="none" role="img" aria-label="Barras de entregas por mes con la raya del punto de equilibrio">
-        {real.map((m, i) => {
-          const h = Math.max(0, (m.entregas || 0) / tope) * alto;
-          const pe = m.pe == null ? null : alto - (m.pe / tope) * alto;
-          const arriba = m.pe != null && m.entregas >= m.pe;
-          return (
-            <g key={meses[i]}>
-              <title>{`${nombreMes(meses[i])}: entregas ${miles(m.entregas)} · equilibrio ${miles(m.pe)}${m.pe == null ? "" : arriba ? " · arriba" : " · abajo"}`}</title>
-              <rect x={i * 100 + 22} y={alto - h} width={56} height={h} rx={3} className="fill-gypi-cyan" />
-              {pe != null && <line x1={i * 100 + 4} x2={i * 100 + 96} y1={pe} y2={pe} className="stroke-gypi-text" strokeWidth={2} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />}
-            </g>
-          );
-        })}
+      <svg className="block w-full h-[160px] border-b border-gypi-border" viewBox={`0 0 ${real.length * 100} ${alto}`} preserveAspectRatio="none" role="img" aria-label={ppto ? "Barras de entregas reales y presupuestadas por mes, cada una con la raya de su punto de equilibrio" : "Barras de entregas por mes con la raya del punto de equilibrio"}>
+        {real.map((_, i) => (
+          <g key={meses[i]}>
+            <title>{`${nombreMes(meses[i])}: entregas ${miles(real[i].entregas)} · equilibrio ${miles(real[i].pe)}${ppto ? ` | presupuesto: entregas ${miles(ppto[i].entregas)} · equilibrio ${miles(ppto[i].pe)}` : ""}`}</title>
+            {barras.map((b) => {
+              const m = b.datos[i];
+              const h = Math.max(0, (m.entregas || 0) / tope) * alto;
+              const pe = m.pe == null ? null : alto - (m.pe / tope) * alto;
+              return (
+                <g key={b.tipo}>
+                  <rect x={i * 100 + b.x} y={alto - h} width={b.ancho} height={h} rx={3} className={b.clase} />
+                  {pe != null && <line x1={i * 100 + b.x - 4} x2={i * 100 + b.x + b.ancho + 4} y1={pe} y2={pe} className={b.raya} strokeWidth={2} strokeDasharray={b.tipo === "real" ? "6 4" : "2 3"} vectorEffect="non-scaling-stroke" />}
+                </g>
+              );
+            })}
+          </g>
+        ))}
       </svg>
       <div className="flex gap-1.5 mt-1">
-        {real.map((m, i) => (
-          <span key={meses[i]} className="flex-1 text-center text-[12px] text-gypi-dim whitespace-nowrap overflow-hidden">
-            {nombreMes(meses[i]).split(" ")[0]}
-            {meses[i] === enCurso
-              ? <span className="block font-semibold">en curso</span>
-              : <span className={`block font-semibold ${m.pe == null ? "" : m.entregas >= m.pe ? "text-gypi-green-ink" : "text-gypi-red"}`}>{m.pe == null ? "—" : m.entregas >= m.pe ? "▲" : "▼"}</span>}
-          </span>
-        ))}
+        {real.map((m, i) => {
+          const d = desvio(i);
+          return (
+            <span key={meses[i]} className="flex-1 text-center text-[12px] text-gypi-dim whitespace-nowrap overflow-hidden">
+              {nombreMes(meses[i]).split(" ")[0]}
+              {meses[i] === enCurso
+                ? <span className="block font-semibold">en curso</span>
+                : <span className={`block font-semibold ${m.pe == null ? "" : m.entregas >= m.pe ? "text-gypi-green-ink" : "text-gypi-red"}`}>{m.pe == null ? "—" : m.entregas >= m.pe ? "▲" : "▼"}</span>}
+              {d != null && <span className={`block ${d >= 0 ? "text-gypi-green-ink" : "text-gypi-red"}`} title="Entregas reales contra presupuestadas">{d > 0 ? "+" : ""}{d} %</span>}
+            </span>
+          );
+        })}
       </div>
+      {ppto && <p className="m-0 mt-1 text-[12px] text-gypi-dim">▲ / ▼: si las entregas reales pasaron su equilibrio real. El % de abajo: cuánto se entregó de más o de menos contra lo presupuestado. Pasá el mouse por un mes para ver los números.</p>}
     </figure>
   );
 }
