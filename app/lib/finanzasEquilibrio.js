@@ -23,6 +23,11 @@
 //     independiente y tiene que llegar al tramo por sí solo; el bono del
 //     lapso es la suma de los bonos de cada mes (no el del lapso entero).
 //     Cada mes dice además cuál es el próximo tramo y cuánto le faltó.
+//   - 14/12 (pedido de Tadeo): los tramos se miden con la rentabilidad NETA
+//     (después del impuesto a las ganancias). Para las entregas necesarias,
+//     el % del tramo se lleva a "antes de ganancias" con la tasa del período
+//     (ganancias ÷ resultado): fijos ÷ (% MC − % tramo ÷ (1 − tasa)). Si el
+//     período no tiene ganancias anotadas, se usa la tasa del lapso.
 import { SECCIONES_NIIF } from "./finanzasResultados";
 import { comportamientoDe, VARIABLE } from "./finanzasComportamiento";
 import { itemsPresupuesto } from "./finanzasPresupuesto";
@@ -50,7 +55,7 @@ export function partidasPresupuesto(meses, renglones) {
 }
 
 /** Los indicadores de un conjunto de importes (un mes o todo el lapso). */
-export function indicadores({ entregas, variables, fijos, ganancias, meses = 1, tramos = BONOS_DE_ENTRADA }) {
+export function indicadores({ entregas, variables, fijos, ganancias, meses = 1, tramos = BONOS_DE_ENTRADA, tasaGanancias = 0 }) {
   const mc = entregas - variables;
   const mcPct = Math.abs(entregas) >= 0.01 ? mc / entregas : null;
   const pe = mcPct != null && mcPct > 0 ? fijos / mcPct : null;
@@ -76,9 +81,11 @@ export function indicadores({ entregas, variables, fijos, ganancias, meses = 1, 
     ...bonos(),
   };
   function bonos() {
-    const rent = conVentas(rai);
+    // La rentabilidad neta (después de ganancias) es la que define el tramo
+    const rent = conVentas(neto);
+    const tasa = rai > 0 && ganancias > 0 ? ganancias / rai : Number(tasaGanancias) || 0;
     const lista = tramos.map((t) => {
-      const falta = mcPct != null ? mcPct - t.rentabilidad / 100 : null;
+      const falta = mcPct != null && tasa < 1 ? mcPct - t.rentabilidad / 100 / (1 - tasa) : null;
       const ventas = falta != null && falta > 0 ? fijos / falta : null;
       return {
         rentabilidad: t.rentabilidad, bono: t.bono,
@@ -114,7 +121,10 @@ export function equilibrio(partidas, cantMeses, marcas = {}, tramos = BONOS_DE_E
     else fij[p.i] += costo;
   }
   const suma = (a) => a.reduce((s, x) => s + x, 0);
-  const meses = ent.map((_, i) => indicadores({ entregas: ent[i], variables: vari[i], fijos: fij[i], ganancias: gan[i], tramos }));
+  // La tasa de ganancias del lapso, para los meses sin ganancias anotadas
+  const raiLapso = suma(ent) - suma(vari) - suma(fij);
+  const tasaGanancias = raiLapso > 0 && suma(gan) > 0 ? suma(gan) / raiLapso : 0;
+  const meses = ent.map((_, i) => indicadores({ entregas: ent[i], variables: vari[i], fijos: fij[i], ganancias: gan[i], tramos, tasaGanancias }));
   const lapso = indicadores({ entregas: suma(ent), variables: suma(vari), fijos: suma(fij), ganancias: suma(gan), meses: cantMeses || 1, tramos });
   // El bono se decide mes por mes: el del lapso es la suma de los meses.
   const bonoMeses = meses.reduce((s, m) => s + m.bono_monto, 0);
@@ -166,5 +176,5 @@ export function simularMes({ entregas, variables_pct, fijos, ganancias_pct = 0, 
   const f = Number(fijos) || 0;
   const rai = e - variables - f;
   const ganancias = rai > 0 ? rai * (Number(ganancias_pct) || 0) / 100 : 0;
-  return indicadores({ entregas: e, variables, fijos: f, ganancias, meses: 1, tramos });
+  return indicadores({ entregas: e, variables, fijos: f, ganancias, meses: 1, tramos, tasaGanancias: (Number(ganancias_pct) || 0) / 100 });
 }

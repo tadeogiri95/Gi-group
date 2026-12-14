@@ -288,7 +288,8 @@ test("Simulador del mes — base de los meses y cómo da con otras entregas", as
   const p = simularMes({ entregas: 400, variables_pct: 40, fijos: 300, ganancias_pct: 30, tramos });
   assert.equal(p.ganancias, 0);
   assert.equal(p.bono_tramo, null);
-  assert.equal(p.siguiente.falta, 200);
+  // 10 % neta con 30 % de ganancias = 14,29 % antes: 300 ÷ (60 % − 14,29 %) = 656,25
+  assert.equal(p.siguiente.falta, 256.25);
 });
 
 test("Simulador del mes — el mes elegido, con su presupuesto de base", async () => {
@@ -323,4 +324,22 @@ test("Simulador del mes — el mes elegido, con su presupuesto de base", async (
   await screen.findByText(/No hay presupuesto cargado para mayo de 2027/);
   const t2 = screen.getByRole("table", { name: "Cómo se arma el mes simulado" });
   assert.match(within(t2).getByText("= Resultado antes de ganancias").closest("tr").lastChild.textContent, /^300$/);
+});
+
+test("Tramos con la rentabilidad neta (después de ganancias)", async () => {
+  const { indicadores } = await import("../app/lib/finanzasEquilibrio.js");
+  const tramos = [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 20, bono: 1 }, { rentabilidad: 25, bono: 1.5 }];
+  // Resultado 300 (30 %), ganancias 90 → neto 210 (21 %): llega al 20, no al 25
+  const x = indicadores({ entregas: 1000, variables: 400, fijos: 300, ganancias: 90, tramos });
+  assert.equal(x.rentabilidad, 30);
+  assert.equal(x.rentabilidad_neta, 21);
+  assert.equal(x.bono_tramo, 20);
+  assert.equal(x.bono_monto, 10);
+  // 20 % neta = 28,57 % antes de ganancias: 300 ÷ (60 % − 28,57 %) = 954,55
+  assert.equal(x.tramos[1].entregas, 954.55);
+  assert.equal(x.siguiente.rentabilidad, 25);
+  // Sin ganancias anotadas, usa la tasa que le pasan (la del lapso)
+  const y = indicadores({ entregas: 1000, variables: 400, fijos: 300, ganancias: 0, tramos, tasaGanancias: 0.3 });
+  assert.equal(y.tramos[1].entregas, 954.55);
+  assert.equal(y.bono_tramo, 25, "sin ganancias en el mes, neta = antes de ganancias (30 %)");
 });

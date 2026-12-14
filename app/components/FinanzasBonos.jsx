@@ -40,7 +40,7 @@ export default function ConfigBonos({ valor, onCerrar, onGuardado }) {
     <Modal open onClose={onCerrar} title="Tramos del bono" maxWidth={460}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <p className="m-0 text-[13px] text-gypi-dim">
-          Desde qué <b>rentabilidad sobre precio</b> (resultado antes de ganancias ÷ entregas) se paga cada tramo, y qué <b>% de las entregas</b> se paga de bono. Se paga el tramo más alto que se alcance.
+          Desde qué <b>rentabilidad sobre precio</b> <b>neta</b> (resultado después del impuesto a las ganancias ÷ entregas) se paga cada tramo, y qué <b>% de las entregas</b> se paga de bono. Se paga el tramo más alto que se alcance.
         </p>
         <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 text-[13px]">
           <span className="font-semibold">Rentabilidad desde</span>
