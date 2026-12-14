@@ -191,8 +191,9 @@ button:active { transform: scale(0.97); }
 }
 
 /* Las casillas y los círculos de opción quedan fuera: con appearance: none
-   el navegador no los dibuja y no se ve si están tildados. */
-input:not([type="checkbox"]):not([type="radio"]), textarea {
+   el navegador no los dibuja y no se ve si están tildados. Las barras
+   deslizables (range) tampoco: sin appearance no se ve la barra (14/12). */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea {
   -webkit-appearance: none;
   appearance: none;
 }
@@ -207,6 +208,12 @@ input[type="checkbox"], input[type="radio"] {
   cursor: pointer;
 }
 input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; }
+input[type="range"] {
+  -webkit-appearance: auto;
+  appearance: auto;
+  accent-color: var(--color-empresa-primary);
+  cursor: pointer;
+}
 
 @keyframes typing {
   0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
