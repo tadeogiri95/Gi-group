@@ -41,6 +41,7 @@ import { presupuestoEnEstado, presupuestoDeDivision, presupuestoAlDia, ritmoDelM
 import ConfigComportamiento from "./FinanzasComportamiento";
 import FinanzasEquilibrio from "./FinanzasEquilibrio";
 import ConfigBonos from "./FinanzasBonos";
+import FinanzasControl from "./FinanzasControl";
 import { comportamientoDe, VARIABLE } from "../lib/finanzasComportamiento";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
@@ -354,6 +355,7 @@ export default function FinanzasResultados() {
   const [reparto, setReparto] = useState(false);
   const [marcar, setMarcar] = useState(false);
   const [configBonos, setConfigBonos] = useState(false);
+  const [control, setControl] = useState(false);
   const [division, setDivision] = useState("");
   const [mesDetalle, setMesDetalle] = useState("");
   const [conPct, setConPct] = useState(true);
@@ -445,6 +447,7 @@ export default function FinanzasResultados() {
           <Chip active={comparar} onClick={() => { setComparar(true); setVerEquilibrio(false); }}>Real vs Presupuesto</Chip>
           <Chip active={verEquilibrio} onClick={() => { setVerEquilibrio(true); setComparar(false); }}>Equilibrio y márgenes</Chip>
         </div>
+        {(comparar || verEquilibrio) && pptoVer && <button type="button" className="g-btn g-btn-secondary" onClick={() => setControl(true)}>🔎 Control</button>}
         {(comparar || verEquilibrio) && (
           <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center" title="El mes en curso se compara contra la parte del presupuesto que corresponde a los días que pasaron">
             <input type="checkbox" checked={alDia} onChange={(e) => setAlDia(e.target.checked)} />
@@ -571,6 +574,7 @@ export default function FinanzasResultados() {
         </details>
       )}
       {presupuesto && <FinanzasPresupuesto onCerrar={() => { setPresupuesto(false); setVersionPpto((n) => n + 1); }} />}
+      {control && pptoVer && <FinanzasControl datos={datos} renglones={pptoVer} onCerrar={() => setControl(false)} />}
       {configBonos && <ConfigBonos valor={datos.config?.bonos} onCerrar={() => setConfigBonos(false)} onGuardado={() => { setConfigBonos(false); cargar(); }} />}
       {marcar && <ConfigComportamiento valor={datos.config?.comportamiento} onCerrar={() => setMarcar(false)} onGuardado={() => { setMarcar(false); cargar(); }} />}
       {reparto && <ConfigPonderador divisiones={datos.divisiones || []} valor={datos.config?.ponderador} onCerrar={() => setReparto(false)} onGuardado={() => { setReparto(false); setDivision(""); cargar(); }} />}
