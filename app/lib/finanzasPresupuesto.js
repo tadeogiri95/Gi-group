@@ -456,3 +456,53 @@ export function desvioPct(real, ppto) {
   if (Math.abs(p) < 0.5) return null;
   return Math.round(((Number(real) || 0) - p) / Math.abs(p) * 1000) / 10;
 }
+
+/**
+ * 14/12 (pedido de Tadeo): el presupuesto devengado al día. Del mes en curso
+ * cuenta solo la parte que ya pasó (día de hoy ÷ días del mes, en días
+ * corridos): a mitad de mes, la mitad de lo presupuestado, en entregas y en
+ * costos. avanceDelMes da 1 para los meses que ya terminaron y 0 para los
+ * que no empezaron; presupuestoAlDia solo cambia el mes en curso (los
+ * futuros quedan enteros, para poder mirar el presupuesto que viene).
+ */
+export function avanceDelMes(mes, hoy) {
+  const m = String(mes || "");
+  const h = String(hoy || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}$/.test(m) || !/^\d{4}-\d{2}-\d{2}$/.test(h)) return 1;
+  const actual = h.slice(0, 7);
+  if (m < actual) return 1;
+  if (m > actual) return 0;
+  const dias = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+  return Number(h.slice(8, 10)) / dias;
+}
+
+/** Los renglones con el mes en curso devengado al día. */
+export function presupuestoAlDia(renglones, hoy) {
+  const actual = String(hoy || "").slice(0, 7);
+  return (renglones || []).map((r) => (r.mes !== actual ? r : { ...r, monto: redondear((Number(r.monto) || 0) * avanceDelMes(r.mes, hoy)) }));
+}
+
+/** "A ritmo" si el real está a ±5 % de lo esperado al día. */
+export const TOLERANCIA_RITMO = 5;
+
+/**
+ * El ritmo del mes en curso: entregas reales contra las presupuestadas al
+ * día, y la proyección a fin de mes (real ÷ avance). null si el mes en curso
+ * no está en el lapso.
+ */
+export function ritmoDelMes({ meses, filas }, renglones, hoy) {
+  const mes = String(hoy || "").slice(0, 7);
+  const i = (meses || []).indexOf(mes);
+  if (i < 0) return null;
+  const avance = avanceDelMes(mes, hoy);
+  const real = Number((filas || []).find((f) => f.tipo === "seccion" && f.id === "ING")?.valores?.[i]) || 0;
+  const mesEntero = itemsPresupuesto([mes], renglones).filter((x) => x.niif === "ING").reduce((s, x) => s + x.v, 0);
+  const esperado = mesEntero * avance;
+  const desvio = desvioPct(real, esperado);
+  const estado = desvio == null ? null : desvio > TOLERANCIA_RITMO ? "rapido" : desvio < -TOLERANCIA_RITMO ? "lento" : "a_ritmo";
+  return {
+    mes, avance: Math.round(avance * 1000) / 10, dia: Number(String(hoy).slice(8, 10)),
+    real: redondear(real), esperado: redondear(esperado), mes_entero: redondear(mesEntero),
+    proyeccion: avance > 0 ? redondear(real / avance) : null, desvio, estado,
+  };
+}
