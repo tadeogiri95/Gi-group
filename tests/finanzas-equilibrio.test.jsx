@@ -3,7 +3,7 @@
 import "./helpers/domSetup.js";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 import { equilibrio, indicadores, partidasReales, partidasPresupuesto } from "../app/lib/finanzasEquilibrio.js";
 
 afterEach(() => cleanup());
@@ -291,20 +291,36 @@ test("Simulador del mes — base de los meses y cómo da con otras entregas", as
   assert.equal(p.siguiente.falta, 200);
 });
 
-test("Simulador del mes — cambiar las entregas recalcula", async () => {
-  const { default: FinanzasSimulador } = await import("../app/components/FinanzasSimulador.jsx");
+test("Simulador del mes — el mes elegido, con su presupuesto de base", async () => {
+  const { default: FinanzasSimulador, mesSiguiente } = await import("../app/components/FinanzasSimulador.jsx");
   const { equilibrio } = await import("../app/lib/finanzasEquilibrio.js");
+  assert.equal(mesSiguiente("2026-12"), "2027-01");
+  assert.equal(mesSiguiente("2027-03"), "2027-04");
+  const pedidos = [];
+  global.fetch = async (url) => {
+    const u = String(url);
+    pedidos.push(u);
+    const renglones = u.includes("desde=2027-01")
+      ? [{ mes: "2027-01", codigo: "ING_ENT", monto: 2000 }, { mes: "2027-01", codigo: "CMV_MAT", monto: 800 }, { mes: "2027-01", codigo: "GO_ADM_SUE", monto: 600 }]
+      : [];
+    return new Response(JSON.stringify({ renglones }), { status: 200 });
+  };
   const partidas = [
     { i: 0, niif: "ING", rubro: "ING_ENT", v: 1000 }, { i: 0, niif: "CMV", rubro: "CMV_MAT", v: 400 }, { i: 0, niif: "GO", rubro: "GO_ADM", v: 300 },
   ];
   const tramos = [{ rentabilidad: 10, bono: 0.5 }, { rentabilidad: 20, bono: 1 }];
   const real = equilibrio(partidas, 1, {}, tramos);
-  render(<FinanzasSimulador real={real} meses={["2027-01"]} enCurso="2027-12" tramos={tramos} />);
-  const lista = screen.getByRole("list", { name: "Resultado simulado" });
-  assert.match(lista.textContent, /300/);
-  fireEvent.change(screen.getByLabelText("Entregas del mes"), { target: { value: "400" } });
-  const tabla = screen.getByRole("table", { name: "Cómo se arma el mes simulado" });
-  assert.match(within(tabla).getByText("= Resultado antes de ganancias").closest("tr").textContent, /-60/);
-  fireEvent.click(screen.getByRole("button", { name: /^Equilibrio/ }));
+  render(<FinanzasSimulador real={real} meses={["2026-11"]} enCurso="2026-12" tramos={tramos} />);
+  // De entrada, el mes que viene con su presupuesto: 2000 − 800 − 600 = 600
+  await screen.findByRole("heading", { name: /enero de 2027/i });
+  const tabla = await screen.findByRole("table", { name: "Cómo se arma el mes simulado" });
+  await waitFor(() => assert.match(within(tabla).getByText("= Resultado antes de ganancias").closest("tr").lastChild.textContent, /^600$/));
+  assert.ok(pedidos.some((u) => u.includes("desde=2027-01&hasta=2027-01")));
+  fireEvent.change(screen.getByLabelText("Entregas del mes"), { target: { value: "1000" } });
   assert.match(within(tabla).getByText("= Resultado antes de ganancias").closest("tr").lastChild.textContent, /^-?0$/);
+  // Otro mes sin presupuesto: avisa y usa el promedio real (1000 − 400 − 300 = 300)
+  fireEvent.change(screen.getByLabelText("Mes a simular"), { target: { value: "2027-05" } });
+  await screen.findByText(/No hay presupuesto cargado para mayo de 2027/);
+  const t2 = screen.getByRole("table", { name: "Cómo se arma el mes simulado" });
+  assert.match(within(t2).getByText("= Resultado antes de ganancias").closest("tr").lastChild.textContent, /^300$/);
 });
