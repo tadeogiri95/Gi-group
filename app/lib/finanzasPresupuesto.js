@@ -334,10 +334,13 @@ const centavosP = (n) => Math.round(n * 100) / 100;
  * @param {{ meses: string[], filas: object[] }} estado
  * @param {{ mes, codigo, concepto, division?, monto }[]} renglones
  */
-export function presupuestoEnEstado(estado, renglones) {
-  const meses = estado?.meses || [];
-  const idx = new Map(meses.map((m, i) => [m, i]));
-  const cero = () => meses.map(() => 0);
+/**
+ * Los renglones del presupuesto de los meses pedidos, con su sección NIIF y
+ * el importe con el signo del estado (en una sección de ingresos + = gana; en
+ * una de costos + = cuesta). i = posición del mes. Sin IVA ni ventas.
+ */
+export function itemsPresupuesto(meses, renglones) {
+  const idx = new Map((meses || []).map((m, i) => [m, i]));
   const items = [];
   for (const r of renglones || []) {
     const i = idx.get(r.mes);
@@ -350,6 +353,13 @@ export function presupuestoEnEstado(estado, renglones) {
     const v = (sec.ingreso ? 1 : -1) * (sumaAlResultado(r.codigo) ? m : -m);
     items.push({ i, v, codigo: String(r.codigo).toUpperCase(), concepto: r.concepto, division: r.division || "", niif, origen: ub.seccion.id, grupo: ub.grupo, clave: `${niif}_${ub.seccion.id}_${ub.grupo}` });
   }
+  return items;
+}
+
+export function presupuestoEnEstado(estado, renglones) {
+  const meses = estado?.meses || [];
+  const cero = () => meses.map(() => 0);
+  const items = itemsPresupuesto(meses, renglones);
   const suma = (lista) => { const t = cero(); for (const x of lista) t[x.i] += x.v; return t.map(centavosP); };
   const conTotal = (vals) => ({ ppto: vals, ppto_total: centavosP(vals.reduce((a, b) => a + b, 0)) });
   const hay = items.length > 0;

@@ -20,6 +20,8 @@
 // PDF/Excel salen igual que la pantalla.
 // 13/12 (Budget, parte 3): ⚙ Variable / Fijo marca cada rubro de costo; al
 // lado del nombre del rubro se ve "variable" o "fijo".
+// 13/12 (Budget, parte 4): "Equilibrio y márgenes" muestra arriba de la tabla
+// el tablero de FinanzasEquilibrio.jsx (real y presupuesto).
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -35,6 +37,7 @@ import AvisoPlazosSinInteres from "./AvisoPlazosSinInteres";
 import FinanzasPresupuesto, { actualizarPresupuesto } from "./FinanzasPresupuesto";
 import { presupuestoEnEstado, desvioPct } from "../lib/finanzasPresupuesto";
 import ConfigComportamiento from "./FinanzasComportamiento";
+import FinanzasEquilibrio from "./FinanzasEquilibrio";
 import { comportamientoDe, VARIABLE } from "../lib/finanzasComportamiento";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
@@ -333,6 +336,7 @@ export default function FinanzasResultados() {
   const [presupuesto, setPresupuesto] = useState(false);
   // 13/12 (parte 2): Real vs Presupuesto
   const [comparar, setComparar] = useState(false);
+  const [verEquilibrio, setVerEquilibrio] = useState(false);
   const [renglonesPpto, setRenglonesPpto] = useState(null);
   const [errorPpto, setErrorPpto] = useState(null);
   const [versionPpto, setVersionPpto] = useState(0);
@@ -357,7 +361,7 @@ export default function FinanzasResultados() {
   const desdeVisto = datos?.meses?.[0];
   const hastaVisto = datos?.meses?.[datos.meses.length - 1];
   useEffect(() => {
-    if (!comparar || !desdeVisto) return;
+    if ((!comparar && !verEquilibrio) || !desdeVisto) return;
     let vivo = true;
     (async () => {
       try {
@@ -370,7 +374,7 @@ export default function FinanzasResultados() {
       }
     })();
     return () => { vivo = false; };
-  }, [comparar, desdeVisto, hastaVisto, versionPpto]);
+  }, [comparar, verEquilibrio, desdeVisto, hastaVisto, versionPpto]);
 
   const abrirCerrar = (id) => setCerradas((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -406,8 +410,9 @@ export default function FinanzasResultados() {
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setMarcar(true)}>⚙ Variable / Fijo</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setPresupuesto(true)}>📥 Presupuesto</button>
         <div className="flex items-center gap-1 self-center" role="group" aria-label="Ver real o contra el presupuesto">
-          <Chip active={!comparar} onClick={() => setComparar(false)}>Real</Chip>
-          <Chip active={comparar} onClick={() => setComparar(true)}>Real vs Presupuesto</Chip>
+          <Chip active={!comparar && !verEquilibrio} onClick={() => { setComparar(false); setVerEquilibrio(false); }}>Real</Chip>
+          <Chip active={comparar} onClick={() => { setComparar(true); setVerEquilibrio(false); }}>Real vs Presupuesto</Chip>
+          <Chip active={verEquilibrio} onClick={() => { setVerEquilibrio(true); setComparar(false); }}>Equilibrio y márgenes</Chip>
         </div>
         <label className="flex items-center gap-1 text-[13px] font-semibold text-gypi-text self-center">
           <input type="checkbox" checked={conPct} disabled={!!vista} onChange={(e) => setConPct(e.target.checked)} />
@@ -438,6 +443,7 @@ export default function FinanzasResultados() {
       {datos.hay_entregas === false && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ No hay entregas en estos meses. Las entregas se anotan solas al finalizar cada OT si está prendido Finanzas → 👥 Clientes → 🧾 Ventas de las OT.</p>}
       {datos.para_revisar > 0 && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Hay {datos.para_revisar} operaciones para revisar en estos meses que todavía no cuentan. Confirmalas en Movimientos.</p>}
 
+      {verEquilibrio && (renglonesPpto || errorPpto || datos.division ? <FinanzasEquilibrio datos={datos} renglonesPpto={renglonesPpto} errorPpto={errorPpto} /> : <div className="mb-2"><Spinner size={16} /></div>)}
       {comparar && datos.division && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ El presupuesto es de toda la empresa: elegí "Toda la empresa" para compararlo (ahí también se ven las entregas de cada división contra lo presupuestado).</p>}
       {comparar && !datos.division && errorPpto && <p role="alert" className="m-0 mb-2 text-[13px] text-gypi-red">⚠ {errorPpto}</p>}
       {comparar && !datos.division && !errorPpto && !renglonesPpto && <div className="mb-2"><Spinner size={16} /></div>}
