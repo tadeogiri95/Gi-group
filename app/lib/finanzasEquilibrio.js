@@ -1,0 +1,97 @@
+// app/lib/finanzasEquilibrio.js — Budget 2027, parte 4 (13/12, pedido de
+// Tadeo): el tablero "Equilibrio y márgenes" del Estado de Resultados, real y
+// presupuestado, con la marca Variable/Fijo de cada rubro
+// (finanzasComportamiento.js).
+//
+//   - Entregas = la sección de ingresos por entregas (con descuentos y notas
+//     de crédito).
+//   - Costos variables = los rubros marcados Variable. Margen de
+//     contribución = entregas − variables (y su % sobre las entregas).
+//   - Costos fijos = todo lo demás antes del impuesto a las ganancias, neto
+//     de los otros ingresos (alquileres, intereses ganados), como el Budget.
+//   - Punto de equilibrio = fijos ÷ % de margen de contribución: lo que hay
+//     que entregar para no ganar ni perder. Por semana = mensual × 12 ÷ 52.
+//   - Margen de seguridad = cuánto se puede caer lo entregado antes de
+//     llegar al equilibrio (en % de las entregas).
+//   - Rentabilidad sobre precio = resultado ÷ entregas, antes y después del
+//     impuesto a las ganancias.
+//   - Metas del bono: lo que hay que entregar para que el resultado antes de
+//     ganancias sea el 5, 10 o 15 % de las entregas = fijos ÷ (% MC − meta).
+import { SECCIONES_NIIF } from "./finanzasResultados";
+import { comportamientoDe, VARIABLE } from "./finanzasComportamiento";
+import { itemsPresupuesto } from "./finanzasPresupuesto";
+
+export const METAS_BONO = [5, 10, 15];
+export const SEMANAS_POR_MES = 52 / 12;
+
+const INGRESO = new Set(SECCIONES_NIIF.filter((s) => s.ingreso).map((s) => s.id));
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const r1 = (n) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 1000) / 10);
+
+/** Los renglones del estado real como partidas { i, niif, rubro, v }. */
+export function partidasReales(estado) {
+  const out = [];
+  for (const f of estado?.filas || []) {
+    if (f.tipo !== "linea") continue;
+    (f.valores || []).forEach((v, i) => out.push({ i, niif: f.seccion, rubro: `${f.origen}_${f.grupo}`, v: Number(v) || 0 }));
+  }
+  return out;
+}
+
+/** Los renglones del presupuesto de esos meses como partidas. */
+export function partidasPresupuesto(meses, renglones) {
+  return itemsPresupuesto(meses, renglones).map((x) => ({ i: x.i, niif: x.niif, rubro: `${x.origen}_${x.grupo}`, v: x.v }));
+}
+
+/** Los indicadores de un conjunto de importes (un mes o todo el lapso). */
+export function indicadores({ entregas, variables, fijos, ganancias, meses = 1 }) {
+  const mc = entregas - variables;
+  const mcPct = Math.abs(entregas) >= 0.01 ? mc / entregas : null;
+  const pe = mcPct != null && mcPct > 0 ? fijos / mcPct : null;
+  const rai = mc - fijos;
+  const neto = rai - ganancias;
+  const conVentas = (n) => (Math.abs(entregas) >= 0.01 ? n / entregas : null);
+  return {
+    entregas: r2(entregas),
+    variables: r2(variables),
+    mc: r2(mc),
+    mc_pct: r1(mcPct),
+    variables_pct: r1(conVentas(variables)),
+    fijos: r2(fijos),
+    pe: pe == null ? null : r2(pe),
+    pe_mes: pe == null ? null : r2(pe / meses),
+    pe_semana: pe == null ? null : r2(pe / meses / SEMANAS_POR_MES),
+    margen_seguridad: pe == null ? null : r1(conVentas(entregas - pe)),
+    rai: r2(rai),
+    rentabilidad: r1(conVentas(rai)),
+    ganancias: r2(ganancias),
+    neto: r2(neto),
+    rentabilidad_neta: r1(conVentas(neto)),
+    metas: METAS_BONO.map((meta) => {
+      const falta = mcPct != null ? mcPct - meta / 100 : null;
+      const ventas = falta != null && falta > 0 ? fijos / falta : null;
+      return { meta, entregas: ventas == null ? null : r2(ventas), entregas_mes: ventas == null ? null : r2(ventas / meses) };
+    }),
+  };
+}
+
+/**
+ * Por mes y del lapso: { meses: [indicadores…], total: indicadores, hay }.
+ * marcas = config.comportamiento (lo guardado; lo demás, de entrada).
+ */
+export function equilibrio(partidas, cantMeses, marcas = {}) {
+  const cero = () => Array.from({ length: cantMeses }, () => 0);
+  const ent = cero(); const vari = cero(); const fij = cero(); const gan = cero();
+  for (const p of partidas || []) {
+    if (p.i == null || p.i < 0 || p.i >= cantMeses) continue;
+    if (p.niif === "ING") { ent[p.i] += p.v; continue; }
+    const costo = INGRESO.has(p.niif) ? -p.v : p.v;
+    if (p.niif === "GAN") gan[p.i] += costo;
+    else if (comportamientoDe(p.rubro, marcas) === VARIABLE) vari[p.i] += costo;
+    else fij[p.i] += costo;
+  }
+  const suma = (a) => a.reduce((s, x) => s + x, 0);
+  const meses = ent.map((_, i) => indicadores({ entregas: ent[i], variables: vari[i], fijos: fij[i], ganancias: gan[i] }));
+  const total = indicadores({ entregas: suma(ent), variables: suma(vari), fijos: suma(fij), ganancias: suma(gan), meses: cantMeses || 1 });
+  return { meses, total, hay: (partidas || []).some((p) => Math.abs(p.v) >= 0.01) };
+}
