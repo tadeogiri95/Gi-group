@@ -18,6 +18,8 @@ import BuscadorArticulo from "./ui/BuscadorArticulo";
 import MovimientoCorregir, { HistorialMovimiento, historialMovimiento } from "./MovimientoCorregir";
 import ConsumoOt from "./ConsumoOt";
 import { renglonTanda, heredado, leerTandaPegada, renglonesParaGuardar, leerBorrador, guardarBorrador, borrarBorrador, MAX_TANDA } from "../lib/tandaMovimientos";
+import { faltantesAntesDeConsumir } from "./AvisoSinStock";
+import { mensajeFaltantes } from "../lib/avisoSinStock";
 import { confirmar } from "./ui/Confirmador";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { BotonMoverStock } from "./MoverStock";
@@ -164,12 +166,23 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
     setPegando(false);
   };
 
-  const guardarVarios = async (forzar = false) => {
+  const guardarVarios = async (forzar = false, aunSinStock = false) => {
     if (!form.renglones.length) { setError("Agregá al menos un artículo"); return; }
     const { renglones, error: mal } = renglonesParaGuardar(form);
     if (mal) { setError(mal); return; }
     setEnviando(true);
     setError(null);
+    // 15/12 (plan de inventario, parte 1): consumo de algo que Gypi no tiene → aviso con el último ingreso
+    if (form.tipo === "consumo" && !aunSinStock) {
+      const faltan = await faltantesAntesDeConsumir(renglones);
+      if (faltan) {
+        setEnviando(false);
+        const titulo = faltan.length === 1 ? "Falta stock en Gypi" : `Falta stock de ${faltan.length} artículos en Gypi`;
+        if (await confirmar(mensajeFaltantes(faltan), { titulo, boton: "Registrar igual" })) await guardarVarios(forzar, true);
+        else setError("No se registró. Revisá las cantidades o cargá primero el ingreso que falta.");
+        return;
+      }
+    }
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
@@ -178,7 +191,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.repetido) {
         setEnviando(false);
-        if ((await confirmar(`${data.error}\n\n¿Es otro ingreso y lo querés cargar igual?`, { titulo: "Ingreso repetido", boton: "Cargar igual" }))) await guardarVarios(true);
+        if ((await confirmar(`${data.error}\n\n¿Es otro ingreso y lo querés cargar igual?`, { titulo: "Ingreso repetido", boton: "Cargar igual" }))) await guardarVarios(true, aunSinStock);
         else setError(`${data.error} Si es el mismo, no hace falta cargarlo de nuevo: sacá esos renglones.`);
         return;
       }
