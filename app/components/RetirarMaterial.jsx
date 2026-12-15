@@ -9,6 +9,9 @@
 // 27/11: "🪚 Placas cortadas" abre el reparto de un corte entre varias OT
 // (PlacasCortadas). 03/12: ahí solo se registran las placas, sin OT; la
 // oficina las asigna con los escaneos de Corte (PlacasPorAsignar).
+// 15/12 (plan de inventario, parte 1): muestra cuánto hay según Gypi y, si el
+// retiro es mayor, avisa con el último ingreso antes de registrar
+// (AvisoSinStock); se puede seguir igual.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
@@ -19,6 +22,8 @@ import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import ElegirOtCarga from "./ElegirOtCarga";
 import PlacasCortadas from "./PlacasCortadas";
 import ConsumoOt from "./ConsumoOt";
+import AvisoSinStock, { pedirRevisionStock } from "./AvisoSinStock";
+import { textoUltimoIngreso } from "../lib/avisoSinStock";
 import { Semaforo } from "./FichaArticulo";
 import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku } from "../lib/stock";
 import { leerCantidadMovimiento, puedeAnular, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT, hoyMovimiento } from "../lib/movimientosStock";
@@ -47,6 +52,9 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   const [mios, setMios] = useState([]);
   // 27/11: 📋 Traer lo que necesita una OT (sus herrajes y accesorios, en tanda)
   const [deUnaOt, setDeUnaOt] = useState(false);
+  // 15/12 (parte 1): cuánto hay según Gypi y su último ingreso; y el aviso si se saca más
+  const [revision, setRevision] = useState(null);
+  const [faltan, setFaltan] = useState(null);
 
   const cargarMios = useCallback(async () => {
     if (!usuario?.id) return;
@@ -67,6 +75,12 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
 
   const elegirArticulo = useCallback((a) => {
     setArticulo(a);
+    setRevision(null);
+    setFaltan(null);
+    pedirRevisionStock([{ sku: a.sku, cantidad: 0 }]).then((rev) => {
+      const r = rev?.find((x) => x.sku === a.sku);
+      if (r) setRevision(r);
+    });
     setAviso(null);
     setEscaneando(false);
     setPaso(ot === null ? "ot" : "cantidad");
@@ -104,10 +118,16 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
 
   const filtrados = useMemo(() => (texto.trim() ? filtrarArticulos(lista || [], { texto }) : []), [lista, texto]);
 
-  const registrar = async () => {
+  const registrar = async (aunSinStock = false) => {
     const n = leerCantidadMovimiento(cantidad);
     if (!n) { setError("Poné una cantidad mayor a cero"); return; }
     if (tipo === "consumo" && !ot && !motivo) { setError(AVISO_FALTA_OT); setPaso("motivo"); return; }
+    // 15/12 (parte 1): si Gypi tiene menos de lo que se saca, primero el aviso
+    if (tipo === "consumo" && !aunSinStock && revision && n > revision.hay) {
+      setFaltan([{ ...revision, nombre: revision.nombre || articulo.nombre, pide: n, falta: true }]);
+      return;
+    }
+    setFaltan(null);
     setEnviando(true);
     setError(null);
     try {
@@ -163,6 +183,8 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
 
   const otroArticulo = () => {
     setArticulo(null);
+    setRevision(null);
+    setFaltan(null);
     setCantidad("");
     setHecho(null);
     setError(null);
@@ -264,9 +286,12 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
               <div className="text-[16px] font-bold">{articulo.nombre || articulo.sku}</div>
               <div className="text-[12px] text-gypi-dim">{articulo.sku}{articulo.division ? ` · ${articulo.division}` : ""}</div>
               <div className="flex items-center gap-2 mt-1 text-[13px]">
-                <span>Disponible según la planilla: <b>{cantidadTexto(articulo.disponible ?? articulo.stock)} {u}</b></span>
+                {revision
+                  ? <span>Hay según Gypi: <b className={revision.hay <= 0 ? "text-gypi-red" : ""}>{cantidadTexto(revision.hay)} {u}</b></span>
+                  : <span>Disponible según la planilla: <b>{cantidadTexto(articulo.disponible ?? articulo.stock)} {u}</b></span>}
                 <Semaforo texto={articulo.semaforo} />
               </div>
+              {revision && revision.hay <= 0 && <div className="text-[12px] text-gypi-dim mt-0.5">{textoUltimoIngreso(revision)}</div>}
             </div>
             <div className="flex items-center gap-2 mb-3 text-[14px]">
               <span className="flex-1">Para: <b>{textoDeLaOt}</b></span>
@@ -275,17 +300,22 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
             </div>
             <div className="flex gap-1.5 mb-3" role="group" aria-label="Qué hacés">
               {[["consumo", "📦 Retiro"], ["devolucion", "↩️ Devuelvo lo que sobró"]].map(([id, label]) => (
-                <button key={id} onClick={() => setTipo(id)} aria-pressed={tipo === id}
+                <button key={id} onClick={() => { setTipo(id); setFaltan(null); }} aria-pressed={tipo === id}
                   className={`flex-1 min-h-[44px] rounded-lg border text-[13px] font-bold cursor-pointer ${tipo === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-surface border-gypi-border text-gypi-dim"}`}>{label}</button>
               ))}
             </div>
             <label className="g-label" htmlFor="retiro-cantidad">Cantidad{u ? ` (${u})` : ""}</label>
             <input id="retiro-cantidad" className="g-input w-full mb-3 text-[20px]" inputMode="decimal" autoFocus value={cantidad}
-              onChange={(e) => setCantidad(e.target.value)} placeholder="Ej: 2 o 1,5" />
+              onChange={(e) => { setCantidad(e.target.value); setFaltan(null); }} placeholder="Ej: 2 o 1,5" />
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
-            <button onClick={registrar} disabled={enviando || !cantidad.trim()} className="g-btn g-btn-primary w-full">
-              {enviando ? "Registrando…" : tipo === "devolucion" ? "Registrar devolución" : "Registrar retiro"}
-            </button>
+            {faltan ? (
+              <AvisoSinStock faltan={faltan} enviando={enviando} onSeguir={() => registrar(true)}
+                onVolver={() => { setFaltan(null); document.getElementById("retiro-cantidad")?.focus(); }} />
+            ) : (
+              <button onClick={() => registrar()} disabled={enviando || !cantidad.trim()} className="g-btn g-btn-primary w-full">
+                {enviando ? "Registrando…" : tipo === "devolucion" ? "Registrar devolución" : "Registrar retiro"}
+              </button>
+            )}
           </>
         )}
 

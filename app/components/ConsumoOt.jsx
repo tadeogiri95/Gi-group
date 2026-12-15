@@ -6,6 +6,8 @@
 // falta; se puede cambiar, igual que la necesidad (queda quién y cuándo,
 // migración 213). Se juntan las cosas y se registra todo con un botón.
 // Las reglas están en app/lib/consumoOt.js.
+// 15/12 (plan de inventario, parte 1): antes de registrar, si Gypi tiene menos
+// de lo que se consume, avisa con el último ingreso (AvisoSinStock).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
@@ -17,6 +19,7 @@ import { hoyMovimiento, fechaCorta, DIAS_ATRAS_MOVIMIENTO } from "../lib/movimie
 import { renglonesConsumoOt, renglonExtra, cambiarNecesidad, necesidadCambiada, consumoOtParaGuardar, esHerrajeOAccesorio } from "../lib/consumoOt";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import AvisoSinStock, { faltantesAntesDeConsumir } from "./AvisoSinStock";
 
 const MAX_SUGERIDOS = 20;
 const COLS_ARTICULO = "sku,nombre,unidad,division,familia,disponible,stock,activo";
@@ -75,18 +78,26 @@ export default function ConsumoOt({ empresaId, usuario, otInicial = null, onClos
     return filtrarArticulos(lista, { texto }).filter((a) => !ya.has(String(a.sku))).slice(0, MAX_SUGERIDOS);
   }, [texto, lista, filas]);
 
-  const cambiarFila = (sku, fn) => setFilas((fs) => fs.map((f) => (f.sku === sku ? fn(f) : f)));
+  // 15/12 (parte 1): lo que falta en Gypi al ir a registrar; si se cambia algo, se vuelve a revisar
+  const [faltan, setFaltan] = useState(null);
+  const cambiarFila = (sku, fn) => { setFaltan(null); setFilas((fs) => fs.map((f) => (f.sku === sku ? fn(f) : f))); };
   const agregar = (a) => { setFilas((fs) => [...fs, renglonExtra(a)]); setTexto(""); };
 
   const marcados = (filas || []).filter((f) => f.incluir);
   const hayCambios = (filas || []).some(necesidadCambiada);
   const textoDeLaOt = ot ? textoOt(otCompleta(ot, porOt)) : "";
 
-  const guardar = async () => {
+  const guardar = async (aunSinStock = false) => {
     const { renglones, necesidades, error: mal } = consumoOtParaGuardar(filas || []);
     if (mal) { setError(mal); return; }
     setEnviando(true);
     setError(null);
+    // 15/12 (parte 1): si falta stock, primero el aviso (si no se puede revisar, sigue)
+    if (!aunSinStock && renglones.length) {
+      const f = await faltantesAntesDeConsumir(renglones);
+      if (f) { setFaltan(f); setEnviando(false); return; }
+    }
+    setFaltan(null);
     try {
       const res = await apiFetch("/api/stock/movimientos", {
         method: "POST",
@@ -224,11 +235,15 @@ export default function ConsumoOt({ empresaId, usuario, otInicial = null, onClos
             )}
 
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
-            <button onClick={guardar} disabled={enviando || (!marcados.length && !hayCambios)} className="g-btn g-btn-primary w-full mb-2">
+            {faltan && (
+              <AvisoSinStock faltan={faltan} enviando={enviando} onSeguir={() => guardar(true)} onVolver={() => setFaltan(null)}
+                textoSeguir="Sí, los tengo. Registrar igual" />
+            )}
+            {!faltan && <button onClick={() => guardar()} disabled={enviando || (!marcados.length && !hayCambios)} className="g-btn g-btn-primary w-full mb-2">
               {enviando ? "Guardando…" : marcados.length
                 ? `Registrar consumo de ${marcados.length} ${marcados.length === 1 ? "artículo" : "artículos"}`
                 : "Guardar el cambio de necesidad"}
-            </button>
+            </button>}
             <button onClick={onClose} className="g-btn g-btn-secondary w-full">Cancelar</button>
           </>
         )}

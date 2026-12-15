@@ -512,6 +512,16 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
   }).strict().refine((m) => m.renglones.length > 0 || m.necesidades.length > 0, { message: "Marcá al menos un artículo", path: ["renglones"] }),
 ]);
 
+// ── /api/stock/revisar (15/12, plan de inventario parte 1): antes de un
+// retiro, cuánto hay de cada artículo y su último ingreso; no graba nada.
+// Cantidad 0 = solo mirar. ──
+export const revisarStockBody = z.object({
+  renglones: z.array(z.object({
+    sku: skuMovimiento,
+    cantidad: z.number().finite().min(0).max(1e10).default(0),
+  }).strict()).min(1, "Agregá al menos un artículo").max(MAX_RENGLONES_MOVIMIENTO),
+}).strict();
+
 // ── /api/stock/articulos PATCH (211): la foto del artículo, para el rótulo ──
 export const fotoArticuloBody = z.object({
   sku: z.string().trim().regex(/^[\w.-]{1,60}$/, "SKU inválido"),
