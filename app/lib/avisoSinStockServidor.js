@@ -7,7 +7,7 @@
 // service_role filtrado por la empresa: el operario no ve precios (son solo
 // de gestión), pero sí puede saber cuándo entró el artículo, cuánto y de qué
 // proveedor. Del precio no se lee ni se devuelve nada.
-import { sbGet } from "./sbHelpers";
+import { sbGet, sbGetAll } from "./sbHelpers";
 import { enLista } from "./stockMotor";
 import { CLAVE_STOCK_CSV } from "./stock";
 import { cambiosEnVivo } from "./stockVivo";
@@ -34,18 +34,31 @@ export async function revisarStockEmpresa(sesion, renglones) {
   ]);
 
   // Lo cargado en Gypi que la planilla todavía no tenía al sincronizar (como Stock)
-  let cambios = new Map();
-  const incluidos = cfg?.[0]?.valor?.movs_incluidos;
-  if (incluidos && Number.isFinite(Number(incluidos.hasta))) {
-    const cols = "select=sku,tipo,cantidad,anulado";
-    const [nuevos, anulados] = await Promise.all([
-      sbGet(`movimientos_stock?empresa_id=eq.${e}&sku=${skus}&id=gt.${Number(incluidos.hasta)}&${cols}&order=id.asc&limit=5000`, conPase),
-      incluidos.at
-        ? sbGet(`movimientos_stock?empresa_id=eq.${e}&sku=${skus}&id=lte.${Number(incluidos.hasta)}&anulado=eq.true&anulado_at=gt.${encodeURIComponent(incluidos.at)}&${cols}&order=id.asc&limit=5000`, conPase)
-        : [],
-    ]);
-    cambios = cambiosEnVivo(nuevos || [], anulados || []);
-  }
+  const cambios = await cambiosDesdeSync(sesion, cfg?.[0]?.valor?.movs_incluidos, skus);
 
   return revisarStock(pedido, articulos || [], cambios, ultimosIngresos(ingresosGypi || [], ingresosPrecios || []));
+}
+
+/**
+ * Lo cargado en Gypi después de la última sincronización con la planilla
+ * (stockVivo.js), de esos artículos o de todos (skus null). Sin lectura del
+ * script, nada: vale el stock de la planilla.
+ * @param {object} sesion
+ * @param {{ hasta: number, at?: string }|null|undefined} incluidos config_sistema stock_csv_url.movs_incluidos
+ * @param {string|null} skus filtro ya armado (in.(...) codificado) o null
+ * @returns {Promise<Map<string, number>>}
+ */
+export async function cambiosDesdeSync(sesion, incluidos, skus = null) {
+  if (!incluidos || !Number.isFinite(Number(incluidos.hasta))) return new Map();
+  const e = sesion.empresa_id;
+  const filtro = skus ? `&sku=${skus}` : "";
+  const cols = "select=sku,tipo,cantidad,anulado";
+  const leer = (path) => sbGetAll(path, { sesion, maxFilas: 20000 }).then((r) => r.data || []).catch(() => []);
+  const [nuevos, anulados] = await Promise.all([
+    leer(`movimientos_stock?empresa_id=eq.${e}${filtro}&id=gt.${Number(incluidos.hasta)}&${cols}&order=id.asc`),
+    incluidos.at
+      ? leer(`movimientos_stock?empresa_id=eq.${e}${filtro}&id=lte.${Number(incluidos.hasta)}&anulado=eq.true&anulado_at=gt.${encodeURIComponent(incluidos.at)}&${cols}&order=id.asc`)
+      : [],
+  ]);
+  return cambiosEnVivo(nuevos, anulados);
 }

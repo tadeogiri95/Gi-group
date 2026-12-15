@@ -20,6 +20,7 @@ import { DOCUMENTOS_STOCK, TIPO_TANDA, documentosStock, esGestionStock } from ".
 const RetirarMaterial = dynamic(() => import("./RetirarMaterial"), { ssr: false });
 const PlacasCortadas = dynamic(() => import("./PlacasCortadas"), { ssr: false });
 const ConsumoOt = dynamic(() => import("./ConsumoOt"), { ssr: false });
+const ConteoStock = dynamic(() => import("./ConteoStock"), { ssr: false });
 const MovimientosStock = dynamic(() => import("./MovimientosStock"), { ssr: false });
 
 /** La lista de movimientos para elegir. */
@@ -76,6 +77,8 @@ export function BotonMoverStock({ usuario, empresaId = null, contexto = {}, docu
     ventana = <PlacasCortadas empresaId={empresa} usuario={usuario} onClose={listo} onVolver={() => setDoc(null)} />;
   } else if (doc === "consumo_ot") {
     ventana = <ConsumoOt empresaId={empresa} usuario={usuario} otInicial={contexto.ot || null} onClose={cerrar} onGuardado={onHecho} />;
+  } else if (doc === "conteo") {
+    ventana = <ConteoStock usuario={usuario} skuInicial={contexto.sku || null} onClose={listo} />;
   } else if (doc && doc in TIPO_TANDA) {
     ventana = (
       <Modal open onClose={listo} title={`${DOCUMENTOS_STOCK[doc].icono} ${DOCUMENTOS_STOCK[doc].nombre}`} grande>
@@ -88,7 +91,7 @@ export function BotonMoverStock({ usuario, empresaId = null, contexto = {}, docu
   return (
     <>
       {boton ? boton(abrir) : atajos && gestion && onTanda ? (
-        <AtajosStock onTanda={onTanda} onMas={abrir} />
+        <AtajosStock onTanda={onTanda} onMas={abrir} onContar={() => { setDoc("conteo"); setAbierto(true); }} />
       ) : (
         <button type="button" onClick={abrir} className={className}>{children}</button>
       )}
@@ -102,7 +105,7 @@ export function BotonMoverStock({ usuario, empresaId = null, contexto = {}, docu
  * vista"): 📥 Ingreso y 📤 Consumo, y debajo devolución, ajuste y el resto
  * del catálogo (📦 Más movimientos).
  */
-export function AtajosStock({ onTanda, onMas }) {
+export function AtajosStock({ onTanda, onMas, onContar = null }) {
   return (
     <div className="mb-3">
       <div className="grid grid-cols-2 gap-2">
@@ -111,6 +114,7 @@ export function AtajosStock({ onTanda, onMas }) {
       </div>
       <div className="flex flex-wrap gap-x-3 mt-1 text-[13px]">
         <button type="button" onClick={() => onTanda("devolucion")} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">↩️ Devolución</button>
+        {onContar && <button type="button" onClick={onContar} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">🔢 Contar stock</button>}
         <button type="button" onClick={() => onTanda("ajuste")} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">⚖️ Ajuste de inventario</button>
         <button type="button" onClick={onMas} className="min-h-[44px] p-0 bg-transparent border-none font-semibold text-gypi-amber-ink cursor-pointer font-body">📦 Más movimientos (placas, material de una OT, remito)</button>
       </div>

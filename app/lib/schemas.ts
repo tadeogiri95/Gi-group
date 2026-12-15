@@ -1749,3 +1749,14 @@ export const presupuestoConfirmarPrecioBody = z.object({
   sku: z.string().trim().min(1).max(60),
   precio: z.number().positive().max(9999999999),
 }).strict();
+
+// ── /api/stock/conteo (15/12, plan de inventario parte 2, migración 243):
+// lo que se contó en el estante; Gypi ajusta solo la diferencia. ──
+export const conteoStockBody = z.object({
+  renglones: z.array(z.object({
+    sku: skuMovimiento,
+    contado: z.number().finite().min(0, "Lo contado no puede ser negativo").max(1e10),
+  }).strict()).min(1, "Contá al menos un artículo").max(50, "Son muchos: contá hasta 50 por vez"),
+  notas: textoSuelto(300),
+  op_id: z.string().uuid().optional(),
+}).strict();

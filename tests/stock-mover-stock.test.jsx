@@ -14,7 +14,7 @@ afterEach(cleanup);
 const leer = (r) => readFileSync(new URL(`../${r}`, import.meta.url), "utf8");
 
 test("mover stock — el operario ve retiro, devolución, placas y material de una OT", () => {
-  assert.deepEqual(documentosStock("empleado"), ["retiro", "devolucion", "placas", "consumo_ot"]);
+  assert.deepEqual(documentosStock("empleado"), ["retiro", "devolucion", "placas", "consumo_ot", "conteo"]);
 });
 
 test("mover stock — la oficina ve todo, en orden", () => {
