@@ -23,6 +23,9 @@ import { mensajeFaltantes } from "../lib/avisoSinStock";
 import { confirmar } from "./ui/Confirmador";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { BotonMoverStock } from "./MoverStock";
+import { useUnidadesCompra } from "../hooks/useUnidadesCompra";
+import { Chip } from "./ui";
+import { textoAlStock, textoEquivalencia } from "../lib/unidadesCompra";
 
 const CUANTOS = 100;
 const VACIO = { tipo: "ingreso", texto: "", articulo: null, cantidad: "", ot: "", proveedor: "", comprobante: "", precio: "", notas: "", fecha: "", renglones: [], otTodos: "", motivoSinOt: "" };
@@ -130,6 +133,8 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
   // Los proveedores de Compras, para elegir en el ingreso (11/11: ➕ Nuevo si no está)
   const [proveedores, setProveedores] = useState([]);
   const ingresando = form?.tipo === "ingreso";
+  // 16/12 (plan de inventario, parte 8): el ingreso se carga como se compra (tiras, cajas) y entra en la unidad del stock
+  const { equivalencia } = useUnidadesCompra(ingresando);
   useEffect(() => {
     if (!ingresando || proveedores.length) return;
     sbGetAll("proveedores?activo=eq.true&select=id,nombre&order=nombre.asc", { maxFilas: 5000 }).then((r) => setProveedores(r.data || [])).catch(() => {});
@@ -141,6 +146,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
   const cambiar = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
 
   const cambiarRenglon = (i, campo) => (e) => setForm((f) => ({ ...f, renglones: f.renglones.map((r, j) => (j === i ? { ...r, [campo]: e.target.value } : r)) }));
+  const cambiarEnCompra = (i, valor) => setForm((f) => ({ ...f, renglones: f.renglones.map((r, j) => (j === i ? { ...r, enCompra: valor } : r)) }));
   const sacarRenglon = (i) => setForm((f) => ({ ...f, renglones: f.renglones.filter((_, j) => j !== i) }));
   // K1: al elegir, el cursor va a la cantidad de ese artículo (en la tanda, la del renglón nuevo)
   const elegirArticulo = (a) => {
@@ -168,7 +174,7 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
 
   const guardarVarios = async (forzar = false, aunSinStock = false) => {
     if (!form.renglones.length) { setError("Agregá al menos un artículo"); return; }
-    const { renglones, error: mal } = renglonesParaGuardar(form);
+    const { renglones, error: mal } = renglonesParaGuardar(form, form.tipo === "ingreso" ? equivalencia : null);
     if (mal) { setError(mal); return; }
     setEnviando(true);
     setError(null);
@@ -374,15 +380,19 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
                   {form.renglones.map((r, i) => {
                     const nombre = r.articulo.nombre || r.articulo.sku;
                     const provMal = form.tipo === "ingreso" && String(r.proveedor || "").trim() && proveedores.length > 0 && !proveedorDeLista({ nombre: r.proveedor.trim() }, proveedores);
+                    const eq = form.tipo === "ingreso" ? equivalencia(r.articulo) : null;
+                    const enCompra = !!eq && r.enCompra !== false;
+                    const unidadCarga = enCompra ? eq.unidad : r.articulo.unidad;
                     return (
                       <li key={r.id || `${r.articulo.sku}-${i}`} className={`tanda-fila tanda-cols-${form.tipo === "ingreso" ? "ingreso" : "consumo"} relative grid grid-cols-2 gap-x-2 gap-y-1 p-2 rounded-lg border border-gypi-border bg-gypi-bg`}>
                         <div className="tanda-nombre col-span-2 min-w-0 pr-16 min-h-[44px] flex items-center text-[14px] font-semibold"><span className="truncate"><span className="text-gypi-dim font-normal">{i + 1}.</span> {nombre} <span className="text-gypi-dim font-normal">· {r.articulo.sku}</span></span></div>
-                        <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Cantidad{r.articulo.unidad ? ` (${r.articulo.unidad})` : ""}</span>
-                          <input aria-label={`Cantidad de ${nombre}`} data-cantidad-renglon={i} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={cambiarRenglon(i, "cantidad")} onKeyDown={enterVaA("#mov-articulo")} placeholder={r.articulo.unidad ? `Ej: 10 ${r.articulo.unidad}` : "Ej: 10"} />
+                        <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Cantidad{unidadCarga ? ` (${unidadCarga})` : ""}</span>
+                          <input aria-label={`Cantidad de ${nombre}`} data-cantidad-renglon={i} className="g-input w-full" inputMode="decimal" value={r.cantidad} onChange={cambiarRenglon(i, "cantidad")} onKeyDown={enterVaA("#mov-articulo")} placeholder={unidadCarga ? `Ej: 10 ${unidadCarga}` : "Ej: 10"} />
+                          {enCompra && <span className="text-[12px] font-normal text-gypi-cyan">{textoAlStock(r.cantidad, eq, r.articulo.unidad)}</span>}
                         </label>
                         {form.tipo === "ingreso" ? (
                           <>
-                            <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Precio unitario (sin IVA)</span>
+                            <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">{enCompra ? `Precio por ${eq.unidad} (sin IVA)` : "Precio unitario (sin IVA)"}</span>
                               <input aria-label={`Precio de ${nombre}`} className="g-input w-full" inputMode="decimal" value={r.precio} onChange={cambiarRenglon(i, "precio")} placeholder="Opcional" />
                             </label>
                             <label className="tanda-campo min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim"><span className="tanda-etiqueta">Proveedor</span>
@@ -399,6 +409,13 @@ export default function MovimientosStock({ usuario, articulos = [], onArticuloNu
                         )}
                         {/* Al final: Tab recorre primero los campos del renglón */}
                         <button onClick={() => sacarRenglon(i)} aria-label={`Sacar ${nombre}`} className="tanda-sacar absolute top-2 right-2 min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold text-gypi-red cursor-pointer">Sacar</button>
+                        {eq && (
+                          <div className="tanda-aviso col-span-2 flex flex-wrap items-center gap-2 text-[12px] text-gypi-dim" role="group" aria-label={`Unidad en que cargás ${nombre}`}>
+                            <span>📏 Se compra por {eq.unidad} ({textoEquivalencia(eq, r.articulo.unidad)}). Cargo en:</span>
+                            <Chip active={enCompra} onClick={() => cambiarEnCompra(i, true)}>{eq.unidad}</Chip>
+                            <Chip active={!enCompra} onClick={() => cambiarEnCompra(i, false)}>{r.articulo.unidad || "unidad del stock"}</Chip>
+                          </div>
+                        )}
                         {provMal && <div className="tanda-aviso col-span-2 text-[12px] text-gypi-amber-ink">Ese proveedor no está en la lista: elegilo de la lista o dalo de alta arriba.</div>}
                       </li>
                     );

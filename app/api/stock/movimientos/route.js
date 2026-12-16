@@ -121,6 +121,10 @@ async function registrar(sesion, datos) {
 }
 
 
+// 16/12 (plan de inventario, parte 8): el ingreso cargado en la unidad de
+// compra deja en la nota cómo se compró ("3 tira × 6 MT").
+const conCompra = (notas, compra) => (compra ? [notas, compra].filter(Boolean).join(" · ").slice(0, 300) : notas);
+
 async function registrarVarios(sesion, datos) {
   const e = sesion.empresa_id;
   const opts = { sesion };
@@ -188,7 +192,7 @@ async function registrarVarios(sesion, datos) {
       proveedor: p ? String(p.nombre).slice(0, 120) : null,
       comprobante: esIngreso ? r.comprobante || null : null,
       precio_unitario: esIngreso ? r.precio_unitario ?? null : null,
-      notas: datos.tipo === "consumo" && !r.ot ? notasSinOt(datos.notas, datos.motivo_sin_ot) : datos.notas, ...quien,
+      notas: datos.tipo === "consumo" && !r.ot ? notasSinOt(datos.notas, datos.motivo_sin_ot) : conCompra(datos.notas, esIngreso ? r.compra : null), ...quien,
       fecha: dia.fecha,
     };
     // Todas las filas con las mismas columnas (la base las guarda juntas)

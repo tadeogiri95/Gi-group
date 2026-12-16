@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import { leerCantidadMovimiento } from "../lib/movimientosStock";
+import { pedirUnidadesCompra } from "../hooks/useUnidadesCompra";
+import { unidadParaOc } from "../lib/unidadesCompra";
 import { ESTADOS_OC_ABIERTA, MONEDAS, NOMBRE_A_COTIZAR, agruparPorProveedor, convertirUnidad, equivalenciaStock, leerImporte, lineasAComprar, ultimaUnidadPorSku } from "../lib/ordenesCompra";
 import { faltaTabla } from "../lib/compras";
 import { Chip } from "./ui";
@@ -89,6 +91,15 @@ export default function AComprar({ empresaId, onCreadas }) {
         } catch (e) {
           if (!faltaTabla(e, "ordenes_compra")) throw e;
           sin114 = true;
+        }
+      }
+      // 16/12 (plan de inventario, parte 8): sin unidad recordada en una OC, la del artículo (1 tira = 6 MT)
+      if (!sin114) {
+        const { guardadas } = await pedirUnidadesCompra();
+        for (const a of articulos || []) {
+          if (!a?.sku || unidadPorSku.has(a.sku)) continue;
+          const u = unidadParaOc(a.sku, a, guardadas);
+          if (u) unidadPorSku.set(a.sku, { ...u, entera: true });
         }
       }
       setFaltaMigracion(sin114);

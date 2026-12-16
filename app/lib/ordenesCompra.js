@@ -113,7 +113,10 @@ export function proveedorSugerido(articulo, proveedores, ultimoPorSku = new Map(
 function conUnidadRecordada(l, recordada) {
   const base = { ...l, unidad_base: l.unidad, factor: 1, unidad_stock: null };
   if (!l.sku || !recordada || (recordada.unidad_stock && l.unidad && recordada.unidad_stock !== l.unidad)) return base;
-  const { cantidad, precio } = convertirUnidad({ cantidad: l.cantidad, precio: l.precio_unitario }, recordada.factor);
+  const convertido = convertirUnidad({ cantidad: l.cantidad, precio: l.precio_unitario }, recordada.factor);
+  const precio = convertido.precio;
+  // 16/12 (parte 8): con la unidad del artículo (tiras, cajas) se pide entera, redondeando para arriba
+  const cantidad = recordada.entera && convertido.cantidad ? Math.ceil(convertido.cantidad - 1e-9) : convertido.cantidad;
   return { ...base, unidad: recordada.unidad, factor: recordada.factor, unidad_stock: l.unidad || recordada.unidad_stock, cantidad, precio_unitario: precio };
 }
 
