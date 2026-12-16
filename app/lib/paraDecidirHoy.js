@@ -28,7 +28,7 @@ export function otAtrasadas(proyectos = [], hoy, avance = new Map()) {
  * finanzas: los pendientes de /api/finanzas/inicio (solo el Dueño).
  * @returns {{ id, icono, texto, cantidad, ir, tono: "rojo"|"ambar"|"normal" }[]}
  */
-export function itemsParaDecidir({ permisos = 0, atrasadas = null, negativos = null, sinContar = null, sinOt = null, placas = null, cerrados = null, canto = null, faltantes = null, porFirmar = null, noConformes = null, remitos = null, pedidos = null, finanzas = [] } = {}) {
+export function itemsParaDecidir({ permisos = 0, atrasadas = null, negativos = null, sinContar = null, sinOt = null, ingresosPlanilla = null, placas = null, cerrados = null, canto = null, faltantes = null, porFirmar = null, noConformes = null, remitos = null, pedidos = null, finanzas = [] } = {}) {
   const out = [];
   const sumar = (n, item) => { if (Number(n) > 0) out.push({ ...item, cantidad: Number(n) }); };
   sumar(permisos, { id: "permisos", icono: "📨", ir: "solicitudes", tono: "ambar", texto: plural(Number(permisos), "1 permiso del personal para aprobar", "N permisos del personal para aprobar") });
@@ -44,6 +44,8 @@ export function itemsParaDecidir({ permisos = 0, atrasadas = null, negativos = n
   // 16/12 (parte 6): el hábito de contar y de cargar con OT
   sumar(sinContar, { id: "sin-contar", icono: "🔢", ir: "inventario:stock-a-revisar", tono: "normal", texto: "Esta semana no se contó stock: contá 5 artículos (5 minutos)" });
   sumar(sinOt, { id: "sin-ot", icono: "📋", ir: "inventario:stock-a-revisar", tono: "normal", texto: plural(Number(sinOt), "1 consumo sin OT en los últimos 7 días", "N consumos sin OT en los últimos 7 días") });
+  // 16/12 (parte 7): ingresos solo en Gypi
+  sumar(ingresosPlanilla, { id: "ingresos-planilla", icono: "📥", ir: "inventario:stock-a-revisar", tono: "ambar", texto: plural(Number(ingresosPlanilla), "1 ingreso cargado a mano en la planilla (va en Gypi)", "N ingresos cargados a mano en la planilla (van en Gypi)") });
   sumar(placas, { id: "placas", icono: "🪚", ir: "inventario:placas-por-asignar", tono: "normal", texto: plural(Number(placas), "1 tipo de placa cortado sin OT para asignar", "N tipos de placa cortados sin OT para asignar") });
   sumar(cerrados, { id: "cerrados", icono: "🔌", ir: "inventario:cerrado-sin-consumo", tono: "normal", texto: plural(Number(cerrados), "1 material de una etapa cerrada sin retirar", "N materiales de etapas cerradas sin retirar") });
   sumar(canto, { id: "canto", icono: "✂️", ir: "inventario:canto-usado", tono: "normal", texto: plural(Number(canto), "1 OT con canto usado para asentar", "N OT con canto usado para asentar") });

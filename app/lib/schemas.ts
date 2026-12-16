@@ -1769,3 +1769,8 @@ export const pasarRepetidoBody = z.object({
   desde: skuMovimiento,
   op_id: z.string().uuid().optional(),
 }).strict();
+
+// 16/12 (plan de inventario, parte 7): POST /api/stock/ingresos-planilla
+export const ingresosPlanillaBody = z.object({
+  accion: z.enum(["activar", "desactivar"]),
+});

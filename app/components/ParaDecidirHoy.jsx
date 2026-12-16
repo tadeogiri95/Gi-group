@@ -41,7 +41,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
     const dueno = usuario?.rol === "gerencial" && conBoton("finanzas", empresa, usuario);
     const veProd = (id) => veOpcion("proyectos", id, empresa, usuario);
     const contar = (q) => sb.get(q).then((r) => (Array.isArray(r) ? r.length : null)).catch(() => null);
-    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos, negativos, salud] = await Promise.all([
+    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos, negativos, salud, ingresosPlanilla] = await Promise.all([
       ve("placas-por-asignar") ? leerJson("/api/stock/placas").catch(() => null) : null,
       ve("cerrado-sin-consumo") ? leerJson("/api/stock/cerrados").catch(() => null) : null,
       ve("canto-usado") ? leerJson("/api/stock/canto").catch(() => null) : null,
@@ -56,6 +56,8 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       ve("stock-a-revisar") ? contar("articulos_stock?activo=eq.true&stock=lt.0&select=sku&limit=2000") : null,
       // 16/12 (parte 6): el hábito de contar y de cargar con OT
       ve("stock-a-revisar") ? leerJson("/api/stock/salud").catch(() => null) : null,
+      // 16/12 (parte 7): ingresos cargados a mano en la planilla (si rige "solo en Gypi")
+      ve("stock-a-revisar") ? leerJson("/api/stock/ingresos-planilla").then((r) => (r?.ok && r.activo ? r.cargados.length : null)).catch(() => null) : null,
     ]);
     setDatos({
       ...contarPorAcomodar({ placas, cerrados, canto }),
@@ -65,6 +67,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       // Sin conteos en 7 días (o nunca) y consumos sin OT de la semana
       sinContar: salud?.ok && (salud.actual?.dias_sin_contar === null || salud.actual?.dias_sin_contar >= 7) ? 1 : null,
       sinOt: salud?.ok ? salud.actual?.sin_ot_7d ?? null : null,
+      ingresosPlanilla,
     });
   }, [empresa, usuario]);
 
