@@ -41,7 +41,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
     const dueno = usuario?.rol === "gerencial" && conBoton("finanzas", empresa, usuario);
     const veProd = (id) => veOpcion("proyectos", id, empresa, usuario);
     const contar = (q) => sb.get(q).then((r) => (Array.isArray(r) ? r.length : null)).catch(() => null);
-    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos, negativos] = await Promise.all([
+    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos, negativos, salud] = await Promise.all([
       ve("placas-por-asignar") ? leerJson("/api/stock/placas").catch(() => null) : null,
       ve("cerrado-sin-consumo") ? leerJson("/api/stock/cerrados").catch(() => null) : null,
       ve("canto-usado") ? leerJson("/api/stock/canto").catch(() => null) : null,
@@ -54,12 +54,17 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       ve("compras") && esOficina(usuario) ? contar("pedidos_compra?estado=eq.pendiente&select=id&limit=2000") : null,
       // 15/12 (plan de inventario, parte 3): lo negativo según la planilla (el número exacto, en la pantalla)
       ve("stock-a-revisar") ? contar("articulos_stock?activo=eq.true&stock=lt.0&select=sku&limit=2000") : null,
+      // 16/12 (parte 6): el hábito de contar y de cargar con OT
+      ve("stock-a-revisar") ? leerJson("/api/stock/salud").catch(() => null) : null,
     ]);
     setDatos({
       ...contarPorAcomodar({ placas, cerrados, canto }),
       faltantes: Array.isArray(faltantes) ? faltantes.length : null,
       finanzas: Array.isArray(fin?.pendientes) ? fin.pendientes : [],
       porFirmar, noConformes, remitos, pedidos, negativos,
+      // Sin conteos en 7 días (o nunca) y consumos sin OT de la semana
+      sinContar: salud?.ok && (salud.actual?.dias_sin_contar === null || salud.actual?.dias_sin_contar >= 7) ? 1 : null,
+      sinOt: salud?.ok ? salud.actual?.sin_ot_7d ?? null : null,
     });
   }, [empresa, usuario]);
 
