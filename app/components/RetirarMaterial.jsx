@@ -26,6 +26,8 @@ import AvisoSinStock, { pedirRevisionStock } from "./AvisoSinStock";
 import { textoUltimoIngreso } from "../lib/avisoSinStock";
 import { Semaforo } from "./FichaArticulo";
 import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku } from "../lib/stock";
+import SugeridasOt, { pedirOtSugerida } from "./OtSugerida";
+import { otraSugerida, porQueSugerida } from "../lib/otSugerida";
 import { leerCantidadMovimiento, puedeAnular, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT, hoyMovimiento } from "../lib/movimientosStock";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
@@ -55,6 +57,8 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   // 15/12 (parte 1): cuánto hay según Gypi y su último ingreso; y el aviso si se saca más
   const [revision, setRevision] = useState(null);
   const [faltan, setFaltan] = useState(null);
+  // 16/12 (parte 5): las OT que más probablemente llevan el artículo
+  const [sugerencia, setSugerencia] = useState(null);
 
   const cargarMios = useCallback(async () => {
     if (!usuario?.id) return;
@@ -81,10 +85,14 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
       const r = rev?.find((x) => x.sku === a.sku);
       if (r) setRevision(r);
     });
+    setSugerencia(null);
+    pedirOtSugerida(a.sku).then((sg) => setSugerencia(sg));
     setAviso(null);
     setEscaneando(false);
     setPaso(ot === null ? "ot" : "cantidad");
   }, [ot]);
+
+  const elegirOt = (o) => { setOt(String(o)); setMotivo(null); setPaso("cantidad"); };
 
   const buscarSku = useCallback(async (sku) => {
     try {
@@ -207,7 +215,8 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   if (paso === "ot") {
     return (
       <ElegirOtCarga empresaId={empresaId} titulo="¿Para qué OT es?" verbo="Retirar para"
-        onElegir={(o) => { setOt(String(o)); setMotivo(null); setPaso("cantidad"); }}
+        arriba={<SugeridasOt sugerencia={sugerencia} unidad={articulo?.unidad || ""} onElegir={elegirOt} />}
+        onElegir={elegirOt}
         onSinOt={() => setPaso("motivo")}
         onClose={onClose} />
     );
@@ -219,6 +228,7 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
         <div className="p-4 overflow-y-auto text-gypi-text">
           <div className="text-[13px] text-gypi-dim mb-3">Si el material es para una obra, elegí la OT: así suma al costo de esa OT.</div>
           {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
+          <SugeridasOt sugerencia={sugerencia} unidad={articulo?.unidad || ""} titulo="¿No será para una de estas OT?" onElegir={(o) => { setError(null); elegirOt(o); }} />
           <ul aria-label="Motivos" className="list-none p-0 m-0 flex flex-col gap-1.5 mb-3">
             {MOTIVOS_SIN_OT.map((m) => (
               <li key={m}>
@@ -234,6 +244,7 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
   }
 
   const u = articulo?.unidad || "";
+  const otra = tipo === "consumo" ? otraSugerida(ot, sugerencia) : null;
   const textoDeLaOt = ot ? textoOt(otCompleta(ot, porOt)) : motivo ? `Sin OT · ${motivo}` : "Sin OT";
 
   return (
@@ -298,6 +309,12 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
               <button onClick={() => setPaso("ot")} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">Cambiar</button>
               <button onClick={otroArticulo} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold text-gypi-amber-ink cursor-pointer">Otro artículo</button>
             </div>
+            {otra && (
+              <div role="status" className="p-3 rounded-xl bg-gypi-amber/10 border border-gypi-amber mb-3 text-[13px]">
+                <div>La OT {ot} no lleva este artículo según el MRP (o ya se retiró todo). ¿No es para la <b>OT {otra.ot}</b>{otra.cliente ? ` · ${otra.cliente}` : ""}? {(() => { const t = porQueSugerida(otra, u); return t.charAt(0).toUpperCase() + t.slice(1); })()}.</div>
+                <button onClick={() => elegirOt(otra.ot)} className="g-btn g-btn-secondary w-full mt-2">Cambiar a la OT {otra.ot}</button>
+              </div>
+            )}
             <div className="flex gap-1.5 mb-3" role="group" aria-label="Qué hacés">
               {[["consumo", "📦 Retiro"], ["devolucion", "↩️ Devuelvo lo que sobró"]].map(([id, label]) => (
                 <button key={id} onClick={() => { setTipo(id); setFaltan(null); }} aria-pressed={tipo === id}

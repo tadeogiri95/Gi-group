@@ -27,7 +27,7 @@ export function filtrarOts(lista, texto) {
   return lista.filter((p) => [p.ot, p.cliente, p.obra, p.proyecto, p.descripcion].some((c) => normalizar(c).includes(q)));
 }
 
-export default function ElegirOtCarga({ empresaId, onElegir, onClose, titulo = "¿Qué OT vas a cargar?", verbo = "Cargar", onSinOt = null, textoEscanear = "📷 Escanear el QR de la OT", ayudaEscaner = "Apuntá al QR de la OT en la planilla" }) {
+export default function ElegirOtCarga({ empresaId, onElegir, onClose, titulo = "¿Qué OT vas a cargar?", verbo = "Cargar", onSinOt = null, textoEscanear = "📷 Escanear el QR de la OT", ayudaEscaner = "Apuntá al QR de la OT en la planilla", arriba = null }) {
   const [ots, setOts] = useState(null);
   const [error, setError] = useState(null);
   const [texto, setTexto] = useState("");
@@ -56,6 +56,8 @@ export default function ElegirOtCarga({ empresaId, onElegir, onClose, titulo = "
   return (
     <Modal open onClose={onClose} title={titulo}>
       <div className="p-4 overflow-y-auto">
+        {/* 16/12 (plan de inventario, parte 5): Retirar material pone acá las OT sugeridas */}
+        {arriba}
         <input className="g-input w-full mb-3" value={texto} onChange={(e) => setTexto(e.target.value)} inputMode="search"
           aria-label="Buscar OT" placeholder="Número de OT, cliente u obra" />
         {escanerDisponible() && ots !== null && (
