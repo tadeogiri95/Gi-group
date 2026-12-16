@@ -16,6 +16,7 @@
 //   🏠 Cobro del Desarrollismo → el formulario general con el tipo, la caja y la obra (15/11)
 //   🏦 Cheque propio / recibido → el formulario de Cheques (NuevoCheque, C1 07/12)
 //   📒 Asiento de registro o de ajuste → el del Mayor (NuevoAsiento, C3 07/12)
+//   💳 Consumos de tarjeta → la planilla de consumos de una tarjeta (FinanzasTarjeta, 16/12)
 //   Otra operación → el formulario general (FinanzasNuevaOperacion)
 import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -29,6 +30,7 @@ import PagosVarios from "./FinanzasPagosVarios";
 import { Cobrar } from "./FinanzasClientes";
 import { NuevoCheque } from "./FinanzasCheques";
 import { NuevoAsiento } from "./FinanzasMayor";
+import ConsumosTarjeta from "./FinanzasTarjeta";
 import { VentanaAltaPersona } from "./AltaPersona";
 import { TIPO_COBRO_DESARROLLISMO } from "../lib/finanzasDesarrollismo";
 import { Modal, SelectBuscable, Spinner } from "./ui";
@@ -44,6 +46,7 @@ export const DOCUMENTOS = [
   { id: "cheque_tercero", icono: "🏦", nombre: "Cheque recibido", detalle: "Un cheque que nos dieron. Queda en cartera para depositar o entregar." },
   { id: "cajas", icono: "⇄", nombre: "Entre cajas y bancos", detalle: "Pasar plata de una caja o banco a otro." },
   { id: "desarrollismo", icono: "🏠", nombre: "Cobro del Desarrollismo", detalle: "Seña o cuota por la venta de una unidad. Va a Anticipo de Clientes, imputada a su obra." },
+  { id: "tarjeta", icono: "💳", nombre: "Consumos de tarjeta", detalle: "Subí la planilla de consumos de una tarjeta de crédito. Cada consumo va a su cuenta contra «Tarjeta … a pagar»." },
   { id: "dolares", icono: "💱", nombre: "Comprar o vender dólares", detalle: "Pesos por dólares o al revés. En una venta, Gypi calcula la ganancia o la pérdida por diferencia de cotización." },
 ];
 
@@ -110,6 +113,8 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
   async function elegir(id, deFactura = false) {
     if (id === "pago" && onPago) { onCerrar(); onPago(); return; }
     if (id === "gasto" && preguntarFactura && !deFactura) { setError(null); setDoc("factura"); return; }
+    // La planilla de la tarjeta trae sus propias listas
+    if (id === "tarjeta") { setError(null); setDoc("tarjeta"); return; }
     setError(null);
     setCargando(true);
     try {
@@ -164,6 +169,7 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
     return <NuevoCheque clase={doc === "cheque_propio" ? "propio" : "tercero"} datos={datos} inicial={inicial} onCerrar={onCerrar} onGuardado={hecho} />;
   }
   if (doc === "cajas") return <Transferir datos={datos} desdeInicial={contexto.caja || ""} haciaInicial={contexto.hacia || ""} onCerrar={onCerrar} onHecho={hecho} />;
+  if (doc === "tarjeta") return <ConsumosTarjeta cuentaInicial={contexto.cuenta || ""} onCerrar={onCerrar} onImportado={hecho} />;
   if (doc === "dolares") return <Dolares datos={datos} cajaInicial={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;
   // 15/11: la seña o la cuota de un comprador, imputada a la obra (finanzasDesarrollismo.js)
   if (doc === "desarrollismo") {
