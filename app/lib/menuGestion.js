@@ -53,6 +53,8 @@ export const BOTONES_GESTION = {
       { id: "movimientos", label: "Movimientos", modulo: "stock" },
       // 26/11 (Tadeo): el canto de los escaneos, para asentarlo en el MRP
       { id: "canto-usado", label: "Canto usado", modulo: "stock", soloOficina: true },
+      // 15/12 (plan de inventario, parte 3): los negativos con su causa y su arreglo
+      { id: "stock-a-revisar", label: "Stock a revisar", modulo: "stock", soloOficina: true },
       // 03/12 (Tadeo): las placas que cortó el operario sin OT, para asignarlas
       { id: "placas-por-asignar", label: "Placas por asignar", modulo: "stock", soloOficina: true },
       // 03/12 (Tadeo): fusible de etapas, lo que se cerró sin retirar
@@ -152,7 +154,7 @@ export const RENGLONES_JUNTOS = [
   // N3 (auditoría 12/12): Producción bajó a 5 pestañas; Balanceo es una
   // herramienta de planificación y va adentro de Planificación
   { id: "prod-planificar", label: "Planificación", icono: "📅", hijos: ["planificacion", "balanceo"] },
-  { id: "mat-por-acomodar", label: "Por acomodar", icono: "🧺", hijos: ["placas-por-asignar", "cerrado-sin-consumo", "canto-usado"] },
+  { id: "mat-por-acomodar", label: "Por acomodar", icono: "🧺", hijos: ["stock-a-revisar", "placas-por-asignar", "cerrado-sin-consumo", "canto-usado"] },
 ];
 
 /** El renglón que junta a esta pantalla (o null si tiene renglón propio). */
@@ -163,7 +165,7 @@ export function renglonDe(id) {
 /** El ícono de cada opción (menú de la izquierda y tarjetas del Inicio de Finanzas). */
 export const ICONO_GESTION = {
   vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", balanceo: "⚖️", minuta: "📝",
-  presupuestar: "🧮", "com-clientes": "🤝", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
+  presupuestar: "🧮", "com-clientes": "🤝", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "stock-a-revisar": "🧯", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
 };
 
 /** Pestañas de un botón para esta empresa: sin lo apagado, lo que pide el
@@ -183,7 +185,7 @@ export function conBoton(boton, empresa, usuario = null) {
 }
 
 // Los enlaces viejos a "Planta" (?screen=planta, "planta:compras") van al botón nuevo
-const PLANTA_A_BOTON = { vivo: "proyectos", ot: "proyectos", reportes: "proyectos", panel: "proyectos", instalaciones: "proyectos", minuta: "proyectos", stock: "inventario", movimientos: "inventario", "canto-usado": "inventario", "placas-por-asignar": "inventario", "cerrado-sin-consumo": "inventario", compras: "inventario", flota: "mantenimiento", maquinaria: "mantenimiento" };
+const PLANTA_A_BOTON = { vivo: "proyectos", ot: "proyectos", reportes: "proyectos", panel: "proyectos", instalaciones: "proyectos", minuta: "proyectos", stock: "inventario", movimientos: "inventario", "canto-usado": "inventario", "placas-por-asignar": "inventario", "stock-a-revisar": "inventario", "cerrado-sin-consumo": "inventario", compras: "inventario", flota: "mantenimiento", maquinaria: "mantenimiento" };
 
 export function esSupervisor(usuario) {
   return usuario?.rol === "administrativo" && !!usuario?.solo_su_division;
