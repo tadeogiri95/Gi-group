@@ -45,7 +45,7 @@ function Renglon({ r, onContar, onIngreso, onPasar, onHistorial, pasando }) {
       <div className="text-[13px] mt-1"><span aria-hidden="true">{c.icono}</span> <b>{c.nombre}.</b> {r.causa === "repetido" && r.repetido
         ? <>Puede ser el mismo que <b>{r.repetido.nombre}</b> ({r.repetido.sku}), que tiene {num(r.repetido.hay)}{u}.</>
         : r.causa === "unidad" && r.metros
-          ? <>Viene en tiras de {num(r.metros)} m: cada tira que entra son {num(r.metros)} MT.</>
+          ? <>Viene en tiras de {num(r.metros)} m: cada tira que entra son {num(r.metros)} MT. Ahora el ingreso se carga en tiras y Gypi lo pasa a metros; si ya se cargó en tiras, contalo.</>
           : c.explica}</div>
       <div className="text-[12px] text-gypi-dim mt-0.5">{textoUltimoIngreso(r)}</div>
       <div className="flex flex-wrap gap-2 mt-2">

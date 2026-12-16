@@ -20,7 +20,7 @@
 
 export const CAUSAS = {
   repetido:    { id: "repetido",    icono: "👯", nombre: "Artículo repetido",        explica: "Hay otro artículo con el mismo nombre que sí tiene stock: seguramente se compró con un código y se consumió con el otro." },
-  unidad:      { id: "unidad",      icono: "📏", nombre: "Unidad distinta",          explica: "Viene en tiras o rollos de varios metros y se consume en metros: el ingreso tiene que cargarse en metros." },
+  unidad:      { id: "unidad",      icono: "📏", nombre: "Unidad distinta",          explica: "Viene en tiras o rollos de varios metros y se consume en metros: el ingreso se carga en tiras y Gypi lo pasa a metros." },
   canto:       { id: "canto",       icono: "✂️", nombre: "Canto sin compras",        explica: "El canto se descuenta solo con los escaneos de piezas, pero sus compras no se cargaron." },
   sin_ingreso: { id: "sin_ingreso", icono: "📭", nombre: "Nunca se cargó un ingreso", explica: "Se consumió, pero nunca se cargó que haya entrado. Cargá el ingreso o contalo." },
   consumo:     { id: "consumo",     icono: "📉", nombre: "Se consumió de más",       explica: "Entró, pero se consumió más de lo que entró. Contalo para dejarlo bien." },
@@ -41,10 +41,11 @@ export function claveNombre(nombre) {
 
 /** Los metros por tira o rollo que dice el nombre ("6MT", "6 MT", "3,05 MT"), o null. */
 export function metrosPorUnidad(nombre) {
-  const m = String(nombre || "").toUpperCase().match(/(\d+(?:[.,]\d+)?)\s*MTS?\b/);
-  if (!m) return null;
-  const n = Number(m[1].replace(",", "."));
-  return n > 1 ? n : null;
+  // El último "N MT": la medida de la tira va al final ("211 MARCO 6.15 MT NEGRO Aluar 6MT" → 6)
+  const todos = [...String(nombre || "").toUpperCase().matchAll(/(\d+(?:[.,]\d+)?)\s*MTS?\b/g)];
+  if (!todos.length) return null;
+  const n = Number(todos[todos.length - 1][1].replace(",", "."));
+  return Number.isFinite(n) && n > 1 && n <= 100 ? n : null;
 }
 
 export const esCanto = (a) => /^\s*CANTO\b/i.test(String(a?.nombre || ""));

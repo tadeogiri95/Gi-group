@@ -26,6 +26,7 @@ import CorregirArticulo from "./CorregirArticulo";
 import { NOMBRE_CAMPO } from "../lib/otCorregida";
 import { BotonMoverStock } from "./MoverStock";
 import BotonHistorial from "./BotonHistorial";
+import UnidadCompraArticulo from "./UnidadCompraArticulo";
 const PedirLista = dynamic(() => import("./PedirVarios").then((m) => m.PedirLista), { ssr: false });
 
 const COLOR_NIVEL = {
@@ -244,6 +245,8 @@ export default function FichaArticulo({ sku, articulo: dado = null, usuario = nu
             ))}
             {/* K1 (07/12): el mismo 🕓 Historial de todos los documentos */}
             {!corrigiendo && <div className="-mt-2 mb-2"><BotonHistorial doc="articulo" id={sku} /></div>}
+            {/* 16/12 (plan de inventario, parte 8): cómo se compra (1 tira = 6 MT) */}
+            {veePrecios(usuario) && !corrigiendo && <UnidadCompraArticulo articulo={{ ...a, sku: a.sku || sku }} />}
             {veePrecios(usuario) && <PreciosArticulo sku={sku} ultimoPlanilla={a.ultimo_precio ?? null} />}
             {/* S2 (07/12): 📦 Mover stock con el artículo ya puesto (antes "Retirar o devolver") */}
             {usuario && a.activo !== false && (

@@ -479,6 +479,8 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
       proveedor: textoSuelto(120),
       comprobante: textoSuelto(60),
       precio_unitario: z.number().finite().min(0).max(1e11).nullable().optional().transform((v) => v ?? null),
+      // 16/12 (parte 8): cómo se compró, si se cargó en otra unidad ("3 tira × 6 MT")
+      compra: textoSuelto(60),
     }).strict()).min(1, "Agregá al menos un artículo").max(MAX_RENGLONES_MOVIMIENTO, `Son muchos: cargá hasta ${MAX_RENGLONES_MOVIMIENTO} por vez`),
     notas: textoSuelto(300),
     // 30/11 (A2): el motivo de los renglones de retiro que van sin OT
@@ -1774,3 +1776,19 @@ export const pasarRepetidoBody = z.object({
 export const ingresosPlanillaBody = z.object({
   accion: z.enum(["activar", "desactivar"]),
 });
+
+// ── /api/stock/unidades POST (16/12, plan de inventario parte 8; migración
+// 244): guardar o sacar la unidad de compra de un artículo. factor = cuántas
+// unidades del stock trae cada una (1 = se compra en la misma unidad). ──
+export const unidadesCompraBody = z.discriminatedUnion("accion", [
+  z.object({
+    accion: z.literal("guardar"),
+    sku: skuMovimiento,
+    unidad: z.string().trim().min(1, "Poné la unidad de compra").max(20),
+    factor: z.number().finite().positive("Poné cuántas trae cada una").max(1e6),
+  }).strict(),
+  z.object({
+    accion: z.literal("sacar"),
+    sku: skuMovimiento,
+  }).strict(),
+]);

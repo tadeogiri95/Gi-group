@@ -18,6 +18,7 @@
 import { filasTsv } from "./sueltos";
 import { normalizarTitulo, filtrarArticulos } from "./stock";
 import { leerCantidadMovimiento, faltaOtRetiro, AVISO_FALTA_OT } from "./movimientosStock";
+import { cantidadAStock, precioAStock, notaCompra } from "./unidadesCompra";
 
 export const MAX_TANDA = 200;
 
@@ -88,7 +89,17 @@ export function leerTandaPegada(texto, articulos = [], tipo = "consumo") {
 }
 
 /** Lo que se manda a la API por cada renglón, o el error del primero que está mal. */
-export function renglonesParaGuardar(form) {
+/**
+ * 16/12 (plan de inventario, parte 8): un ingreso de un artículo con unidad
+ * de compra (1 tira = 6 MT) se carga como se compra salvo que el renglón diga
+ * enCompra: false. eqDe(articulo) da la equivalencia o null.
+ */
+export const cargaEnCompra = (r, eqDe) => {
+  const eq = typeof eqDe === "function" ? eqDe(r.articulo) : null;
+  return eq && r.enCompra !== false ? eq : null;
+};
+
+export function renglonesParaGuardar(form, eqDe = null) {
   const esIngreso = form.tipo === "ingreso";
   const salida = [];
   for (const r of form.renglones) {
@@ -100,12 +111,15 @@ export function renglonesParaGuardar(form) {
     const precio = precioTxt ? leerCantidadMovimiento(precioTxt) : null;
     const esCero = Number(precioTxt.replace(",", ".")) === 0;
     if (precioTxt && precio === null && !esCero) return { error: `El precio de ${nombre} no es un número` };
-    salida.push({
-      sku: r.articulo.sku, cantidad,
+    const eq = cargaEnCompra(r, eqDe);
+    const fila = {
+      sku: r.articulo.sku, cantidad: eq ? cantidadAStock(cantidad, eq) : cantidad,
       proveedor: String(r.proveedor || "").trim() || null,
       comprobante: String(r.comprobante || "").trim() || null,
-      precio_unitario: precioTxt ? precio ?? 0 : null,
-    });
+      precio_unitario: precioTxt ? (eq ? precioAStock(precio ?? 0, eq) : precio ?? 0) : null,
+    };
+    if (eq) fila.compra = notaCompra(cantidad, eq, r.articulo.unidad);
+    salida.push(fila);
   }
   if (salida.length > MAX_TANDA) return { error: `Son muchos: cargá hasta ${MAX_TANDA} por vez` };
   // 30/11 (A2): los retiros sin OT necesitan el motivo
