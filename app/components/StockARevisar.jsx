@@ -7,7 +7,7 @@
 //   ✂️ canto      → cargar el ingreso de canto
 //   📭 sin ingreso→ cargar el ingreso, o contar
 //   📉 consumo    → contar
-// Contar abre 🔢 Contar stock con el artículo; cargar el ingreso abre la carga
+// 📜 Historial abre el kardex del artículo (parte 4). Contar abre 🔢 Contar stock con el artículo; cargar el ingreso abre la carga
 // por tanda con el artículo puesto. Reglas en app/lib/stockARevisar.js; datos
 // de /api/stock/a-revisar.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -22,10 +22,11 @@ import { textoUltimoIngreso } from "../lib/avisoSinStock";
 
 const ConteoStock = dynamic(() => import("./ConteoStock"), { ssr: false });
 const MovimientosStock = dynamic(() => import("./MovimientosStock"), { ssr: false });
+const HistorialArticulo = dynamic(() => import("./HistorialArticulo"), { ssr: false });
 
 const num = (n) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
-function Renglon({ r, onContar, onIngreso, onPasar, pasando }) {
+function Renglon({ r, onContar, onIngreso, onPasar, onHistorial, pasando }) {
   const c = CAUSAS[r.causa];
   const u = r.unidad ? ` ${r.unidad}` : "";
   return (
@@ -53,6 +54,7 @@ function Renglon({ r, onContar, onIngreso, onPasar, pasando }) {
           <button onClick={() => onIngreso(r)} className="g-btn g-btn-primary min-h-[44px] text-[13px]">📥 Cargar ingreso</button>
         )}
         <button onClick={() => onContar(r)} className="g-btn g-btn-secondary min-h-[44px] text-[13px]">🔢 Contar</button>
+        {onHistorial && <button onClick={() => onHistorial(r)} className="g-btn g-btn-secondary min-h-[44px] text-[13px]">📜 Historial</button>}
       </div>
     </li>
   );
@@ -66,6 +68,7 @@ export default function StockARevisar({ usuario }) {
   const [ingreso, setIngreso] = useState(null);
   const [pasando, setPasando] = useState(false);
   const [aviso, setAviso] = useState(null);
+  const [historial, setHistorial] = useState(null);
 
   const cargar = useCallback(async () => {
     setError(null);
@@ -125,12 +128,13 @@ export default function StockARevisar({ usuario }) {
           <ul aria-label="Artículos en negativo" className="list-none p-0 m-0 flex flex-col gap-2">
             {lista.map((r) => (
               <Renglon key={r.sku} r={r} pasando={pasando} onPasar={pasar}
-                onContar={(x) => setContar(x)} onIngreso={(x) => setIngreso(x)} />
+                onContar={(x) => setContar(x)} onIngreso={(x) => setIngreso(x)} onHistorial={(x) => setHistorial(x)} />
             ))}
           </ul>
         </>
       )}
 
+      {historial && <HistorialArticulo sku={historial.sku} nombre={historial.nombre} onClose={() => setHistorial(null)} />}
       {contar && <ConteoStock usuario={usuario} skuInicial={contar.sku} onClose={() => { setContar(null); cargar(); }} />}
       {ingreso && (
         <Modal open onClose={() => { setIngreso(null); cargar(); }} title="📥 Cargar ingreso" grande>
