@@ -12,6 +12,10 @@ import { cantidadTexto } from "../lib/stock";
 import { filtrarInventario, inventarioXlsx, sumaValor } from "../lib/inventarioValorizado";
 import { hoyAr } from "../lib/finanzasOperaciones";
 import { BotonMoverStock } from "./MoverStock";
+import dynamic from "next/dynamic";
+
+// 16/12 (plan de inventario, parte 4): variaciones entre dos días e historial
+const VariacionesStock = dynamic(() => import("./VariacionesStock"), { ssr: false });
 
 const MOSTRAR = 200;
 const dma = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : "");
@@ -33,6 +37,7 @@ export default function InventarioScreen({ empresa = null, usuario = null, onCar
   const [texto, setTexto] = useState("");
   const [division, setDivision] = useState("");
   const [orden, setOrden] = useState("valor");
+  const [vista, setVista] = useState("dia");
 
   const cargar = useCallback(async (f) => {
     setCargando(true);
@@ -76,6 +81,12 @@ export default function InventarioScreen({ empresa = null, usuario = null, onCar
       {/* S2 (07/12): 📦 Mover stock, el mismo catálogo en todas las pantallas */}
       <BotonMoverStock usuario={usuario} empresaId={empresa?.id} atajos onTanda={onCargar} />
 
+      <div className="flex gap-1.5 flex-wrap mb-3" role="group" aria-label="Qué ver">
+        <Chip active={vista === "dia"} onClick={() => setVista("dia")}>💲 Inventario a un día</Chip>
+        <Chip active={vista === "variaciones"} onClick={() => setVista("variaciones")}>📈 Variaciones e historial</Chip>
+      </div>
+
+      {vista === "variaciones" ? <VariacionesStock empresa={empresa} /> : (<>
       <div className="flex flex-wrap items-end gap-2 mb-3">
         <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-dim">Inventario al día
           <input type="date" className="g-input" value={fecha} max={inv?.hoy || undefined} onChange={(e) => setFecha(e.target.value)} aria-label="Fecha del inventario" />
@@ -159,6 +170,7 @@ export default function InventarioScreen({ empresa = null, usuario = null, onCar
           </div>
         </>
       )}
+      </>)}
     </div>
   );
 }

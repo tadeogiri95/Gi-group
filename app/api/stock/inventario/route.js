@@ -6,12 +6,13 @@
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { safeErrorMessage } from "../../../lib/validate";
-import { sbGet, sbGetAll } from "../../../lib/sbHelpers";
+import { sbGetAll } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { logger } from "../../../lib/logger";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
-import { deshacerMovimientos, fechaValida, finDelDia, valorizar } from "../../../lib/inventarioValorizado";
+import { fechaValida, valorizar } from "../../../lib/inventarioValorizado";
+import { cantidadesAlDia } from "../../../lib/inventarioServidor";
 
 const leer = (sesion, path, maxFilas = 50000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 
@@ -34,40 +35,11 @@ export async function GET(request) {
     const fecha = pedida > hoy ? hoy : pedida;
 
     const articulos = await leer(sesion, `articulos_stock?empresa_id=eq.${e}&select=sku,nombre,unidad,division,familia,stock,ultimo_precio,activo&order=sku.asc`);
-    let base = new Map(articulos.filter((a) => a.activo !== false).map((a) => [a.sku, Number(a.stock) || 0]));
-    let desde = "hoy";
-    let fotoDe = null;
-    let sinFotos = false;
-    let movimientos = [];
-
-    if (fecha < hoy) {
-      // La primera foto del día elegido o posterior (sin la 196, sin fotos)
-      let fotos = [];
-      try {
-        const [primera] = (await sbGet(`stock_fotos?empresa_id=eq.${e}&fecha=gte.${fecha}&select=fecha&order=fecha.asc&limit=1`, { sesion })) || [];
-        if (primera) {
-          fotoDe = primera.fecha;
-          fotos = await leer(sesion, `stock_fotos?empresa_id=eq.${e}&fecha=eq.${fotoDe}&select=sku,stock&order=sku.asc`);
-        }
-      } catch {
-        // Falta la migración 196: se calcula con el stock de hoy
-        sinFotos = true;
-        fotoDe = null;
-      }
-      let hasta = "";
-      if (fotoDe) {
-        base = new Map(fotos.map((f) => [f.sku, Number(f.stock) || 0]));
-        desde = "foto";
-        if (fotoDe > fecha) hasta = `&created_at=lte.${encodeURIComponent(finDelDia(fotoDe))}`;
-      }
-      if (!fotoDe || fotoDe > fecha) {
-        movimientos = await leer(
-          sesion,
-          `movimientos_stock?empresa_id=eq.${e}&anulado=eq.false&created_at=gt.${encodeURIComponent(finDelDia(fecha))}${hasta}&select=id,tipo,sku,cantidad,anulado&order=id.asc`
-        ).catch(() => []);
-      }
-    }
-    const cantidades = deshacerMovimientos(base, movimientos);
+    const base = new Map(articulos.filter((a) => a.activo !== false).map((a) => [a.sku, Number(a.stock) || 0]));
+    const dia = fecha < hoy
+      ? await cantidadesAlDia(sesion, fecha, base)
+      : { cantidades: base, desde: "hoy", foto_de: null, movimientos_deshechos: 0, sin_fotos: false };
+    const { cantidades } = dia;
 
     // Precios con fecha hasta el día elegido (164); sin la vista, el de la planilla
     const precios = await leer(
@@ -80,10 +52,10 @@ export async function GET(request) {
     return NextResponse.json({
       ...inv,
       hoy,
-      desde,
-      foto_de: fotoDe,
-      movimientos_deshechos: movimientos.length,
-      sin_fotos: sinFotos,
+      desde: dia.desde,
+      foto_de: dia.foto_de,
+      movimientos_deshechos: dia.movimientos_deshechos,
+      sin_fotos: dia.sin_fotos,
     });
   } catch (err) {
     logger.error("[stock/inventario] error", err);
