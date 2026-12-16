@@ -150,6 +150,7 @@ export const MIGRACIONES = [
   { n: 238, archivo: "238_op_id_pedidos_oc.sql", nombre: "Pedidos y órdenes de compra sin repetidos (número de operación)", tablas: { pedidos_compra: ["op_id"], ordenes_compra: ["op_id"] } },
   { n: 239, archivo: "239_op_id_viajes.sql", nombre: "Viajes y paradas de Logística sin repetidos (número de operación)", tablas: { logistica_viajes: ["op_id"], logistica_paradas: ["op_id"] } },
   { n: 242, archivo: "242_presupuesto_eerr.sql", nombre: "Presupuesto del Estado de Resultados (Budget)", tablas: { fin_presupuesto: [] } },
+  { n: 243, archivo: "243_conteos_stock.sql", nombre: "Contar stock (conteo físico)", tablas: { conteos_stock: [] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */
