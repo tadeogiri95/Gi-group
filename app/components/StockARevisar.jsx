@@ -23,6 +23,8 @@ import { textoUltimoIngreso } from "../lib/avisoSinStock";
 const ConteoStock = dynamic(() => import("./ConteoStock"), { ssr: false });
 const MovimientosStock = dynamic(() => import("./MovimientosStock"), { ssr: false });
 const HistorialArticulo = dynamic(() => import("./HistorialArticulo"), { ssr: false });
+// 16/12 (parte 6): arriba, la salud del inventario
+const SaludInventario = dynamic(() => import("./SaludInventario"), { ssr: false });
 
 const num = (n) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
@@ -109,6 +111,7 @@ export default function StockARevisar({ usuario }) {
 
   return (
     <div className="text-gypi-text">
+      <SaludInventario />
       <div className="text-[13px] text-gypi-dim mb-3">
         Un stock en negativo no existe en el estante: siempre es algo mal cargado o que falta cargar. Acá está cada uno con su causa más probable y cómo arreglarlo.
       </div>
