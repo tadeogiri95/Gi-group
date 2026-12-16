@@ -20,6 +20,13 @@
 //     IVA quedan igual, y corregir la factura después no la pisa
 //     (finanzasCompras.js no toca las cuentas). Lo del libro, solo con el
 //     libro como copia completa (si no, al pasar el histórico vuelve).
+//   - 16/12 (pedido de Tadeo): el tipo de operación, que decide en qué línea
+//     del Flujo de fondos cae (Gastos de administración, Impuestos,
+//     Sueldos…). Se cambia en cualquiera: no mueve saldos ni el Estado de
+//     Resultados (que va por cuenta). Menos en las que Gypi reconoce por su
+//     tipo (saldos iniciales, plazos fijos, FCI, títulos, dólares y
+//     compensaciones). Al volver a pasar el histórico no se pisa: la clave
+//     del renglón del libro no usa el tipo.
 import { puedeCorregir } from "./finanzasCorregir";
 
 /** De dónde salen las compras a las que se les cambia la cuenta (03/12). */
@@ -51,13 +58,15 @@ function esCompraReimputable(op, { espejo = false, cuentasProv, cajas } = {}) {
 
 export const CAMPOS_IMPUTAR = {
   cliente: "Cliente", proveedor: "Proveedor", ot: "OT", centro_costo: "Centro de costo",
-  cuenta: "Cuenta", caja: "Caja o banco", vehiculo: "Vehículo", maquina: "Máquina",
+  cuenta: "Cuenta", caja: "Caja o banco", vehiculo: "Vehículo", maquina: "Máquina", tipo: "Tipo de operación",
 };
 /** El nombre de cada columna en el historial. */
 export const COLUMNAS_IMPUTAR = {
   cliente_id: "Cliente", proveedor_id: "Proveedor", entidad: "Proveedor o cliente", proyecto_id: "OT", centro_costo: "Centro de costo",
-  cuenta_debe: "Debe", cuenta_haber: "Haber", vehiculo_id: "Vehículo", maquina_id: "Máquina",
+  cuenta_debe: "Debe", cuenta_haber: "Haber", vehiculo_id: "Vehículo", maquina_id: "Máquina", tipo: "Tipo de operación",
 };
+/** Las que Gypi reconoce por su tipo: el tipo no se cambia a mano (16/12). */
+export const ORIGENES_TIPO_FIJO = new Set(["saldo_inicial", "plazo_fijo", "fci", "titulos", "dolares", "compensacion"]);
 /** Las que Gypi arma con su OT: la OT no se cambia a mano. */
 export const ORIGENES_CON_OT = new Set(["venta_ot", "entrega_ot", "consumo_ot", "consumo_stock", "entrega_estimada"]);
 export const MAX_IMPUTAR = 200;
@@ -73,6 +82,7 @@ export function porQueNoImputar(op, campo, { espejo = false, cuentasProv, cajas 
   if (op.anulada_at) return "Está anulada";
   if (!CAMPOS_IMPUTAR[campo]) return "No sé imputar eso";
   if (["centro_costo", "vehiculo", "maquina"].includes(campo)) return null;
+  if (campo === "tipo") return ORIGENES_TIPO_FIJO.has(op.origen) ? "El tipo lo pone Gypi (saldo inicial, plazo fijo, FCI, títulos, dólares o compensación)" : null;
   if (campo === "ot") return ORIGENES_CON_OT.has(op.origen) ? "La OT la pone Gypi (sale de la OT)" : null;
   if (campo === "cuenta" && esCompraReimputable(op, { espejo, cuentasProv, cajas })) return null;
   if (!puedeCorregir(op, { espejo })) return "Sale de otra pantalla: se cambia desde ahí";
@@ -125,6 +135,11 @@ export function imputacion(op, campo, valor, ctx = {}, opts = {}) {
       if (!c) return { error: "Ese centro de costo no está" };
       campos = { centro_costo: c.codigo };
     }
+  } else if (campo === "tipo") {
+    if (vacio) return { error: "Elegí el tipo de operación" };
+    const t = buscar(ctx.tipos, "codigo", valor);
+    if (!t || t.activo === false) return { error: "Ese tipo de operación no existe o está desactivado" };
+    campos = { tipo: t.codigo };
   } else if (campo === "vehiculo" || campo === "maquina") {
     const col = campo === "vehiculo" ? "vehiculo_id" : "maquina_id";
     if (vacio) campos = { [col]: null };
