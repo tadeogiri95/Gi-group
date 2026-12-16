@@ -25,6 +25,8 @@ const MovimientosStock = dynamic(() => import("./MovimientosStock"), { ssr: fals
 const HistorialArticulo = dynamic(() => import("./HistorialArticulo"), { ssr: false });
 // 16/12 (parte 6): arriba, la salud del inventario
 const SaludInventario = dynamic(() => import("./SaludInventario"), { ssr: false });
+// 16/12 (parte 7): ingresos solo en Gypi
+const IngresosSoloGypi = dynamic(() => import("./IngresosSoloGypi"), { ssr: false });
 
 const num = (n) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
@@ -112,6 +114,7 @@ export default function StockARevisar({ usuario }) {
   return (
     <div className="text-gypi-text">
       <SaludInventario />
+      <IngresosSoloGypi usuario={usuario} onCargarIngreso={() => setIngreso({})} />
       <div className="text-[13px] text-gypi-dim mb-3">
         Un stock en negativo no existe en el estante: siempre es algo mal cargado o que falta cargar. Acá está cada uno con su causa más probable y cómo arreglarlo.
       </div>
@@ -141,7 +144,7 @@ export default function StockARevisar({ usuario }) {
       {contar && <ConteoStock usuario={usuario} skuInicial={contar.sku} onClose={() => { setContar(null); cargar(); }} />}
       {ingreso && (
         <Modal open onClose={() => { setIngreso(null); cargar(); }} title="📥 Cargar ingreso" grande>
-          <MovimientosStock usuario={usuario} tipoInicial="ingreso" articuloInicial={{ sku: ingreso.sku, nombre: ingreso.nombre, unidad: ingreso.unidad }} />
+          <MovimientosStock usuario={usuario} tipoInicial="ingreso" articuloInicial={ingreso.sku ? { sku: ingreso.sku, nombre: ingreso.nombre, unidad: ingreso.unidad } : null} />
         </Modal>
       )}
     </div>
