@@ -41,7 +41,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
     const dueno = usuario?.rol === "gerencial" && conBoton("finanzas", empresa, usuario);
     const veProd = (id) => veOpcion("proyectos", id, empresa, usuario);
     const contar = (q) => sb.get(q).then((r) => (Array.isArray(r) ? r.length : null)).catch(() => null);
-    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos] = await Promise.all([
+    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos, negativos] = await Promise.all([
       ve("placas-por-asignar") ? leerJson("/api/stock/placas").catch(() => null) : null,
       ve("cerrado-sin-consumo") ? leerJson("/api/stock/cerrados").catch(() => null) : null,
       ve("canto-usado") ? leerJson("/api/stock/canto").catch(() => null) : null,
@@ -52,12 +52,14 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       veProd("ot") ? contar("no_conformidades?decision=is.null&select=id&limit=2000") : null,
       ve("movimientos") && esOficina(usuario) ? leerJson("/api/stock/remitos").then((r) => (Array.isArray(r?.pendientes) ? r.pendientes.length : null)).catch(() => null) : null,
       ve("compras") && esOficina(usuario) ? contar("pedidos_compra?estado=eq.pendiente&select=id&limit=2000") : null,
+      // 15/12 (plan de inventario, parte 3): lo negativo según la planilla (el número exacto, en la pantalla)
+      ve("stock-a-revisar") ? contar("articulos_stock?activo=eq.true&stock=lt.0&select=sku&limit=2000") : null,
     ]);
     setDatos({
       ...contarPorAcomodar({ placas, cerrados, canto }),
       faltantes: Array.isArray(faltantes) ? faltantes.length : null,
       finanzas: Array.isArray(fin?.pendientes) ? fin.pendientes : [],
-      porFirmar, noConformes, remitos, pedidos,
+      porFirmar, noConformes, remitos, pedidos, negativos,
     });
   }, [empresa, usuario]);
 

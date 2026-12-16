@@ -1760,3 +1760,12 @@ export const conteoStockBody = z.object({
   notas: textoSuelto(300),
   op_id: z.string().uuid().optional(),
 }).strict();
+
+// ── /api/stock/a-revisar POST (15/12, plan de inventario parte 3): pasar el
+// stock de un artículo repetido (desde) al que está en negativo (sku). ──
+export const pasarRepetidoBody = z.object({
+  accion: z.literal("pasar"),
+  sku: skuMovimiento,
+  desde: skuMovimiento,
+  op_id: z.string().uuid().optional(),
+}).strict();

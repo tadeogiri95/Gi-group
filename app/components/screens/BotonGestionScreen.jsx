@@ -62,6 +62,7 @@ const InventarioScreen = dynamic(() => import("../InventarioScreen"), { ssr: fal
 const MovimientosScreen = dynamic(() => import("../MovimientosScreen"), { ssr: false, loading: Cargando });
 const CantoUsado = dynamic(() => import("../CantoUsado"), { ssr: false, loading: Cargando });
 const PlacasPorAsignar = dynamic(() => import("../PlacasPorAsignar"), { ssr: false, loading: Cargando });
+const StockARevisar = dynamic(() => import("../StockARevisar"), { ssr: false, loading: Cargando });
 const CerradosSinConsumo = dynamic(() => import("../CerradosSinConsumo"), { ssr: false, loading: Cargando });
 const FlotaScreen = dynamic(() => import("../FlotaScreen"), { ssr: false, loading: Cargando });
 const MaquinariaScreen = dynamic(() => import("../MaquinariaScreen"), { ssr: false, loading: Cargando });
@@ -175,6 +176,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "movimientos" && <MovimientosScreen usuario={usuario} />}
         {!bloqueado && actual.id === "canto-usado" && <CantoUsado />}
         {!bloqueado && actual.id === "placas-por-asignar" && <PlacasPorAsignar />}
+        {!bloqueado && actual.id === "stock-a-revisar" && <StockARevisar usuario={usuario} />}
         {!bloqueado && actual.id === "cerrado-sin-consumo" && <CerradosSinConsumo />}
         {!bloqueado && actual.id === "compras" && <ComprasScreen empresaId={empresaId} empresa={empresa} usuario={usuario} />}
         {!bloqueado && actual.id === "flota" && <FlotaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial={seccion === "flota-alertas" ? "alertas" : "vehiculos"} />}
