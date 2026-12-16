@@ -3,11 +3,12 @@
 // reglas en app/lib/finanzasImputar.js). Con ☑ Imputar en Movimientos se
 // tildan una o varias operaciones y esta barra les pone, todas juntas, un
 // cliente, un proveedor, una OT, un centro de costo, una cuenta, una caja,
-// un vehículo o una máquina. Las que no se pueden se cuentan con el motivo.
+// un vehículo, una máquina o (16/12) un tipo de operación. Las que no se pueden se cuentan con el motivo.
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { textoOt } from "../lib/nombreOt";
 import { CAMPOS_IMPUTAR } from "../lib/finanzasImputar";
+import { nombreTipo } from "../lib/finanzasTipos";
 import { SelectBuscable } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
@@ -31,6 +32,7 @@ export function opcionesImputar(campo, datos = {}) {
   if (campo === "caja") return (datos.tesoreria || []).filter(activo).map((t) => [t.cuenta, t.nombre]);
   if (campo === "vehiculo") return (datos.vehiculos || []).filter(activo).map((v) => [String(v.id), nombreVehiculo(v)]);
   if (campo === "maquina") return (datos.maquinas || []).filter(activo).map((m) => [String(m.id), nombreMaquina(m)]);
+  if (campo === "tipo") return (datos.tipos || []).filter(activo).map((t) => [t.codigo, nombreTipo(t)]).sort((a, b) => a[1].localeCompare(b[1]));
   return [];
 }
 
@@ -99,6 +101,9 @@ export default function BarraImputar({ datos, ids, total, onTodas, onNinguna, on
       )}
       {campo === "cuenta" && (
         <p className="m-0 text-[12px] text-gypi-dim">En las compras (facturas, S.O.S, compras sin factura, gastos) cambia la cuenta del gasto: lo que se le debe al proveedor y el IVA quedan igual. Las de un cheque o una orden se cambian desde donde salieron.</p>
+      )}
+      {campo === "tipo" && (
+        <p className="m-0 text-[12px] text-gypi-dim">El tipo decide en qué línea del Flujo de fondos cae. Cambia solo el tipo: las cuentas, los saldos y el Estado de Resultados quedan igual (si la cuenta también está mal, imputá la Cuenta).</p>
       )}
       {motivos.length > 0 && (
         <div role="status" className="text-[12px] text-gypi-amber-ink">
