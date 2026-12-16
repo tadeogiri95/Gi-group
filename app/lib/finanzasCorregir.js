@@ -22,7 +22,9 @@
 // renglón del libro que no cambió no la pisa (misma clave); si se cambia en el
 // libro, gana lo del libro. Al volver a importar el mismo CSV del S.O.S, la
 // compra corregida o anulada tampoco vuelve.
-export const SE_CORRIGEN_SIEMPRE = ["libro", "saldo_inicial", "sos", "compra_manual"];
+// 16/12: también los consumos cargados desde la planilla de una tarjeta (al
+// volver a subir la misma planilla, lo corregido o anulado no vuelve).
+export const SE_CORRIGEN_SIEMPRE = ["libro", "saldo_inicial", "sos", "compra_manual", "tarjeta"];
 export const SE_CORRIGEN = new Set(["manual", "plazo_fijo", "banco", "mi_caja", "fci", "titulos", ...SE_CORRIGEN_SIEMPRE]);
 /**
  * Se anulan también los gastos (con su pago, si lo tienen) y, desde el 13/11
