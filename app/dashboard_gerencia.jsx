@@ -24,6 +24,7 @@ import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "./components
 import MiCaja, { detalleMiCaja, useMiCaja } from "./components/MiCaja";
 import { AvisosOficina } from "./components/AvisosEmpresa";
 import ParaDecidirHoy from "./components/ParaDecidirHoy";
+import TarjetaCadena from "./components/TarjetaCadena";
 import { otAtrasadas } from "./lib/paraDecidirHoy";
 import { avancePorOt } from "./lib/piezas";
 
@@ -133,6 +134,9 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
   const [flota, setFlota] = useState(null);
   // Para decidir hoy (auditoría 04/12, C3): OT atrasadas y una vuelta por cada "Actualizar"
   const [atrasadas, setAtrasadas] = useState(null);
+  // N7 (17/12): las OT abiertas y su avance, para la tarjeta "La cadena"
+  const [proyectosAbiertos, setProyectosAbiertos] = useState(null);
+  const [avanceOt, setAvanceOt] = useState(() => new Map());
   const [vuelta, setVuelta] = useState(0);
 
   const hoy = hoyArg();
@@ -161,6 +165,8 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
       setOtCurso(otEnProduccion(proy.data || [], avHs.piezas || []));
       const pct = new Map([...avancePorOt(avHs.piezas || [])].map(([ot, a]) => [ot, a?.porcentaje]));
       setAtrasadas(otAtrasadas(proy.data || [], hoyArg(), pct).length);
+      setProyectosAbiertos(proy.data || []);
+      setAvanceOt(pct);
     } catch (e) {
       console.error("Panel OT en curso:", e);
       setOtCurso(null);
@@ -255,6 +261,8 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
       {!supervisor && <TrialBanner onUpgrade={() => setShowBilling(true)} reload={reload} />}
       {!isDemo && !supervisor && <ChecklistActivacion empresa={empresa} goto={goto} />}
       {!isDemo && usuario?.rol === "gerencial" && <AvisoMigraciones />}
+      {/* La cadena de punta a punta, con lo trabado en rojo (auditoría 17/12, N7) */}
+      {!isDemo && conOt && <TarjetaCadena usuario={usuario} proyectos={proyectosAbiertos} avance={avanceOt} enPlanta={otCurso ? otCurso.length : null} goto={goto} vuelta={vuelta} />}
       {/* Lo que espera una decisión, en un solo lugar (auditoría 04/12, C3) */}
       {!isDemo && <ParaDecidirHoy empresa={empresa} usuario={usuario} goto={goto} vuelta={vuelta}
         permisos={(ctx.solicitudes || []).filter((x) => x.estado === "pendiente").length} atrasadas={atrasadas} />}
