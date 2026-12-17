@@ -397,28 +397,33 @@ test("/api/finanzas/resultados — estima las OT terminadas sin precio con sus n
   // Las que no se pudieron estimar, con su motivo (la 7002 tiene precio: no aparece)
   assert.deepEqual(d.no_estimadas_ot.map((x) => [x.ot, x.motivo, x.fecha]), [["9001", "sin_fecha", ""], ["7100", "sin_necesidades", "2026-07-01"], ["8001", "sin_terminar", "2026-09-01"]]);
   assert.match(d.no_estimadas_ot[1].motivo_texto, /no pasó por el MRP/);
+  // 17/12: cada OT de las listas trae sus datos para nombrarla completa
+  assert.ok(d.estimadas_ot.every((x) => !x.ot_datos || "descripcion" in x.ot_datos));
   assert.ok(pedidos.some((p) => p.includes("id=in.(3,4,5)")));
 });
 
 test("Resultados — el renglón estimado se ve con otro color y la lista de OT", async () => {
   const proyectos = [...PROYECTOS, { id: 3, division: "MUEBLES" }];
-  const datos = { hasta: "2026-10", config: { materiales_pct: 40 }, estimadas_ot: [{ ot: "7001", fecha: "2026-10-12", valor: 300000 }], ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos, hasta: "2026-10", materialesPct: 40, entregasEstimadas: [{ proyecto_id: 3, fecha: "2026-10-12", valor: 300000 }] }) };
+  const datos = { hasta: "2026-10", config: { materiales_pct: 40 }, estimadas_ot: [{ ot: "7001", fecha: "2026-10-12", valor: 300000, ot_datos: { cliente: "RIOFRIO IVAN", obra: "EDIFICIO MAIPU", descripcion: "COCINA" } }], ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos, hasta: "2026-10", materialesPct: 40, entregasEstimadas: [{ proyecto_id: 3, fecha: "2026-10-12", valor: 300000 }] }) };
   global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
   render(<FinanzasResultados />);
   const celda = await screen.findByText(/Entregas estimadas por materiales · MUEBLES/);
   assert.match(celda.closest("tr").className, /bg-gypi-estimado/);
   assert.ok(screen.getByText(/1 OT terminada sin PRECIO en el Nuevo Plan de Trabajo/));
   assert.ok(screen.getByText("OT 7001"));
+  // 17/12: la OT completa (código · cliente · obra · descripción)
+  assert.ok(screen.getByTitle("OT 7001 · RIOFRIO IVAN · EDIFICIO MAIPU · COCINA"));
   assert.ok(screen.getByText("12/10/26"));
 });
 
 test("Resultados — lista de las OT sin precio que no se pudieron estimar, por motivo", async () => {
-  const datos = { hasta: "2026-10", config: { materiales_pct: 40 }, no_estimadas_ot: [{ ot: "7100", cliente: "Gómez", fecha: "2026-07-01", motivo: "sin_necesidades", motivo_texto: "No tiene materiales en Gypi (no pasó por el MRP)" }, { ot: "9001", cliente: "", fecha: "", motivo: "sin_fecha", motivo_texto: "Está terminada pero no tiene fecha de entrega en el Plan" }], ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos: PROYECTOS, hasta: "2026-10", materialesPct: 40 }) };
+  const datos = { hasta: "2026-10", config: { materiales_pct: 40 }, no_estimadas_ot: [{ ot: "7100", cliente: "Gómez", fecha: "2026-07-01", ot_datos: { cliente: "Gómez", obra: "Casa Nordelta", descripcion: "Vestidor" }, motivo: "sin_necesidades", motivo_texto: "No tiene materiales en Gypi (no pasó por el MRP)" }, { ot: "9001", cliente: "", fecha: "", motivo: "sin_fecha", motivo_texto: "Está terminada pero no tiene fecha de entrega en el Plan" }], ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos: PROYECTOS, hasta: "2026-10", materialesPct: 40 }) };
   global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
   render(<FinanzasResultados />);
   assert.ok(await screen.findByText(/2 OT sin precio que no se pudieron estimar/));
   assert.ok(screen.getByText("No tiene materiales en Gypi (no pasó por el MRP) (1)"));
-  assert.ok(screen.getByText("OT 7100 · Gómez"));
+  assert.ok(screen.getByTitle("OT 7100 · Gómez · Casa Nordelta · Vestidor"));
+  assert.ok(screen.getByTitle("OT 9001"));
   assert.ok(screen.getByText("sin fecha"));
 });
 
@@ -517,18 +522,18 @@ test("Resultados — tocando un mes se ve el detalle de sus entregas", async () 
     hasta: "2026-10", config: { materiales_pct: 40 },
     ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos: PROYECTOS, hasta: "2026-10", materialesPct: 40 }),
     entregas_detalle: [
-      { fecha: "2026-10-01", mes: "2026-10", ot: "A-4371", cliente: "Pérez SA", division: "ALUMINIO", origen: "plan", origen_texto: "Precio del Plan", importe: 2000000 },
+      { fecha: "2026-10-01", mes: "2026-10", ot: "A-4371", cliente: "Pérez SA", ot_datos: { cliente: "Pérez SA", obra: "Torre Sur", descripcion: "Ventanas" }, division: "ALUMINIO", origen: "plan", origen_texto: "Precio del Plan", importe: 2000000 },
       { fecha: "2026-09-20", mes: "2026-09", ot: "M-6990", cliente: "Ruiz", division: "MUEBLES", origen: "estimada", origen_texto: "Estimada por materiales", importe: 500000 },
     ],
   };
   global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
   render(<FinanzasResultados />);
   assert.ok(await screen.findByRole("table", { name: "Entregas del mes" }));
-  assert.ok(screen.getByText("A-4371"));
+  assert.ok(screen.getByTitle("OT A-4371 · Pérez SA · Torre Sur · Ventanas"));
   assert.equal(screen.queryByText(/repetida/i), null);
   fireEvent.click(screen.getByRole("button", { name: "Ver las entregas de Sep 26" }));
-  assert.ok(await screen.findByText("M-6990"));
-  assert.equal(screen.queryByText("A-4371"), null);
+  assert.ok(await screen.findByTitle("OT M-6990 · Ruiz"));
+  assert.equal(screen.queryByText("OT A-4371"), null);
 });
 
 test("26/11 — Desde/Hasta: los meses del lapso elegido, mes por mes", () => {
@@ -676,13 +681,16 @@ test("04/12: materiales por necesidades de las OT entregadas en el mes; sin nece
 test("04/12: Resultados — lista los artículos sin precio y las OT sin necesidades; la config acepta el método", async () => {
   const datos = { hasta: "2026-10", config: { materiales_pct: 30, materiales_metodo: "necesidades" }, ...estadoResultados({ ops: OPS, cuentas: CUENTAS, proyectos: PROYECTOS, hasta: "2026-10" }),
     materiales_metodo: "necesidades",
-    materiales_sin_precio: [{ sku: "TIRADOR", nombre: "Tirador negro", ots: ["M-10", "M-11"] }],
-    materiales_sin_necesidades: [{ ot: "A-20", entregas: 200000 }] };
+    materiales_sin_precio: [{ sku: "TIRADOR", nombre: "Tirador negro", ots: ["M-10", "M-11"], ots_datos: [{ ot: "M-10", ot_datos: { cliente: "Pérez", obra: "Casa", descripcion: "Cocina" } }, { ot: "M-11" }] }],
+    materiales_sin_necesidades: [{ ot: "A-20", entregas: 200000, ot_datos: { cliente: "Ruiz", obra: "Local", descripcion: "Frente" } }] };
   global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
   render(<FinanzasResultados />);
   assert.ok(await screen.findByText(/1 artículo sin precio/));
   assert.ok(screen.getByText("Tirador negro"));
-  assert.ok(screen.getByText("OT M-10, M-11"));
+  // 17/12: cada OT completa, una por renglón
+  assert.ok(screen.getByTitle("OT M-10 · Pérez · Casa · Cocina"));
+  assert.ok(screen.getByTitle("OT M-11"));
+  assert.ok(screen.getByTitle("OT A-20 · Ruiz · Local · Frente"));
   assert.ok(screen.getByText(/1 OT entregada sin necesidades en el MRP \(van con el 30 %\)/));
   assert.ok(screen.getByRole("button", { name: /Materiales \(necesidades de las OT\)/ }));
   cleanup();
