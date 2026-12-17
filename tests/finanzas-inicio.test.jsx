@@ -188,7 +188,7 @@ test("Inicio — N5 (auditoría 12/12): 4 acciones grandes arriba y el resto en 
   render(<FinanzasInicio opciones={OPCIONES_GESTION.finanzas} onIr={(id) => idas.push(id)} />);
   const acciones = screen.getByRole("region", { name: "Qué querés hacer" });
   const nombres = [...acciones.querySelectorAll("button")].map((b) => b.textContent);
-  assert.deepEqual(nombres, ["➕ Cargar", "💸 Pagar", "💵 Cobrar", "📊 Cómo estamos"]);
+  assert.deepEqual(nombres, ["➕ Registrar", "💸 Pagar", "💵 Cobrar", "📊 Cómo estamos"]);
   fireEvent.click(screen.getByRole("button", { name: "📊 Cómo estamos" }));
   assert.deepEqual(idas, ["fin-reporte"], "lleva al informe consolidado");
   const todo = screen.getByRole("button", { name: /Todo lo de Finanzas/ });

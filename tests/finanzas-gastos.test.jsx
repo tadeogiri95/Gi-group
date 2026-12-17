@@ -242,8 +242,9 @@ test("Movimientos — 🧾 Cargar gasto: factura de octubre que llega en noviemb
     return new Response(JSON.stringify(datos), { status: 200 });
   };
   render(<FinanzasMovimientos />);
-  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Cargar" })));
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Registrar" })));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Llegó una factura" }));
   fireEvent.click(await screen.findByText("🧾 Factura o gasto"));
   await screen.findByRole("button", { name: "Guardar gasto" });
   fireEvent.click(screen.getByRole("button", { name: "Guardar gasto" }));
@@ -278,8 +279,9 @@ test("Movimientos — 🧾 Cargar gasto: factura de octubre que llega en noviemb
 test("Movimientos — en una factura B no se pide IVA; sin proveedor se elige dónde queda la deuda", async () => {
   global.fetch = async () => new Response(JSON.stringify({ desde: "2026-11-01", hasta: "2026-11-11", truncado: false, ...CTX, operaciones: [] }), { status: 200 });
   render(<FinanzasMovimientos />);
-  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Cargar" })));
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Registrar" })));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Llegó una factura" }));
   fireEvent.click(await screen.findByText("🧾 Factura o gasto"));
   await screen.findByRole("button", { name: "Guardar gasto" });
   fireEvent.click(screen.getByRole("button", { name: "B" }));
@@ -397,8 +399,9 @@ test("Movimientos — 📎 subir la factura deja la propuesta para revisar y se 
     return new Response(JSON.stringify(datos), { status: 200 });
   };
   render(<FinanzasMovimientos />);
-  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Cargar" })));
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Registrar" })));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Llegó una factura" }));
   fireEvent.click(await screen.findByText("🧾 Factura o gasto"));
   await screen.findByRole("button", { name: "Guardar gasto" });
   const archivo = new File([new Uint8Array([37, 80, 68, 70])], "luz.pdf", { type: "application/pdf" });

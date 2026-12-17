@@ -37,18 +37,27 @@ function mock() {
   return pedidos;
 }
 
-test("➕ Cargar — muestra los documentos y la otra operación", async () => {
+test("A4 ➕ Registrar — seis preguntas grandes; cada una abre sus respuestas y están todos los documentos", async () => {
   mock();
   render(<BotonCargar />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
-  for (const d of DOCUMENTOS) assert.ok(screen.getByText(`${d.icono} ${d.nombre}`), d.nombre);
-  assert.ok(screen.getByText(/^Otra operación/));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  await screen.findByRole("dialog", { name: "➕ Registrar: ¿qué pasó?" });
+  const preguntas = ["Pagué algo", "Cobré algo", "Llegó una factura", "Moví plata", "Cheque", "Ajuste contable"];
+  for (const p of preguntas) assert.ok(screen.getByRole("button", { name: p }), p);
+  const vistos = new Set();
+  for (const p of preguntas) {
+    fireEvent.click(screen.getByRole("button", { name: p }));
+    for (const d of DOCUMENTOS) if (screen.queryByText(`${d.icono} ${d.nombre}`)) vistos.add(d.id);
+    fireEvent.click(screen.getByRole("button", { name: "← Otra pregunta" }));
+  }
+  assert.deepEqual([...vistos].sort(), DOCUMENTOS.map((d) => d.id).sort(), "todo lo de antes sigue estando");
 });
 
 test("➕ Cargar — cobro: primero el cliente (sin los unidos), después el mismo Cobrar de la ficha, con la caja puesta", async () => {
   mock();
   render(<BotonCargar contexto={{ caja: CAJA.cuenta }} />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cobré algo" }));
   fireEvent.click(screen.getByText("💵 Cobro de un cliente"));
   const sel = await screen.findByLabelText("Cliente que pagó");
   assert.equal([...sel.querySelectorAll("option")].some((o) => o.textContent === "VIEJO"), false, "el unido no aparece");
@@ -70,7 +79,8 @@ test("➕ Cargar — en la ficha del proveedor el pago abre el suyo (con sus fac
   const pedidos = mock();
   let pago = 0;
   render(<BotonCargar contexto={{ proveedorId: 5 }} onPago={() => { pago++; }} />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Pagué algo" }));
   fireEvent.click(screen.getByText("💸 Pagos"));
   assert.equal(pago, 1);
   assert.equal(pedidos.length, 0, "no lee nada: lo abre la ficha");
@@ -79,7 +89,8 @@ test("➕ Cargar — en la ficha del proveedor el pago abre el suyo (con sus fac
 test("➕ Cargar — entre cajas es el mismo Pasar plata, saliendo de la caja elegida", async () => {
   mock();
   render(<BotonCargar contexto={{ caja: BANCO.cuenta }} />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Moví plata" }));
   fireEvent.click(screen.getByText("⇄ Entre cajas y bancos"));
   await waitFor(() => assert.equal(screen.getByLabelText("Sale de").value, "Banco Credicoop"));
 });
@@ -87,14 +98,15 @@ test("➕ Cargar — entre cajas es el mismo Pasar plata, saliendo de la caja el
 test("Inicio de Finanzas — ➕ Cargar arriba de todo", async () => {
   mock();
   render(<FinanzasInicio opciones={[]} onIr={() => {}} />);
-  assert.ok(screen.getByRole("button", { name: "➕ Cargar" }));
+  assert.ok(screen.getByRole("button", { name: "➕ Registrar" }));
   assert.ok(screen.getByText(/siempre desde acá/));
 });
 
 test("C1 ➕ Cargar — cheque propio desde un banco: el mismo formulario de Cheques, con el banco y el proveedor puestos", async () => {
   mock();
   render(<BotonCargar contexto={{ caja: BANCO.cuenta, proveedorId: 5 }} />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cheque" }));
   fireEvent.click(screen.getByText("🏦 Cheque propio a un proveedor"));
   await screen.findByRole("dialog", { name: "Cheque propio a un proveedor" });
   assert.equal(screen.getByLabelText("Banco que lo debita").value, "Banco Credicoop");
@@ -120,8 +132,9 @@ test("C1 ➕ Cargar — cheque recibido: se guarda por Cheques con número de op
 test("C3 ➕ Cargar — el asiento del Mayor está en el mismo Cargar y desde una cuenta la pone en el debe", async () => {
   mock();
   render(<BotonCargar contexto={{ cuenta: "05.02.01" }} />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
-  fireEvent.click(screen.getByRole("button", { name: "📒 Asiento de registro o de ajuste" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ajuste contable" }));
+  fireEvent.click(screen.getByRole("button", { name: /Asiento de registro o de ajuste/ }));
   await screen.findByRole("dialog", { name: "＋ Asiento de registro o de ajuste" });
   assert.equal(screen.getByLabelText("Cuenta del debe").value, "05.02.01 · Servicios");
 });
