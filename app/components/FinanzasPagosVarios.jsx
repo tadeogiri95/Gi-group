@@ -10,6 +10,10 @@
 //      juntas en un resumen con el comprobante de cada una, y se le manda al
 //      CFO por WhatsApp para que sepa qué tiene que firmar en el banco. Se
 //      pagan después, desde 💸 Órdenes de pago.
+//   17/12 (A1, auditoría): si un pago pasa lo que se le debe al proveedor,
+//      avisa que no tiene factura devengada y pregunta si es un gasto (se
+//      devenga en el mismo registro, antes del pago) o un anticipo
+//      (FinanzasAvisoSinDevengar, app/lib/finanzasSinDevengar.js).
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
@@ -22,6 +26,20 @@ import { useToast } from "./ui/Toast";
 import ElegirProveedor from "./FinanzasElegirProveedor";
 import Comprobantes from "./FinanzasComprobantes";
 import { AvisoCliente, mandarWhatsappResumen } from "./FinanzasPagos";
+import AvisoSinDevengar from "./FinanzasAvisoSinDevengar";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import {
+  DESTINO_ANTICIPO, conceptoPropuesto, conceptosParaDevengar, erroresDevengar, gastoParaDevengar, notaAnticipo, sinDevengar,
+} from "../lib/finanzasSinDevengar";
+
+/** A1: graba el gasto sin factura del renglón (Gasto a Proveedores), antes del pago. */
+async function devengar(gasto, i) {
+  const canal = `pago-devengar-${i}`;
+  const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify(conOpId(canal, { accion: "gasto", gasto })) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`no se pudo devengar el gasto: ${d.error || "error"}`);
+  olvidarOp(canal);
+}
 
 async function postPagos(body) {
   const res = await apiFetch("/api/finanzas/pagos", { method: "POST", body: JSON.stringify(body) });
@@ -40,7 +58,7 @@ function Campo({ label, children, className = "" }) {
 }
 
 /** Un pago: proveedor, con qué, importe y comprobante. */
-function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo, deshabilitado }) {
+function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo, deshabilitado, aviso = null, conceptos = [], fecha = "" }) {
   const set = (k) => (e) => cambiar(i, { [k]: e.target.value });
   return (
     <fieldset className="m-0 p-2 rounded-lg border border-gypi-border bg-gypi-surface flex flex-col gap-2" aria-label={`Pago ${i + 1}`} disabled={deshabilitado}>
@@ -98,6 +116,8 @@ function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo
         )}
       </div>
       {r.forma === "cliente" && <AvisoCliente cliente={(datos.clientes || []).find((c) => String(c.id) === String(r.cliente_id))} importe={numero(r.importe) || 0} />}
+      <AvisoSinDevengar i={i} r={r} aviso={aviso} conceptos={conceptos} centros={datos.centros || []} fecha={fecha} cambiar={cambiar} disabled={deshabilitado}
+        nombre={(datos.proveedores || []).find((p) => String(p.id) === String(r.proveedor))?.nombre || ""} />
       <Campo label="Detalle (opcional)">
         <input className="g-input" aria-label={`Detalle del pago ${i + 1}`} value={r.nota} maxLength={200} placeholder="Ej.: factura A 0003-1234" onChange={set("nota")} />
       </Campo>
@@ -114,36 +134,64 @@ export default function PagosVarios({ datos, proveedorId = null, onCerrar, onHec
   const toast = useToast();
   const { cajas, bancos } = useMemo(() => cuentasParaPagar(datos.tesoreria), [datos.tesoreria]);
   const [fecha, setFecha] = useState(hoyAr());
-  const [renglones, setRenglones] = useState(() => [renglonPagoVacio({ proveedorId, cajas, bancos })]);
+  const [renglones, setRenglones] = useState(() => {
+    const prov = proveedorId ? (datos.proveedores || []).find((p) => String(p.id) === String(proveedorId)) : null;
+    return [{ ...renglonPagoVacio({ proveedorId, cajas, bancos }), dev_tipo: conceptoPropuesto(prov, conceptosParaDevengar(datos.tipos || [], datos.tesoreria || [])) }];
+  });
   const [notas, setNotas] = useState("");
   const [haciendo, setHaciendo] = useState(null);
   const [error, setError] = useState(null);
 
   const usados = new Set(renglones.filter((r) => r.forma === "cheque_tercero" && r.cheque_id).map((r) => String(r.cheque_id)));
   const total = totalPagos(renglones, datos.cheques);
-  const cambiar = (i, cambio) => setRenglones((x) => x.map((r, j) => (j === i ? { ...r, ...cambio } : r)));
+  const conceptos = useMemo(() => conceptosParaDevengar(datos.tipos || [], datos.tesoreria || []), [datos.tipos, datos.tesoreria]);
+  // A1: sin conceptos de gasto (no se pudieron leer) no se avisa: no habría cómo devengar
+  const avisos = conceptos.length ? sinDevengar(renglones, { proveedores: datos.proveedores, cheques: datos.cheques }) : renglones.map(() => null);
+  const cambiar = (i, cambio) => setRenglones((x) => x.map((r, j) => {
+    if (j !== i) return r;
+    // Otro proveedor: se propone el concepto que ya usó y se olvida lo devengado del anterior
+    if (cambio.proveedor !== undefined && cambio.proveedor !== r.proveedor) {
+      const prov = (datos.proveedores || []).find((p) => String(p.id) === String(cambio.proveedor));
+      return { ...r, ...cambio, dev_tipo: conceptoPropuesto(prov, conceptos), dev_centro: "", devengado: false };
+    }
+    return { ...r, ...cambio };
+  }));
   const quitar = (i) => setRenglones((x) => x.filter((_, j) => j !== i));
   const agregar = () => setRenglones((x) => [...x, renglonPagoVacio({ cajas, bancos })]);
 
   function revisar() {
-    const errores = erroresPagos(renglones, { cheques: datos.cheques, fecha });
+    const errores = [...erroresPagos(renglones, { cheques: datos.cheques, fecha }), ...erroresDevengar(renglones, avisos, { tipos: conceptos })];
     if (errores.length) { setError(errores.join(" · ")); return false; }
     setError(null);
     return true;
   }
 
+  /** A1: antes del pago, el gasto sin factura del renglón (si es un gasto y no se devengó ya). */
+  async function devengarSiFalta(i) {
+    const r = renglones[i];
+    const aviso = avisos[i];
+    if (!aviso || r.destino === DESTINO_ANTICIPO || r.devengado) return false;
+    await devengar(gastoParaDevengar(r, aviso, { fecha, tipos: conceptos }), i);
+    return true;
+  }
+  // El anticipo lleva su nota, para que se entienda en el libro
+  const paraOrdenes = () => renglones.map((r, i) => ({ ...r, nota: notaAnticipo(r, avisos[i]) }));
+
   /** 💸 Guardar pagos: cada renglón, una orden pagada en el momento. */
   async function guardarPagos() {
     if (!revisar()) return;
     setHaciendo("pagar");
-    const ordenes = ordenesDePagos(renglones, { fecha, notas });
+    const ordenes = ordenesDePagos(paraOrdenes(), { fecha, notas });
     const quedan = [];
+    let devengados = 0;
     const aElegir = [];
     const errores = [];
     let pagados = 0;
     for (const [i, orden] of ordenes.entries()) {
       let creada = null;
+      let yaDevengado = renglones[i].devengado;
       try {
+        if (await devengarSiFalta(i)) { devengados += 1; yaDevengado = true; }
         creada = (await postPagos({ accion: "crear", orden })).orden;
         await postPagos({ accion: "pagar", id: creada.id, fecha });
         pagados += 1;
@@ -151,11 +199,11 @@ export default function PagosVarios({ datos, proveedorId = null, onCerrar, onHec
         // Si el pago ya puede estar en el banco (409), la orden queda para elegir en Órdenes de pago
         if (creada && e.status === 409 && e.datos?.elegir) aElegir.push(creada.numero);
         else if (creada) errores.push(`Pago ${i + 1}: la orden N° ${creada.numero} quedó sin pagar (${e.message})`);
-        else { errores.push(`Pago ${i + 1}: ${e.message}`); quedan.push(renglones[i]); }
+        else { errores.push(`Pago ${i + 1}: ${e.message}`); quedan.push({ ...renglones[i], devengado: yaDevengado }); }
       }
     }
     setHaciendo(null);
-    const texto = textoResultadoPagos({ pagados, aElegir, errores });
+    const texto = [textoResultadoPagos({ pagados, aElegir, errores }), devengados ? (devengados === 1 ? "1 gasto devengado" : `${devengados} gastos devengados`) : ""].filter(Boolean).join(" · ");
     if (!errores.length && !aElegir.length) { toast.success(texto); onHecho(); return; }
     if (pagados) toast.success(pagados === 1 ? "1 pago guardado" : `${pagados} pagos guardados`);
     if (!quedan.length) { toast.info(texto); onHecho(); return; }
@@ -170,7 +218,10 @@ export default function PagosVarios({ datos, proveedorId = null, onCerrar, onHec
     setHaciendo("orden");
     const creadas = [];
     try {
-      for (const orden of ordenesDePagos(renglones, { fecha, notas })) creadas.push((await postPagos({ accion: "crear", orden })).orden);
+      for (const [i, orden] of ordenesDePagos(paraOrdenes(), { fecha, notas }).entries()) {
+        if (await devengarSiFalta(i)) setRenglones((x) => x.map((r, j) => (j === i ? { ...r, devengado: true } : r)));
+        creadas.push((await postPagos({ accion: "crear", orden })).orden);
+      }
       const d = await postPagos({ accion: "resumen_crear", mandar: true, resumen: { ordenes: creadas.map((o) => o.id), fecha, notas } });
       if (d.url) mandarWhatsappResumen(d.resumen, creadas, d.url, datos);
       toast.success(`Orden de pago lista (resumen N° ${d.resumen?.numero}): mandásela al CFO por WhatsApp. Cuando la firme, pagala desde 💸 Órdenes de pago.`);
@@ -196,7 +247,8 @@ export default function PagosVarios({ datos, proveedorId = null, onCerrar, onHec
         </Campo>
         <div className="flex flex-col gap-2">
           {renglones.map((r, i) => (
-            <RenglonPago key={i} i={i} r={r} datos={datos} cajas={cajas} bancos={bancos} usados={usados} cambiar={cambiar} quitar={quitar} solo={renglones.length === 1} deshabilitado={ocupado} />
+            <RenglonPago key={i} i={i} r={r} datos={datos} cajas={cajas} bancos={bancos} usados={usados} cambiar={cambiar} quitar={quitar} solo={renglones.length === 1} deshabilitado={ocupado}
+              aviso={avisos[i]} conceptos={conceptos} fecha={fecha} />
           ))}
         </div>
         <button type="button" className="g-btn g-btn-secondary self-start" disabled={ocupado || renglones.length >= MAX_PAGOS_VARIOS} onClick={agregar}>＋ Otro pago</button>
