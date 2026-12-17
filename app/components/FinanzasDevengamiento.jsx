@@ -25,6 +25,7 @@ import FinanzasSos, { textoDelArchivo } from "./FinanzasSos";
 import { NuevoAsiento } from "./FinanzasMayor";
 import BotonCargar from "./FinanzasCargar";
 import FinanzasParaOrdenar from "./FinanzasParaOrdenar";
+import FinanzasRepetidosLibro from "./FinanzasRepetidosLibro";
 
 const pesos = (n) => plata(n, "ARS");
 const BOTON = { gasto: "＋ Cargar gasto", asiento: "＋ Asiento", sueldos: "👷 Ir a Sueldos", sos: "📄 Subir S.O.S", ventas: "📄 Subir S.O.S ventas" };
@@ -254,6 +255,8 @@ export default function FinanzasDevengamiento({ onIr = null }) {
 
       {/* A3 (17/12): pagos a proveedores sin factura devengada, para ordenar */}
       <FinanzasParaOrdenar onCambio={cargar} />
+      {/* A6 (17/12): lo cargado en el libro de Google y también en Gypi */}
+      <FinanzasRepetidosLibro onCambio={cargar} />
 
       <section aria-label="Falta este mes" className={`rounded-lg border p-3 ${datos.falta.length ? "border-gypi-amber/40 bg-gypi-amber/10" : "border-gypi-green/30 bg-gypi-green/10"}`}>
         <b>{datos.falta.length ? `⚠ Falta este mes (${datos.falta.length})` : `✅ No falta nada de lo que se carga todos los meses en ${datos.nombre}`}</b>
