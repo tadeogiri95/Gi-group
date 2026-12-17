@@ -47,9 +47,13 @@ import ConfigBonos from "./FinanzasBonos";
 import FinanzasControl from "./FinanzasControl";
 import { comportamientoDe, VARIABLE } from "../lib/finanzasComportamiento";
 import TablaPc from "./TablaPc";
+import NombreOt from "./NombreOt";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 const dma = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
+// 17/12 (pedido de Tadeo): en las listas de abajo cada OT va completa
+// (Código · Cliente · Obra · Descripción); los datos vienen en ot_datos.
+const otDe = (o) => ({ ot: o?.ot, ...(o?.ot_datos || {}), cliente: o?.ot_datos?.cliente || o?.cliente || "" });
 const pct = (n) => (n == null ? "" : `${String(n).replace(".", ",")} %`);
 
 /**
@@ -70,7 +74,11 @@ function FaltantesNecesidades({ articulos, ots, pctMateriales }) {
               <li key={a.sku} className="flex flex-wrap gap-x-2">
                 <span className="font-mono text-[12px] text-gypi-dim">{a.sku}</span>
                 <span className="flex-1 min-w-[160px] break-words">{a.nombre || "—"}</span>
-                <span className="text-[12px] text-gypi-dim break-words">OT {a.ots.join(", ")}</span>
+                <ul className="basis-full list-none m-0 p-0 pl-2 flex flex-col text-[12px] text-gypi-dim">
+                  {(a.ots_datos || a.ots.map((ot) => ({ ot }))).map((o) => (
+                    <li key={o.ot} className="break-words"><NombreOt proyecto={otDe(o)} /></li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>
@@ -81,7 +89,7 @@ function FaltantesNecesidades({ articulos, ots, pctMateriales }) {
           <summary className="cursor-pointer font-semibold">⚠ {ots.length === 1 ? "1 OT entregada" : `${ots.length} OT entregadas`} sin necesidades en el MRP (van con el {pct(pctMateriales)})</summary>
           <ul className="list-none m-0 p-0 flex flex-col gap-0.5">
             {ots.map((o) => (
-              <li key={o.ot} className="flex gap-2"><span className="flex-1">OT {o.ot}</span><span className="font-mono">{miles(o.entregas)}</span></li>
+              <li key={o.ot} className="flex gap-2"><span className="flex-1 min-w-0 break-words"><NombreOt proyecto={otDe(o)} /></span><span className="font-mono">{miles(o.entregas)}</span></li>
             ))}
           </ul>
         </details>
@@ -225,7 +233,7 @@ function EntregasEstimadas({ ots, pctMateriales }) {
       </summary>
       <ul className="list-none m-0 mt-1 p-0 flex flex-col gap-0.5 text-gypi-text">
         {ots.map((o) => (
-          <li key={o.ot} className="flex gap-2"><span className="font-mono text-gypi-dim">{dma(o.fecha)}</span><span className="flex-1">OT {o.ot}</span><span className="font-mono">{miles(o.valor)}</span></li>
+          <li key={o.ot} className="flex gap-2"><span className="font-mono text-gypi-dim">{dma(o.fecha)}</span><span className="flex-1 min-w-0 break-words"><NombreOt proyecto={otDe(o)} /></span><span className="font-mono">{miles(o.valor)}</span></li>
         ))}
         {ots.length > 1 && <li className="flex gap-2 font-semibold border-t border-gypi-border pt-0.5"><span className="flex-1">Total</span><span className="font-mono">{miles(total)}</span></li>}
       </ul>
@@ -249,7 +257,7 @@ function NoEstimadas({ ots }) {
           <p className="m-0 font-semibold">{g.texto} ({g.ots.length})</p>
           <ul className="list-none m-0 p-0 flex flex-col gap-0.5 text-gypi-text">
             {g.ots.map((o) => (
-              <li key={`${g.motivo}-${o.ot}`} className="flex gap-2"><span className="font-mono text-gypi-dim min-w-[64px]">{dma(o.fecha) || "sin fecha"}</span><span className="flex-1">OT {o.ot}{o.cliente ? ` · ${o.cliente}` : ""}</span></li>
+              <li key={`${g.motivo}-${o.ot}`} className="flex gap-2"><span className="font-mono text-gypi-dim min-w-[64px]">{dma(o.fecha) || "sin fecha"}</span><span className="flex-1 min-w-0 break-words"><NombreOt proyecto={otDe(o)} /></span></li>
             ))}
           </ul>
         </div>
@@ -280,8 +288,7 @@ export function DetalleEntregas({ filas, meses, mes, onMes, division }) {
             <thead>
               <tr className="bg-gypi-surface">
                 <th className="text-left px-1.5 py-1">Fecha</th>
-                <th className="text-left px-1.5 py-1">OT</th>
-                <th className="text-left px-1.5 py-1">Cliente</th>
+                <th className="text-left px-1.5 py-1">OT · Cliente · Obra · Descripción</th>
                 <th className="text-left px-1.5 py-1">División</th>
                 <th className="text-left px-1.5 py-1">De dónde sale</th>
                 <th className="text-right px-1.5 py-1">Importe</th>
@@ -291,10 +298,7 @@ export function DetalleEntregas({ filas, meses, mes, onMes, division }) {
               {delMes.map((f, i) => (
                 <tr key={`${f.fecha}-${f.ot}-${i}`} className="border-t border-gypi-border align-top">
                   <td className="px-1.5 py-0.5 font-mono whitespace-nowrap">{dma(f.fecha)}</td>
-                  <td className="px-1.5 py-0.5 whitespace-nowrap">{f.ot || "—"}</td>
-                  <td className="px-1.5 py-0.5">
-                    {f.cliente || "—"}
-                  </td>
+                  <td className="px-1.5 py-0.5">{f.ot || f.cliente ? <NombreOt proyecto={otDe(f)} /> : "—"}</td>
                   <td className="px-1.5 py-0.5">{f.division || "—"}</td>
                   <td className="px-1.5 py-0.5">{f.origen_texto}</td>
                   <td className={`px-1.5 py-0.5 text-right font-mono whitespace-nowrap ${f.importe < 0 ? "text-gypi-red" : ""}`}>{miles(f.importe)}</td>

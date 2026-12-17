@@ -40,6 +40,7 @@
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige). La
 // configuración va en config_sistema.
 import { NextResponse } from "next/server";
+import { datosOt, mapaOts } from "../../../lib/nombreOt";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
@@ -116,7 +117,7 @@ export async function GET(request) {
     const [cuentas, ops, proyectos, config, centros] = await Promise.all([
       leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,rubro,linea_eerr,atribucion&order=codigo.asc`),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=gte.${meses[0]}-01&fecha=lte.${finDeMes(hasta)}&select=${COLUMNAS}&order=fecha.asc,id.asc`, 200000),
-      leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,obra,division&order=id.asc`, 20000),
+      leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,obra,descripcion,division&order=id.asc`, 20000),
       leerConfig(sesion),
       leer(sesion, `fin_centros_costo?empresa_id=eq.${e}&select=codigo,division`).catch(() => []),
     ]);
@@ -149,7 +150,16 @@ export async function GET(request) {
     const plazos_sin_interes = await plazosSinInteres(sesion).catch(() => null);
     // Cada entrega de la ventana, con su origen (24/11)
     const entregas_detalle = await entregasDelMes(sesion, e, cuentas || [], meses, hasta, proyectos || [], plan.entregas, estimadas);
-    return NextResponse.json({ hasta, desde, config, division, divisiones, por_division, estimadas_ot, no_estimadas_ot, entregas_detalle, plazos_sin_interes, ...estado });
+    // 17/12 (pedido de Tadeo): cada OT de las listas con su cliente, obra y
+    // descripción, para nombrarla completa (app/lib/nombreOt.js)
+    const mapa = mapaOts(proyectos || []);
+    const conDatos = (x) => {
+      const p = mapa.get(String(x?.ot ?? "").trim());
+      return p ? { ...x, ot_datos: datosOt(p) } : x;
+    };
+    if (Array.isArray(estado.materiales_sin_necesidades)) estado.materiales_sin_necesidades = estado.materiales_sin_necesidades.map(conDatos);
+    if (Array.isArray(estado.materiales_sin_precio)) estado.materiales_sin_precio = estado.materiales_sin_precio.map((a) => ({ ...a, ots_datos: (a.ots || []).map((ot) => conDatos({ ot })) }));
+    return NextResponse.json({ hasta, desde, config, division, divisiones, por_division, estimadas_ot: estimadas_ot.map(conDatos), no_estimadas_ot: no_estimadas_ot.map(conDatos), entregas_detalle: (entregas_detalle || []).map(conDatos), plazos_sin_interes, ...estado });
   } catch (err) {
     if (falta179(err)) return NextResponse.json({ error: FALTA_179, falta_migracion: 179 }, { status: 409 });
     return errorFinanzas(err, "resultados GET");
