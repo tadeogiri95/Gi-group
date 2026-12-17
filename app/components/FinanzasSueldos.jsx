@@ -469,6 +469,80 @@ export function CorregirSueldo({ liqId, pagoOpId = null, onCerrar, onHecho }) {
   return <Editor datos={datos} liquidacion={liq} onCerrar={onCerrar} onCambio={() => { onCerrar(); hecho(); }} onRecargar={cargar} />;
 }
 
+/* ─── A5 (17/12): los mismos pasos, desde ➕ Registrar ─────────────────── */
+
+/** Lee los sueldos para abrir un paso desde ➕ Registrar. */
+function useSueldos() {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState(null);
+  const cargar = useCallback(async () => {
+    try {
+      const res = await apiFetch("/api/finanzas/sueldos");
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudieron cargar los sueldos");
+      setDatos(d);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => { cargar(); }, [cargar]);
+  return { datos, error, cargar };
+}
+
+function EsperandoSueldos({ error, onCerrar }) {
+  return (
+    <Modal open onClose={onCerrar} title="Sueldos" maxWidth={480}>
+      {error ? <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error}</p> : <div className="flex justify-center py-6"><Spinner /></div>}
+    </Modal>
+  );
+}
+
+/** ➕ Registrar → Ajuste contable → 👷 Liquidación de sueldos (una nueva). */
+export function RegistrarLiquidacion({ onCerrar, onHecho }) {
+  const { datos, error, cargar } = useSueldos();
+  if (!datos || error) return <EsperandoSueldos error={error} onCerrar={onCerrar} />;
+  return <Editor datos={datos} liquidacion={null} onCerrar={onCerrar} onCambio={() => { onCerrar(); onHecho?.(); }} onRecargar={cargar} />;
+}
+
+/** Las liquidaciones confirmadas con algo sin pagar, de la más vieja a la más nueva. */
+export function liquidacionesPorPagar(datos) {
+  return (datos?.liquidaciones || [])
+    .filter((l) => l.estado === "confirmada")
+    .map((l) => {
+      const total = totalesLiquidacion(l, datos.conceptos || []).total;
+      const pagado = Object.values(pagadoPorEmpleado(l.id, datos.pagos || [])).reduce((a, n) => a + n, 0);
+      return { liq: l, falta: Math.round((total - pagado) * 100) / 100 };
+    })
+    .filter((x) => x.falta > 0)
+    .sort((a, b) => String(a.liq.fecha || a.liq.periodo).localeCompare(String(b.liq.fecha || b.liq.periodo)));
+}
+
+/** ➕ Registrar → Pagué algo → 👷 Sueldos: el pago de una liquidación confirmada. */
+export function RegistrarPagoSueldos({ onCerrar, onHecho }) {
+  const { datos, error, cargar } = useSueldos();
+  const [elegida, setElegida] = useState(null);
+  if (!datos || error) return <EsperandoSueldos error={error} onCerrar={onCerrar} />;
+  const porPagar = liquidacionesPorPagar(datos);
+  const liq = (datos.liquidaciones || []).find((l) => l.id === elegida) || (porPagar.length === 1 ? porPagar[0].liq : null);
+  if (liq) {
+    return <Detalle key={`${liq.id}:${(datos.pagos || []).filter((o) => !o.anulada_at).length}`} datos={datos} liquidacion={liq} onCerrar={onCerrar}
+      onCambio={() => { cargar(); onHecho?.(); }} onCorregir={() => setElegida(null)} />;
+  }
+  return (
+    <Modal open onClose={onCerrar} title="Pagar sueldos" maxWidth={480}>
+      <div className="flex flex-col gap-2">
+        {!porPagar.length && <p className="m-0 text-[14px] text-gypi-dim">No hay sueldos por pagar: todas las liquidaciones confirmadas están pagadas. Para una nueva, ➕ Registrar → Ajuste contable → Liquidación de sueldos.</p>}
+        {porPagar.length > 0 && <p className="m-0 text-[13px] text-gypi-dim">¿De qué liquidación?</p>}
+        {porPagar.map(({ liq: l, falta }) => (
+          <button key={l.id} type="button" className="g-btn g-btn-secondary min-h-[48px] justify-between" onClick={() => setElegida(l.id)}>
+            <span>{l.periodo}</span><span className="font-mono">Falta {plata(falta)}</span>
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
 /* ─── Conceptos y cuentas ────────────────────────────────────────────── */
 
 function Conceptos({ datos, onCerrar, onGuardado }) {
@@ -610,7 +684,8 @@ export default function FinanzasSueldos() {
         {/* C5 (07/12): lo que no es la liquidación (cargas sociales, sindicato, ART…) va por el mismo ➕ Cargar, con los tipos de siempre */}
         <BotonCargar documentos={["otra"]} onHecho={cargar} className="g-btn g-btn-secondary">＋ Cargas sociales u otro pago</BotonCargar>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setConfig(true)}>⚙ Conceptos</button>
-        <button type="button" className="g-btn g-btn-primary" onClick={() => setAbierta("nueva")}>+ Liquidación</button>
+        {/* A5 (17/12): el mismo paso de ➕ Registrar */}
+        <BotonCargar documentos={["sueldos"]} onHecho={cargar} className="g-btn g-btn-primary">+ Liquidación</BotonCargar>
       </div>
       {!datos.cuenta_a_pagar && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Falta la cuenta “Sueldos A Pagar” en el plan de cuentas: sin ella no se puede confirmar.</p>}
       {!datos.config_guardada && <p className="m-0 mb-2 text-[13px] text-gypi-dim">Antes de la primera, revisá en ⚙ Conceptos la cuenta de cada concepto y el área de cada empleado.</p>}

@@ -275,7 +275,7 @@ test("Inversiones — el FCI muestra la diferencia antes de guardar y manda el s
   assert.ok(screen.getByRole("table", { name: "Títulos" }));
   assert.ok(screen.getByRole("button", { name: "Vender YPF" }));
   fireEvent.click(screen.getByRole("button", { name: /Actualizar con el saldo real/ }));
-  fireEvent.change(screen.getByLabelText("Saldo real"), { target: { value: "812.345,67" } });
+  fireEvent.change(await screen.findByLabelText("Saldo real"), { target: { value: "812.345,67" } });
   assert.ok(screen.getByText(/Entran \$\s?12\.345,67 de intereses/));
   fireEvent.click(screen.getByRole("button", { name: "Actualizar" }));
   await waitFor(() => assert.equal(pedidos.length, 1));

@@ -17,6 +17,7 @@ import { cuentasPorDefecto, fechaPf, leerPlazosFijos } from "../lib/finanzasPlaz
 import { Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import BotonCargar from "./FinanzasCargar";
 
 async function postPf(body) {
   const res = await apiFetch("/api/finanzas/plazos-fijos", { method: "POST", body: JSON.stringify(body) });
@@ -333,10 +334,32 @@ function Repetidos({ repetidos, onCerrar, onHecho }) {
   );
 }
 
+/** A5 (17/12): ➕ Registrar → Moví plata → 🏦 Plazos fijos del banco: el mismo Importar. */
+export function RegistrarPlazoFijo({ onCerrar, onHecho }) {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch("/api/finanzas/plazos-fijos").then(async (res) => {
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudieron leer los plazos fijos");
+      if (vivo) setDatos(d);
+    }).catch((e) => { if (vivo) setError(e.message); });
+    return () => { vivo = false; };
+  }, []);
+  if (!datos || error) {
+    return (
+      <Modal open onClose={onCerrar} title="🏦 Importar plazos fijos del banco" maxWidth={480}>
+        {error ? <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error}</p> : <div className="flex justify-center py-6"><Spinner /></div>}
+      </Modal>
+    );
+  }
+  return <Importar datos={datos} onCerrar={onCerrar} onCargado={onHecho} />;
+}
+
 export default function FinanzasPlazosFijos({ onCambio }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
-  const [importar, setImportar] = useState(false);
   const [verVencidos, setVerVencidos] = useState(false);
   const [terminados, setTerminados] = useState(false);
   const [verRepetidos, setVerRepetidos] = useState(false);
@@ -356,7 +379,7 @@ export default function FinanzasPlazosFijos({ onCambio }) {
 
   const vigentes = useMemo(() => (datos?.plazos || []).filter((p) => p.situacion !== "terminado"), [datos]);
   const viejos = useMemo(() => (datos?.plazos || []).filter((p) => p.situacion === "terminado"), [datos]);
-  const hecho = () => { setImportar(false); setVerVencidos(false); setVerRepetidos(false); cargar(); onCambio?.(); };
+  const hecho = () => { setVerVencidos(false); setVerRepetidos(false); cargar(); onCambio?.(); };
   const visibles = terminados ? [...vigentes, ...viejos] : vigentes;
   const depositado = vigentes.filter((p) => p.situacion !== "sin_cargar" && p.moneda !== "USD").reduce((s, p) => s + p.depositado, 0);
   const intereses = vigentes.filter((p) => p.situacion !== "sin_cargar" && p.moneda !== "USD").reduce((s, p) => s + p.interes, 0);
@@ -368,7 +391,8 @@ export default function FinanzasPlazosFijos({ onCambio }) {
           <h2 className="m-0 text-[14px] font-bold text-gypi-text">🏦 Plazos fijos</h2>
           <p className="m-0 text-[13px] text-gypi-dim">Importá la planilla del banco: se carga lo nuevo sin repetir y el interés va aparte.</p>
         </div>
-        <button type="button" className="g-btn g-btn-secondary" disabled={!datos} onClick={() => setImportar(true)}>📥 Importar del banco</button>
+        {/* A5 (17/12): el mismo paso de ➕ Registrar */}
+        <BotonCargar documentos={["plazo_fijo"]} onHecho={hecho} className="g-btn g-btn-secondary">📥 Importar del banco</BotonCargar>
       </div>
       {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
       {!datos && !error && <Spinner size={18} />}
@@ -421,7 +445,6 @@ export default function FinanzasPlazosFijos({ onCambio }) {
           <input type="checkbox" checked={terminados} onChange={(e) => setTerminados(e.target.checked)} /> Ver los que ya volvieron al banco ({viejos.length})
         </label>
       )}
-      {importar && <Importar datos={datos} onCerrar={() => setImportar(false)} onCargado={hecho} />}
       {verRepetidos && <Repetidos repetidos={datos.repetidos} onCerrar={() => setVerRepetidos(false)} onHecho={hecho} />}
       {verVencidos && <Vencidos pendientes={datos.pendientes} onCerrar={() => setVerVencidos(false)} onHecho={hecho} />}
     </section>
