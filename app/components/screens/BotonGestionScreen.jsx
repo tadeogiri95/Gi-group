@@ -137,6 +137,13 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   // 📥 Cargar ingreso / 📤 Cargar consumo (17/11): van a Movimientos con el formulario abierto
   const irACargar = (tipo) => { pedirCarga(tipo); setOpcion("movimientos"); };
   const conMovimientos = OPCIONES.some((o) => o.id === "movimientos");
+  // B3 (auditoría 17/12): el tablero de Materiales abre Compras o Stock a revisar
+  const abrirPestana = (id) => {
+    const o = OPCIONES.find((x) => x.id === id);
+    if (!o || !tieneModulo(empresa, o.modulo)) return false;
+    setOpcion(id);
+    return true;
+  };
   // Con todo apagado el botón no aparece en la barra; por las dudas, nada
   if (!primera) return null;
   const actual = OPCIONES.find((o) => o.id === opcion) || primera;
@@ -171,7 +178,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {bloqueado && <ModuloBloqueado modulo={actual.modulo} empresa={empresa} rol={usuario?.rol} onVerPlanes={onVerPlanes} />}
         {!bloqueado && actual.id === "vivo" && <GerenciaActividadScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "ot" && <ProyectosScreen empresaId={empresaId} onPlanillas={onPlanillas} />}
-        {!bloqueado && actual.id === "stock" && <StockScreen empresa={empresa} empresaId={empresaId} usuario={usuario} onPlanillas={onPlanillas} onCargar={conMovimientos ? irACargar : null} />}
+        {!bloqueado && actual.id === "stock" && <StockScreen empresa={empresa} empresaId={empresaId} usuario={usuario} onPlanillas={onPlanillas} onCargar={conMovimientos ? irACargar : null} onAbrir={abrirPestana} />}
         {!bloqueado && actual.id === "inventario-valorizado" && <InventarioScreen empresa={empresa} usuario={usuario} onCargar={conMovimientos ? irACargar : null} />}
         {!bloqueado && actual.id === "movimientos" && <MovimientosScreen usuario={usuario} />}
         {!bloqueado && actual.id === "canto-usado" && <CantoUsado />}

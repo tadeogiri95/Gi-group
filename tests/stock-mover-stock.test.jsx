@@ -66,7 +66,9 @@ test("mover stock — sin usuario o sin movimientos posibles no se dibuja", () =
 });
 
 test("mover stock — está en Stock, Inventario, Movimientos, la ficha, el material de la OT y el inicio del operario", () => {
-  for (const r of ["app/components/StockScreen.jsx", "app/components/InventarioScreen.jsx", "app/components/MovimientosStock.jsx", "app/components/FichaArticulo.jsx", "app/components/MaterialOt.jsx", "app/components/screens/HomeEmp.jsx"]) {
+  // B3 (17/12): Stock lo tiene adentro de su tablero
+  assert.match(leer("app/components/StockScreen.jsx"), /<TableroMateriales /);
+  for (const r of ["app/components/TableroMateriales.jsx", "app/components/InventarioScreen.jsx", "app/components/MovimientosStock.jsx", "app/components/FichaArticulo.jsx", "app/components/MaterialOt.jsx", "app/components/screens/HomeEmp.jsx"]) {
     assert.match(leer(r), /<BotonMoverStock /, r);
   }
   assert.match(leer("app/components/FichaArticulo.jsx"), /contexto=\{\{ sku, articulo: a \}\}/);

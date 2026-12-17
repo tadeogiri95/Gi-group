@@ -210,8 +210,9 @@ test("Materiales — Inventario y Movimientos con lugar propio; Stock ya no los 
   assert.match(boton, /actual\.id === "movimientos" && <MovimientosScreen/);
   const stock = readFileSync(new URL("../app/components/StockScreen.jsx", import.meta.url), "utf8");
   assert.doesNotMatch(stock, /setVista\("movimientos"\)/);
-  // S2 (07/12): los atajos son parte del mismo 📦 Mover stock
-  assert.match(stock, /<BotonMoverStock [^>]*atajos onTanda=\{onCargar\}/);
+  // S2 (07/12): los atajos son parte del mismo 📦 Mover stock; B3 (17/12):
+  // ahora dentro del tablero de Materiales, que recibe la carga en tanda
+  assert.match(stock, /<TableroMateriales [^>]*onTanda=\{onCargar\}/);
 });
 
 test("Movimientos — el 📤 pedido desde Stock abre el formulario una sola vez", async () => {
