@@ -5,6 +5,7 @@
 // (cada cosa con un botón que lleva a su pantalla) y el resto de Finanzas
 // ordenado por tema, para no tener que buscar entre 13 pestañas.
 import { fechaDebito } from "./finanzasDiasHabiles";
+import { textoParaOrdenar } from "./finanzasParaOrdenar";
 
 /** Las pantallas de Finanzas agrupadas por tema, en el orden del menú. */
 export const GRUPOS_FINANZAS = [
@@ -50,7 +51,7 @@ const sumarDias = (fecha, n) => { const d = new Date(`${fecha}T12:00:00Z`); d.se
  * pantalla (ir) y dice cuántos son y por cuánto.
  * @returns {{ id, texto, ir, cantidad, importe?, tono: "rojo"|"ambar"|"normal" }[]}
  */
-export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = [], costos = 0, costosTotal = 0, plazosVencidos = 0, feriados = null, sinFactura = 0, libroManual = 0, cuentasSinPlan = [] }) {
+export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = [], costos = 0, costosTotal = 0, plazosVencidos = 0, feriados = null, sinFactura = 0, libroManual = 0, cuentasSinPlan = [], paraOrdenar = 0 }) {
   const out = [];
   const plural = (n, uno, varios) => (n === 1 ? uno : varios.replace("N", String(n)));
   const miCaja = revisar.filter((o) => o.origen === "mi_caja");
@@ -106,6 +107,10 @@ export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = 
   // Etapa 7 (14/11): lo cargado a mano en el libro de Google que Gypi no tiene
   if (libroManual > 0) {
     out.push({ id: "libro_manual", ir: "fin-libro", cantidad: libroManual, tono: "ambar", texto: plural(libroManual, "1 renglón cargado a mano en el libro de Google: incorporalo a Gypi o ignoralo", "N renglones cargados a mano en el libro de Google: incorporalos a Gypi o ignoralos") });
+  }
+  // A3 (17/12): pagos a proveedores sin factura devengada → 📆 Devengamiento (arriba)
+  if (paraOrdenar > 0) {
+    out.push({ id: "para_ordenar", ir: "fin-devengamiento", cantidad: paraOrdenar, tono: "ambar", texto: textoParaOrdenar(paraOrdenar) });
   }
   if (otras.length) {
     out.push({ id: "revisar", ir: "fin-tesoreria", cantidad: otras.length, tono: "normal", texto: plural(otras.length, "1 operación para revisar", "N operaciones para revisar") });

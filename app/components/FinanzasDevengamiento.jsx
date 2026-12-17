@@ -5,7 +5,7 @@
 //
 // Por mes, la lista completa de lo que una pyme devenga. Cada renglón tiene
 // su total del mes y un botón para cargarlo ahí mismo (un gasto, un asiento,
-// el S.O.S, o ir a Sueldos). Arriba, "Falta este mes". Los recurrentes
+// el S.O.S, o ir a Sueldos). 17/12 (A3): arriba, 🧹 Asientos para ordenar. Arriba, "Falta este mes". Los recurrentes
 // (aguinaldo, vacaciones, amortizaciones, seguros) vienen propuestos: se
 // abre el asiento ya lleno para confirmarlo o corregirlo. Cada renglón se
 // puede ocultar (⚙) y volver a mostrar.
@@ -24,6 +24,7 @@ import CargarGasto from "./FinanzasCargarGasto";
 import FinanzasSos, { textoDelArchivo } from "./FinanzasSos";
 import { NuevoAsiento } from "./FinanzasMayor";
 import BotonCargar from "./FinanzasCargar";
+import FinanzasParaOrdenar from "./FinanzasParaOrdenar";
 
 const pesos = (n) => plata(n, "ARS");
 const BOTON = { gasto: "＋ Cargar gasto", asiento: "＋ Asiento", sueldos: "👷 Ir a Sueldos", sos: "📄 Subir S.O.S", ventas: "📄 Subir S.O.S ventas" };
@@ -250,6 +251,9 @@ export default function FinanzasDevengamiento({ onIr = null }) {
       </p>
 
       {datos.cierre && <EstadoMes cierre={datos.cierre} onCambiar={() => setCambiarMes(true)} />}
+
+      {/* A3 (17/12): pagos a proveedores sin factura devengada, para ordenar */}
+      <FinanzasParaOrdenar onCambio={cargar} />
 
       <section aria-label="Falta este mes" className={`rounded-lg border p-3 ${datos.falta.length ? "border-gypi-amber/40 bg-gypi-amber/10" : "border-gypi-green/30 bg-gypi-green/10"}`}>
         <b>{datos.falta.length ? `⚠ Falta este mes (${datos.falta.length})` : `✅ No falta nada de lo que se carga todos los meses en ${datos.nombre}`}</b>
