@@ -639,3 +639,16 @@ test("pantalla — ✏ Corregir abre la orden cargada y manda accion corregir; s
   assert.deepEqual([enviados[0].accion, enviados[0].id, enviados[0].orden.formas[0].importe], ["corregir", 9, 900000]);
   assert.deepEqual([enviados[1].accion, enviados[1].id, enviados[1].fecha], ["pagar", 9, "2026-11-10"]);
 });
+
+test("/api/finanzas/pagos GET — A1 (17/12): cada proveedor con lo que se le debe hoy", async () => {
+  mockApi({ enBanco: [
+    { id: 1, fecha: "2026-12-01", total_ars: 1000, cuenta_debe: "04.01", cuenta_haber: "02.01.02.001.001", proveedor_id: 5 },
+    { id: 2, fecha: "2026-12-05", total_ars: 300, cuenta_debe: "02.01.02.001.001", cuenta_haber: "01.01.01.003.002", proveedor_id: 5 },
+  ] });
+  const res = await pedir("gerencial", "GET");
+  assert.equal(res.status, 200);
+  const d = await res.json();
+  assert.equal(d.proveedores.find((p) => p.id === 5).deuda, 700);
+  assert.ok(Array.isArray(d.tipos) && Array.isArray(d.centros), "conceptos y centros para devengar al pagar");
+  assert.equal(d.cuentas, undefined, "el plan de cuentas no viaja");
+});
