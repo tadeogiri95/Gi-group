@@ -157,15 +157,16 @@ function mockPantalla(cierre) {
   return posts;
 }
 
-test("pantalla — 🔒 Cerrar el mes pide confirmación", async () => {
+test("pantalla — 🔒 Cerrar el mes muestra los pasos y cierra (A7: cierre guiado)", async () => {
   const posts = mockPantalla(estadoMes("2026-10", null));
   render(<FinanzasDevengamiento />);
   fireEvent.click(await screen.findByRole("button", { name: "🔒 Cerrar octubre de 2026" }));
   await screen.findByText(/nadie puede cargar, corregir ni anular nada con fecha de ese mes/);
-  fireEvent.click(screen.getByRole("button", { name: "🔒 Cerrar el mes" }));
+  await screen.findByRole("list", { name: "Pasos del cierre" });
+  fireEvent.click(screen.getByRole("button", { name: /^🔒 Cerrar (el mes|igual)/ }));
   await waitFor(() => assert.equal(posts.length, 1));
   assert.match(posts[0].url, /\/api\/finanzas\/meses$/);
-  assert.deepEqual(posts[0].body, { accion: "cerrar", mes: "2026-10", motivo: "" });
+  assert.deepEqual(posts[0].body, { accion: "cerrar", mes: "2026-10" });
 });
 
 test("pantalla — mes cerrado: aviso, sin botones para cargar, y 🔓 Reabrir con motivo", async () => {
