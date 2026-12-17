@@ -89,3 +89,26 @@ export function textoSinContar(dias) {
   if (dias === 0) return "hoy se contó";
   return dias === 1 ? "día sin contar" : "días sin contar";
 }
+
+/**
+ * B4 (auditoría 17/12): cómo está un artículo en la lista de Stock, para su
+ * barra y el color de la cantidad.
+ *   rojo  → en negativo (barra toda roja: hay que contarlo o cargar el ingreso).
+ *   ambar → hay que pedir: verde lo que hay sobre lo que hay + lo que falta.
+ *   verde → alcanza.
+ *   gris  → en cero y sin pedido sugerido.
+ * @returns {{ tono: "rojo"|"ambar"|"verde"|"gris", verde: number, texto: string }}
+ */
+export function estadoArticulo(a) {
+  if (stockNegativo(a)) return { tono: "rojo", verde: 0, texto: "En negativo: hay que contarlo o cargar el ingreso" };
+  const hay = Math.max(0, r3(num(a?.disponible ?? a?.stock)));
+  const falta = cantidadParaPedir(a);
+  const nivel = nivelSemaforo(a?.semaforo);
+  if (falta > 0 || nivel === "rojo" || nivel === "amarillo") {
+    const total = hay + falta;
+    const verde = total > 0 ? Math.round((hay / total) * 100) : 0;
+    return { tono: "ambar", verde, texto: falta > 0 ? `Hay ${fmt(hay)}, faltan ${fmt(falta)} para pedir` : `Hay ${fmt(hay)}, está bajo` };
+  }
+  if (hay > 0) return { tono: "verde", verde: 100, texto: `Hay ${fmt(hay)}, alcanza` };
+  return { tono: "gris", verde: 0, texto: "No hay" };
+}
