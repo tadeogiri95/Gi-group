@@ -19,6 +19,7 @@ import { hoyMovimiento, fechaCorta, DIAS_ATRAS_MOVIMIENTO } from "../lib/movimie
 import { renglonesConsumoOt, renglonExtra, cambiarNecesidad, necesidadCambiada, consumoOtParaGuardar, esHerrajeOAccesorio } from "../lib/consumoOt";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import { puedePedir } from "../lib/compras";
 import AvisoSinStock, { faltantesAntesDeConsumir } from "./AvisoSinStock";
 
 const MAX_SUGERIDOS = 20;
@@ -237,6 +238,7 @@ export default function ConsumoOt({ empresaId, usuario, otInicial = null, onClos
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
             {faltan && (
               <AvisoSinStock faltan={faltan} enviando={enviando} onSeguir={() => guardar(true)} onVolver={() => setFaltan(null)}
+                pedir={puedePedir(usuario?.rol) ? { ot } : null}
                 textoSeguir="Los tengo en la mano: registrar igual" />
             )}
             {!faltan && <button onClick={() => guardar()} disabled={enviando || (!marcados.length && !hayCambios)} className="g-btn g-btn-primary w-full mb-2">

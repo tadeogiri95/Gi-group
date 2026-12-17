@@ -145,3 +145,23 @@ export function textoBarra(r) {
 
 /** Cuánto se puede sacar sin quedar en negativo (0 si no hay). */
 export const loQueHay = (r) => Math.max(0, r3(Number(r?.hay) || 0));
+
+/**
+ * B2 (auditoría 17/12): los renglones para pedir lo que falta desde el aviso
+ * (PedirLista): cuánto falta de cada uno, sin contar lo que Gypi tiene.
+ * @param {object[]} faltan los del aviso (revisarStock con pide)
+ * @returns {{ sku: string, nombre: string, unidad: string|null, foto_url: string|null, falta: number }[]}
+ */
+export function paraPedir(faltan) {
+  return (faltan || [])
+    .filter((r) => r?.sku)
+    .map((r) => ({ sku: r.sku, nombre: r.nombre || r.sku, unidad: r.unidad || null, foto_url: r.foto_url || null, falta: partesBarra(r).falta }))
+    .filter((r) => r.falta > 0);
+}
+
+/** "Pedir los 2 PZ que faltan" (uno) o "Pedir lo que falta de 3 artículos". */
+export function textoPedir(lista) {
+  const l = lista || [];
+  if (l.length === 1) return `Pedir ${num(l[0].falta)}${l[0].unidad ? ` ${l[0].unidad}` : ""} que ${Number(l[0].falta) === 1 ? "falta" : "faltan"}`;
+  return `Pedir lo que falta de ${l.length} artículos`;
+}

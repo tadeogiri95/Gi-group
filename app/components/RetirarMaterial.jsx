@@ -22,6 +22,7 @@ import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import ElegirOtCarga from "./ElegirOtCarga";
 import PlacasCortadas from "./PlacasCortadas";
 import ConsumoOt from "./ConsumoOt";
+import { puedePedir } from "../lib/compras";
 import AvisoSinStock, { BarraStock, FotoArticulo, pedirRevisionStock } from "./AvisoSinStock";
 import { textoUltimoIngreso } from "../lib/avisoSinStock";
 import { Semaforo } from "./FichaArticulo";
@@ -344,6 +345,7 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
             {faltan ? (
               <AvisoSinStock faltan={faltan} enviando={enviando} onSeguir={() => registrar(true)}
+                pedir={puedePedir(usuario?.rol) ? { ot: ot || "" } : null}
                 onSoloLoQueHay={(n) => { const t = String(n).replace(".", ","); setCantidad(t); registrar(false, t); }}
                 onVolver={() => { setFaltan(null); document.getElementById("retiro-cantidad")?.focus(); }} />
             ) : (
