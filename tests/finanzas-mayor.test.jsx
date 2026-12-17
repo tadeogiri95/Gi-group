@@ -208,7 +208,8 @@ test("pantalla — lista con el aviso de al revés, entrar a Títulos y cargar e
 test("pantalla — asiento libre (C3: desde ➕ Cargar): sin cuentas no deja guardar", async () => {
   const { posts } = mockPantalla();
   render(<FinanzasMayor />);
-  fireEvent.click(await screen.findByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ajuste contable" }));
   fireEvent.click(await screen.findByRole("button", { name: /Asiento de registro o de ajuste/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Guardar asiento" }));
   await screen.findByText(/Falta la cuenta del debe/);

@@ -323,8 +323,9 @@ test("Movimientos — lista del período y nueva operación con el asiento a la 
   fireEvent.click(screen.getByLabelText("Ver anuladas"));
   await waitFor(() => assert.ok(screen.getByText("Anulada")));
 
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
-  fireEvent.click(await screen.findByText(/^Otra operación/));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ajuste contable" }));
+  fireEvent.click(await screen.findByText(/Otra operación$/));
   await screen.findByLabelText("Tipo de operación");
   // 11/11: ventana grande en la computadora (más ancha, en dos columnas)
   const ventana = screen.getByRole("dialog", { name: "Nueva operación" }).lastElementChild;
@@ -390,9 +391,10 @@ test("Movimientos — el tipo se ve una sola vez (sin MAYÚSCULAS · minúsculas
   ];
   global.fetch = async () => new Response(JSON.stringify({ desde: "2026-11-01", hasta: "2026-11-09", truncado: false, ...CTX, tipos, operaciones: [] }), { status: 200 });
   render(<FinanzasMovimientos />);
-  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Cargar" })));
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
-  fireEvent.click(await screen.findByText(/^Otra operación/));
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: "➕ Registrar" })));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ajuste contable" }));
+  fireEvent.click(await screen.findByText(/Otra operación$/));
   await screen.findByLabelText("Tipo de operación");
   const select = screen.getByLabelText("Tipo de operación");
   fireEvent.focus(select);
@@ -417,8 +419,9 @@ test("Tesorería — con una caja elegida: solo sus movimientos y «➕ Cargar»
   const lista = await screen.findByRole("list", { name: "Operaciones" });
   assert.equal(lista.querySelectorAll("li").length, 1, "solo la de Caja Tadeo Giri");
   assert.match(lista.textContent, /Saldo\s*\$\s*900,00/);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
-  fireEvent.click(await screen.findByText(/^Otra operación/));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ajuste contable" }));
+  fireEvent.click(await screen.findByText(/Otra operación$/));
   await screen.findByLabelText("Tipo de operación");
   fireEvent.change(screen.getByLabelText("Tipo de operación"), { target: { value: "PAGO EFECTIVO" } });
   assert.equal(screen.getByLabelText("Caja o banco que paga").value, "Caja Tadeo Giri", "la caja elegida queda puesta");

@@ -208,7 +208,8 @@ test("💰 Tesorería — cajas con saldo; elegir una muestra sus movimientos co
   assert.match(screen.getByRole("heading", { name: /Movimientos de 2 cajas/ }).textContent, /2 cajas/);
   fireEvent.click(screen.getByRole("button", { name: /^(✓ )?Caja Juan/ }));
   // 14/11 (etapa 3): pasar plata es ➕ Cargar → Entre cajas, con la caja elegida puesta
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Moví plata" }));
   fireEvent.click(await screen.findByText("⇄ Entre cajas y bancos"));
   await waitFor(() => assert.equal(screen.getByLabelText("Sale de").value, CAJA.nombre));
   fireEvent.change(screen.getByLabelText("Va a"), { target: { value: CAJA_JUAN.cuenta } });

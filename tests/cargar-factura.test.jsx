@@ -97,7 +97,8 @@ test("Finanzas → ➕ Cargar → 🧾 Factura o gasto pregunta primero; materia
   global.fetch = async () => new Response(JSON.stringify({ tipos: [{ codigo: "X", activo: true }], cuentas: [], tesoreria: [], proveedores: [], proyectos: [], centros: [], operaciones: [] }), { status: 200 });
   const idos = [];
   render(<BotonCargar onIr={(d) => idos.push(d)} conCompras />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Llegó una factura" }));
   fireEvent.click(screen.getByText("🧾 Factura o gasto"));
   await screen.findByRole("dialog", { name: "🧾 Cargar factura" });
   fireEvent.change(screen.getByLabelText(/¿De qué proveedor es\?/), { target: { value: "Pinturería Centro" } });
@@ -109,7 +110,8 @@ test("Finanzas → ➕ Cargar → 🧾 Factura o gasto pregunta primero; materia
 test("Finanzas sin Compras (o desde la ficha del proveedor): directo al gasto, como siempre", async () => {
   global.fetch = async () => new Response(JSON.stringify({ tipos: [{ codigo: "X", activo: true }], cuentas: [], tesoreria: [], proveedores: [], proyectos: [], centros: [], operaciones: [] }), { status: 200 });
   render(<BotonCargar onIr={() => {}} />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Llegó una factura" }));
   fireEvent.click(screen.getByText("🧾 Factura o gasto"));
   await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "🧾 Cargar factura" }), null));
 });

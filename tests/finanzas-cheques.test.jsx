@@ -527,7 +527,7 @@ test("C1 Cheques — ➕ Cargar ofrece los dos cheques y el pago o el cobro, y e
   const datos = { ...CTX, cheques: [] };
   global.fetch = async () => new Response(JSON.stringify(datos), { status: 200 });
   render(<FinanzasCheques />);
-  fireEvent.click(await screen.findByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "➕ Registrar" }));
   for (const t of ["🏦 Cheque propio a un proveedor", "🏦 Cheque recibido", "💸 Pagos", "💵 Cobro de un cliente"]) assert.ok(screen.getByText(t), t);
   assert.equal(screen.queryByText("⇄ Entre cajas y bancos"), null);
   fireEvent.click(screen.getByText("🏦 Cheque recibido"));

@@ -136,7 +136,8 @@ test("➕ Cargar — 💱 vender dólares: trae el costo, muestra la ganancia y 
     return new Response(JSON.stringify(LISTAS), { status: 200 });
   };
   render(<BotonCargar contexto={{ caja: USD.cuenta }} />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Moví plata" }));
   fireEvent.click(screen.getByText("💱 Comprar o vender dólares"));
   await screen.findByRole("dialog", { name: "💱 Comprar o vender dólares" });
   assert.equal(screen.getByLabelText("Caja en dólares").value, "Caja Dólares", "desde la caja USD, sale de esa");

@@ -95,7 +95,8 @@ test("➕ Cargar → 🏠 Cobro del Desarrollismo — arranca con la caja y Anti
   const tesoreria = [...CAJAS, { cuenta: "01.01.01.001.001.14", nombre: "Caja Desarrollista", tipo: "caja", moneda: "ARS", activa: true }];
   const pedidos = mockListas(tesoreria);
   render(<BotonCargar />);
-  fireEvent.click(screen.getByRole("button", { name: "➕ Cargar" }));
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cobré algo" }));
   fireEvent.click(screen.getByText("🏠 Cobro del Desarrollismo"));
   await waitFor(() => assert.ok(screen.getByText(/Una seña o una cuota queda en/)));
   assert.match(screen.getByText(/^Haber:/).textContent, /Anticipo de Clientes/);
