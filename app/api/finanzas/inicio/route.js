@@ -24,6 +24,7 @@ import { CLAVE_PLAZOS_FIJOS, leerGuardados, leerOpsPlazos, vencidosPendientes } 
 import { pendientesFinanzas } from "../../../lib/finanzasInicio";
 import { ESTADOS_OC_RECIBIDA, faltaFacturaOc } from "../../../lib/ordenesCompra";
 import { CLAVE_LIBRO_FIN } from "../../../lib/finanzasLibro";
+import { leerParaOrdenar } from "../../../lib/finanzasParaOrdenarServidor";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const leerSiHay = (sesion, path, maxFilas) => leer(sesion, path, maxFilas).catch(() => []);
@@ -42,7 +43,7 @@ export async function GET(request) {
     const tesoreria = await leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa`);
     const lista = encodeURIComponent(tesoreria.map((t) => `"${String(t.cuenta).replace(/"/g, "")}"`).join(","));
     const cuentasPf = tesoreria.filter((t) => t.tipo === "plazo_fijo").map((t) => t.cuenta);
-    const [ops, revisar, ordenes, cheques, planificacion, mantenimientos, fallas, gastos, plazos, opsPlazos, recibidas, quitados, libro, sinPlan] = await Promise.all([
+    const [ops, revisar, ordenes, cheques, planificacion, mantenimientos, fallas, gastos, plazos, opsPlazos, recibidas, quitados, libro, sinPlan, paraOrdenar] = await Promise.all([
       tesoreria.length ? leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=fecha,total,total_ars,cuenta_debe,cuenta_haber,estado&order=fecha.asc`, 100000) : [],
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&estado=eq.para_revisar&anulada_at=is.null&select=id,origen,total`, 2000),
       leerSiHay(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,estado,total`),
@@ -60,6 +61,8 @@ export async function GET(request) {
       config(sesion, CLAVE_LIBRO_FIN),
       // Migración 193: cuentas usadas que no están en el plan (sin la migración, nada)
       sbRpc("fin_cuentas_sin_plan", { p_empresa: e }, { sesion, silent: true, fallback: [] }),
+      // A3 (17/12): proveedores que cobraron sin factura devengada (si falla, nada)
+      leerParaOrdenar(sesion).then((r) => r.items.length).catch(() => 0),
     ]);
     const confirmadas = ops.filter((o) => o.estado !== "para_revisar");
     // 3/12: la plata es solo caja y bancos (plazos fijos y FCI son inversiones)
@@ -81,6 +84,7 @@ export async function GET(request) {
       sinFactura: recibidas.filter(faltaFacturaOc).length,
       libroManual: Number(libro?.manuales?.total) || 0,
       cuentasSinPlan: Array.isArray(sinPlan) ? sinPlan : [],
+      paraOrdenar,
       plazosVencidos: guardados.length ? vencidosPendientes(guardados, opsPlazos.ops, cuentasPf, hoy, { cuentasInteres: opsPlazos.cuentasInteres }).length : 0,
     });
     return NextResponse.json({

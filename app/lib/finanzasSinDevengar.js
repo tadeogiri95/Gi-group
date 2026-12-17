@@ -90,7 +90,7 @@ export function erroresDevengar(renglones = [], avisos = [], { tipos = [] } = {}
  * El gasto a grabar antes del pago (POST /api/finanzas/operaciones accion
  * "gasto"): sin factura y sin pagar, del proveedor, por lo sin devengar.
  */
-export function gastoParaDevengar(r, aviso, { fecha, tipos = [] } = {}) {
+export function gastoParaDevengar(r, aviso, { fecha, tipos = [], descripcion = "Devengado al registrar el pago (llega sin factura)" } = {}) {
   const tipo = tipos.find((t) => t.codigo === r.dev_tipo);
   const mes = MES.test(String(r.dev_mes || "")) ? r.dev_mes : String(fecha || "").slice(0, 7);
   return {
@@ -105,7 +105,7 @@ export function gastoParaDevengar(r, aviso, { fecha, tipos = [] } = {}) {
     iva: 0,
     otros_impuestos: 0,
     ...(r.dev_centro ? { centro_costo: r.dev_centro } : {}),
-    descripcion: "Devengado al registrar el pago (llega sin factura)",
+    descripcion,
     pagado: false,
   };
 }
