@@ -237,7 +237,7 @@ export default function ConsumoOt({ empresaId, usuario, otInicial = null, onClos
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
             {faltan && (
               <AvisoSinStock faltan={faltan} enviando={enviando} onSeguir={() => guardar(true)} onVolver={() => setFaltan(null)}
-                textoSeguir="Sí, los tengo. Registrar igual" />
+                textoSeguir="Los tengo en la mano: registrar igual" />
             )}
             {!faltan && <button onClick={() => guardar()} disabled={enviando || (!marcados.length && !hayCambios)} className="g-btn g-btn-primary w-full mb-2">
               {enviando ? "Guardando…" : marcados.length

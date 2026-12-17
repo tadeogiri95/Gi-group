@@ -181,3 +181,13 @@ export function movimientoCorregido(mov, cambios = {}, ahora = new Date()) {
   if (!detalle.length) return { errores: ["No cambiaste nada."] };
   return { campos, detalle, errores };
 }
+
+/**
+ * B1 (auditoría 17/12): el − y + de la cantidad. Suma o resta 1 a lo escrito
+ * ("2,5" + 1 → "3,5"); nunca baja de 0 (vacío si queda en 0).
+ */
+export function sumarCantidad(texto, paso) {
+  const actual = leerCantidadMovimiento(texto) || 0;
+  const n = Math.round((actual + paso) * 1000) / 1000;
+  return n > 0 ? String(n).replace(".", ",") : "";
+}
