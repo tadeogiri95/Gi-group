@@ -46,6 +46,7 @@ import FinanzasEquilibrio from "./FinanzasEquilibrio";
 import ConfigBonos from "./FinanzasBonos";
 import FinanzasControl from "./FinanzasControl";
 import { comportamientoDe, VARIABLE } from "../lib/finanzasComportamiento";
+import TablaPc from "./TablaPc";
 
 const miles = (n) => (n == null ? "" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 const dma = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -141,7 +142,7 @@ function PorDivision({ filas }) {
   return (
     <section aria-label="Por división" className="mb-3">
       <h3 className="m-0 mb-1 text-[14px] font-bold text-gypi-text">Por división, todo el lapso elegido (con su parte de lo compartido)</h3>
-      <div className="overflow-x-auto border border-gypi-border rounded-lg">
+      <TablaPc titulo="Resultados por división" className="border border-gypi-border rounded-lg">
         <table className="w-full border-collapse text-[13px]" aria-label="Resumen por división">
           <thead>
             <tr className="bg-gypi-surface">
@@ -162,7 +163,7 @@ function PorDivision({ filas }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TablaPc>
     </section>
   );
 }
@@ -545,7 +546,7 @@ export default function FinanzasResultados() {
       {/* En Equilibrio y márgenes, el tablero reemplaza a la tabla */}
       {!verEquilibrio && (
         <>
-      <div className="overflow-x-auto border border-gypi-border rounded-lg" data-pdf-bloque={repartidas.length > 0 ? "" : undefined}>
+      <TablaPc titulo="Estado de resultados" exportar={false} className="border border-gypi-border rounded-lg" data-pdf-bloque={repartidas.length > 0 ? "" : undefined}>
         <table className="w-full border-collapse text-[13px]" aria-label="Estado de resultados">
           <thead>
             <tr className="bg-gypi-surface">
@@ -604,7 +605,7 @@ export default function FinanzasResultados() {
             })}
           </tbody>
         </table>
-      </div>
+      </TablaPc>
       {vista?.hay && <EntregasPorDivision filas={vista.por_division} meses={datos.meses} />}
         </>
       )}

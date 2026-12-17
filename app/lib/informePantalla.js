@@ -28,6 +28,8 @@ export function clonarPantalla(nodo) {
     c.replaceWith(span);
   });
   clon.querySelectorAll("header, [data-no-pdf], [role=dialog]").forEach((e) => e.remove());
+  // N9 (17/12): las tablas de la PC tienen alto máximo con su barra; en el PDF van enteras
+  clon.querySelectorAll("[data-tabla-pc]").forEach((e) => e.classList.remove("lg:max-h-[72vh]", "overflow-auto"));
   // Lo que está cerrado en la pantalla va cerrado: solo el título
   clon.querySelectorAll("details:not([open])").forEach((d) => {
     [...d.children].forEach((h) => { if (h.tagName !== "SUMMARY") h.remove(); });

@@ -13,6 +13,7 @@ import { TRAMOS, cuentasPagarCobrar, informeCuentas, pctTramos } from "../lib/fi
 import { Chip, Spinner } from "./ui";
 import BotonesExportar from "./FinanzasExportar";
 import { useOtClientes } from "./FinanzasOtClientes";
+import TablaPc from "./TablaPc";
 
 async function leer(url, error) {
   const res = await apiFetch(url);
@@ -109,7 +110,7 @@ export default function FinanzasCuentasPagarCobrar() {
         </p>
         <Tramos l={l} />
         {l.renglones.length ? (
-          <div className="overflow-x-auto rounded-lg border border-gypi-border">
+          <TablaPc titulo={L.titulo} exportar={false} className="rounded-lg border border-gypi-border">
             <table className="w-full text-[13px] text-gypi-text border-collapse">
               <thead>
                 <tr className="bg-gypi-surface text-gypi-dim text-[12px]">
@@ -128,7 +129,7 @@ export default function FinanzasCuentasPagarCobrar() {
                     <td className={`px-2 py-1.5 text-right whitespace-nowrap ${x.dias > 90 ? "text-gypi-red font-semibold" : ""}`}>{x.dias} días</td>
                   </tr>
                 ))}
-                <tr className="border-t-2 border-gypi-border font-bold">
+                <tr data-total className="border-t-2 border-gypi-border font-bold">
                   <td className="px-2 py-1.5">Total</td>
                   {TRAMOS.map((t) => <td key={t.id} className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{plata(l.tramos[t.id], "ARS")}</td>)}
                   <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{plata(l.total, "ARS")}</td>
@@ -136,7 +137,7 @@ export default function FinanzasCuentasPagarCobrar() {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </TablaPc>
         ) : (
           <p className="m-0 text-[13px] text-gypi-dim">{ladoId === "cobrar" ? "Ningún cliente debe nada a esa fecha." : "No se le debe nada a ningún proveedor a esa fecha."}</p>
         )}

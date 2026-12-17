@@ -9,6 +9,7 @@ import { plata } from "../lib/finanzasOperaciones";
 import { COLOR_REPARTO, DIAS_CALCE, SEMANAS_CALCE, exportarInformeTesoreria, geometriaColumnas, informeTesoreria, repartoFondos, serieCalce, serieCobrar } from "../lib/finanzasInformeTesoreria";
 import { Chip, Spinner } from "./ui";
 import BotonesExportar from "./FinanzasExportar";
+import TablaPc from "./TablaPc";
 
 async function leer(url, error) {
   const res = await apiFetch(url);
@@ -32,7 +33,7 @@ function Seccion({ titulo, children }) {
 
 function Tabla({ cab, children }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-gypi-border">
+    <TablaPc titulo="Reporte de Tesoreria" exportar={false} className="rounded-lg border border-gypi-border">
       <table className="w-full text-[13px] text-gypi-text border-collapse">
         <thead>
           <tr className="bg-gypi-surface text-gypi-dim text-[12px]">
@@ -41,7 +42,7 @@ function Tabla({ cab, children }) {
         </thead>
         <tbody>{children}</tbody>
       </table>
-    </div>
+    </TablaPc>
   );
 }
 

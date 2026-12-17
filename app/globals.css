@@ -600,3 +600,17 @@ input[type="range"] {
     white-space: nowrap;
   }
 }
+
+/* N9 (auditoría 17/12): tablas de Finanzas en la computadora. Los títulos
+   quedan fijos arriba, la primera columna fija al correr para el costado y
+   el total (la última fila del tfoot o tr[data-total]) siempre a la vista abajo. En
+   components para que un bg-… propio de la celda siga mandando. */
+@layer components {
+  .tabla-pc thead th { position: sticky; top: 0; z-index: 2; background-color: var(--color-gypi-surface); }
+  .tabla-pc :where(tbody, tfoot) > tr > :first-child { position: sticky; left: 0; z-index: 1; background-color: var(--color-gypi-surface); }
+  .tabla-pc thead tr:first-child > th:first-child { left: 0; z-index: 4; }
+  .tabla-pc tfoot > tr:last-child > *,
+  .tabla-pc tbody > tr[data-total] > * { position: sticky; bottom: 0; z-index: 2; background-color: var(--color-gypi-surface); background-image: linear-gradient(var(--color-gypi-surf-hi), var(--color-gypi-surf-hi)); box-shadow: inset 0 2px 0 var(--color-gypi-border); }
+  .tabla-pc tfoot > tr:last-child > :first-child,
+  .tabla-pc tbody > tr[data-total] > :first-child { left: 0; z-index: 3; }
+}

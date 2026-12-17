@@ -21,6 +21,7 @@ import { tramosBono } from "../lib/finanzasBonos";
 import { nombreMes } from "../lib/finanzasResultados";
 import { hoyAr } from "../lib/finanzasOperaciones";
 import FinanzasSimulador from "./FinanzasSimulador";
+import TablaPc from "./TablaPc";
 
 const miles = (n) => (n == null ? "—" : Math.round(Number(n) || 0).toLocaleString("es-AR"));
 /** 14/12 (rediseño): en las tarjetas, en millones ("4.120 M") si es grande. */
@@ -163,7 +164,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
 
       <details className="rounded-lg border border-gypi-border" open data-pdf-bloque="">
         <summary className="cursor-pointer px-3 py-2 font-bold text-[14px]">Mes por mes (cada mes con sus números)</summary>
-        <div className="overflow-x-auto border-t border-gypi-border">
+        <TablaPc titulo="Equilibrio mes por mes" className="border-t border-gypi-border">
           <table className="w-full border-collapse" aria-label="Equilibrio mes por mes">
             <thead>
               <tr className="bg-gypi-surface">
@@ -203,7 +204,7 @@ export default function FinanzasEquilibrio({ datos, renglonesPpto = null, errorP
               })}
             </tbody>
           </table>
-        </div>
+        </TablaPc>
         <p className="m-0 px-3 py-2 text-[12px] text-gypi-dim">"—" en equilibrio: ese mes no hubo entregas o el margen de contribución fue negativo. Por semana = por mes × 12 ÷ 52.</p>
       </details>
     </section>

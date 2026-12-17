@@ -32,6 +32,7 @@ import { FILTROS_VACIOS, cuantosFiltros, entidadDeOperacion, filtrarFilas, opcio
 import { useToast } from "./ui/Toast";
 import BotonCargar from "./FinanzasCargar";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import TablaPc from "./TablaPc";
 
 const normal = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const nombreCuenta = (codigo, cuentas = []) => {
@@ -231,7 +232,7 @@ function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, 
             </p>
           )}
           {m.recortado && <p className="m-0 text-[12px] text-gypi-amber-ink">Hay muchos movimientos: se ven los últimos 1.500. Achicá las fechas para ver los anteriores.</p>}
-          <div className="overflow-x-auto border border-gypi-border rounded-lg">
+          <TablaPc titulo="Mayor de la cuenta" className="border border-gypi-border rounded-lg">
             <table className="w-full border-collapse text-[13px]" aria-label="Movimientos de la cuenta">
               <thead>
                 <tr className="bg-gypi-surface text-gypi-dim">
@@ -288,7 +289,7 @@ function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, 
                 </tfoot>
               )}
             </table>
-          </div>
+          </TablaPc>
           <p className="m-0 text-[12px] text-gypi-dim">Lo que está en dólares se pasa a pesos con el tipo de cambio de cada operación. Tocá un movimiento para ver su asiento, corregirlo o anularlo.</p>
         </>
       )}

@@ -10,6 +10,7 @@ import { fechaCorta } from "../lib/finanzasPagos";
 import { nombreMes } from "../lib/finanzasResultados";
 import { filasVisiblesFlujo } from "../lib/finanzasFlujo";
 import { Modal, Spinner } from "./ui";
+import TablaPc from "./TablaPc";
 
 const miles = (n) => Math.round(Number(n) || 0).toLocaleString("es-AR");
 const sig = (n) => (Math.abs(Number(n) || 0) >= 0.5 ? miles(n) : "–");
@@ -91,7 +92,7 @@ function Puente({ p }) {
     <div className="mb-3">
       <h3 className="m-0 mb-1 text-[14px] font-bold text-gypi-text">Del resultado de gestión al del libro</h3>
       <p className="m-0 mb-2 text-[13px] text-gypi-dim">El Estado de Resultados cuenta las entregas del Plan (también las OT terminadas que no están anotadas en el libro) y estima el costo de materiales; el libro tiene lo cargado en Finanzas. Esto explica la diferencia, mes por mes. <span className="text-gypi-green-ink font-semibold">Verde</span> = el libro da más, <span className="text-gypi-red font-semibold">rojo</span> = da menos.</p>
-      <div className="overflow-x-auto border border-gypi-border rounded-lg">
+      <TablaPc titulo="Del resultado de gestion al del libro" className="border border-gypi-border rounded-lg">
         <table className="w-full border-collapse text-[13px]" aria-label="Del resultado de gestión al del libro">
           <thead>
             <tr className="bg-gypi-surface">
@@ -113,7 +114,7 @@ function Puente({ p }) {
             })}
           </tbody>
         </table>
-      </div>
+      </TablaPc>
     </div>
   );
 }
@@ -130,7 +131,7 @@ export default function DelResultadoALaCaja({ ind, puente = null, conDetalle = t
       <h2 className="m-0 mb-1 text-[16px] font-bold text-gypi-text">Del resultado a la caja (todo en pesos)</h2>
       <p className="m-0 mb-2 text-[13px] text-gypi-dim">Cómo el resultado del período termina en la caja y bancos. Si ganaste plata, se ve en más caja, o en más cuentas a cobrar, más stock o inversiones; si perdiste, en menos caja, o en más deudas o préstamos. <span className="text-gypi-green-ink font-semibold">Verde</span> = suma caja, <span className="text-gypi-red font-semibold">rojo</span> = resta. Es el resultado del libro (lo cargado en Finanzas). Tocá una cuenta para ver su Mayor.</p>
       {puente && <Puente p={puente} />}
-      <div className="overflow-x-auto border border-gypi-border rounded-lg">
+      <TablaPc titulo="Del resultado a la caja" className="border border-gypi-border rounded-lg">
         <table className="w-full border-collapse text-[13px]" aria-label="Del resultado a la caja">
           <thead>
             <tr className="bg-gypi-surface">
@@ -182,7 +183,7 @@ export default function DelResultadoALaCaja({ ind, puente = null, conDetalle = t
             </tr>
           </tbody>
         </table>
-      </div>
+      </TablaPc>
       <p className={`m-0 mt-2 text-[14px] font-semibold ${c.cuadra ? "text-gypi-green-ink" : "text-gypi-amber-ink"}`}>
         {c.cuadra
           ? "✓ Cierra: el resultado, con sus ajustes, explica todo lo que cambió la caja y bancos."
