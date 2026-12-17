@@ -79,6 +79,7 @@ export function revisarStock(pedido, articulos = [], cambios = new Map(), ultimo
       sku,
       nombre: a?.nombre || null,
       unidad: a?.unidad || null,
+      foto_url: a?.foto_url || null,
       hay,
       pide,
       falta: pide > 0 && pide > hay,
@@ -116,3 +117,31 @@ export function mensajeFaltantes(faltan, max = 8) {
   const mas = (faltan || []).length > max ? [`…y ${(faltan || []).length - max} más.`] : [];
   return [...lista, ...mas, "", "Si el material está, se registra igual y esos artículos quedan en negativo para contarlos."].join("\n");
 }
+
+/**
+ * B1 (auditoría 17/12): la barra "hay / falta" del aviso. Verde lo que hay
+ * (hasta lo que se pide), rojo lo que falta; en % del ancho.
+ * @param {{ hay: number, pide: number }} r
+ */
+export function partesBarra(r) {
+  const pide = Math.max(0, Number(r?.pide) || 0);
+  const hay = Number(r?.hay) || 0;
+  if (!pide) return { verde: 100, rojo: 0, hay, falta: 0, alcanza: true };
+  const usa = Math.min(Math.max(hay, 0), pide);
+  const falta = r3(pide - usa);
+  const verde = Math.round((usa / pide) * 100);
+  return { verde, rojo: 100 - verde, hay, falta, alcanza: falta <= 0 };
+}
+
+/** "Gypi tiene 4, te faltan 2" / "Gypi no tiene, te faltan 6" / "Alcanza: quedan 2". */
+export function textoBarra(r) {
+  const { hay, falta, alcanza } = partesBarra(r);
+  const u = r?.unidad ? ` ${r.unidad}` : "";
+  if (alcanza) return `Alcanza: quedan ${num(r3(hay - (Number(r?.pide) || 0)))}${u}`;
+  if (hay > 0) return `Gypi tiene ${num(hay)}, te faltan ${num(falta)}${u}`;
+  if (hay < 0) return `Gypi ya está en negativo (${num(hay)}), te faltan ${num(falta)}${u}`;
+  return `Gypi no tiene, te faltan ${num(falta)}${u}`;
+}
+
+/** Cuánto se puede sacar sin quedar en negativo (0 si no hay). */
+export const loQueHay = (r) => Math.max(0, r3(Number(r?.hay) || 0));

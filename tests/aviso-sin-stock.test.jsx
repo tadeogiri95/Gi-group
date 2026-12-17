@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
-  pedidoPorSku, ultimosIngresos, revisarStock, faltantes, textoFalta, textoUltimoIngreso, mensajeFaltantes,
+  pedidoPorSku, ultimosIngresos, revisarStock, faltantes, textoFalta, textoUltimoIngreso, mensajeFaltantes, partesBarra, textoBarra, loQueHay,
 } from "../app/lib/avisoSinStock.js";
 import { revisarStockBody } from "../app/lib/schemas.ts";
 
@@ -153,10 +153,10 @@ test("retirar — muestra cuánto hay según Gypi; si saca más, avisa con el ú
   fireEvent.change(screen.getByLabelText("Cantidad (PZ)"), { target: { value: "6" } });
   fireEvent.click(screen.getByText("Registrar retiro"));
   const aviso = await screen.findByRole("alert", { name: "Falta stock en Gypi" });
-  assert.match(aviso.textContent, /Gypi tiene 4 PZ y vas a sacar 6 PZ/);
+  assert.match(aviso.textContent, /Gypi tiene 4, te faltan 2 PZ/);
   assert.match(aviso.textContent, /Último ingreso: 12\/11\/26 de GRUPO EURO SA \(20 PZ\)/);
   assert.equal(enviados.length, 0, "todavía no se registró");
-  fireEvent.click(screen.getByText("Sí, hay. Registrar igual"));
+  fireEvent.click(screen.getByText("Los tengo en la mano: retirar 6 PZ"));
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.equal(enviados[0].cantidad, 6);
 });
@@ -167,7 +167,7 @@ test("retirar — volver a corregir; con lo que alcanza no avisa", async () => {
   await screen.findByText(/Hay según Gypi/);
   fireEvent.change(screen.getByLabelText("Cantidad (PZ)"), { target: { value: "6" } });
   fireEvent.click(screen.getByText("Registrar retiro"));
-  fireEvent.click(await screen.findByText("Volver y corregir la cantidad"));
+  fireEvent.click(await screen.findByText("Cambiar la cantidad"));
   fireEvent.change(screen.getByLabelText("Cantidad (PZ)"), { target: { value: "3" } });
   fireEvent.click(screen.getByText("Registrar retiro"));
   await waitFor(() => assert.equal(enviados.length, 1));
@@ -193,4 +193,52 @@ test("retirar — si no se puede revisar (sin señal), registra como siempre", a
   fireEvent.change(screen.getByLabelText("Cantidad (PZ)"), { target: { value: "99" } });
   fireEvent.click(screen.getByText("Registrar retiro"));
   await waitFor(() => assert.equal(enviados.length, 1));
+});
+
+// ─── B1 (auditoría 17/12): aviso visual ───
+
+const { sumarCantidad } = await import("../app/lib/movimientosStock.js");
+
+test("B1 — barra hay/falta, titular y lo que se puede sacar", () => {
+  assert.deepEqual(partesBarra({ hay: 4, pide: 6 }), { verde: 67, rojo: 33, hay: 4, falta: 2, alcanza: false });
+  assert.deepEqual(partesBarra({ hay: -3, pide: 2 }), { verde: 0, rojo: 100, hay: -3, falta: 2, alcanza: false });
+  assert.equal(partesBarra({ hay: 10, pide: 6 }).alcanza, true);
+  assert.equal(textoBarra({ hay: 4, pide: 6, unidad: "PZ" }), "Gypi tiene 4, te faltan 2 PZ");
+  assert.equal(textoBarra({ hay: 0, pide: 6, unidad: "PZ" }), "Gypi no tiene, te faltan 6 PZ");
+  assert.equal(textoBarra({ hay: -1, pide: 2 }), "Gypi ya está en negativo (-1), te faltan 2");
+  assert.equal(textoBarra({ hay: 10, pide: 6, unidad: "PZ" }), "Alcanza: quedan 4 PZ");
+  assert.equal(loQueHay({ hay: 4.5 }), 4.5);
+  assert.equal(loQueHay({ hay: -2 }), 0);
+  assert.equal(sumarCantidad("", 1), "1");
+  assert.equal(sumarCantidad("2,5", 1), "3,5");
+  assert.equal(sumarCantidad("1", -1), "");
+  assert.equal(sumarCantidad("0,5", -1), "");
+});
+
+test("B1 retirar — − y +, la barra mientras elige y \"Retirar solo lo que hay\"", async () => {
+  const enviados = mockPantalla({ revision: [{ ...REV, foto_url: "https://x.test/bisagra.jpg" }] });
+  render(<RetirarMaterial empresaId={E} usuario={OPERARIO} skuInicial={BISAGRA.sku} otInicial="M-7495" onClose={() => {}} />);
+  await screen.findByAltText(`Foto de ${BISAGRA.nombre}`);
+  const mas = screen.getByRole("button", { name: "Uno más" });
+  for (let i = 0; i < 6; i++) fireEvent.click(mas);
+  fireEvent.click(screen.getByRole("button", { name: "Uno menos" }));
+  fireEvent.click(mas);
+  assert.equal(screen.getByLabelText("Cantidad (PZ)").value, "6");
+  assert.ok(screen.getByRole("img", { name: "Gypi tiene 4, te faltan 2 PZ" }), "la barra se ve antes de registrar");
+  fireEvent.click(screen.getByText("Registrar retiro"));
+  await screen.findByRole("alert", { name: "Falta stock en Gypi" });
+  fireEvent.click(screen.getByText("Retirar solo 4 PZ, lo que hay"));
+  await waitFor(() => assert.equal(enviados.length, 1));
+  assert.equal(enviados[0].cantidad, 4);
+});
+
+test("B1 retirar — sin nada en Gypi no ofrece \"solo lo que hay\"", async () => {
+  mockPantalla({ revision: [{ ...REV, hay: 0 }] });
+  render(<RetirarMaterial empresaId={E} usuario={OPERARIO} skuInicial={BISAGRA.sku} otInicial="M-7495" onClose={() => {}} />);
+  await screen.findByText(/Hay según Gypi/);
+  fireEvent.change(screen.getByLabelText("Cantidad (PZ)"), { target: { value: "2" } });
+  fireEvent.click(screen.getByText("Registrar retiro"));
+  await screen.findByRole("alert", { name: "Falta stock en Gypi" });
+  assert.equal(screen.queryByText(/lo que hay$/), null);
+  assert.ok(screen.getByText("Los tengo en la mano: retirar 2 PZ"));
 });

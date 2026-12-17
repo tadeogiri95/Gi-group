@@ -22,13 +22,13 @@ import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import ElegirOtCarga from "./ElegirOtCarga";
 import PlacasCortadas from "./PlacasCortadas";
 import ConsumoOt from "./ConsumoOt";
-import AvisoSinStock, { pedirRevisionStock } from "./AvisoSinStock";
+import AvisoSinStock, { BarraStock, FotoArticulo, pedirRevisionStock } from "./AvisoSinStock";
 import { textoUltimoIngreso } from "../lib/avisoSinStock";
 import { Semaforo } from "./FichaArticulo";
 import { filtrarArticulos, leerQrArticulo, cantidadTexto, buscarArticuloPorSku } from "../lib/stock";
 import SugeridasOt, { pedirOtSugerida } from "./OtSugerida";
 import { otraSugerida, porQueSugerida } from "../lib/otSugerida";
-import { leerCantidadMovimiento, puedeAnular, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT, hoyMovimiento } from "../lib/movimientosStock";
+import { leerCantidadMovimiento, puedeAnular, sumarCantidad, textoMovimiento, MOTIVOS_SIN_OT, AVISO_FALTA_OT, hoyMovimiento } from "../lib/movimientosStock";
 import { useOts } from "../hooks/useOts";
 import { otCompleta, textoOt } from "../lib/nombreOt";
 
@@ -126,8 +126,8 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
 
   const filtrados = useMemo(() => (texto.trim() ? filtrarArticulos(lista || [], { texto }) : []), [lista, texto]);
 
-  const registrar = async (aunSinStock = false) => {
-    const n = leerCantidadMovimiento(cantidad);
+  const registrar = async (aunSinStock = false, textoCant = cantidad) => {
+    const n = leerCantidadMovimiento(textoCant);
     if (!n) { setError("Poné una cantidad mayor a cero"); return; }
     if (tipo === "consumo" && !ot && !motivo) { setError(AVISO_FALTA_OT); setPaso("motivo"); return; }
     // 15/12 (parte 1): si Gypi tiene menos de lo que se saca, primero el aviso
@@ -293,7 +293,10 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
 
         {paso === "cantidad" && articulo && (
           <>
-            <div className="p-3 rounded-xl bg-gypi-surface border border-gypi-border mb-3">
+            <div className="p-3 rounded-xl bg-gypi-surface border border-gypi-border mb-3 flex items-start gap-3">
+              {/* B1 (17/12): la foto del artículo (o 📦) */}
+              <FotoArticulo url={revision?.foto_url} nombre={articulo.nombre || articulo.sku} />
+              <div className="flex-1 min-w-0">
               <div className="text-[16px] font-bold">{articulo.nombre || articulo.sku}</div>
               <div className="text-[12px] text-gypi-dim">{articulo.sku}{articulo.division ? ` · ${articulo.division}` : ""}</div>
               <div className="flex items-center gap-2 mt-1 text-[13px]">
@@ -303,6 +306,7 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
                 <Semaforo texto={articulo.semaforo} />
               </div>
               {revision && revision.hay <= 0 && <div className="text-[12px] text-gypi-dim mt-0.5">{textoUltimoIngreso(revision)}</div>}
+              </div>
             </div>
             <div className="flex items-center gap-2 mb-3 text-[14px]">
               <span className="flex-1">Para: <b>{textoDeLaOt}</b></span>
@@ -322,11 +326,25 @@ export default function RetirarMaterial({ empresaId, usuario, skuInicial = null,
               ))}
             </div>
             <label className="g-label" htmlFor="retiro-cantidad">Cantidad{u ? ` (${u})` : ""}</label>
-            <input id="retiro-cantidad" className="g-input w-full mb-3 text-[20px]" inputMode="decimal" autoFocus value={cantidad}
-              onChange={(e) => { setCantidad(e.target.value); setFaltan(null); }} placeholder="Ej: 2 o 1,5" />
+            {/* B1 (17/12): − y + grandes para el celular; también se escribe */}
+            <div className="flex items-stretch gap-2 mb-3">
+              <button type="button" aria-label="Uno menos" onClick={() => { setCantidad(sumarCantidad(cantidad, -1)); setFaltan(null); }}
+                className="w-14 min-h-[56px] rounded-xl border border-gypi-border bg-gypi-surf-hi text-[26px] font-bold cursor-pointer">−</button>
+              <input id="retiro-cantidad" className="g-input flex-1 min-w-0 text-center text-[24px] font-bold" inputMode="decimal" autoFocus value={cantidad}
+                onChange={(e) => { setCantidad(e.target.value); setFaltan(null); }} placeholder="Ej: 2 o 1,5" />
+              <button type="button" aria-label="Uno más" onClick={() => { setCantidad(sumarCantidad(cantidad, 1)); setFaltan(null); }}
+                className="w-14 min-h-[56px] rounded-xl border border-gypi-border bg-gypi-surf-hi text-[26px] font-bold cursor-pointer">+</button>
+            </div>
+            {/* B1: mientras se elige la cantidad, cuánto hay y cuánto faltaría */}
+            {tipo === "consumo" && revision && !faltan && leerCantidadMovimiento(cantidad) > 0 && (
+              <div className="p-3 rounded-xl bg-gypi-surface border border-gypi-border mb-3">
+                <BarraStock r={{ ...revision, pide: leerCantidadMovimiento(cantidad) }} />
+              </div>
+            )}
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
             {faltan ? (
               <AvisoSinStock faltan={faltan} enviando={enviando} onSeguir={() => registrar(true)}
+                onSoloLoQueHay={(n) => { const t = String(n).replace(".", ","); setCantidad(t); registrar(false, t); }}
                 onVolver={() => { setFaltan(null); document.getElementById("retiro-cantidad")?.focus(); }} />
             ) : (
               <button onClick={() => registrar()} disabled={enviando || !cantidad.trim()} className="g-btn g-btn-primary w-full">

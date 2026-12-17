@@ -27,7 +27,9 @@ export async function revisarStockEmpresa(sesion, renglones) {
   const sinError = { silent: true, fallback: [] };
 
   const [articulos, cfg, ingresosGypi, ingresosPrecios] = await Promise.all([
-    sbGet(`articulos_stock?empresa_id=eq.${e}&sku=${skus}&select=sku,nombre,unidad,stock`, { sesion }),
+    // B1 (17/12): con la foto para el aviso; sin la migración 211, sin foto
+    sbGet(`articulos_stock?empresa_id=eq.${e}&sku=${skus}&select=sku,nombre,unidad,stock,foto_url`, { sesion })
+      .catch(() => sbGet(`articulos_stock?empresa_id=eq.${e}&sku=${skus}&select=sku,nombre,unidad,stock`, { sesion })),
     sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_STOCK_CSV}&select=valor&limit=1`, sinError),
     sbGet(`movimientos_stock?empresa_id=eq.${e}&sku=${skus}&tipo=eq.ingreso&anulado=eq.false&select=sku,tipo,fecha,created_at,proveedor,cantidad,anulado&order=id.desc&limit=1000`, conPase),
     sbGet(`v_precios_articulos?empresa_id=eq.${e}&sku=${skus}&cantidad=gt.0&select=sku,fecha,proveedor,cantidad,origen&order=fecha.desc&limit=1000`, sinError),
