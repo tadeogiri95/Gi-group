@@ -19,6 +19,7 @@ import { fichadaConPendientes } from "../../lib/colaOffline";
 import { tieneModulo } from "../../lib/modulos";
 import ElegirOtCarga from "../ElegirOtCarga";
 import { BotonMoverStock } from "../MoverStock";
+import RecordatorioConteo from "../RecordatorioConteo";
 import { BotonAvance } from "../BotonAvance";
 import PiezasOtOperario from "../PiezasOtOperario";
 import ChecklistVehiculo from "../ChecklistVehiculo";
@@ -254,6 +255,8 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
             {conPresupuestos && <BotonAccion icono="🧮" titulo="Presupuestos" detalle="Presupuestar ítems y materiales" onClick={() => setVerPresupuestos(true)} />}
           </Seccion>
           <Seccion titulo="Materiales">
+            {/* B5 (auditoría 17/12): si hoy todavía no se contaron 5 artículos, el recordatorio */}
+            {conStock && <RecordatorioConteo usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} ancha />}
             {/* S2 (07/12): un solo 📦 Mover stock (retiro, devolución, placas cortadas, material de una OT) */}
             {conStock && (
               <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} directo="retiro"

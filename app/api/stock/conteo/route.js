@@ -1,9 +1,10 @@
 // /api/stock/conteo — 🔢 Contar stock (plan de control de inventario del
 // 15/12, parte 2; migración 243). Reglas en app/lib/conteoStock.js.
 //
-// GET  → { para_contar, ultimos, exactitud }: lo que conviene contar (sin
-//        precios: el valor solo ordena), los últimos 20 conteos y cuántos
-//        coincidieron en los últimos 30 días.
+// GET  → { para_contar, ultimos, exactitud, hoy }: lo que conviene contar (sin
+//        precios: el valor solo ordena), los últimos 20 conteos, cuántos
+//        coincidieron en los últimos 30 días y cuántos se contaron hoy entre
+//        todos, con la meta del día (B5, auditoría 17/12).
 // POST { renglones: [{ sku, contado }], notas?, op_id? } → por cada artículo
 //        mira lo que tiene Gypi (planilla + lo cargado después), anota el
 //        conteo y, si no coincide, carga solo el ajuste por la diferencia
@@ -23,7 +24,7 @@ import { registrarMovimientos, quienCarga, enLista } from "../../../lib/stockMot
 import { revisarStockEmpresa, cambiosDesdeSync } from "../../../lib/avisoSinStockServidor";
 import { CLAVE_STOCK_CSV } from "../../../lib/stock";
 import { hoyMovimiento } from "../../../lib/movimientosStock";
-import { diferenciaConteo, coincide, notaAjusteConteo, paraContar, exactitud, DIAS_RETIROS, DIAS_RECONTAR_VALOR } from "../../../lib/conteoStock";
+import { diferenciaConteo, coincide, notaAjusteConteo, paraContar, exactitud, DIAS_RETIROS, DIAS_RECONTAR_VALOR, META_CONTEO_DIARIA } from "../../../lib/conteoStock";
 
 const falta243 = (err) => /conteos_stock/.test(String(err?.message)) && /42P01|does not exist|PGRST205|schema cache/.test(String(err?.message));
 const AVISO_243 = "Para contar stock falta correr la migración 243 en Supabase.";
@@ -66,6 +67,7 @@ export async function GET(request) {
       para_contar: paraContar({ articulos, hay, retiros, conteos }),
       ultimos: conteos.slice(0, 20),
       exactitud: exactitud(conteos),
+      hoy: { fecha: hoyMovimiento(), contados: new Set(conteos.filter((c) => c.fecha === hoyMovimiento()).map((c) => c.sku)).size, meta: META_CONTEO_DIARIA },
     });
   } catch (err) {
     logger.error("[stock/conteo] GET error", err);

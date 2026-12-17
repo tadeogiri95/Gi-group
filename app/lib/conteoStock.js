@@ -97,3 +97,36 @@ export function exactitud(conteos = []) {
   const ok = lista.filter((c) => coincide(c.diferencia)).length;
   return { conteos: lista.length, coinciden: ok, pct: lista.length ? Math.round((ok / lista.length) * 100) : null };
 }
+
+/**
+ * B5 (auditoría 17/12): cuántos artículos contar por día entre todos. Cinco
+ * llevan unos 5 minutos y alcanzan para medir la exactitud cada semana.
+ */
+export const META_CONTEO_DIARIA = 5;
+
+/** Sábado y domingo no se recuerda (fecha AAAA-MM-DD). */
+export const esFinDeSemana = (fecha) => {
+  const d = new Date(`${String(fecha).slice(0, 10)}T12:00:00Z`).getUTCDay();
+  return d === 0 || d === 6;
+};
+
+/**
+ * El recordatorio de conteo del día, o null si no hace falta: ya se llegó
+ * a la meta, es fin de semana o no hay nada urgente para contar.
+ * @param {{ contadosHoy: number, paraContar: object[], hoy: string, meta?: number }} datos
+ * @returns {{ faltan: number, contados: number, meta: number, primeros: string[], texto: string }|null}
+ */
+export function recordatorioConteo({ contadosHoy = 0, paraContar: lista = [], hoy, meta = META_CONTEO_DIARIA } = {}) {
+  const contados = Math.max(0, Number(contadosHoy) || 0);
+  if (contados >= meta || !hoy || esFinDeSemana(hoy) || !(lista || []).length) return null;
+  const faltan = Math.min(meta - contados, lista.length);
+  return {
+    faltan,
+    contados,
+    meta,
+    primeros: lista.slice(0, 3).map((a) => a.nombre || a.sku),
+    texto: contados > 0
+      ? `Hoy van ${contados} de ${meta}: faltan ${faltan} ${faltan === 1 ? "artículo" : "artículos"}`
+      : `Contá ${faltan} ${faltan === 1 ? "artículo" : "artículos"} hoy (unos ${faltan} minutos)`,
+  };
+}

@@ -125,3 +125,51 @@ test("B4 — la lista de Stock muestra foto (o 📦) y la barra de cada artícul
   assert.ok(screen.getByRole("img", { name: "Hay 40, alcanza" }));
   assert.ok(screen.getByAltText("Foto de BISAGRA"));
 });
+
+// ─── B5: recordatorio de conteo ───
+
+test("B5 — recordatorio: faltan hasta la meta; nada si se llegó, es fin de semana o no hay qué contar", async () => {
+  const { recordatorioConteo, esFinDeSemana } = await import("../app/lib/conteoStock.js");
+  const lista = [{ sku: "A", nombre: "CANTO" }, { sku: "B", nombre: "PERFIL" }, { sku: "C", nombre: "BISAGRA" }, { sku: "D", nombre: "TORNILLO" }, { sku: "E", nombre: "MANIJA" }, { sku: "F", nombre: "COLA" }];
+  const r = recordatorioConteo({ contadosHoy: 0, paraContar: lista, hoy: "2026-12-17" });
+  assert.deepEqual([r.faltan, r.texto, r.primeros], [5, "Contá 5 artículos hoy (unos 5 minutos)", ["CANTO", "PERFIL", "BISAGRA"]]);
+  assert.equal(recordatorioConteo({ contadosHoy: 4, paraContar: lista, hoy: "2026-12-17" }).texto, "Hoy van 4 de 5: faltan 1 artículo");
+  assert.equal(recordatorioConteo({ contadosHoy: 2, paraContar: lista.slice(0, 1), hoy: "2026-12-17" }).faltan, 1, "no pide más de lo que hay para contar");
+  assert.equal(recordatorioConteo({ contadosHoy: 5, paraContar: lista, hoy: "2026-12-17" }), null);
+  assert.equal(recordatorioConteo({ contadosHoy: 0, paraContar: lista, hoy: "2026-12-19" }), null, "sábado");
+  assert.equal(recordatorioConteo({ contadosHoy: 0, paraContar: [], hoy: "2026-12-17" }), null);
+  assert.equal(esFinDeSemana("2026-12-20"), true);
+  assert.equal(esFinDeSemana("2026-12-21"), false);
+});
+
+test("B5 — la tarjeta: cuántos faltan, Contar ahora y Hoy no (hasta mañana)", async () => {
+  const { default: RecordatorioConteo, CLAVE_HOY_NO } = await import("../app/components/RecordatorioConteo.jsx");
+  localStorage.removeItem(CLAVE_HOY_NO);
+  global.fetch = async (url) => {
+    if (String(url).includes("/api/stock/conteo")) {
+      return Response.json({ ok: true, para_contar: [{ sku: "A", nombre: "CANTO PVC 22", motivo: "En negativo", prioridad: 1 }, { sku: "B", nombre: "PERFIL", motivo: "En negativo", prioridad: 1 }], ultimos: [], hoy: { fecha: "2026-12-17", contados: 1, meta: 5 } });
+    }
+    return Response.json({ data: [] });
+  };
+  render(<RecordatorioConteo usuario={{ id: "u", rol: "operativo", empresa_id: "e" }} empresaId="e" />);
+  await screen.findByText("Hoy van 1 de 5: faltan 2 artículos");
+  assert.ok(screen.getByText("Empezá por: CANTO PVC 22, PERFIL"));
+  assert.ok(screen.getByRole("img", { name: "Hoy se contaron 1 de 5" }));
+  assert.ok(screen.getByText("🔢 Contar ahora"));
+  fireEvent.click(screen.getByText("Hoy no"));
+  assert.equal(screen.queryByText(/Hoy van 1 de 5/), null);
+  assert.equal(localStorage.getItem(CLAVE_HOY_NO), "2026-12-17");
+  cleanup();
+  render(<RecordatorioConteo usuario={{ id: "u", rol: "operativo", empresa_id: "e" }} empresaId="e" />);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(screen.queryByText(/Hoy van/), null, "no vuelve a aparecer hoy");
+  localStorage.removeItem(CLAVE_HOY_NO);
+});
+
+test("B5 — está en el Inicio del operario y en el tablero de Materiales; la ruta manda los de hoy", async () => {
+  const { readFileSync } = await import("node:fs");
+  const leer = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  assert.match(leer("app/components/screens/HomeEmp.jsx"), /<RecordatorioConteo [^>]*ancha/);
+  assert.match(leer("app/components/TableroMateriales.jsx"), /<RecordatorioConteo /);
+  assert.match(leer("app/api/stock/conteo/route.js"), /hoy: \{ fecha: hoyMovimiento\(\), contados:/);
+});
