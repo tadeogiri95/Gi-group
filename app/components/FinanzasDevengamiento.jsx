@@ -26,6 +26,7 @@ import { NuevoAsiento } from "./FinanzasMayor";
 import BotonCargar from "./FinanzasCargar";
 import FinanzasParaOrdenar from "./FinanzasParaOrdenar";
 import FinanzasRepetidosLibro from "./FinanzasRepetidosLibro";
+import { AvisoMesAnterior, CierreGuiado } from "./FinanzasCierreGuiado";
 
 const pesos = (n) => plata(n, "ARS");
 const BOTON = { gasto: "＋ Cargar gasto", asiento: "＋ Asiento", sueldos: "👷 Ir a Sueldos", sos: "📄 Subir S.O.S", ventas: "📄 Subir S.O.S ventas" };
@@ -33,22 +34,21 @@ const BOTON = { gasto: "＋ Cargar gasto", asiento: "＋ Asiento", sueldos: "�
 const cuando = (at) => (at ? new Date(at).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", dateStyle: "short", timeStyle: "short" }) : "");
 const porQuien = (n) => (n ? ` por ${n}` : "");
 
-/** 🔒 Cerrar o 🔓 Reabrir el mes (reabrir pide el motivo). */
+/** 🔓 Reabrir el mes (pide el motivo). Cerrar es guiado: FinanzasCierreGuiado.jsx (A7). */
 function CambiarMes({ cierre, onCerrar, onListo }) {
   const toast = useToast();
-  const reabrir = cierre.cerrado;
   const [motivo, setMotivo] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState(null);
   async function confirmar() {
-    if (reabrir && !motivo.trim()) { setError("Escribí el motivo para reabrir el mes"); return; }
+    if (!motivo.trim()) { setError("Escribí el motivo para reabrir el mes"); return; }
     setError(null);
     setGuardando(true);
     try {
-      const res = await apiFetch("/api/finanzas/meses", { method: "POST", body: JSON.stringify({ accion: reabrir ? "reabrir" : "cerrar", mes: cierre.mes, motivo }) });
+      const res = await apiFetch("/api/finanzas/meses", { method: "POST", body: JSON.stringify({ accion: "reabrir", mes: cierre.mes, motivo }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "No se pudo guardar");
-      toast.success(reabrir ? `🔓 Reabriste ${cierre.nombre}` : `🔒 Cerraste ${cierre.nombre}`);
+      toast.success(`🔓 Reabriste ${cierre.nombre}`);
       onListo();
     } catch (e) {
       setError(e.message);
@@ -56,25 +56,17 @@ function CambiarMes({ cierre, onCerrar, onListo }) {
     }
   }
   return (
-    <Modal open onClose={onCerrar} title={reabrir ? `🔓 Reabrir ${cierre.nombre}` : `🔒 Cerrar ${cierre.nombre}`} maxWidth={520}>
+    <Modal open onClose={onCerrar} title={`🔓 Reabrir ${cierre.nombre}`} maxWidth={520}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
-        {reabrir ? (
-          <>
-            <p className="m-0">Al reabrirlo se puede volver a cargar, corregir y anular en {cierre.nombre}. Queda anotado quién lo reabrió, cuándo y por qué.</p>
-            <label className="flex flex-col gap-1 font-semibold">
-              Motivo
-              <textarea className="g-input min-h-[80px] font-normal" value={motivo} maxLength={MAX_MOTIVO} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo para reabrir" placeholder="Ej.: faltaba la factura de luz" />
-            </label>
-          </>
-        ) : (
-          <p className="m-0">Con {cierre.nombre} cerrado nadie puede cargar, corregir ni anular nada con fecha de ese mes: ni lo devengado ni los movimientos de cajas y bancos. Se puede reabrir después, con un motivo.</p>
-        )}
+        <p className="m-0">Al reabrirlo se puede volver a cargar, corregir y anular en {cierre.nombre}. Queda anotado quién lo reabrió, cuándo y por qué.</p>
+        <label className="flex flex-col gap-1 font-semibold">
+          Motivo
+          <textarea className="g-input min-h-[80px] font-normal" value={motivo} maxLength={MAX_MOTIVO} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo para reabrir" placeholder="Ej.: faltaba la factura de luz" />
+        </label>
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
-          <button type="button" className="g-btn g-btn-primary" disabled={guardando} onClick={confirmar}>
-            {guardando ? "Guardando…" : reabrir ? "🔓 Reabrir" : "🔒 Cerrar el mes"}
-          </button>
+          <button type="button" className="g-btn g-btn-primary" disabled={guardando} onClick={confirmar}>{guardando ? "Guardando…" : "🔓 Reabrir"}</button>
         </div>
       </div>
     </Modal>
@@ -252,6 +244,8 @@ export default function FinanzasDevengamiento({ onIr = null }) {
       </p>
 
       {datos.cierre && <EstadoMes cierre={datos.cierre} onCambiar={() => setCambiarMes(true)} />}
+      {/* A7 (17/12): el mes anterior sin cerrar, con un botón para ir */}
+      {datos.cierre && <AvisoMesAnterior mes={mes} hoy={datos.hoy} onIrAlMes={setMes} />}
 
       {/* A3 (17/12): pagos a proveedores sin factura devengada, para ordenar */}
       <FinanzasParaOrdenar onCambio={cargar} />
@@ -328,7 +322,10 @@ export default function FinanzasDevengamiento({ onIr = null }) {
       {asiento && <NuevoAsiento datos={datos.listas} inicial={asiento} onCerrar={() => setAsiento(null)} onGuardado={listo} />}
       {sos && <FinanzasSos onCerrar={() => setSos(false)} onImportado={listo} />}
       {ventas && <SubirVentas onCerrar={() => setVentas(false)} onSubido={listo} />}
-      {cambiarMes && datos.cierre && <CambiarMes cierre={datos.cierre} onCerrar={() => setCambiarMes(false)} onListo={listo} />}
+      {/* A7 (17/12): cerrar es guiado (los pasos antes del botón); reabrir sigue igual */}
+      {cambiarMes && datos.cierre && (cerrado
+        ? <CambiarMes cierre={datos.cierre} onCerrar={() => setCambiarMes(false)} onListo={listo} />
+        : <CierreGuiado cierre={datos.cierre} falta={datos.falta.length} onIr={onIr} onCerrar={() => setCambiarMes(false)} onListo={listo} />)}
       </div>
     </div>
   );
