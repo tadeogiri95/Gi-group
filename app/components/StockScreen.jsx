@@ -23,7 +23,9 @@ import { cantidadParaPedir } from "../lib/carritoCompras";
 import { cambiosEnVivo, conStockEnVivo } from "../lib/stockVivo";
 import { subirImagen } from "../lib/foto";
 import RecortarFoto from "./RecortarFoto";
-import TableroMateriales from "./TableroMateriales";
+import TableroMateriales, { BarraArticulo } from "./TableroMateriales";
+import { FotoArticulo } from "./AvisoSinStock";
+import { estadoArticulo } from "../lib/tableroMateriales";
 import ArticuloNuevo from "./ArticuloNuevo";
 import SaludPlanillaMrp from "./SaludPlanillaMrp";
 import { textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
@@ -33,6 +35,7 @@ const GREEN = "#16A34A";
 const RED = "#DC2626";
 const AMBER = "var(--color-empresa-primary, #F97316)";
 const MOSTRAR = 100;
+const TONO_CANTIDAD = { rojo: "text-gypi-red", ambar: "text-gypi-amber-ink", verde: "text-gypi-text", gris: "text-gypi-dim" };
 const CLAVE_TAMANO = "gypi_tamano_etiqueta";
 
 function leerTamano() {
@@ -62,7 +65,7 @@ function FotoRenglon({ articulo, onFoto }) {
   return (
     <>
       <label title={label}
-        className={`w-11 h-11 shrink-0 flex items-center justify-center rounded-[8px] border border-gypi-border cursor-pointer overflow-hidden ${articulo.foto_url ? "" : "border-dashed bg-gypi-surf-hi text-[20px]"}`}>
+        className={`w-12 h-12 shrink-0 flex items-center justify-center rounded-xl border border-gypi-border cursor-pointer overflow-hidden ${articulo.foto_url ? "" : "border-dashed bg-gypi-surf-hi text-[20px]"}`}>
         {subiendo ? <span className="text-[12px] text-gypi-dim">…</span>
           : articulo.foto_url ? <img src={articulo.foto_url} alt="" loading="lazy" className="w-full h-full object-cover" /> : "📷"}
         <input type="file" accept="image/*" capture="environment" className="hidden" aria-label={label} disabled={subiendo}
@@ -357,11 +360,13 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
               <li key={a.sku} className="flex items-center gap-2 p-2 rounded-[10px] border border-gypi-border bg-gypi-surface">
                 <input type="checkbox" checked={elegidos.has(a.sku)} onChange={() => alternar(a.sku)}
                   aria-label={`Etiqueta de ${a.nombre || a.sku}`} className="w-6 h-6 shrink-0 cursor-pointer" />
+                {/* B4 (auditoría 17/12): todos con foto (o 📦) y una barra de cómo está */}
                 {conPrecios ? <FotoRenglon articulo={a} onFoto={ponerFoto} />
-                  : a.foto_url && <img src={a.foto_url} alt="" loading="lazy" className="w-11 h-11 shrink-0 object-cover rounded-[8px] border border-gypi-border" />}
+                  : <FotoArticulo url={a.foto_url} nombre={a.nombre || a.sku} chica />}
                 <button onClick={() => setFicha(a)} className="flex-1 min-w-0 min-h-[44px] text-left bg-transparent border-none p-0 cursor-pointer text-gypi-text font-body">
                   <div className="text-[14px] font-semibold truncate">{a.nombre || a.sku}</div>
                   <div className="text-[12px] text-gypi-dim truncate">{a.origen === "gypi" ? "🆕 Nuevo, falta pasar a la planilla · " : ""}{a.sku}{a.division ? ` · ${a.division}` : ""}</div>
+                  <div className="my-1"><BarraArticulo estado={estadoArticulo(a)} /></div>
                   {ultimos.has(a.sku) && (
                     <div className="text-[12px] text-gypi-dim truncate">
                       💲 <b className="text-gypi-text">{textoPrecio(ultimos.get(a.sku).precio)}</b> · {textoFechaPrecio(ultimos.get(a.sku))}
@@ -369,7 +374,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
                   )}
                 </button>
                 <div className="text-right shrink-0">
-                  <div className="text-[14px] font-bold">{cantidadTexto(a.disponible ?? a.stock)} <span className="text-[12px] font-semibold text-gypi-dim">{a.unidad || ""}</span></div>
+                  <div className={`text-[15px] font-bold tabular-nums ${TONO_CANTIDAD[estadoArticulo(a).tono]}`}>{cantidadTexto(a.disponible ?? a.stock)} <span className="text-[12px] font-semibold text-gypi-dim">{a.unidad || ""}</span></div>
                   {a.en_vivo ? <div className="text-[12px] text-gypi-dim" title="Cargado en Gypi después de la última sincronización con la planilla">📡 {a.en_vivo > 0 ? "+" : ""}{cantidadTexto(a.en_vivo)} en vivo</div> : null}
                   <Semaforo texto={a.semaforo} />
                   {/* D2 (auditoría 04/12): pedir desde donde se ve el faltante */}

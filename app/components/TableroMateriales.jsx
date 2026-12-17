@@ -68,6 +68,18 @@ function Anillo({ pct }) {
   );
 }
 
+const RELLENO = { rojo: "fill-gypi-red", ambar: "fill-gypi-amber", verde: "fill-gypi-green", gris: "fill-gypi-surf-hi" };
+
+/** B4 (17/12): la barra de un artículo de la lista de Stock (estadoArticulo). */
+export function BarraArticulo({ estado }) {
+  const ancho = estado.tono === "rojo" ? 100 : estado.verde;
+  return (
+    <svg role="img" aria-label={estado.texto} viewBox="0 0 100 4" preserveAspectRatio="none" className="h-1.5 w-full rounded-full bg-gypi-surf-hi">
+      {ancho > 0 && <rect x="0" y="0" width={ancho} height="4" className={RELLENO[estado.tono]} />}
+    </svg>
+  );
+}
+
 /** Un renglón de "Para arreglar primero". */
 function Arreglar({ f, onClick }) {
   const rojo = f.tipo === "negativo";

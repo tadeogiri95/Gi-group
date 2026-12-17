@@ -101,3 +101,27 @@ test("operario — sin salud ni Compras: Devolver y Más; el número de negativo
   await waitFor(() => assert.equal(pidioSalud, false));
   assert.equal(screen.queryByText("🩺 Salud del inventario"), null);
 });
+
+test("B4 — cómo está cada artículo de la lista: negativo, para pedir, alcanza o no hay", async () => {
+  const { estadoArticulo } = await import("../app/lib/tableroMateriales.js");
+  assert.equal(estadoArticulo(ARTS[0]).tono, "rojo");
+  const c = estadoArticulo(ARTS[2]);
+  assert.deepEqual([c.tono, c.verde, c.texto], ["ambar", 20, "Hay 8, faltan 32 para pedir"]);
+  assert.deepEqual(estadoArticulo(ARTS[3]), { tono: "verde", verde: 100, texto: "Hay 40, alcanza" });
+  assert.equal(estadoArticulo({ stock: 0, disponible: 0 }).tono, "gris");
+  assert.equal(estadoArticulo({ stock: 3, disponible: 3, semaforo: "🟡 PEDIR" }).texto, "Hay 3, está bajo");
+});
+
+test("B4 — la lista de Stock muestra foto (o 📦) y la barra de cada artículo", async () => {
+  const { default: StockScreen } = await import("../app/components/StockScreen.jsx");
+  global.fetch = async (url, opts = {}) => {
+    const path = String(JSON.parse(opts?.body || "{}").path || "");
+    if (path.startsWith("articulos_stock")) return Response.json({ data: [ARTS[0], ARTS[2], { ...ARTS[3], foto_url: "https://x/b.jpg" }] });
+    return Response.json({ data: [] });
+  };
+  render(<StockScreen empresa={{ slug: "gi" }} empresaId="e" usuario={{ id: "u", rol: "operativo", empresa_id: "e" }} />);
+  await screen.findByRole("img", { name: "Hay 8, faltan 32 para pedir" });
+  assert.ok(screen.getAllByRole("img", { name: "En negativo: hay que contarlo o cargar el ingreso" }).length >= 1);
+  assert.ok(screen.getByRole("img", { name: "Hay 40, alcanza" }));
+  assert.ok(screen.getByAltText("Foto de BISAGRA"));
+});
