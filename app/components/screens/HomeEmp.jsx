@@ -29,6 +29,7 @@ import MisViajes, { useMisViajes } from "../MisViajes";
 import { detalleMisViajes } from "../../lib/logistica";
 import AvisarFalla from "../AvisarFalla";
 import PlanSemana from "../PlanSemana";
+import QueMeTocaHoy from "../QueMeTocaHoy";
 import { CarteleraAvisos } from "../AvisosEmpresa";
 import VerPdfOt from "../VerPdfOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "../MisPlanillas";
@@ -219,21 +220,19 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
         const botonMant = <BotonAccion icono="🔧" titulo="Mi mantenimiento" detalle={detalleMiMantenimiento(mant.items)} destacado={mantVencido} ancha={mantVencido} onClick={() => setVerMant(true)} />;
         const botonCaja = <BotonAccion icono="📱" titulo="Mi caja" detalle={detalleMiCaja(miCaja.cajas, miCaja.para_confirmar)} destacado={cajaPendiente} ancha={cajaPendiente} onClick={() => setVerCaja(true)} />;
         return (<>
-          {(sinCircular.length > 0 || (conViajes && viajeHoy) || mantVencido || (miCaja.cajas.length > 0 && cajaPendiente)) && (
-            <section aria-label="Para hoy" className="mb-[18px]">
-              <h3 className="m-0 mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-gypi-amber-ink font-heading">Para hoy</h3>
-              <div className="grid grid-cols-2 gap-2.5">
-                {sinCircular.length > 0 && (
-                  <div role="alert" className="col-span-2 p-3 rounded-[14px] bg-gypi-red/10 text-[14px] font-semibold text-gypi-red">
-                    {sinCircular.map((a) => <div key={a.id}>🔴 {a.patente} no puede circular: {a.descripcion}</div>)}
-                  </div>
-                )}
-                {conViajes && viajeHoy && botonViajes}
-                {mantVencido && botonMant}
-                {miCaja.cajas.length > 0 && cajaPendiente && botonCaja}
+          {/* N8 (auditoría 17/12): 🎯 Qué me toca hoy = sus OT del plan de hoy (según su
+              puesto), si el material está, y sus avisos (antes "Para hoy") */}
+          <QueMeTocaHoy usuario={usuario} etapas={etapas} empresaId={usuario.empresa_id || empresa?.id}
+            conPlan={!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos")}>
+            {sinCircular.length > 0 && (
+              <div role="alert" className="col-span-2 p-3 rounded-[14px] bg-gypi-red/10 text-[14px] font-semibold text-gypi-red">
+                {sinCircular.map((a) => <div key={a.id}>🔴 {a.patente} no puede circular: {a.descripcion}</div>)}
               </div>
-            </section>
-          )}
+            )}
+            {conViajes && viajeHoy && botonViajes}
+            {mantVencido && botonMant}
+            {miCaja.cajas.length > 0 && cajaPendiente && botonCaja}
+          </QueMeTocaHoy>
           {/* 03/12 (parte 4): lo que avisa la oficina y el plan de los próximos días, antes del trabajo */}
           {!demo && <CarteleraAvisos />}
           {/* Parte 41 (138): lo que gerencia confirmó para la semana, solo lectura.
