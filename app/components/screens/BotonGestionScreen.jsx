@@ -117,7 +117,8 @@ export function pestanasJuntas(opciones, actualId) {
   return r.hijos.map((id) => opciones.find((o) => o.id === id)).filter(Boolean);
 }
 
-const ALIAS = { instalaciones: "ot", "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", ...ALIAS_JUNTOS };
+// N6 (17/12): los renglones viejos de Finanzas (Cierre de mes; Libro y S.O.S) abren su pantalla de siempre
+const ALIAS = { instalaciones: "ot", "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", "fin-cierre-mes": "fin-cierre", "fin-libro-sos": "fin-libro", ...ALIAS_JUNTOS };
 
 export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlanes, seccion = null, onSeccion = null, onIr = null }) {
   const OPCIONES = opcionesBoton(boton, empresa, usuario);
