@@ -130,3 +130,40 @@ test("pantalla: lo que más cargás aparece arriba y no entiende → lo dice", a
   fireEvent.change(screen.getByLabelText("Qué pasó, con tus palabras"), { target: { value: "hola qué tal" } });
   await screen.findByText(/No lo entendí/);
 });
+
+// ─── A5 (17/12): plazos fijos, títulos, FCI y sueldos también por ➕ Registrar ───
+
+test("A5 buscador: sueldos, plazos fijos, FCI y títulos", () => {
+  const q = (t) => entenderTexto(t, LISTAS)?.clave;
+  assert.equal(q("pagué los sueldos de noviembre"), "sueldos_pago");
+  assert.equal(q("pagué las cargas sociales"), "otra_pago");
+  assert.equal(q("liquidación de sueldos de diciembre"), "sueldos");
+  assert.equal(q("plazo fijo del credicoop"), "plazo_fijo");
+  assert.equal(q("rendimiento del fci"), "fci");
+  assert.equal(q("compré bonos AL30"), "titulo");
+  for (const c of ["sueldos_pago", "sueldos", "plazo_fijo", "fci", "titulo"]) assert.ok(DOCUMENTOS.some((d) => d.id === OPCIONES[c].doc), c);
+});
+
+test("A5 sueldos por pagar: las confirmadas con algo sin pagar, de la más vieja a la más nueva", async () => {
+  const { liquidacionesPorPagar } = await import("../app/components/FinanzasSueldos.jsx");
+  const conceptos = [{ codigo: "BASICO", nombre: "Básico", clase: "remunerativo", activo: true }];
+  const liq = (id, periodo, estado, importe) => ({ id, periodo, fecha: `${periodo}-28`, estado, renglones: [{ empleado_id: 1, nombre: "Ana", valores: { BASICO: importe } }] });
+  const datos = { conceptos, liquidaciones: [liq(2, "2026-11", "confirmada", 1000), liq(1, "2026-10", "confirmada", 500), liq(3, "2026-12", "borrador", 900)], pagos: [] };
+  const r = liquidacionesPorPagar(datos);
+  assert.deepEqual(r.map((x) => [x.liq.id, x.falta > 0]), [[1, true], [2, true]]);
+  assert.deepEqual(liquidacionesPorPagar(null), []);
+});
+
+test("A5 pantalla: Moví plata ofrece plazos fijos, títulos y FCI; el plazo fijo abre el importador del banco", async () => {
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/api/finanzas/plazos-fijos")) return new Response(JSON.stringify({ plazos: [], pendientes: [], repetidos: [], cuentas: [], bancos: [], por_defecto: {} }), { status: 200 });
+    return new Response(JSON.stringify(LISTAS), { status: 200 });
+  };
+  render(<BotonCargar />);
+  fireEvent.click(screen.getByRole("button", { name: "➕ Registrar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Moví plata" }));
+  for (const t of ["🏦 Plazos fijos del banco", "📈 Títulos o bonos", "📊 Rendimiento de un FCI"]) assert.ok(screen.getByText(t), t);
+  fireEvent.click(screen.getByText("🏦 Plazos fijos del banco"));
+  await screen.findByRole("dialog", { name: "🏦 Importar plazos fijos del banco" });
+});

@@ -242,7 +242,7 @@ test("Sueldos — pegar desde Excel arma la grilla y la guarda", async () => {
   };
   render(<FinanzasSueldos />);
   fireEvent.click(await screen.findByRole("button", { name: "+ Liquidación" }));
-  fireEvent.click(screen.getByRole("button", { name: "📋 Pegar desde Excel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "📋 Pegar desde Excel" }));
   fireEvent.change(screen.getByLabelText("Tabla pegada"), { target: { value: "Legajo\tSueldo básico\tHoras trabajadas\n12\t850.000\t176\n15\t900.000\t180" } });
   assert.ok(screen.getByText(/Encontré/));
   fireEvent.click(screen.getByRole("button", { name: "Usar estos datos" }));

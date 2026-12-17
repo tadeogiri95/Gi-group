@@ -366,12 +366,67 @@ function Cotizar({ datos, onCerrar, onHecho }) {
 
 /* ─── Sección ────────────────────────────────────────────────────────── */
 
+/* ─── A5 (17/12): los mismos formularios, desde ➕ Registrar ─────────── */
+
+/** Lee las inversiones para abrir un formulario desde ➕ Registrar. */
+function useInversiones() {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch("/api/finanzas/inversiones").then(async (res) => {
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudieron leer las inversiones");
+      if (vivo) setDatos({ ...d, fci: d.fci || [], cajas: d.cajas || [], titulos: { especies: [], saldo: 0, valor: 0, ...(d.titulos || {}) } });
+    }).catch((e) => { if (vivo) setError(e.message); });
+    return () => { vivo = false; };
+  }, []);
+  return { datos, error };
+}
+
+function Esperando({ titulo, error, onCerrar }) {
+  return (
+    <Modal open onClose={onCerrar} title={titulo} maxWidth={480}>
+      {error ? <p role="alert" className="m-0 text-[14px] text-gypi-red">⚠ {error}</p> : <div className="flex justify-center py-6"><Spinner /></div>}
+    </Modal>
+  );
+}
+
+/** ➕ Registrar → Moví plata → 📈 Compré títulos o bonos. */
+export function RegistrarTitulo({ onCerrar, onHecho }) {
+  const { datos, error } = useInversiones();
+  if (!datos || error) return <Esperando titulo="Agregar un título" error={error} onCerrar={onCerrar} />;
+  if (!datos.titulos.cuenta) return <Esperando titulo="Agregar un título" error="Falta la cuenta Titulo Públicos y Privados en el plan de cuentas." onCerrar={onCerrar} />;
+  return <AgregarTitulo datos={datos} onCerrar={onCerrar} onHecho={onHecho} />;
+}
+
+/** ➕ Registrar → Moví plata → 📊 Rendimiento de un FCI (con el FCI elegido o para elegir). */
+export function RegistrarFci({ cuenta = "", onCerrar, onHecho }) {
+  const { datos, error } = useInversiones();
+  const [elegido, setElegido] = useState(cuenta);
+  const enPesos = (datos?.fci || []).filter((x) => x.moneda !== "USD");
+  const fci = enPesos.find((x) => x.cuenta === elegido) || (enPesos.length === 1 ? enPesos[0] : null);
+  if (!datos || error) return <Esperando titulo="Rendimiento de un FCI" error={error} onCerrar={onCerrar} />;
+  if (!enPesos.length) return <Esperando titulo="Rendimiento de un FCI" error="No hay ningún FCI en pesos en Cajas y bancos." onCerrar={onCerrar} />;
+  if (fci) return <ActualizarFci fci={fci} hoy={datos.hoy || hoyAr()} onCerrar={onCerrar} onHecho={onHecho} />;
+  return (
+    <Modal open onClose={onCerrar} title="Rendimiento de un FCI" maxWidth={480}>
+      <div className="flex flex-col gap-2">
+        <p className="m-0 text-[13px] text-gypi-dim">¿Cuál FCI actualizás con su saldo real?</p>
+        {enPesos.map((x) => (
+          <button key={x.cuenta} type="button" className="g-btn g-btn-secondary min-h-[48px] justify-between" onClick={() => setElegido(x.cuenta)}>
+            <span>{x.nombre}</span><span className="font-mono">{plata(x.saldo, x.moneda)}</span>
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
 export default function FinanzasInversiones({ onCambio }) {
   const toast = useToast();
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
-  const [fci, setFci] = useState(null);
-  const [agregar, setAgregar] = useState(false);
   const [mover, setMover] = useState(null);
   const [corregir, setCorregir] = useState(null);
   const [cotizar, setCotizar] = useState(false);
@@ -388,7 +443,7 @@ export default function FinanzasInversiones({ onCambio }) {
     }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
-  const hecho = () => { setFci(null); setAgregar(false); setMover(null); setCorregir(null); setCotizar(false); cargar(); onCambio?.(); };
+  const hecho = () => { setMover(null); setCorregir(null); setCotizar(false); cargar(); onCambio?.(); };
 
   async function quitar(e) {
     try {
@@ -423,14 +478,15 @@ export default function FinanzasInversiones({ onCambio }) {
                 {/* C2 (07/12): poner o rescatar es el mismo Pasar plata de ➕ Cargar, con el FCI puesto */}
                 <BotonCargar documentos={["cajas"]} contexto={{ hacia: x.cuenta }} onHecho={hecho} className="g-btn g-btn-secondary">⇄ Poner plata</BotonCargar>
                 <BotonCargar documentos={["cajas"]} contexto={{ caja: x.cuenta }} onHecho={hecho} className="g-btn g-btn-secondary">⇄ Rescatar</BotonCargar>
-                {x.moneda !== "USD" && <button type="button" className="g-btn g-btn-secondary" onClick={() => setFci(x)}>🔄 Actualizar con el saldo real</button>}
+                {/* A5 (17/12): el mismo paso de ➕ Registrar */}
+                {x.moneda !== "USD" && <BotonCargar documentos={["fci"]} contexto={{ caja: x.cuenta }} onHecho={hecho} className="g-btn g-btn-secondary">🔄 Actualizar con el saldo real</BotonCargar>}
               </li>
             ))}
           </ul>
 
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <h3 className="m-0 flex-1 min-w-[180px] text-[13px] font-bold text-gypi-dim">Títulos públicos y privados</h3>
-            <button type="button" className="g-btn g-btn-secondary" disabled={!t.cuenta} onClick={() => setAgregar(true)}>+ Agregar título</button>
+            {t.cuenta && <BotonCargar documentos={["titulo"]} onHecho={hecho} className="g-btn g-btn-secondary">+ Agregar título</BotonCargar>}
             {t.especies.length > 0 && <button type="button" className="g-btn g-btn-primary" onClick={() => setCotizar(true)}>💲 Actualizar cotizaciones</button>}
           </div>
           {!t.cuenta && <p className="m-0 text-[13px] text-gypi-amber-ink">⚠ Falta la cuenta Titulo Públicos y Privados en el plan de cuentas.</p>}
@@ -479,8 +535,6 @@ export default function FinanzasInversiones({ onCambio }) {
           )}
         </>
       )}
-      {fci && <ActualizarFci fci={fci} hoy={datos?.hoy || hoyAr()} onCerrar={() => setFci(null)} onHecho={hecho} />}
-      {agregar && <AgregarTitulo datos={datos} onCerrar={() => setAgregar(false)} onHecho={hecho} />}
       {mover && <MoverTitulo especie={mover.especie} como={mover.como} datos={datos} onCerrar={() => setMover(null)} onHecho={hecho} />}
       {corregir && <CorregirTitulo especie={corregir} datos={datos} onCerrar={() => setCorregir(null)} onHecho={hecho} />}
       {cotizar && <Cotizar datos={datos} onCerrar={() => setCotizar(false)} onHecho={hecho} />}

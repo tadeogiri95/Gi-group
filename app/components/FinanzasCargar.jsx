@@ -17,6 +17,9 @@
 //   🏦 Cheque propio / recibido → el formulario de Cheques (NuevoCheque, C1 07/12)
 //   📒 Asiento de registro o de ajuste → el del Mayor (NuevoAsiento, C3 07/12)
 //   💳 Consumos de tarjeta → la planilla de consumos de una tarjeta (FinanzasTarjeta, 16/12)
+//   A5 (17/12): 🏦 Plazos fijos del banco, 📈 Títulos o bonos, 📊 Rendimiento de un FCI,
+//      👷 Liquidación de sueldos y 👷 Sueldos de una liquidación (pagarla): los mismos
+//      formularios de sus pantallas, que ahora quedan para consultar
 //   Otra operación → el formulario general (FinanzasNuevaOperacion)
 //
 // A4 de la auditoría del 17/12: el botón se llama ➕ Registrar y pregunta
@@ -38,6 +41,9 @@ import { Cobrar } from "./FinanzasClientes";
 import { NuevoCheque } from "./FinanzasCheques";
 import { NuevoAsiento } from "./FinanzasMayor";
 import ConsumosTarjeta from "./FinanzasTarjeta";
+import { RegistrarPlazoFijo } from "./FinanzasPlazosFijos";
+import { RegistrarFci, RegistrarTitulo } from "./FinanzasInversiones";
+import { RegistrarLiquidacion, RegistrarPagoSueldos } from "./FinanzasSueldos";
 import { VentanaAltaPersona } from "./AltaPersona";
 import { TIPO_COBRO_DESARROLLISMO } from "../lib/finanzasDesarrollismo";
 import { Modal, SelectBuscable, Spinner } from "./ui";
@@ -56,7 +62,15 @@ export const DOCUMENTOS = [
   { id: "desarrollismo", icono: "🏠", nombre: "Cobro del Desarrollismo", detalle: "Seña o cuota por la venta de una unidad. Va a Anticipo de Clientes, imputada a su obra." },
   { id: "tarjeta", icono: "💳", nombre: "Consumos de tarjeta", detalle: "Subí la planilla de consumos de una tarjeta de crédito. Cada consumo va a su cuenta contra «Tarjeta … a pagar»." },
   { id: "dolares", icono: "💱", nombre: "Comprar o vender dólares", detalle: "Pesos por dólares o al revés. En una venta, Gypi calcula la ganancia o la pérdida por diferencia de cotización." },
+  // A5 (17/12): lo que antes tenía su formulario solo en su pantalla
+  { id: "plazo_fijo", icono: "🏦", nombre: "Plazos fijos del banco", detalle: "Importá la planilla del banco: se cargan los nuevos sin repetir y el interés va aparte." },
+  { id: "titulo", icono: "📈", nombre: "Títulos o bonos", detalle: "Un título público o privado nuevo, comprado o que ya teníamos, con sus láminas." },
+  { id: "fci", icono: "📊", nombre: "Rendimiento de un FCI", detalle: "Actualizá el fondo con su saldo real: la diferencia es la ganancia o la pérdida." },
+  { id: "sueldos", icono: "👷", nombre: "Liquidación de sueldos", detalle: "La liquidación del período: va al libro como sueldos y después se marca lo pagado." },
+  { id: "sueldos_pago", icono: "👷", nombre: "Sueldos de una liquidación", detalle: "Lo que falta pagar de una liquidación confirmada, empleado por empleado." },
 ];
+/** A5: los que leen sus propios datos (no las listas de Finanzas). */
+const CON_DATOS_PROPIOS = new Set(["tarjeta", "plazo_fijo", "titulo", "fci", "sueldos", "sueldos_pago"]);
 
 async function leer(url, error) {
   const res = await apiFetch(url);
@@ -219,8 +233,8 @@ export function VentanaCargar({ contexto: contextoInicial = {}, documentos = nul
   async function elegir(id, deFactura = false) {
     if (id === "pago" && onPago) { onCerrar(); onPago(); return; }
     if (id === "gasto" && preguntarFactura && !deFactura) { setError(null); setDoc("factura"); return; }
-    // La planilla de la tarjeta trae sus propias listas
-    if (id === "tarjeta") { setError(null); setDoc("tarjeta"); return; }
+    // La planilla de la tarjeta, los plazos fijos, las inversiones y los sueldos traen sus propios datos
+    if (CON_DATOS_PROPIOS.has(id)) { setError(null); setDoc(id); return; }
     setError(null);
     setCargando(true);
     try {
@@ -288,6 +302,12 @@ export function VentanaCargar({ contexto: contextoInicial = {}, documentos = nul
   }
   if (doc === "cajas") return <Transferir datos={datos} desdeInicial={contexto.caja || ""} haciaInicial={contexto.hacia || ""} onCerrar={onCerrar} onHecho={hecho} />;
   if (doc === "tarjeta") return <ConsumosTarjeta cuentaInicial={contexto.cuenta || ""} onCerrar={onCerrar} onImportado={hecho} />;
+  // A5 (17/12): los mismos formularios de Plazos fijos, Inversiones y Sueldos
+  if (doc === "plazo_fijo") return <RegistrarPlazoFijo onCerrar={onCerrar} onHecho={hecho} />;
+  if (doc === "titulo") return <RegistrarTitulo onCerrar={onCerrar} onHecho={hecho} />;
+  if (doc === "fci") return <RegistrarFci cuenta={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;
+  if (doc === "sueldos") return <RegistrarLiquidacion onCerrar={onCerrar} onHecho={hecho} />;
+  if (doc === "sueldos_pago") return <RegistrarPagoSueldos onCerrar={onCerrar} onHecho={hecho} />;
   if (doc === "dolares") return <Dolares datos={datos} cajaInicial={contexto.caja || ""} onCerrar={onCerrar} onHecho={hecho} />;
   // 15/11: la seña o la cuota de un comprador, imputada a la obra (finanzasDesarrollismo.js)
   if (doc === "desarrollismo") {

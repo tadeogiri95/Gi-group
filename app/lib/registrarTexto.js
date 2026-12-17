@@ -30,7 +30,8 @@ export const PREGUNTAS = [
     opciones: [
       { clave: "pago", doc: "pago", icono: "💸", nombre: "Pagos", detalle: "A uno o varios proveedores, con su comprobante. Se pagan ya o van en una orden de pago para que el CFO firme." },
       { clave: "gasto_pagado", doc: "gasto", icono: "🧾", nombre: "Un gasto que ya pagué", detalle: "Luz, honorarios, un servicio… Queda la factura contra el proveedor y el pago, en un solo paso.", inicial: { pagado: true, con_factura: false } },
-      { clave: "otra_pago", doc: "otra", icono: "👷", nombre: "Sueldos, impuestos u otro pago", detalle: "Cargas sociales, sindicato, AFIP, Ingresos Brutos y lo que no es de un proveedor." },
+      { clave: "sueldos_pago", doc: "sueldos_pago", icono: "👷", nombre: "Sueldos de una liquidación", detalle: "Lo que falta pagar de una liquidación confirmada, empleado por empleado." },
+      { clave: "otra_pago", doc: "otra", icono: "🧾", nombre: "Impuestos, cargas sociales u otro pago", detalle: "F.931, sindicato, AFIP, Ingresos Brutos y lo que no es de un proveedor." },
     ],
   },
   {
@@ -52,6 +53,9 @@ export const PREGUNTAS = [
     opciones: [
       { clave: "cajas", doc: "cajas", icono: "⇄", nombre: "Entre cajas y bancos", detalle: "Pasar plata de una caja o banco a otro." },
       { clave: "dolares", doc: "dolares", icono: "💱", nombre: "Comprar o vender dólares", detalle: "Pesos por dólares o al revés. En una venta, Gypi calcula la ganancia o la pérdida por diferencia de cotización." },
+      { clave: "plazo_fijo", doc: "plazo_fijo", icono: "🏦", nombre: "Plazos fijos del banco", detalle: "Importá la planilla del banco: se cargan los nuevos sin repetir y el interés va aparte." },
+      { clave: "titulo", doc: "titulo", icono: "📈", nombre: "Títulos o bonos", detalle: "Un título público o privado nuevo, comprado o que ya teníamos, con sus láminas." },
+      { clave: "fci", doc: "fci", icono: "📊", nombre: "Rendimiento de un FCI", detalle: "Actualizá el fondo con su saldo real: la diferencia es la ganancia o la pérdida." },
     ],
   },
   {
@@ -65,6 +69,7 @@ export const PREGUNTAS = [
     id: "ajuste", icono: "📒", nombre: "Ajuste contable",
     opciones: [
       { clave: "asiento", doc: "asiento", icono: "📒", nombre: "Asiento de registro o de ajuste", detalle: "Amortizaciones, provisiones, reclasificaciones: elegís las cuentas del debe y del haber." },
+      { clave: "sueldos", doc: "sueldos", icono: "👷", nombre: "Liquidación de sueldos", detalle: "La liquidación del período: va al libro como sueldos y después se marca lo pagado." },
       { clave: "otra", doc: "otra", icono: "✏️", nombre: "Otra operación", detalle: "El formulario general, con el tipo de operación y sus cuentas." },
     ],
   },
@@ -187,6 +192,10 @@ export function entenderTexto(texto, listas = {}) {
   const cobro = /\b(cobre|cobramos|cobro|me pago|nos pago|me pagaron|nos pagaron|recibi|recibimos|me dieron|nos dieron|me dio|nos dio)\b/.test(t);
   let clave;
   if (/\b(dolar|dolares|usd|u\$s|verdes)\b/.test(t) && /\b(compre|vendi|compramos|vendimos|comprar|vender)\b/.test(t)) clave = "dolares";
+  else if (/\bliquid(e|ar|acion)\b/.test(t) && /\bsueldos?\b/.test(t)) clave = "sueldos";
+  else if (/\bplazos? fijos?\b/.test(t)) clave = "plazo_fijo";
+  else if (/\b(fci|fondo comun|fondos comunes)\b/.test(t)) clave = "fci";
+  else if (/\b(bono|bonos|titulo|titulos|cedear|cedears|acciones|obligaciones negociables)\b/.test(t) && /\b(compre|compramos|tengo|tenemos|agregar|alta)\b/.test(t)) clave = "titulo";
   else if (/\b(cheque|cheques|echeq|e-cheq)\b/.test(t)) clave = cobro ? "cheque_tercero" : "cheque_propio";
   else if (/\b(tarjeta|visa|master|mastercard|amex)\b/.test(t) && !pago) clave = "tarjeta";
   else if (/\b(pase|pasamos|deposite|depositamos|extraje|extrajimos|retire del banco)\b/.test(t) || (/\b(transferi|movi)\b/.test(t) && cajasNombradas.length >= 2)) clave = "cajas";
@@ -202,7 +211,8 @@ export function entenderTexto(texto, listas = {}) {
   const cuenta = ["pago", "gasto"].includes(clave) ? cuentaNombrada(t, cuentas) : null;
   // Pagué + un concepto → un gasto ya pagado; sueldos o impuestos sin proveedor → otra operación
   if (clave === "pago" && cuenta) clave = "gasto_pagado";
-  else if (clave === "pago" && !prov && /\b(sueldo|sueldos|aguinaldo|cargas sociales|f ?931|sindicato|afip|iibb|ingresos brutos|impuesto|impuestos|monotributo|ganancias)\b/.test(t)) clave = "otra_pago";
+  else if (clave === "pago" && !prov && /\b(sueldo|sueldos|aguinaldo|haberes)\b/.test(t) && !/\bcargas sociales\b/.test(t)) clave = "sueldos_pago";
+  else if (clave === "pago" && !prov && /\b(cargas sociales|f ?931|sindicato|afip|iibb|ingresos brutos|impuesto|impuestos|monotributo|ganancias)\b/.test(t)) clave = "otra_pago";
 
   const opcion = OPCIONES[clave];
   const inicial = { ...(opcion.inicial || {}) };

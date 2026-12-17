@@ -314,7 +314,7 @@ test("Plazos fijos — lista, aviso de vencidos e importar la planilla del banco
 
   fireEvent.click(await screen.findByRole("button", { name: "📥 Importar del banco" }));
   const archivo = new File([xlsFalso({ hoja: "plazosFijosVigentesExport", celdas: CELDAS })], "plazosFijosVigentesExport.xls", { type: "application/vnd.ms-excel" });
-  fireEvent.change(screen.getByLabelText("Planilla de plazos fijos"), { target: { files: [archivo] } });
+  fireEvent.change(await screen.findByLabelText("Planilla de plazos fijos"), { target: { files: [archivo] } });
   await waitFor(() => assert.ok(screen.getByLabelText("Plazos fijos de la planilla")));
   assert.equal(enviado[0].accion, "ver");
   assert.equal(enviado[0].banco, BANCO, "el banco del archivo");
