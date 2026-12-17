@@ -69,6 +69,11 @@
 //   POST { accion: "cambiar_tipo", id, tipo, recordar } → cambia el tipo (y las
 //       cuentas) de una compra que salió de una factura; con recordar, queda
 //       como tipo del proveedor para las próximas (F2a, migración 172).
+//   POST { accion: "pasar_por_proveedor", id, proveedor_id, op_id } → A2
+//       (17/12): un pago directo de un gasto contra la caja (Electricidad a
+//       Caja) pasa a ser el pago al proveedor (Proveedores a Caja, en su
+//       historial) y se graba el gasto devengado (Electricidad a Proveedores),
+//       misma fecha e importe. Reglas en app/lib/finanzasDevengarSiempre.js.
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -102,6 +107,8 @@ import { cuentasProveedores } from "../../../lib/finanzasProveedores";
 import { mesCerradoDeError, nombreMes } from "../../../lib/finanzasMeses";
 import { operacionDelPago } from "../../../lib/finanzasPagoJunto";
 import { partesDeLista, porQueNoRepartir, repartoDeOperacion } from "../../../lib/finanzasReparto";
+import { cuentaDeProveedores, pasoPorProveedor } from "../../../lib/finanzasDevengarSiempre";
+import { leerConfigDevengarSiempre } from "../../../lib/finanzasParaOrdenarServidor";
 
 /** ¿Faltan vehiculo_id o maquina_id (migración 200)? */
 const falta200 = (err) => /vehiculo_id|maquina_id/.test(String(err?.message)) && /42703|does not exist|PGRST204|schema cache/.test(String(err?.message));
@@ -402,8 +409,10 @@ export async function GET(request) {
         }
       }
     };
-    const [ops, datos, espejo] = await Promise.all([leerOps(), listas(sesion, { paraImputar: true }), espejoCompleto(sesion)]);
-    return NextResponse.json({ desde, hasta, operaciones: ops.data, truncado: ops.truncado, espejo_completo: espejo, ...datos });
+    // A2 (17/12): los conceptos que se devengan siempre, para avisar al cargar uno directo contra la caja
+    const siempre = leerConfigDevengarSiempre(sesion).then((c) => c.siempre).catch(() => []);
+    const [ops, datos, espejo, devengarSiempre] = await Promise.all([leerOps(), listas(sesion, { paraImputar: true }), espejoCompleto(sesion), siempre]);
+    return NextResponse.json({ desde, hasta, operaciones: ops.data, truncado: ops.truncado, espejo_completo: espejo, ...datos, devengar_siempre: devengarSiempre });
   } catch (err) {
     return errorFinanzas(err, "operaciones GET");
   }
@@ -628,6 +637,46 @@ export async function POST(request) {
         if (g.respuesta) { await volver(); return g.respuesta; }
         broadcastRefresh(e, "fin_operaciones");
         return NextResponse.json({ ok: true, operacion: filas[0], nuevas: g.filas, partes: partes.length });
+      } catch (err) {
+        await volver();
+        throw err;
+      }
+    }
+    if (d.accion === "pasar_por_proveedor") {
+      // A2 (17/12): un pago directo (Electricidad a Caja) pasa a ser el pago al
+      // proveedor y se suma el gasto devengado (finanzasDevengarSiempre.js)
+      const id = Number(d.id);
+      const provId = Number(d.proveedor_id);
+      if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Falta la operación" }, { status: 400 });
+      if (!Number.isInteger(provId) || provId <= 0) return NextResponse.json({ error: "Elegí el proveedor" }, { status: 400 });
+      const [op] = (await sbGet(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null&select=*&limit=1`, { sesion })) || [];
+      if (!op) return NextResponse.json({ error: "No encontré esa operación o ya está anulada" }, { status: 404 });
+      if (!puedeCorregir(op, { espejo: await espejoCompleto(sesion) })) {
+        return NextResponse.json({ error: "Esta operación sale de otra pantalla: se corrige desde ahí" }, { status: 400 });
+      }
+      const l = await listas(sesion, { paraImputar: true });
+      const proveedor = (l.proveedores || []).find((p) => Number(p.id) === provId);
+      if (!proveedor) return NextResponse.json({ error: "Ese proveedor no está en la lista" }, { status: 404 });
+      const cajas = new Set((l.tesoreria || []).map((t) => t.cuenta));
+      const { errores, campos, detalle, nueva } = pasoPorProveedor(op, { cuentaProv: cuentaDeProveedores(l.cuentas || []), proveedor, cajas, cuentas: l.cuentas || [] });
+      if (errores.length) return NextResponse.json({ error: errores.join(" "), errores }, { status: 400 });
+      const ahora = new Date().toISOString();
+      const quien = await nombreEmpleado(sesion);
+      const mismaVersion = op.updated_at ? `&updated_at=eq.${encodeURIComponent(op.updated_at)}` : "";
+      const historial = "historial" in op ? { historial: conEntrada(op.historial, entradaCorreccion({ por: quien || "Dueño", at: ahora, cambios: detalle, nota: "Pasado por el proveedor (Asientos para ordenar)" })) } : {};
+      const filas = await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null${mismaVersion}`, { ...campos, ...historial, updated_at: ahora }, { sesion });
+      if (!filas?.length) return NextResponse.json({ error: "Alguien la cambió o la anuló recién: volvé a abrir la bandeja." }, { status: 409 });
+      // Si el gasto no se puede guardar, el pago vuelve a como estaba
+      const volver = () => sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}`, {
+        cuenta_debe: op.cuenta_debe, proveedor_id: op.proveedor_id ?? null, entidad: op.entidad ?? null,
+        neto: op.neto, iva: op.iva, otros_impuestos: op.otros_impuestos,
+        ...("historial" in op ? { historial: op.historial ?? null } : {}), updated_at: new Date().toISOString(),
+      }, { sesion, silent: true }).catch(() => null);
+      try {
+        const g = await registrarOperaciones(sesion, { ...nueva, created_at: ahora }, { quien, opId: d.op_id || null, suelta: true });
+        if (g.respuesta) { await volver(); return g.respuesta; }
+        broadcastRefresh(e, "fin_operaciones");
+        return NextResponse.json({ ok: true, pago: filas[0], gasto: g.filas?.[0] || null });
       } catch (err) {
         await volver();
         throw err;

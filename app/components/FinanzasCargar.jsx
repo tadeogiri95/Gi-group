@@ -101,6 +101,8 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
   const [doc, setDoc] = useState(null);
   const [datos, setDatos] = useState(null);
   const [cliente, setCliente] = useState(contexto.cliente || null);
+  // A2 (17/12): lo que trae "otra operación" al pasarla a 🧾 Factura o gasto
+  const [desdeOtra, setDesdeOtra] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
   const opciones = DOCUMENTOS.filter((d) => !documentos || documentos.includes(d.id));
@@ -150,6 +152,7 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
       ...(contexto.proyectoId ? { proyecto_id: String(contexto.proyectoId) } : {}),
       ...(contexto.caja ? { cuenta_caja: contexto.caja } : {}),
       ...(contexto.cuentaGasto ? { cuenta_gasto: contexto.cuentaGasto } : {}),
+      ...(desdeOtra || {}),
     };
     return <CargarGasto datos={datos} inicial={inicial} onCerrar={onCerrar} onGuardada={hecho} />;
   }
@@ -185,7 +188,8 @@ export function VentanaCargar({ contexto = {}, documentos = null, onPago = null,
       ...(contexto.proveedorId ? { proveedor_id: contexto.proveedorId } : {}),
       ...(contexto.proyectoId ? { proyecto_id: contexto.proyectoId } : {}),
     };
-    return <NuevaOperacion datos={datos} cajaInicial={contexto.caja || ""} inicial={inicial} onCerrar={onCerrar} onGuardada={hecho} />;
+    return <NuevaOperacion datos={datos} cajaInicial={contexto.caja || ""} inicial={inicial} onCerrar={onCerrar} onGuardada={hecho}
+      onPasarAGasto={(g) => { setDesdeOtra(g); setDoc("gasto"); }} />;
   }
 
   if (directo && !error) return cargando ? <Modal open onClose={onCerrar} title="Cargando…" maxWidth={360}><div className="flex justify-center py-4"><Spinner /></div></Modal> : null;
