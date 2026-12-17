@@ -41,6 +41,15 @@
 //     flujo de caja no la cuenta; la muestra aparte como operación sin
 //     movimiento de fondos). No se une con el extracto ni entra en "A
 //     rescatar del FCI".
+//   - 17/12 (Tadeo): "Se le paga a un proveedor del proveedor". Le debemos a
+//     A, A le debe a B y nos pide que le paguemos directo a B. Cada forma de
+//     pago que mueve plata (efectivo, transferencia, e-cheq, cheque de
+//     terceros) puede llevar el tercero { nombre, cuit, cbu }. El asiento es
+//     el de siempre con el proveedor A (baja lo que le debemos a A); a B no
+//     se le toca la cuenta, aunque también sea proveedor nuestro. B se ve en
+//     el texto de la forma (CFO, PDF, resumen), en la descripción del
+//     movimiento, en el beneficiario del e-cheq y en a quién se entregó el
+//     cheque de terceros.
 import { BANCO_ECHEQ, cuentaBancoDe, cuentasCheques } from "./finanzasCheques";
 import { plata } from "./finanzasOperaciones";
 import { fechaDebito } from "./finanzasDiasHabiles";
@@ -57,6 +66,31 @@ export const FORMAS_PAGO = {
   cheque_tercero: "Cheque de terceros",
   cliente: "Lo paga un cliente",
 };
+/** 17/12: formas que se le pueden pagar a un tercero por cuenta del proveedor. */
+export const FORMAS_CON_TERCERO = ["efectivo", "transferencia", "echeq", "cheque_tercero"];
+
+/**
+ * 17/12: el tercero (proveedor del proveedor) al que se le paga, como llega
+ * del navegador. Sin tercero → null; tildado sin nombre → { error }.
+ * @returns {null | { nombre: string, cuit: string|null, cbu: string|null } | { error: string }}
+ */
+export function terceroDeForma(t) {
+  if (!t || typeof t !== "object") return null;
+  const nombre = txt(t.nombre, 120);
+  const cuit = String(t.cuit ?? "").replace(/\D/g, "").slice(0, 11) || null;
+  const cbu = txt(t.cbu, 40).replace(/\s/g, "") || null;
+  if (!nombre) return (cuit || cbu || t.activo) ? { error: "escribí a quién se le paga (el proveedor del proveedor)" } : null;
+  if (cuit && cuit.length !== 11) return { error: "el CUIT del tercero tiene que tener 11 números" };
+  return { nombre, cuit, cbu };
+}
+
+/** "B (CUIT 20-12345678-9) por cuenta de A" — para descripciones. */
+export function textoTercero(tercero, proveedorNombre = "") {
+  if (!tercero?.nombre) return "";
+  const cuit = tercero.cuit && tercero.cuit.length === 11 ? ` (CUIT ${tercero.cuit.slice(0, 2)}-${tercero.cuit.slice(2, 10)}-${tercero.cuit.slice(10)})` : "";
+  return `${tercero.nombre}${cuit}${proveedorNombre ? ` por cuenta de ${proveedorNombre}` : ""}`;
+}
+
 export const ESTADOS_ORDEN = {
   borrador: { nombre: "Borrador", icono: "📝" },
   para_aprobar: { nombre: "Mandada al CFO", icono: "📲" },
@@ -109,6 +143,10 @@ export function validarOrden(f = {}, { proveedores = [], tesoreria = [], cheques
     const n = `Forma ${i + 1}`;
     const forma = FORMAS_PAGO[x?.forma] ? x.forma : null;
     if (!forma) { errores.push(`${n}: elegí cómo se paga`); continue; }
+    // 17/12: se le paga a un proveedor del proveedor (por cuenta suya)
+    const ter = FORMAS_CON_TERCERO.includes(forma) ? terceroDeForma(x?.tercero) : null;
+    if (ter?.error) { errores.push(`${n}: ${ter.error}`); continue; }
+    const conTercero = ter ? { tercero: ter } : {};
     if (forma === "cheque_tercero") {
       const ch = cheques.find((c) => Number(c.id) === Number(x.cheque_id));
       if (!ch || ch.clase !== "tercero" || ch.estado !== "en_cartera") { errores.push(`${n}: ese cheque ya no está en cartera`); continue; }
@@ -117,6 +155,7 @@ export function validarOrden(f = {}, { proveedores = [], tesoreria = [], cheques
       formas.push({
         forma, importe: centavos(ch.importe), cheque_id: ch.id,
         banco: ch.banco || null, numero: ch.numero || null, fecha_pago: ch.fecha_pago || null, librador: ch.librador || ch.recibido_de || null,
+        ...conTercero,
       });
       continue;
     }
@@ -134,12 +173,12 @@ export function validarOrden(f = {}, { proveedores = [], tesoreria = [], cheques
       if (pf?.error) { errores.push(`${n}: ${pf.error}`); continue; }
       const debito = venceElPlazo(x.fecha_pago, sinBancos);
       if (pf && pf.vencimiento > debito) { errores.push(`${n}: el plazo fijo tiene que vencer a más tardar el ${fechaCorta(debito)}, el día que se debita el e-cheq`); continue; }
-      formas.push({ forma, importe, fecha_pago: x.fecha_pago, numero: txt(x.numero, 40) || null, cuenta: cuentaBancoDe(BANCO_ECHEQ, tesoreria), ...(pf ? { plazo_fijo: pf } : {}) });
+      formas.push({ forma, importe, fecha_pago: x.fecha_pago, numero: txt(x.numero, 40) || null, cuenta: cuentaBancoDe(BANCO_ECHEQ, tesoreria), ...(pf ? { plazo_fijo: pf } : {}), ...conTercero });
       continue;
     }
     const caja = cajaValida(tesoreria, String(x.cuenta || ""), forma === "efectivo" ? "caja" : "banco");
     if (!caja) { errores.push(`${n}: elegí ${forma === "efectivo" ? "la caja" : "el banco"}`); continue; }
-    formas.push({ forma, importe, cuenta: caja.cuenta, cuenta_nombre: txt(caja.nombre, 120) });
+    formas.push({ forma, importe, cuenta: caja.cuenta, cuenta_nombre: txt(caja.nombre, 120), ...conTercero });
   }
   const total = centavos(formas.reduce((s, x) => s + x.importe, 0));
   if (!errores.length && !(total > 0)) errores.push("El total tiene que ser mayor a cero");
@@ -252,10 +291,18 @@ export const CSS_RESCATE = `.rescate { margin-top: 5mm; margin-left: auto; width
 
 /** "Efectivo · Caja Principal", "E-cheq Credicoop · vence el 10/12/26"… */
 export function textoForma(x) {
-  if (x.forma === "efectivo" || x.forma === "transferencia") return `${FORMAS_PAGO[x.forma]}${x.cuenta_nombre ? ` · ${x.cuenta_nombre}` : ""}`;
-  if (x.forma === "echeq") return `${FORMAS_PAGO.echeq}${x.numero ? ` N° ${x.numero}` : ""} · vence el ${fechaCorta(x.fecha_pago)}`;
+  const t = x?.tercero?.nombre ? ` · ${lineaTercero(x.tercero)}` : "";
+  if (x.forma === "efectivo" || x.forma === "transferencia") return `${FORMAS_PAGO[x.forma]}${x.cuenta_nombre ? ` · ${x.cuenta_nombre}` : ""}${t}`;
+  if (x.forma === "echeq") return `${FORMAS_PAGO.echeq}${x.numero ? ` N° ${x.numero}` : ""} · vence el ${fechaCorta(x.fecha_pago)}${t}`;
   if (x.forma === "cliente") return `Lo paga el cliente ${x.cliente_nombre || ""}`.trim();
-  return [`Cheque${x.banco ? ` ${x.banco}` : " de terceros"}${x.numero ? ` N° ${x.numero}` : ""}`, x.fecha_pago ? `vence el ${fechaCorta(x.fecha_pago)}` : null, x.librador].filter(Boolean).join(" · ");
+  return `${[`Cheque${x.banco ? ` ${x.banco}` : " de terceros"}${x.numero ? ` N° ${x.numero}` : ""}`, x.fecha_pago ? `vence el ${fechaCorta(x.fecha_pago)}` : null, x.librador].filter(Boolean).join(" · ")}${t}`;
+}
+
+/** 17/12: "👉 Se le paga a B · CUIT 20-… · CBU …" (para el CFO y los PDF). */
+export function lineaTercero(tercero) {
+  if (!tercero?.nombre) return "";
+  const cuit = tercero.cuit && tercero.cuit.length === 11 ? `CUIT ${tercero.cuit.slice(0, 2)}-${tercero.cuit.slice(2, 10)}-${tercero.cuit.slice(10)}` : null;
+  return ["👉 Se le paga a " + tercero.nombre + " (por cuenta del proveedor)", cuit, tercero.cbu ? `CBU/alias ${tercero.cbu}` : null].filter(Boolean).join(" · ");
 }
 
 /**
@@ -316,21 +363,22 @@ export function generarPago(orden, { cuentas = [], tesoreria = [] } = {}, fecha)
         proveedor_id: orden.proveedor_id || null, entidad: orden.proveedor_id ? null : txt(orden.proveedor_nombre, 120),
         neto: x.importe, iva: 0, otros_impuestos: 0, total: x.importe, moneda: "ARS", tipo_cambio: null, total_ars: x.importe,
         cuenta_debe: c.proveedores, cuenta_haber: caja.cuenta,
-        descripcion: txt(`Orden de pago N° ${orden.numero} · ${FORMAS_PAGO[x.forma]} a ${orden.proveedor_nombre}`, 500),
+        descripcion: txt(`Orden de pago N° ${orden.numero} · ${FORMAS_PAGO[x.forma]} a ${x.tercero?.nombre ? textoTercero(x.tercero, orden.proveedor_nombre) : orden.proveedor_nombre}`, 500),
         referencia: ref, origen: ORIGEN_ORDEN_PAGO, origen_id: `${orden.id}:${i}`, estado: "confirmada",
       });
     } else if (x.forma === "echeq") {
       if (!c.diferidos) return { error: "Falta la cuenta \"E-cheq diferidos a pagar\" en el plan de cuentas" };
       emitir.push({
         clase: "propio", tipo: "echeq_diferido", banco: BANCO_ECHEQ, numero: x.numero || null,
-        beneficiario: txt(orden.proveedor_nombre, 120), proveedor_id: orden.proveedor_id || null,
+        beneficiario: txt(x.tercero?.nombre || orden.proveedor_nombre, 120), proveedor_id: orden.proveedor_id || null,
         fecha_emision: fecha, fecha_pago: x.fecha_pago, importe: x.importe,
         cuenta_banco: x.cuenta || cuentaBancoDe(BANCO_ECHEQ, tesoreria), estado: "pendiente",
-        origen: "pago", referencia: ref, notas: `Orden de pago N° ${orden.numero}`,
+        origen: "pago", referencia: ref,
+        notas: x.tercero?.nombre ? txt(`Orden de pago N° ${orden.numero} · a ${textoTercero(x.tercero, orden.proveedor_nombre)}`, 500) : `Orden de pago N° ${orden.numero}`,
       });
     } else if (x.forma === "cheque_tercero") {
       if (!orden.proveedor_id) return { error: "Para entregar cheques de terceros el proveedor tiene que estar en la lista" };
-      entregar.push({ cheque_id: Number(x.cheque_id) });
+      entregar.push({ cheque_id: Number(x.cheque_id), ...(x.tercero?.nombre ? { tercero: x.tercero } : {}) });
     } else if (x.forma === "cliente") {
       if (!c.deudores) return { error: "Falta la cuenta \"Deudores por Ventas\" en el plan de cuentas" };
       if (!(Number(x.cliente_id) > 0)) return { error: "Falta el cliente que paga" };

@@ -24,7 +24,7 @@ import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { numeroWhatsapp } from "../lib/compras";
 import {
-  ESTADOS_ORDEN, FORMAS_PAGO, SIN_PAGAR, accionesOrden, adjuntosDe, comprobantesFactura, cuentasParaPagar, diasPlazo, fechaCorta, imprimirOrdenPago, mandadaAlCfo, sinRegistrar, sumasPagos, textoForma, textoPlazo, textoWhatsappCfo, venceElPlazo, vistaPorCfo,
+  ESTADOS_ORDEN, FORMAS_CON_TERCERO, FORMAS_PAGO, SIN_PAGAR, accionesOrden, adjuntosDe, comprobantesFactura, cuentasParaPagar, diasPlazo, fechaCorta, imprimirOrdenPago, mandadaAlCfo, sinRegistrar, sumasPagos, textoForma, textoPlazo, textoWhatsappCfo, venceElPlazo, vistaPorCfo,
 } from "../lib/finanzasPagos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
@@ -110,7 +110,7 @@ export function AvisoCliente({ cliente, importe }) {
 /** Una forma guardada en la orden, como la muestra el formulario (✏ Corregir, 06/12). */
 export function formaParaEditar(f) {
   const texto = (n) => (n == null || n === "" ? "" : String(n).replace(".", ","));
-  const base = { forma: f.forma, ...FORMA_VACIA[f.forma] };
+  const base = { forma: f.forma, ...FORMA_VACIA[f.forma], ...terceroParaEditar(f.tercero) };
   if (f.forma === "cheque_tercero") return { ...base, cheque_id: String(f.cheque_id ?? "") };
   if (f.forma === "cliente") return { ...base, cliente_id: String(f.cliente_id ?? ""), importe: texto(f.importe) };
   if (f.forma === "echeq") {
@@ -120,6 +120,38 @@ export function formaParaEditar(f) {
     };
   }
   return { ...base, cuenta: f.cuenta || "", importe: texto(f.importe) };
+}
+
+/** 17/12: el tercero guardado (proveedor del proveedor), como lo muestra el formulario. */
+const terceroParaEditar = (t) => (t?.nombre ? { ter: true, ter_nombre: t.nombre, ter_cuit: t.cuit || "", ter_cbu: t.cbu || "" } : {});
+
+/**
+ * 17/12: casilla "Se le paga a un proveedor de A" de una forma de pago, con a
+ * quién (nombre, CUIT y CBU opcionales). Baja igual lo que le debemos a A.
+ */
+export function CampoTercero({ forma, proveedorNombre, onTildar, onCambiar }) {
+  const de = proveedorNombre || "el proveedor";
+  return (
+    <div className="order-last w-full flex flex-col gap-2" data-testid="campo-tercero">
+      <label className="flex items-center gap-2 text-[13px] min-h-[44px] cursor-pointer">
+        <input type="checkbox" checked={!!forma.ter} onChange={onTildar} aria-label={`Se le paga a un proveedor de ${de}`} />
+        👉 Se le paga a un proveedor de {de} (opcional)
+      </label>
+      {forma.ter && (
+        <div className="flex flex-wrap items-end gap-2 pl-6">
+          {campo("A quién se le paga", <input className="g-input flex-1 min-w-[180px]" aria-label="A quién se le paga" maxLength={120} placeholder="Nombre" value={forma.ter_nombre || ""} onChange={onCambiar("ter_nombre")} />)}
+          {campo("CUIT (opcional)", <input className="g-input w-[140px] font-mono" inputMode="numeric" aria-label="CUIT del tercero" maxLength={13} value={forma.ter_cuit || ""} onChange={onCambiar("ter_cuit")} />)}
+          {campo("CBU o alias (opcional)", <input className="g-input w-[200px] font-mono" aria-label="CBU o alias del tercero" maxLength={40} value={forma.ter_cbu || ""} onChange={onCambiar("ter_cbu")} />)}
+          <p className="w-full m-0 text-[12px] text-gypi-dim">Sale de nuestra caja o banco y baja lo que le debemos a {de}. A quien se le paga no se le toca la cuenta.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 17/12: saca los campos del tercero del formulario y arma { tercero } para mandar. */
+export function terceroParaMandar({ ter, ter_nombre: nombre, ter_cuit: cuit, ter_cbu: cbu, ...f }) {
+  return { ...f, ...(ter && FORMAS_CON_TERCERO.includes(f.forma) ? { tercero: { activo: true, nombre: nombre || "", cuit: cuit || "", cbu: cbu || "" } } : {}) };
 }
 
 const FORMA_VACIA = { efectivo: { cuenta: "", importe: "" }, transferencia: { cuenta: "", importe: "" }, echeq: { importe: "", fecha_pago: "", numero: "", pf: false, pf_importe: "", pf_vence: "" }, cheque_tercero: { cheque_id: "" }, cliente: { cliente_id: "", importe: "" } };
@@ -183,6 +215,8 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
   const plazosNuevos = formas.filter((f) => f.forma === "echeq" && f.pf).reduce((s, f) => s + (numero(f.pf_importe) || 0), 0);
   const transferencias = formas.filter((f) => f.forma === "transferencia").reduce((s, f) => s + (numero(f.importe) || 0), 0);
   const quitar = (i) => setFormas((x) => x.filter((_, j) => j !== i));
+  const tildarTercero = (i) => (e) => setFormas((x) => x.map((f, j) => (j !== i ? f : { ...f, ter: e.target.checked })));
+  const proveedorNombre = datos.proveedores?.find((p) => String(p.id) === String(proveedor))?.nombre || "";
   const elegir = (id) => setElegidas((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   async function guardar(mandar) {
@@ -195,7 +229,7 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
           proveedor_id: proveedor ? Number(proveedor) : null, fecha, notas,
           // Al corregir, lo que pagaba sigue igual
           facturas: corregir ? corregir.facturas || [] : pendientes.filter((p) => elegidas.has(p.op.id)).map((p) => ({ op_id: p.op.id, fecha: p.op.fecha, detalle: [p.op.tipo, p.op.descripcion].filter(Boolean).join(" · "), importe: p.falta })),
-          formas: formas.map(({ pf, pf_importe: pfImporte, pf_vence: pfVence, ...f }) => ({
+          formas: formas.map(terceroParaMandar).map(({ pf, pf_importe: pfImporte, pf_vence: pfVence, ...f }) => ({
             ...f, importe: f.forma === "cheque_tercero" ? undefined : numero(f.importe),
             ...(f.forma === "echeq" && pf ? { plazo_fijo: { importe: numero(pfImporte), vencimiento: pfVence } } : {}),
           })),
@@ -311,6 +345,7 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
                 <input className="g-input w-[150px] text-right font-mono" inputMode="decimal" aria-label={`Importe en ${FORMAS_PAGO[f.forma]}`} placeholder="Importe" value={f.importe} onChange={cambiar(i, "importe")} />
               )}
               <button type="button" className="g-btn g-btn-secondary min-h-[44px]" aria-label="Quitar esta forma de pago" onClick={() => quitar(i)}>✕</button>
+              {FORMAS_CON_TERCERO.includes(f.forma) && <CampoTercero forma={f} proveedorNombre={proveedorNombre} onTildar={tildarTercero(i)} onCambiar={(k) => cambiar(i, k)} />}
             </div>
           ))}
           <div className="flex flex-wrap gap-2">

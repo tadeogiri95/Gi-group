@@ -17,7 +17,7 @@
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
-import { FORMAS_PAGO, cuentasParaPagar, fechaCorta } from "../lib/finanzasPagos";
+import { FORMAS_CON_TERCERO, FORMAS_PAGO, cuentasParaPagar, fechaCorta } from "../lib/finanzasPagos";
 import {
   MAX_PAGOS_VARIOS, erroresPagos, ordenesDePagos, renglonPagoVacio, textoResultadoPagos, totalPagos,
 } from "../lib/finanzasPagosVarios";
@@ -25,7 +25,7 @@ import { Modal, SelectBuscable } from "./ui";
 import { useToast } from "./ui/Toast";
 import ElegirProveedor from "./FinanzasElegirProveedor";
 import Comprobantes from "./FinanzasComprobantes";
-import { AvisoCliente, mandarWhatsappResumen } from "./FinanzasPagos";
+import { AvisoCliente, CampoTercero, mandarWhatsappResumen } from "./FinanzasPagos";
 import AvisoSinDevengar from "./FinanzasAvisoSinDevengar";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import {
@@ -115,6 +115,10 @@ function RenglonPago({ i, r, datos, cajas, bancos, usados, cambiar, quitar, solo
           </Campo>
         )}
       </div>
+      {FORMAS_CON_TERCERO.includes(r.forma) && (
+        <CampoTercero forma={r} proveedorNombre={(datos.proveedores || []).find((p) => String(p.id) === String(r.proveedor))?.nombre || ""}
+          onTildar={(e) => cambiar(i, { ter: e.target.checked })} onCambiar={set} />
+      )}
       {r.forma === "cliente" && <AvisoCliente cliente={(datos.clientes || []).find((c) => String(c.id) === String(r.cliente_id))} importe={numero(r.importe) || 0} />}
       <AvisoSinDevengar i={i} r={r} aviso={aviso} conceptos={conceptos} centros={datos.centros || []} fecha={fecha} cambiar={cambiar} disabled={deshabilitado}
         nombre={(datos.proveedores || []).find((p) => String(p.id) === String(r.proveedor))?.nombre || ""} />
