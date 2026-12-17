@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import { BotonMoverStock } from "./MoverStock";
 import { FotoArticulo } from "./AvisoSinStock";
+import RecordatorioConteo from "./RecordatorioConteo";
 import { semanaDeReferencia } from "./SaludInventario";
 import { esGestionStock } from "../lib/moverStock";
 import { puedePedir } from "../lib/compras";
@@ -151,6 +152,9 @@ export default function TableroMateriales({ usuario, empresaId, articulos, carga
           </button>
         )} />
       )}
+
+      {/* B5 (17/12): el recordatorio de conteo del día */}
+      <RecordatorioConteo usuario={usuario} empresaId={empresaId} />
 
       {oficina && semana && (
         <div className="flex items-center gap-3 p-3 rounded-2xl border border-gypi-border bg-gypi-surface">

@@ -171,6 +171,9 @@ test("/api/stock/conteo GET — lo negativo para contar primero, sin precios", a
   assert.equal(data.para_contar[0].motivo, "En negativo");
   assert.equal(JSON.stringify(data).includes("ultimo_precio"), false);
   assert.deepEqual(data.exactitud, { conteos: 0, coinciden: 0, pct: null });
+  // B5 (17/12): cuántos se contaron hoy entre todos y la meta del día
+  assert.deepEqual([data.hoy.contados, data.hoy.meta], [0, 5]);
+  assert.match(data.hoy.fecha, /^\d{4}-\d{2}-\d{2}$/);
 });
 
 // ─── Pantalla ───
