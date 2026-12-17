@@ -55,7 +55,7 @@ import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { cambioDeEstado, operacionAlta } from "../../../lib/finanzasCheques";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
-import { CLAVE_CFO, DIAS_UNIR, accionesOrden, sinRegistrar, cambioAlUnir, generarPago, movimientosParaUnir, ponerComprobantesFacturas, validarOrden } from "../../../lib/finanzasPagos";
+import { CLAVE_CFO, DIAS_UNIR, accionesOrden, sinRegistrar, cambioAlUnir, generarPago, movimientosParaUnir, ponerComprobantesFacturas, textoTercero, validarOrden } from "../../../lib/finanzasPagos";
 import { validarResumen } from "../../../lib/finanzasResumenPago";
 import { comprobanteValido } from "../../../lib/finanzasMiCaja";
 import { validarComprobantes } from "../../../lib/finanzasAdjuntos";
@@ -260,11 +260,16 @@ async function pagar(sesion, d) {
   // Antes de tocar nada: los cheques de terceros siguen en cartera
   const proveedor = ctx.proveedores.find((p) => Number(p.id) === Number(o.proveedor_id));
   const entregas = [];
-  for (const { cheque_id } of plan.entregar) {
+  for (const { cheque_id, tercero } of plan.entregar) {
     const ch = ctx.cheques.find((c) => Number(c.id) === cheque_id);
     if (!ch) return NextResponse.json({ error: "Un cheque de terceros de la orden ya no está en cartera. Anulá la orden y armá otra." }, { status: 400 });
     const r = cambioDeEstado(ch, "entregado", { fecha, proveedor }, ctx);
     if (r.error) return NextResponse.json({ error: r.error }, { status: 400 });
+    // 17/12: se le dio a un proveedor del proveedor (sigue bajando la deuda con el proveedor)
+    if (tercero?.nombre) {
+      r.cambios = { ...r.cambios, entregado_a: textoTercero(tercero, proveedor?.nombre).slice(0, 120) };
+      if (r.op) r.op = { ...r.op, descripcion: `Pago con cheque de terceros a ${textoTercero(tercero, proveedor?.nombre)}`.slice(0, 500) };
+    }
     entregas.push({ ch, ...r });
   }
   // 19/11: lo que ya está en la caja o el banco (el extracto) se une, no se repite

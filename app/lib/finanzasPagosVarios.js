@@ -12,8 +12,10 @@
 //     (Tadeo, 19/11: la plata no sale hasta que el CFO firma).
 //   - 11/12 (Tadeo): "Lo paga un cliente" también acá: el renglón lleva el
 //     cliente que le paga directo al proveedor (cliente_id).
+//   - 17/12 (Tadeo): el renglón puede ir a un proveedor del proveedor
+//     (ter, ter_nombre, ter_cuit, ter_cbu → forma.tercero).
 import { numero } from "./finanzasOperaciones";
-import { FORMAS_PAGO } from "./finanzasPagos";
+import { FORMAS_CON_TERCERO, FORMAS_PAGO } from "./finanzasPagos";
 
 export const MAX_PAGOS_VARIOS = 30;
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -25,6 +27,7 @@ export function renglonPagoVacio({ proveedorId = "", cajas = [], bancos = [] } =
     forma: bancos.length ? "transferencia" : "efectivo",
     cuenta: bancos.length === 1 ? bancos[0].cuenta : !bancos.length && cajas.length === 1 ? cajas[0].cuenta : "",
     importe: "", fecha_pago: "", numero: "", cheque_id: "", cliente_id: "", nota: "", comprobantes: [],
+    ter: false, ter_nombre: "", ter_cuit: "", ter_cbu: "",
   };
 }
 
@@ -57,6 +60,7 @@ export function erroresPagos(renglones = [], { cheques = [], fecha = "" } = {}) 
     if (!(importeRenglon(r) > 0)) errores.push(`${n}: poné el importe`);
     if (r.forma === "echeq" && !r.fecha_pago) errores.push(`${n}: falta cuándo vence el e-cheq`);
     if (r.forma === "cliente" && !r.cliente_id) errores.push(`${n}: elegí el cliente que paga`);
+    if (r.ter && FORMAS_CON_TERCERO.includes(r.forma) && !String(r.ter_nombre || "").trim()) errores.push(`${n}: escribí a quién se le paga`);
     if ((r.forma === "efectivo" || r.forma === "transferencia") && !r.cuenta) errores.push(`${n}: elegí ${r.forma === "efectivo" ? "la caja" : "el banco"}`);
   });
   return errores;
@@ -71,6 +75,7 @@ export function ordenesDePagos(renglones = [], { fecha, notas = "" } = {}) {
     if (r.forma === "efectivo" || r.forma === "transferencia") forma.cuenta = r.cuenta;
     if (r.forma === "echeq") Object.assign(forma, { fecha_pago: r.fecha_pago, numero: r.numero });
     if (r.forma === "cliente") forma.cliente_id = r.cliente_id;
+    if (r.ter && FORMAS_CON_TERCERO.includes(r.forma)) forma.tercero = { activo: true, nombre: r.ter_nombre || "", cuit: r.ter_cuit || "", cbu: r.ter_cbu || "" };
     return {
       proveedor_id: Number(r.proveedor), fecha,
       notas: [String(r.nota || "").trim(), String(notas || "").trim()].filter(Boolean).join(" · "),
