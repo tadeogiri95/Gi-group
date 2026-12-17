@@ -20,27 +20,27 @@ test("Finanzas: fuera de Finanzas un solo renglón; adentro, todo por tema", () 
   const fuera = gruposMenu(empresa, dueno, 0, "home").find((g) => g.id === "finanzas").items;
   assert.deepEqual(fuera.map((i) => i.label), ["Inicio y todo Finanzas"]);
   const adentro = gruposMenu(empresa, dueno, 0, "finanzas").find((g) => g.id === "finanzas").items;
-  // N1 (auditoría 28/11): 12 renglones. Informes, Cierre de mes y Libro y
-  // S.O.S juntan sus pantallas, que adentro son pestañas
-  assert.deepEqual(adentro.map((i) => i.label), ["Inicio", "Órdenes de pago", "Cheques", "Sueldos", "Cajas y bancos", "Cuentas corrientes", "Inversiones", "Agenda", "Informes", "Cierre de mes", "Libro de Google y S.O.S", "Configuración"]);
+  // N6 (auditoría 17/12): 6 renglones (antes 12, y 20 antes de N1). Cada
+  // grupo junta sus pantallas, que adentro son pestañas
+  assert.deepEqual(adentro.map((i) => i.label), ["Inicio", "Pagar y cobrar", "Tesorería", "Cuentas corrientes", "Informes", "Cierre y ajustes"]);
   assert.ok(!adentro.some((i) => ["fin-cuenta-ot", "fin-unificados"].includes(i.opcion)));
   const por = (l) => adentro.find((i) => i.label === l);
+  assert.deepEqual(por("Pagar y cobrar").hijos, ["fin-pagos", "fin-cheques", "fin-sueldos"]);
+  assert.deepEqual(por("Tesorería").hijos, ["fin-tesoreria", "fin-inversiones"]);
+  assert.deepEqual(por("Cuentas corrientes").hijos, ["fin-cuentas", "fin-personas"]);
   assert.deepEqual(por("Informes").hijos, ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"]);
   assert.equal(por("Informes").destino, "finanzas:fin-resultados", "abre la primera de sus pantallas");
-  assert.deepEqual(por("Cierre de mes").hijos, ["fin-cierre", "fin-devengamiento"]);
-  assert.deepEqual(por("Libro de Google y S.O.S").hijos, ["fin-libro", "fin-sos"]);
-  assert.equal(por("Cierre de mes").tema, "Cierre y ajustes");
-  assert.equal(por("Libro de Google y S.O.S").tema, "Cierre y ajustes");
+  assert.deepEqual(por("Cierre y ajustes").hijos, ["fin-cierre", "fin-devengamiento", "fin-libro", "fin-sos", "fin-config"]);
   assert.equal(adentro[0].tema, undefined, "Inicio va sin tema");
-  assert.equal(por("Informes").tema, "Informes");
-  assert.equal(por("Inversiones").tema, "Saldos");
-  assert.equal(por("Órdenes de pago").tema, "Pagar y cobrar");
+  // El renglón se llama como su tema: no hace falta subtítulo
+  for (const it of adentro.slice(1)) assert.equal(it.tema, it.label, it.label);
 });
 
-test("Finanzas en la computadora: subtítulos por tema", () => {
+test("Finanzas en la computadora: un renglón por grupo, sin subtítulos repetidos (N6)", () => {
   render(<MenuLateral empresa={empresa} usuario={dueno} screen="finanzas" seccion="fin-flujo" onIr={() => {}} />);
   const menu = screen.getByRole("complementary", { name: "Menú" });
-  for (const t of ["Pagar y cobrar", "Saldos", "Cierre y ajustes"]) assert.ok(within(menu).getByText(t));
+  for (const t of ["Pagar y cobrar", "Tesorería", "Cuentas corrientes", "Cierre y ajustes"]) assert.equal(within(menu).getAllByText(t).length, 1, t);
+  assert.equal(within(menu).queryByText("Saldos"), null);
   // Flujo de caja está dentro de Informes: el renglón Informes queda marcado
   assert.equal(within(menu).getByRole("button", { name: /^Informes/ }).getAttribute("aria-current"), "page");
   assert.equal(within(menu).queryByRole("button", { name: /Flujo de caja/ }), null);
@@ -87,10 +87,13 @@ test("Flota: una pestaña de revisiones con el ⚙ adentro, y el botón principa
 test("N1 — en la computadora, las pantallas de un renglón junto son pestañas arriba", async () => {
   const { pestanasJuntas } = await import("../app/components/screens/BotonGestionScreen.jsx");
   const ops = opcionesBoton("finanzas", empresa, dueno);
-  assert.deepEqual(pestanasJuntas(ops, "fin-sos").map((o) => o.label), ["Libro de Google", "Importar S.O.S"]);
-  assert.deepEqual(pestanasJuntas(ops, "fin-devengamiento").map((o) => o.label), ["Cierre de mes", "Devengamiento"]);
+  // N6 (17/12): todas las de Finanzas van en un grupo
+  assert.deepEqual(pestanasJuntas(ops, "fin-sos").map((o) => o.label), ["Cierre de mes", "Devengamiento", "Libro de Google", "Importar S.O.S", "Configuración"]);
+  assert.deepEqual(pestanasJuntas(ops, "fin-cheques").map((o) => o.label), ["Órdenes de pago", "Cheques", "Sueldos"]);
+  assert.deepEqual(pestanasJuntas(ops, "fin-inversiones").map((o) => o.label), ["Cajas y bancos", "Inversiones"]);
+  assert.deepEqual(pestanasJuntas(ops, "fin-personas").map((o) => o.label), ["Cuentas corrientes", "Agenda"]);
   assert.equal(pestanasJuntas(ops, "fin-flujo").length, 7);
-  assert.deepEqual(pestanasJuntas(ops, "fin-pagos"), [], "las de renglón propio, sin pestañas");
+  assert.deepEqual(pestanasJuntas(ops, "fin-inicio"), [], "el Inicio, sin pestañas");
   const boton = leer("components/screens/BotonGestionScreen.jsx");
   assert.match(boton, /boton === "finanzas" \? "solo-pc " : ""\}shrink-0 pt-3/);
   // Ninguna pantalla se pierde: todas siguen en el Inicio de Finanzas y con su id

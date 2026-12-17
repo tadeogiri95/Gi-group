@@ -14,10 +14,14 @@ export const GRUPOS_FINANZAS = [
   // 19/11 (punto 17 del plan, pedido de Tadeo): por lo que se hace, no por
   // tema contable. ➕ Cargar va arriba del Inicio. Cuenta por OT queda adentro
   // de Clientes y Cliente y proveedor adentro de Agenda (sus botones de siempre).
+  // N6 (auditoría 17/12): 5 grupos + Inicio = los 6 renglones del menú
+  // (RENGLONES_JUNTOS en menuGestion.js usa los mismos nombres). "Saldos" se
+  // partió en Tesorería (la plata) y Cuentas corrientes (lo que nos deben y debemos).
   { id: "pagar", titulo: "Pagar y cobrar", opciones: ["fin-pagos", "fin-cheques", "fin-sueldos"] },
-  { id: "saldos", titulo: "Saldos", opciones: ["fin-tesoreria", "fin-cuentas", "fin-inversiones", "fin-personas"] },
+  { id: "tesoreria", titulo: "Tesorería", opciones: ["fin-tesoreria", "fin-inversiones"] },
+  { id: "cuentas", titulo: "Cuentas corrientes", opciones: ["fin-cuentas", "fin-personas"] },
   { id: "informes", titulo: "Informes", opciones: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },
-  { id: "cierre", titulo: "Cierre y ajustes", opciones: ["fin-devengamiento", "fin-cierre", "fin-libro", "fin-sos", "fin-config"] },
+  { id: "cierre", titulo: "Cierre y ajustes", opciones: ["fin-cierre", "fin-devengamiento", "fin-libro", "fin-sos", "fin-config"] },
 ];
 
 /** Para qué sirve cada pantalla, en una línea (las tarjetas del Inicio). */

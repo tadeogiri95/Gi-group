@@ -145,9 +145,14 @@ export const BOTONES_GESTION = {
  * las tarjetas del Inicio de Finanzas).
  */
 export const RENGLONES_JUNTOS = [
+  // N6 (auditoría 17/12): Finanzas en 6 renglones (Inicio y estos 5), los
+  // mismos grupos de su Inicio (GRUPOS_FINANZAS); cada pantalla, una pestaña
+  { id: "fin-pagar", label: "Pagar y cobrar", icono: "💸", hijos: ["fin-pagos", "fin-cheques", "fin-sueldos"] },
+  { id: "fin-plata", label: "Tesorería", icono: "💰", hijos: ["fin-tesoreria", "fin-inversiones"] },
+  { id: "fin-cc", label: "Cuentas corrientes", icono: "📒", hijos: ["fin-cuentas", "fin-personas"] },
   { id: "fin-informes", label: "Informes", icono: "📊", hijos: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },
-  { id: "fin-cierre-mes", label: "Cierre de mes", icono: "🔍", hijos: ["fin-cierre", "fin-devengamiento"] },
-  { id: "fin-libro-sos", label: "Libro de Google y S.O.S", icono: "📗", hijos: ["fin-libro", "fin-sos"] },
+  // Antes "Cierre de mes" y "Libro de Google y S.O.S" iban separados (N1, 28/11)
+  { id: "fin-cierre-ajustes", label: "Cierre y ajustes", icono: "🔍", hijos: ["fin-cierre", "fin-devengamiento", "fin-libro", "fin-sos", "fin-config"] },
   // C1 (auditoría 04/12): Materiales tenía 7 pestañas; las tres bandejas de
   // "cosas para acomodar" (placas sin OT, lo cerrado sin retirar y el canto de
   // los escaneos) van en un solo renglón con sus pestañas adentro
