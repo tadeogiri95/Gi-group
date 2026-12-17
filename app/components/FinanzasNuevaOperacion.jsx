@@ -19,6 +19,8 @@ import { asientoDe, cajasDelLado, cuentasDelTipo, hoyAr, numero, plata, validarO
 import { cuentaParaElegir, cuentasIniciales } from "../lib/finanzasCuentaElegir";
 import { centrosParaElegir, cuentasCobroDesarrollismo, esCobroDesarrollismo, obraNueva, pideObra } from "../lib/finanzasDesarrollismo";
 import { pendienteDe } from "../lib/finanzasPagoJunto";
+import { avisoCargaDirecta } from "../lib/finanzasDevengarSiempre";
+import { tiposDeGasto } from "../lib/finanzasGastos";
 import { Chip, Modal, SelectBuscable } from "./ui";
 import { useToast } from "./ui/Toast";
 
@@ -89,7 +91,7 @@ const VACIA = {
   comprobantes: [],
 };
 
-export function NuevaOperacion({ datos, cajaInicial = "", inicial = null, titulo = "Nueva operación", onCerrar, onGuardada }) {
+export function NuevaOperacion({ datos, cajaInicial = "", inicial = null, titulo = "Nueva operación", onCerrar, onGuardada, onPasarAGasto = null }) {
   const toast = useToast();
   const agenda = useAgenda();
   // 13/11: abierta desde una caja de Tesorería, esa caja queda puesta en el lado que corresponde
@@ -164,6 +166,18 @@ export function NuevaOperacion({ datos, cajaInicial = "", inicial = null, titulo
   const vista = { ...f, neto: reves ? -neto : neto, iva, otros_impuestos: otros, total: reves ? -total : total, tipo_cambio: numero(f.tipo_cambio) || null, ...(reves ? { cuenta_debe: f.cuenta_haber, cuenta_haber: f.cuenta_debe } : {}) };
 
   const pendiente = pendienteDe(vista, datos);
+  // A2 (17/12): luz, honorarios… directo contra la caja → mejor por 🧾 Factura o gasto
+  const avisoDirecto = avisoCargaDirecta(vista, { siempre: datos.devengar_siempre || [], cajas: new Set((datos.tesoreria || []).map((t) => t.cuenta)), cuentas: datos.cuentas || [] });
+  const pasarAGasto = () => {
+    const deGasto = tiposDeGasto(datos.tipos || [], datos.tesoreria || []).some((t) => t.codigo === f.tipo);
+    onPasarAGasto({
+      ...(deGasto ? { tipo: f.tipo } : {}), cuenta_gasto: vista.cuenta_debe, cuenta_caja: vista.cuenta_haber,
+      neto: total > 0 ? String(total) : "", con_factura: false, pagado: true, fecha_factura: f.fecha, fecha_pago: f.fecha,
+      ...(f.proveedor_id ? { proveedor_id: String(f.proveedor_id) } : {}),
+      ...(f.centro_costo ? { centro_costo: f.centro_costo } : {}),
+      ...(f.descripcion ? { descripcion: f.descripcion } : {}),
+    });
+  };
   const verboPago = pendiente?.lado === "cobrar" ? "cobré" : "pagué";
   const cajasPago = (datos.tesoreria || []).filter((t) => t.activa !== false && (t.moneda || "ARS") === (f.moneda || "ARS"));
   const conPago = !!pendiente && pago.ahora;
@@ -391,6 +405,14 @@ export function NuevaOperacion({ datos, cajaInicial = "", inicial = null, titulo
                     <p className="m-0 text-[12px] lg:text-[13px] text-gypi-dim">
                       Y el {pendiente.lado === "cobrar" ? "cobro" : "pago"}: Debe <b className="text-gypi-text">{nombreCuenta(pendiente.lado === "cobrar" ? pago.cuenta_caja : pendiente.cuenta, datos.cuentas)}</b> · Haber <b className="text-gypi-text">{nombreCuenta(pendiente.lado === "cobrar" ? pendiente.cuenta : pago.cuenta_caja, datos.cuentas)}</b> por {plata(total, f.moneda)}.
                     </p>
+                  )}
+                </section>
+              )}
+              {avisoDirecto && (
+                <section role="status" aria-label="Se devenga siempre" className="rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 p-3 flex flex-col gap-2">
+                  <p className="m-0 text-[13px] lg:text-[14px] text-gypi-text">⚠️ {avisoDirecto}</p>
+                  {onPasarAGasto && (
+                    <button type="button" className="g-btn g-btn-primary min-h-[44px] self-start" onClick={pasarAGasto}>🧾 Cargarlo como Factura o gasto</button>
                   )}
                 </section>
               )}
