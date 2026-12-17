@@ -36,7 +36,7 @@ test("inicio — el trabajo agrupado por tema, en ese orden", () => {
   assert.ok(within(materiales).getByRole("button", { name: /Retirar material/ }));
   assert.ok(within(materiales).getByRole("button", { name: /Placas cortadas/ }));
   assert.ok(within(screen.getByRole("region", { name: "Logística" })).getByRole("button", { name: /Carga de una OT/ }));
-  assert.equal(screen.queryByRole("region", { name: "Para hoy" }), null, "sin nada urgente no hay Para hoy");
+  assert.equal(screen.queryByRole("region", { name: "Qué me toca hoy" }), null, "sin plan ni nada urgente no hay Qué me toca hoy (N8)");
 });
 
 test("inicio — Placas cortadas abre la carga de placas directo", async () => {
@@ -45,9 +45,9 @@ test("inicio — Placas cortadas abre la carga de placas directo", async () => {
   assert.ok(await screen.findByRole("dialog", { name: "🪚 Placas cortadas" }));
 });
 
-test("inicio — el viaje de hoy va arriba, en Para hoy y a lo ancho", async () => {
+test("inicio — el viaje de hoy va arriba, en Qué me toca hoy (N8) y a lo ancho", async () => {
   inicio({ viajes: [{ id: 1, numero: 12, tipo: "distribucion", fecha: hoyArg(), hora: "09:00", estado: "planificado", chofer_id: USUARIO.id }] });
-  const paraHoy = await screen.findByRole("region", { name: "Para hoy" });
+  const paraHoy = await screen.findByRole("region", { name: "Qué me toca hoy" });
   const boton = within(paraHoy).getByRole("button", { name: /Mis viajes/ });
   assert.match(boton.className, /col-span-2/);
   assert.equal(within(screen.getByRole("region", { name: "Logística" })).queryByRole("button", { name: /Mis viajes/ }), null);

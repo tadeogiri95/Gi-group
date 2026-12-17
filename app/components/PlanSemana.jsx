@@ -50,7 +50,7 @@ async function leerEnTandas(valores, tam, armar, fallas) {
 }
 
 /** Lee lo que hace falta para el material de las OT del plan; null si no hay nada que mostrar. */
-async function leerMaterial(empresaId, ots) {
+export async function leerMaterial(empresaId, ots) {
   if (!ots.length) return null;
   const fallas = { n: 0 };
   const [nec, mov, cfg, cfgSemana, cfgCsv] = await Promise.all([
