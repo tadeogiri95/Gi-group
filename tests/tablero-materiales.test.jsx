@@ -1,0 +1,103 @@
+// tests/tablero-materiales.test.jsx — B3 (auditoría 17/12): el inicio de
+// Materiales como tablero (botones grandes, salud, números de colores y
+// "Para arreglar primero").
+import "./helpers/domSetup.js";
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { contadoresMateriales, paraArreglarPrimero, porLlegar, textoSinContar } from "../app/lib/tableroMateriales.js";
+
+afterEach(() => cleanup());
+
+const { default: TableroMateriales } = await import("../app/components/TableroMateriales.jsx");
+
+const ARTS = [
+  { sku: "A", nombre: "CANTO PVC 22", unidad: "MT", stock: -473, disponible: -473, activo: true },
+  { sku: "B", nombre: "PERFIL 6MT", unidad: "MT", stock: -38.5, disponible: -38.5, activo: true },
+  { sku: "C", nombre: "CORREDERA 300", unidad: "PZ", stock: 8, disponible: 8, sugerido: 32, semaforo: "🔴 URGENTE", activo: true },
+  { sku: "D", nombre: "BISAGRA", unidad: "PZ", stock: 40, disponible: 40, semaforo: "✅ OK", activo: true },
+  { sku: "E", nombre: "VIEJO", stock: -5, activo: false },
+];
+
+test("contadores — negativos y urgentes (un negativo no es urgente; los inactivos no cuentan)", () => {
+  assert.deepEqual(contadoresMateriales(ARTS), { negativos: 2, urgentes: 1 });
+});
+
+test("para arreglar primero — el más negativo primero, después los urgentes con su barra", () => {
+  const l = paraArreglarPrimero(ARTS);
+  assert.deepEqual(l.map((f) => [f.sku, f.tipo, f.texto]), [["A", "negativo", "-473 MT"], ["B", "negativo", "-38,5 MT"], ["C", "urgente", "8 / 40 PZ"]]);
+  assert.equal(l[2].verde, 20);
+  assert.equal(paraArreglarPrimero(ARTS, 1).length, 1);
+  // Muchos negativos no tapan a los urgentes: quedan 2 lugares para ellos
+  const muchos = [...Array.from({ length: 10 }, (_, i) => ({ sku: `n${i}`, stock: -1 - i, activo: true })), ...ARTS];
+  assert.deepEqual(paraArreglarPrimero(muchos).map((f) => f.tipo), ["negativo", "negativo", "negativo", "negativo", "urgente"]);
+});
+
+test("por llegar — enviadas o en parte hasta 7 días (las atrasadas también)", () => {
+  const r = porLlegar([
+    { estado: "enviada", fecha_prometida: "2026-12-20" },
+    { estado: "recibida_parcial", fecha_prometida: "2026-12-10" },
+    { estado: "enviada", fecha_prometida: "2026-12-30" },
+    { estado: "borrador", fecha_prometida: "2026-12-18" },
+    { estado: "enviada", fecha_prometida: null },
+  ], "2026-12-17");
+  assert.deepEqual(r, { total: 2, atrasadas: 1 });
+  assert.equal(textoSinContar(null), "nunca se contó");
+  assert.equal(textoSinContar(1), "día sin contar");
+});
+
+function mockOficina() {
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("/api/stock/salud")) {
+      return Response.json({ ok: true, semanas: [{ desde: "2026-12-14", hasta: "2026-12-20", exactitud: 72, conteos: 3, con_ot: 61, movimientos: 10, negativos: 60 }], actual: { dias_sin_contar: 9 } });
+    }
+    const path = String(JSON.parse(opts?.body || "{}").path || "");
+    if (path.startsWith("ordenes_compra")) return Response.json({ data: [{ estado: "enviada", fecha_prometida: "2000-01-01" }] });
+    return Response.json({ data: [] });
+  };
+}
+
+test("oficina — botones, salud, números que llevan a cada lugar y lo que hay que arreglar", async () => {
+  mockOficina();
+  const filtros = [];
+  const abiertas = [];
+  const fichas = [];
+  render(<TableroMateriales usuario={{ id: "u", rol: "administrativo", empresa_id: "e" }} empresaId="e" articulos={ARTS}
+    onTanda={(t) => filtros.push(`tanda:${t}`)} onFiltro={(f) => filtros.push(f)} onFicha={(a) => fichas.push(a.sku)}
+    onAbrir={(p) => { abiertas.push(p); return true; }} />);
+  for (const n of ["Retirar", "Ingresar", "Contar", "Pedir"]) assert.ok(screen.getByText(n));
+  await screen.findByText("🩺 Salud del inventario");
+  assert.ok(screen.getByRole("img", { name: "72% de los conteos coinciden" }));
+  assert.ok(screen.getByText(/3 conteos · 61% de retiros con OT/));
+  await screen.findByText(/por llegar esta semana \(1 atrasadas\)/);
+  assert.ok(screen.getByText("días sin contar"));
+
+  fireEvent.click(screen.getByText("Ingresar"));
+  fireEvent.click(screen.getByText("Pedir"));
+  fireEvent.click(screen.getByText("en negativo · arreglar"));
+  fireEvent.click(screen.getByText("urgentes · pedir"));
+  assert.deepEqual(filtros, ["tanda:ingreso", "urgentes"]);
+  assert.deepEqual(abiertas, ["compras", "stock-a-revisar"]);
+
+  const lista = screen.getByRole("list", { name: "Para arreglar primero" });
+  assert.match(lista.textContent, /CANTO PVC 22.*PERFIL 6MT.*CORREDERA 300/);
+  fireEvent.click(screen.getByText("CANTO PVC 22"));
+  assert.deepEqual(fichas, ["A"]);
+});
+
+test("operario — sin salud ni Compras: Devolver y Más; el número de negativos filtra la lista", async () => {
+  let pidioSalud = false;
+  global.fetch = async (url) => { if (String(url).includes("/api/stock/salud")) pidioSalud = true; return Response.json({ data: [] }); };
+  const filtros = [];
+  render(<TableroMateriales usuario={{ id: "u", rol: "operativo", empresa_id: "e" }} empresaId="e" articulos={ARTS}
+    onFiltro={(f) => filtros.push(f)} onFicha={() => {}} onAbrir={() => true} />);
+  assert.ok(screen.getByText("Devolver"));
+  assert.ok(screen.getByText("Más"));
+  assert.equal(screen.queryByText("Pedir"), null);
+  assert.equal(screen.queryByText("Ingresar"), null);
+  fireEvent.click(screen.getByText("en negativo · arreglar"));
+  assert.deepEqual(filtros, ["negativos"]);
+  await waitFor(() => assert.equal(pidioSalud, false));
+  assert.equal(screen.queryByText("🩺 Salud del inventario"), null);
+});

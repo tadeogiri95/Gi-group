@@ -23,7 +23,7 @@ import { cantidadParaPedir } from "../lib/carritoCompras";
 import { cambiosEnVivo, conStockEnVivo } from "../lib/stockVivo";
 import { subirImagen } from "../lib/foto";
 import RecortarFoto from "./RecortarFoto";
-import { BotonMoverStock } from "./MoverStock";
+import TableroMateriales from "./TableroMateriales";
 import ArticuloNuevo from "./ArticuloNuevo";
 import SaludPlanillaMrp from "./SaludPlanillaMrp";
 import { textoFechaPrecio, textoPrecio, ultimosPrecios, veePrecios } from "../lib/preciosArticulos";
@@ -73,7 +73,7 @@ function FotoRenglon({ articulo, onFoto }) {
   );
 }
 
-export default function StockScreen({ empresa, empresaId, usuario = null, onPlanillas = null, onCargar = null }) {
+export default function StockScreen({ empresa, empresaId, usuario = null, onPlanillas = null, onCargar = null, onAbrir = null }) {
   const toast = useToast();
   // Lo que trajo la planilla; `articulos` (más abajo) es con el stock en vivo (O3)
   const [base, setArticulos] = useState([]);
@@ -181,6 +181,9 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
     setSincronizando(false);
   };
 
+  // B3: al tocar un número del tablero, la lista filtrada a la vista
+  const enfocarLista = () => setTimeout(() => document.getElementById("stock-lista")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
+
   const alternar = (sku) => setElegidos((prev) => {
     const s = new Set(prev);
     if (s.has(sku)) s.delete(sku); else s.add(sku);
@@ -215,9 +218,16 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-28 text-gypi-text">
-      {/* 17/11: Movimientos tiene su pestaña en Materiales; cargar, a la vista */}
-      {/* S2 (07/12): 📦 Mover stock, el mismo catálogo en todas las pantallas */}
-      <BotonMoverStock usuario={usuario} empresaId={empresaId} atajos onTanda={onCargar} />
+      {/* B3 (auditoría 17/12): el inicio de Materiales es un tablero: botones
+          grandes (el mismo 📦 Mover stock de siempre), la salud, números de
+          colores y lo que hay que arreglar primero */}
+      <TableroMateriales usuario={usuario} empresaId={empresaId} articulos={articulos} cargando={cargando} onTanda={onCargar} onAbrir={onAbrir}
+        onFicha={(a) => setFicha(a)}
+        onFiltro={(f) => {
+          setTexto(""); setDivision(""); setFoto("");
+          setUrgentes(f === "urgentes"); setNegativos(f === "negativos");
+          enfocarLista();
+        }} />
       {/* Los links del libro MRP se configuran en Más → Planillas conectadas
           (auditoría 01/11, PR 3); el supervisor no los ve */}
       {/* Planilla y sincronización en una fila (11/11, revisión de interfaz): en el
@@ -323,7 +333,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
         <div className="text-[14px] text-gypi-dim">Todavía no hay artículos. Conectá la planilla MRP y tocá Sincronizar.</div>
       ) : (
         <>
-          <div className="text-[13px] text-gypi-dim mb-2" role="status">
+          <div id="stock-lista" className="text-[13px] text-gypi-dim mb-2" role="status">
             {filtrados.length === articulos.length ? `${articulos.length} artículos` : `${filtrados.length} de ${articulos.length} artículos`}
             {filtrados.length > mostrar ? `. Se ven los primeros ${mostrar}.` : ""}
           </div>
