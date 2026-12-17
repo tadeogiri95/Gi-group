@@ -7,8 +7,10 @@
 //
 // No frena: muestra qué falta y la última vez que entró cada artículo, y deja
 // seguir ("Sí, hay. Registrar igual") o volver a corregir la cantidad.
+import { useState } from "react";
 import { apiFetch } from "../lib/supabase";
-import { faltantes, loQueHay, partesBarra, textoBarra, textoUltimoIngreso } from "../lib/avisoSinStock";
+import { faltantes, loQueHay, paraPedir, partesBarra, textoBarra, textoPedir, textoUltimoIngreso } from "../lib/avisoSinStock";
+import { PedirLista } from "./PedirVarios";
 
 const num = (n) => (Number.isFinite(Number(n)) ? Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 }) : "—");
 
@@ -97,10 +99,17 @@ function Opcion({ icono, titulo, detalle, onClick, disabled, destacada = false }
  *      artículo y Gypi tiene algo): queda en cero.
  *   ✋ Los tengo en la mano (onSeguir): se registra igual y queda para contar.
  *   ✏️ Cambiar la cantidad (onVolver).
- * @param {{ faltan: object[], onSeguir: () => void, onVolver: () => void, onSoloLoQueHay?: (n: number) => void, enviando?: boolean, textoSeguir?: string }} props
+ *   🛒 Pedir lo que falta (B2, 17/12; si se pasa `pedir`, para quien puede
+ *      pedir: jefes y oficina): abre el pedido acá mismo con la OT puesta y
+ *      lo que falta de cada uno, descontando lo ya pedido. No registra el
+ *      retiro: después se elige igual qué hacer con él.
+ * @param {{ faltan: object[], onSeguir: () => void, onVolver: () => void, onSoloLoQueHay?: (n: number) => void, enviando?: boolean, textoSeguir?: string, pedir?: { ot?: string|null }|null }} props
  */
-export default function AvisoSinStock({ faltan, onSeguir, onVolver, onSoloLoQueHay = null, enviando = false, textoSeguir = null }) {
+export default function AvisoSinStock({ faltan, onSeguir, onVolver, onSoloLoQueHay = null, enviando = false, textoSeguir = null, pedir = null }) {
+  const [pidiendo, setPidiendo] = useState(false);
+  const [pedido, setPedido] = useState(false);
   if (!faltan?.length) return null;
+  const aPedir = pedir ? paraPedir(faltan) : [];
   const uno = faltan.length === 1;
   const r = faltan[0];
   const u = uno && r.unidad ? ` ${r.unidad}` : "";
@@ -113,15 +122,26 @@ export default function AvisoSinStock({ faltan, onSeguir, onVolver, onSoloLoQueH
       <ul className="list-none p-0 m-0 divide-y divide-gypi-border">
         {faltan.map((x) => <DetalleFalta key={x.sku} r={x} />)}
       </ul>
-      <div className="flex flex-col gap-2" role="group" aria-label="Qué hacés">
-        {uno && onSoloLoQueHay && hay > 0 && (
-          <Opcion icono="✅" titulo={`Retirar solo ${num(hay)}${u}, lo que hay`} detalle="Queda en cero, todo en orden" disabled={enviando} onClick={() => onSoloLoQueHay(hay)} />
-        )}
-        <Opcion icono="✋" destacada disabled={enviando} onClick={onSeguir}
-          titulo={enviando ? "Registrando…" : textoSeguir || (uno ? `Los tengo en la mano: retirar ${num(r.pide)}${u}` : "Los tengo en la mano: registrar igual")}
-          detalle="Queda en negativo para contarlo; avisale a la oficina si falta cargar un ingreso" />
-        <Opcion icono="✏️" titulo="Cambiar la cantidad" detalle="Volver y corregir lo que vas a sacar" disabled={enviando} onClick={onVolver} />
-      </div>
+      {pedido && !pidiendo && (
+        <div role="status" className="text-[14px] font-semibold text-gypi-green">🛒 Pedido cargado: la oficina lo ve en Compras. Ahora elegí qué hacés con el retiro.</div>
+      )}
+      {pidiendo ? (
+        <PedirLista titulo={`🛒 ${textoPedir(aPedir)}`} renglones={aPedir} ot={pedir?.ot || ""}
+          onListo={() => setPedido(true)} onCancelar={() => setPidiendo(false)} />
+      ) : (
+        <div className="flex flex-col gap-2" role="group" aria-label="Qué hacés">
+          {uno && onSoloLoQueHay && hay > 0 && (
+            <Opcion icono="✅" titulo={`Retirar solo ${num(hay)}${u}, lo que hay`} detalle="Queda en cero, todo en orden" disabled={enviando} onClick={() => onSoloLoQueHay(hay)} />
+          )}
+          <Opcion icono="✋" destacada disabled={enviando} onClick={onSeguir}
+            titulo={enviando ? "Registrando…" : textoSeguir || (uno ? `Los tengo en la mano: retirar ${num(r.pide)}${u}` : "Los tengo en la mano: registrar igual")}
+            detalle="Queda en negativo para contarlo; avisale a la oficina si falta cargar un ingreso" />
+          <Opcion icono="✏️" titulo="Cambiar la cantidad" detalle="Volver y corregir lo que vas a sacar" disabled={enviando} onClick={onVolver} />
+          {aPedir.length > 0 && !pedido && (
+            <Opcion icono="🛒" titulo={textoPedir(aPedir)} detalle="Cargá el pedido a Compras sin salir de acá, con la OT ya puesta" disabled={enviando} onClick={() => setPidiendo(true)} />
+          )}
+        </div>
+      )}
     </div>
   );
 }
