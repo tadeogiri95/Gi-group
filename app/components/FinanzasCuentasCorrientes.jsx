@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
 import { saldosClientes } from "../lib/finanzasClientes";
-import { saldosProveedores } from "../lib/finanzasProveedores";
+import { conProveedoresSinMovimientos, saldosProveedores } from "../lib/finanzasProveedores";
 import { FILTROS_CC, cuentasCorrientes, entraEnFiltro, filtroInicialCc, totalesCc } from "../lib/finanzasCuentasCorrientes";
 import { Chip, Modal, Spinner } from "./ui";
 import BotonEstadoCuenta from "./FinanzasEstadoCuenta";
@@ -29,6 +29,7 @@ import FinanzasUnificados, { Compensar, textoNeto } from "./FinanzasUnificados";
 import FinanzasOtClientes, { useOtClientes } from "./FinanzasOtClientes";
 import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
 import FinanzasSos from "./FinanzasSos";
+import AjusteVarios from "./FinanzasAjusteVarios";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -92,6 +93,7 @@ const HERRAMIENTAS = [
   ["ventas", "🧾 Ventas de las OT"],
   ["por_ot", "📋 Cuenta por OT"],
   ["unificados", "🔗 Unir cliente y proveedor"],
+  ["varios", "⚖ Ajustar varios saldos"],
   ["cuentas_prov", "📚 Cuenta de cada proveedor"],
   ["sos", "📄 Importar CSV del S.O.S"],
 ];
@@ -107,6 +109,7 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
   const [abierta, setAbierta] = useState(null); // { clave, lado: "ambos"|"cliente"|"proveedor" }
   const [modal, setModal] = useState(null);
   const [trayendo, setTrayendo] = useState(false);
+  const [ladoVarios, setLadoVarios] = useState("cliente");
 
   const cargar = useCallback(async () => {
     try {
@@ -141,6 +144,23 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
       pares,
     });
   }, [cli, prov, pares, cuentasDeu, cuentasProv, otDatos]);
+  // 18/12: ⚖ Ajustar varios saldos va sobre el saldo de la contabilidad, como el ⚖ de cada ficha
+  const filasVarios = useMemo(() => {
+    if (modal !== "varios" || !cli || !prov) return [];
+    if (ladoVarios === "cliente") {
+      if (!cuentasDeu.size) return [];
+      // Solo los que tienen cuenta en la contabilidad (los que salen solo de las OT no se pueden ajustar)
+      const libro = saldosClientes(cli.operaciones, cuentasDeu, cli.clientes);
+      const segunOt = new Map(saldosClientesSegunOt(libro, otDatos?.clientes || null).map((x) => [x.clave, x]));
+      return libro.map((x) => {
+        const ot = segunOt.get(x.clave);
+        return { clave: x.clave, nombre: x.nombre, saldo: x.saldo, nota: ot?.porOt && Math.abs(ot.saldo - x.saldo) >= 0.01 ? `según sus OT ${textoSaldoCliente(ot.saldo).texto}` : "" };
+      });
+    }
+    if (!cuentasProv.size) return [];
+    return conProveedoresSinMovimientos(saldosProveedores(prov.operaciones, cuentasProv, prov.proveedores), prov.proveedores)
+      .map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.deuda }));
+  }, [modal, ladoVarios, cli, prov, cuentasDeu, cuentasProv, otDatos]);
   const lista = useMemo(() => {
     const b = normal(buscar);
     return renglones.filter((r) => entraEnFiltro(r, filtro) && (!b || normal(r.nombre).includes(b) || normal(r.cliente?.nombre).includes(b) || normal(r.proveedor?.nombre).includes(b)));
@@ -178,6 +198,7 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
           Nos deben <b>{plata(t.nos_deben, "ARS")}</b> · Les debemos <b>{plata(t.debemos, "ARS")}</b> · <b>{textoNeto(t.neto)}</b>
         </p>
         <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("nuevo")}>＋ Cliente</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("varios")}>⚖ Ajustar varios saldos</button>
         <details className="relative">
           <summary className="g-btn g-btn-secondary list-none cursor-pointer" aria-label="Más herramientas de cuentas corrientes">🛠 Más</summary>
           <ul className="list-none m-0 p-1 absolute left-0 sm:left-auto sm:right-0 z-10 mt-1 w-[260px] max-w-[calc(100vw-36px)] rounded-lg border border-gypi-border bg-gypi-surface shadow-lg flex flex-col">
@@ -256,6 +277,9 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
       {modal === "por_ot" && <FinanzasOtClientes onCerrar={() => setModal(null)} />}
       {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={recargar} />}
       {modal === "cuentas_prov" && <CuentasDeProveedores datos={prov} cuentasProv={cuentasProv} aprendidas={aprendidas} onCerrar={() => setModal(null)} onGuardadas={cerrarYcargar} />}
+      {modal === "varios" && (
+        <AjusteVarios key={ladoVarios} lado={ladoVarios} filas={filasVarios} onCambiarLado={setLadoVarios} onCerrar={() => setModal(null)} onHecho={cerrarYcargar} />
+      )}
       {modal === "sos" && <FinanzasSos onCerrar={() => setModal(null)} onImportado={cerrarYcargar} />}
     </div>
   );

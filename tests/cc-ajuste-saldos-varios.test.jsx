@@ -143,3 +143,20 @@ test("⚖ Ajustar varios saldos — filtra las en 0, tilda, pone el mismo saldo 
   assert.deepEqual(pedidos[0].body.items, [{ clave: "p6", saldo_nuevo: 1000 }, { clave: "p7", saldo_nuevo: -250 }]);
   assert.ok(pedidos[0].body.op_id, "lleva número de operación");
 });
+
+test("📒 Cuentas corrientes — el botón ⚖ Ajustar varios saldos está a la vista y cambia entre clientes y proveedores", async () => {
+  const { default: FinanzasCuentasCorrientes } = await import("../app/components/FinanzasCuentasCorrientes.jsx");
+  const ok = (body) => new Response(JSON.stringify(body), { status: 200 });
+  global.fetch = async (u) => {
+    const url = String(u);
+    if (url.includes("/api/finanzas/clientes")) return ok({ cuentas: [], clientes: [{ id: 1, nombre: "Gómez" }], operaciones: [], cuentas_deudores: ["DEU"], ventas_ot: {} });
+    if (url.includes("/api/finanzas/proveedores")) return ok({ cuentas: [], proveedores: [{ id: 7, nombre: "Herrajes Norte", activo: true }], operaciones: [], cuentas_proveedores: ["PRV"] });
+    return ok({ pares: [], clientes: [] });
+  };
+  render(<FinanzasCuentasCorrientes />);
+  fireEvent.click((await screen.findAllByRole("button", { name: "⚖ Ajustar varios saldos" }))[0]);
+  assert.ok(await screen.findByLabelText("Ajustar Gómez"), "arranca con los clientes en 0");
+  fireEvent.click(screen.getByRole("button", { name: "🏭 Proveedores" }));
+  assert.ok(await screen.findByLabelText("Ajustar Herrajes Norte"), "el proveedor sin movimientos aparece con $0");
+  assert.equal(screen.queryByLabelText("Ajustar Gómez"), null);
+});
