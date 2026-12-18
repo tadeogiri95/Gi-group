@@ -90,7 +90,13 @@ export function estadoCliente(c, { desde = "", hasta = "", hoy }) {
       const ot = x.proyecto_id ? porId.get(x.proyecto_id) : null;
       const deOt = ot ? [ot.concepto, ot.detalle].filter(Boolean).join(" · ") : "";
       // 10/12: los descuentos salen como "Descuento", no como pago
-      const medio = x.descuento ? "" : x.medio || "";
+      const medio = x.descuento || x.ajuste ? "" : x.medio || "";
+      // 18/12: los ⚖ ajustes de saldo, con su nombre; el que sube el saldo va como cargo
+      if (x.ajuste) {
+        return x.importe < 0
+          ? { fecha: x.fecha, orden: x.orden, concepto: "Ajuste de saldo", detalle: deOt, medio, ref: deOt, cargo: -x.importe }
+          : { fecha: x.fecha, orden: x.orden, concepto: "Ajuste de saldo", detalle: deOt, medio, ref: deOt, abono: x.importe };
+      }
       return { fecha: x.fecha, orden: x.orden, concepto: x.descuento ? "Descuento" : "Pago recibido", detalle: [medio, deOt].filter(Boolean).join(" · "), medio, ref: deOt, abono: x.importe };
     }),
   ];

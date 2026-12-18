@@ -60,10 +60,20 @@ export function leerImporte(v) {
  * ajuste de la misma cuenta chocaba ("error interno"). Va la clave más una
  * marca distinta en cada ajuste.
  */
-export function origenIdAjuste(clave, marca) {
+export function origenIdAjuste(clave, marca, { segunOt = false } = {}) {
   const m = String(marca || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`).replace(/[^a-z0-9-]/gi, "").slice(0, 14);
-  return `${String(clave || "").slice(0, 45)}:${m}`;
+  return `${String(clave || "").slice(0, 45)}:${segunOt ? MARCA_SEGUN_OT : ""}${m}`;
 }
+
+/**
+ * 18/12: el ajuste de un cliente con OT hecho desde su saldo según OT lleva
+ * esta marca en el origen_id. Solo esos, si suben el saldo, suman en la
+ * cuenta por OT (los ajustes viejos que subían el saldo del libro ya estaban
+ * en el valor de las OT y se contarían dos veces). Los que bajan el saldo
+ * cuentan siempre, como hasta ahora.
+ */
+export const MARCA_SEGUN_OT = "ot-";
+export const esAjusteSegunOt = (op) => op?.origen === ORIGEN_AJUSTE_SALDO && new RegExp(`:${MARCA_SEGUN_OT}`).test(String(op.origen_id || ""));
 
 /**
  * La operación del ajuste.
@@ -107,7 +117,7 @@ export function operacionAjusteSaldo(d = {}, { cuentaCc, cuentaAjuste } = {}) {
       cuenta_debe: ccAlDebe ? cuentaCc : cuentaAjuste,
       cuenta_haber: ccAlDebe ? cuentaAjuste : cuentaCc,
       descripcion: `Ajuste de saldo · ${motivo}`.slice(0, 500),
-      referencia: null, origen: ORIGEN_AJUSTE_SALDO, origen_id: origenIdAjuste(clave, d.marca), estado: "confirmada",
+      referencia: null, origen: ORIGEN_AJUSTE_SALDO, origen_id: origenIdAjuste(clave, d.marca, { segunOt: Boolean(d.segunOt) }), estado: "confirmada",
     },
   };
 }
@@ -122,8 +132,9 @@ export function operacionAjusteSaldo(d = {}, { cuentaCc, cuentaAjuste } = {}) {
 export const MAX_AJUSTES_VARIOS = 300;
 
 /**
- * @param {{ lado: "cliente"|"proveedor", items: {clave: string, saldoNuevo: any}[], saldos: Map<string, {nombre: string, saldo: number}>, fecha: string, motivo: string }} d
- *   saldos: el saldo de hoy de cada cuenta (cliente = lo que nos debe; proveedor = lo que le debemos).
+ * @param {{ lado: "cliente"|"proveedor", items: {clave: string, saldoNuevo: any}[], saldos: Map<string, {nombre: string, saldo: number, porOt?: boolean}>, fecha: string, motivo: string }} d
+ *   saldos: el saldo de hoy de cada cuenta (cliente = lo que nos debe; proveedor = lo que le debemos);
+ *   porOt: true si el saldo del cliente salió de sus OT (el ajuste lleva MARCA_SEGUN_OT).
  * @param {{ cuentaCc: string, cuentaAjuste: string }} cuentas
  * @returns {{ ops: object[], diferencias: number[], sinCambio: string[], errores: string[] }}
  */
@@ -142,7 +153,7 @@ export function operacionesAjusteVarios(d = {}, cuentas = {}) {
     const nombre = fila.nombre || "Sin nombre";
     const nuevo = leerImporte(it?.saldoNuevo);
     if (nuevo !== null && Math.abs(centavos(nuevo - centavos(fila.saldo))) < 0.01) { r.sinCambio.push(nombre); continue; }
-    const x = operacionAjusteSaldo({ lado: d.lado, clave, nombre: fila.nombre, saldoActual: fila.saldo, saldoNuevo: it?.saldoNuevo, fecha: d.fecha, motivo: d.motivo }, cuentas);
+    const x = operacionAjusteSaldo({ lado: d.lado, clave, nombre: fila.nombre, saldoActual: fila.saldo, saldoNuevo: it?.saldoNuevo, fecha: d.fecha, motivo: d.motivo, segunOt: d.lado === "cliente" && Boolean(fila.porOt) }, cuentas);
     if (x.error) { r.errores.push(`${nombre}: ${x.error}`); continue; }
     r.ops.push(x.op);
     r.diferencias.push(x.diferencia);

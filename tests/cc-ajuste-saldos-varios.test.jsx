@@ -68,6 +68,11 @@ test("origen_id — cada ajuste lleva una marca propia (el índice único chocab
   const saldos = new Map([["p1", { nombre: "A", saldo: 0 }], ["p2", { nombre: "B", saldo: 0 }]]);
   const r = operacionesAjusteVarios({ lado: "proveedor", fecha: "2026-12-18", motivo: "Saldo real", saldos, items: [{ clave: "p1", saldoNuevo: 1 }, { clave: "p2", saldoNuevo: 2 }] }, { cuentaCc: PROV, cuentaAjuste: AREA });
   assert.equal(new Set(r.ops.map((o) => o.origen_id)).size, 2);
+  // El cliente con OT lleva la marca "según OT"; el proveedor no
+  const cli = operacionesAjusteVarios({ lado: "cliente", fecha: "2026-12-18", motivo: "Saldo real", saldos: new Map([["c1", { nombre: "A", saldo: 500, porOt: true }], ["c2", { nombre: "B", saldo: 0 }]]), items: [{ clave: "c1", saldoNuevo: 0 }, { clave: "c2", saldoNuevo: 10 }] }, { cuentaCc: DEUD, cuentaAjuste: AREA });
+  assert.match(cli.ops[0].origen_id, /^c1:ot-/);
+  assert.doesNotMatch(cli.ops[1].origen_id, /:ot-/);
+  assert.doesNotMatch(r.ops[0].origen_id, /:ot-/);
 });
 
 test("conProveedoresSinMovimientos — suma con $0 los proveedores activos que nunca tuvieron movimientos", () => {
@@ -172,4 +177,35 @@ test("📒 Cuentas corrientes — el botón ⚖ Ajustar varios saldos está a la
   fireEvent.click(screen.getByRole("button", { name: "🏭 Proveedores" }));
   assert.ok(await screen.findByLabelText("Ajustar Herrajes Norte"), "el proveedor sin movimientos aparece con $0");
   assert.equal(screen.queryByLabelText("Ajustar Gómez"), null);
+});
+
+test("cuenta por OT — los ⚖ ajustes van aparte de lo cobrado; los que suben, solo si se hicieron según OT (18/12)", async () => {
+  const { cuentasPorOt, resumirCliente, cuentaOtAl } = await import("../app/lib/finanzasOtClientes.js");
+  const BANCO = "01.01.01.002.001";
+  const ops = [
+    { id: 10, fecha: "2026-11-01", cliente_id: 5, entidad: "Hotel", proyecto_id: 1, total_ars: 2000, cuenta_debe: BANCO, cuenta_haber: DEUD, origen: "cobro" },
+    { id: 11, fecha: "2026-12-18", cliente_id: 5, entidad: "Hotel", proyecto_id: null, total_ars: 8000, cuenta_debe: AREA, cuenta_haber: DEUD, origen: "ajuste_saldo" },
+    { id: 12, fecha: "2026-12-18", cliente_id: 5, entidad: "Hotel", proyecto_id: null, total_ars: 1500, cuenta_debe: DEUD, cuenta_haber: AREA, origen: "ajuste_saldo", origen_id: "c5:ot-abc" },
+    // Un ajuste viejo que subió el saldo del libro (sin marca): ya está en el valor de la OT, no suma otra vez
+    { id: 13, fecha: "2026-11-20", cliente_id: 5, entidad: "Hotel", proyecto_id: null, total_ars: 9999, cuenta_debe: DEUD, cuenta_haber: AREA, origen: "ajuste_saldo", origen_id: "c5" },
+  ];
+  const [c] = cuentasPorOt({
+    proyectos: [{ id: 1, ot: "7001", cliente: "Hotel", cliente_id: 5, estado: "", created_at: "2026-10-01T12:00:00Z" }],
+    precios: new Map([["7001", 10000]]), ops, cuentasDeu: new Set([DEUD]), clientes: [{ id: 5, nombre: "Hotel" }],
+  });
+  assert.deepEqual(c.cobros.map((x) => [x.id, x.importe, Boolean(x.ajuste)]), [[10, 2000, false], [11, 8000, true], [12, -1500, true]]);
+  const al = cuentaOtAl(c);
+  assert.deepEqual([al.vendido, al.cobrado, al.ajustado, al.saldo], [10000, 2000, 6500, 1500]);
+  const r = resumirCliente(c);
+  assert.deepEqual([r.cobrado, r.ajustado, r.saldo], [2000, 6500, 1500]);
+});
+
+test("/api/finanzas/clientes ajuste_saldo_varios — si no se pueden leer las OT, ajusta desde la contabilidad sin romperse", async () => {
+  const mod = await import("../app/lib/finanzasAjusteSaldoServidor.js");
+  assert.equal(typeof mod.ajustarSaldosVarios, "function");
+  // Sin poder leer las OT (mock sin esas tablas) usa el saldo de la contabilidad, sin romperse
+  const escrito = mockApi();
+  const res = await pedir(apiClientes, "/api/finanzas/clientes", { accion: "ajuste_saldo_varios", items: [{ clave: "c7", saldo_nuevo: 100 }], fecha: "2026-12-18", motivo: "Saldo real" });
+  assert.equal(res.status, 200);
+  assert.equal(escrito.ops[0].total, 100);
 });
