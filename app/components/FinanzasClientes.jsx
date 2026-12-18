@@ -810,10 +810,10 @@ export default function FinanzasClientes() {
       {modal === "por_ot" && <FinanzasOtClientes onCerrar={() => setModal(null)} />}
       {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={recargar} />}
       {modal === "ventas" && <VentasOt config={datos.ventas_ot} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); recargar(); }} />}
-      {/* 18/12: el ajuste va sobre el saldo de la contabilidad, como el ⚖ de la ficha */}
+      {/* 18/12: clientes con OT desde el saldo según sus OT (el de la lista), como lo calcula el servidor */}
       {modal === "varios" && (
         <AjusteVarios lado="cliente"
-          filas={saldos.map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.libro?.saldo ?? x.saldo, nota: x.difiere ? `según sus OT ${textoSaldoCliente(x.saldo).texto}` : "" }))}
+          filas={libro.map((x) => { const o = saldos.find((y) => y.clave === x.clave); return { clave: x.clave, nombre: x.nombre, saldo: o ? o.saldo : x.saldo, nota: o?.porOt ? "según sus OT" : "" }; })}
           onCerrar={() => setModal(null)} onHecho={() => { setModal(null); recargar(); }} />
       )}
       {modal === "iniciales" && <SaldosIniciales datos={datos} cuentasDeu={cuentasDeu} onCerrar={() => setModal(null)} onCargados={() => { setModal(null); recargar(); }} />}

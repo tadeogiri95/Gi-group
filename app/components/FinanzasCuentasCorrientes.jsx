@@ -144,17 +144,18 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
       pares,
     });
   }, [cli, prov, pares, cuentasDeu, cuentasProv, otDatos]);
-  // 18/12: ⚖ Ajustar varios saldos va sobre el saldo de la contabilidad, como el ⚖ de cada ficha
+  // 18/12: ⚖ Ajustar varios saldos: clientes con OT desde el saldo según sus OT; el resto, el de la contabilidad
   const filasVarios = useMemo(() => {
     if (modal !== "varios" || !cli || !prov) return [];
     if (ladoVarios === "cliente") {
       if (!cuentasDeu.size) return [];
-      // Solo los que tienen cuenta en la contabilidad (los que salen solo de las OT no se pueden ajustar)
+      // Solo los que tienen cuenta en la contabilidad (los que salen solo de las OT no se pueden ajustar).
+      // 18/12: con OT, el saldo es el de la lista (según sus OT), como lo calcula el servidor
       const libro = saldosClientes(cli.operaciones, cuentasDeu, cli.clientes);
       const segunOt = new Map(saldosClientesSegunOt(libro, otDatos?.clientes || null).map((x) => [x.clave, x]));
       return libro.map((x) => {
         const ot = segunOt.get(x.clave);
-        return { clave: x.clave, nombre: x.nombre, saldo: x.saldo, nota: ot?.porOt && Math.abs(ot.saldo - x.saldo) >= 0.01 ? `según sus OT ${textoSaldoCliente(ot.saldo).texto}` : "" };
+        return { clave: x.clave, nombre: x.nombre, saldo: ot ? ot.saldo : x.saldo, nota: ot?.porOt ? "según sus OT" : "" };
       });
     }
     if (!cuentasProv.size) return [];

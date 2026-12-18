@@ -24,6 +24,7 @@
 //     cobro (con OT, esa OT; sin OT, el total), pero van aparte: "descontado".
 import { claveNombre } from "./finanzasProveedores";
 import { claveCliente, clienteDeOt, efectoCliente, indiceClientes } from "./finanzasClientes";
+import { ORIGEN_AJUSTE_SALDO, esAjusteSegunOt } from "./finanzasAjusteSaldo";
 import { elegirPrecio, fechaCargaOt } from "./costoMateriales";
 import { MODO_POR_DEFECTO, rangoSemana } from "./semanaObjetivo";
 
@@ -144,7 +145,11 @@ export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales =
   }
   for (const op of ops) {
     const ef = efectoCliente(op, cuentasDeu);
-    if (ef >= 0) continue;
+    // 18/12: los ⚖ ajustes de saldo van aparte de lo cobrado (importe > 0
+    // baja el saldo, < 0 lo sube). Los que suben solo cuentan si se hicieron
+    // desde el saldo según OT (esAjusteSegunOt); los viejos ya están en el valor de las OT
+    const ajuste = op.origen === ORIGEN_AJUSTE_SALDO;
+    if (ef >= 0 && !(ef > 0 && esAjusteSegunOt(op))) continue;
     const pid = op.proyecto_id ? Number(op.proyecto_id) : null;
     const propia = claveCliente(op, indice);
     // El cobro de una OT va a la cuenta del cliente de la OT, aunque se haya cargado a otro nombre
@@ -153,8 +158,9 @@ export function cuentasPorOt({ proyectos = [], precios = new Map(), materiales =
     const s = de(clave, clave.startsWith("c") ? nombreDe.get(Number(clave.slice(1))) || op.entidad || "" : String(op.entidad || "").trim());
     s.cobros.push({
       id: op.id, fecha: op.fecha, importe: centavos(-ef), proyecto_id: pid && otDe.get(pid) === clave ? pid : null, tipo: op.tipo || "", descripcion: op.descripcion || "",
-      medio: medioDe && op.origen !== ORIGEN_DESCUENTO ? medioDe(op) : "",
+      medio: medioDe && op.origen !== ORIGEN_DESCUENTO && !ajuste ? medioDe(op) : "",
       ...(op.origen === ORIGEN_DESCUENTO ? { descuento: true } : {}),
+      ...(ajuste ? { ajuste: true } : {}),
       ...(propia && propia !== clave ? { a_nombre_de: String(op.entidad || "").trim() || null } : {}),
     });
   }
@@ -264,10 +270,12 @@ export function resumirCliente(c, { desde = "" } = {}) {
     return { ...o, neto, iva: centavos(valor - neto), valor, cobrado, descontado, saldo: centavos(valor - cobrado - descontado) };
   }).sort((a, b) => (b.fecha || "").localeCompare(a.fecha || "") || b.ot.localeCompare(a.ot));
   const valor = centavos(filas.reduce((s, o) => s + o.valor, 0));
-  const cobrado = centavos(cobros.filter((x) => !x.descuento).reduce((s, x) => s + x.importe, 0));
+  const cobrado = centavos(cobros.filter((x) => !x.descuento && !x.ajuste).reduce((s, x) => s + x.importe, 0));
   const descontado = centavos(cobros.filter((x) => x.descuento).reduce((s, x) => s + x.importe, 0));
+  // 18/12: lo ajustado (⚖) va aparte; > 0 bajó el saldo, < 0 lo subió
+  const ajustado = centavos(cobros.filter((x) => x.ajuste).reduce((s, x) => s + x.importe, 0));
   return {
-    ots: filas, sin_ot: centavos(sinOt), descuento_sin_ot: centavos(descuentoSinOt), valor, cobrado, descontado, saldo: centavos(valor - cobrado - descontado), estimadas: filas.filter((o) => o.estimado).length,
+    ots: filas, sin_ot: centavos(sinOt), descuento_sin_ot: centavos(descuentoSinOt), valor, cobrado, descontado, ...(ajustado ? { ajustado } : {}), saldo: centavos(valor - cobrado - descontado - ajustado), estimadas: filas.filter((o) => o.estimado).length,
     con_iva: filas.filter((o) => o.lleva_iva).length,
     ...repartoEntrega(filas, sinOt),
   };
@@ -330,14 +338,16 @@ export function cuentaOtAl(c, hasta = "") {
     vendido += v;
     if (v) movs.push({ fecha, efecto: v });
   }
+  let ajustado = 0;
   for (const x of c?.cobros || []) {
     if (hasta && x.fecha > hasta) continue;
     if (x.descuento) descontado += x.importe;
+    else if (x.ajuste) ajustado += x.importe;
     else cobrado += x.importe;
     movs.push({ fecha: x.fecha, efecto: -x.importe });
   }
   const ultimo = movs.map((m) => m.fecha).filter(Boolean).sort().pop() || "";
-  return { movs, vendido: centavos(vendido), cobrado: centavos(cobrado), descontado: centavos(descontado), saldo: centavos(vendido - cobrado - descontado), ultimo };
+  return { movs, vendido: centavos(vendido), cobrado: centavos(cobrado), descontado: centavos(descontado), ajustado: centavos(ajustado), saldo: centavos(vendido - cobrado - descontado - ajustado), ultimo };
 }
 
 /**
