@@ -16,6 +16,8 @@
 //   POST { accion: "ajuste_saldo", clave, saldo_nuevo, fecha, motivo } → deja la
 //       deuda con el proveedor en ese importe contra "Ajuste de resultados de
 //       ejercicios anteriores" (punto 15 del 19/11; finanzasAjusteSaldo.js).
+//   POST { accion: "ajuste_saldo_varios", items: [{ clave, saldo_nuevo }], fecha, motivo }
+//       → lo mismo para varias cuentas de una vez (18/12).
 //   POST { accion: "juntar_nombre", clave: "e…", proveedor_id? } → 05/12: las
 //       operaciones del libro escritas solo con ese nombre pasan al proveedor
 //       de la lista (si no viene proveedor_id, se da de alta uno con ese nombre).
@@ -29,7 +31,7 @@ import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
-import { ajustarSaldo } from "../../../lib/finanzasAjusteSaldoServidor";
+import { ajustarSaldo, ajustarSaldosVarios } from "../../../lib/finanzasAjusteSaldoServidor";
 import { confirmarComprasConCuenta } from "../../../lib/finanzasConfirmarCompras";
 import { FECHA, IVA_CREDITO } from "../../../lib/finanzasOperaciones";
 import { problemaDeForma, registrarOperaciones } from "../../../lib/finanzasMotor";
@@ -169,6 +171,7 @@ export async function POST(request) {
     if (d?.accion === "cuentas") return await guardarCuentas(sesion, d);
     if (d?.accion === "compra") return await cargarCompra(sesion, d);
     if (d?.accion === "ajuste_saldo") return await ajustarSaldo(sesion, d, "proveedor");
+    if (d?.accion === "ajuste_saldo_varios") return await ajustarSaldosVarios(sesion, d, "proveedor");
     if (d?.accion === "juntar_nombre") return await juntarNombre(sesion, d);
   } catch (err) {
     return errorFinanzas(err, `proveedores ${d.accion}`);
