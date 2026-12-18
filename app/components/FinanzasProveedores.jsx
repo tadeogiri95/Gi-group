@@ -20,7 +20,7 @@ import { medioDePago } from "../lib/finanzasTipos";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import {
-  CLASES_COMPRA, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentaDeProveedor, cuentasAprendidas, emparejarProveedor, movimientosProveedor, nombresParaJuntar, pendientesProveedor, saldosDelLibro, saldosProveedores,
+  CLASES_COMPRA, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, conProveedoresSinMovimientos, cuentaDeProveedor, cuentasAprendidas, emparejarProveedor, movimientosProveedor, nombresParaJuntar, pendientesProveedor, saldosDelLibro, saldosProveedores,
 } from "../lib/finanzasProveedores";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import BotonEstadoCuenta from "./FinanzasEstadoCuenta";
@@ -35,6 +35,7 @@ import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
 import ReimputarCompras from "./FinanzasReimputar";
 import { NOTA_REGLA } from "../lib/finanzasReimputar";
+import AjusteVarios from "./FinanzasAjusteVarios";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -616,6 +617,7 @@ export default function FinanzasProveedores() {
   const [verCuentas, setVerCuentas] = useState(false);
   const [sos, setSos] = useState(false);
   const [unificados, setUnificados] = useState(false);
+  const [varios, setVarios] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -632,7 +634,8 @@ export default function FinanzasProveedores() {
 
   const cuentasProv = useMemo(() => new Set(datos?.cuentas_proveedores || []), [datos]);
   const aprendidas = useMemo(() => (datos ? aprendidasDe(datos, cuentasProv) : new Map()), [datos, cuentasProv]);
-  const saldos = useMemo(() => (datos ? saldosProveedores(datos.operaciones, cuentasProv, datos.proveedores) : []), [datos, cuentasProv]);
+  // 18/12: también los proveedores sin movimientos (en $0), para poder ajustarlos
+  const saldos = useMemo(() => (datos ? conProveedoresSinMovimientos(saldosProveedores(datos.operaciones, cuentasProv, datos.proveedores), datos.proveedores) : []), [datos, cuentasProv]);
   // 05/12: cuentas del libro con el mismo nombre que un proveedor de la lista (quedan repetidas)
   const paraJuntar = useMemo(() => (datos ? nombresParaJuntar(datos.operaciones, cuentasProv, datos.proveedores) : []), [datos, cuentasProv]);
   const lista = useMemo(() => {
@@ -660,6 +663,7 @@ export default function FinanzasProveedores() {
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setSos(true)}>📄 Importar CSV del S.O.S</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setUnificados(true)}>🔗 Cliente y proveedor</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setIniciales(true)}>📥 Cargar saldos iniciales</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setVarios(true)}>⚖ Ajustar varios saldos</button>
       </div>
       <Repetidas lista={paraJuntar} onHecho={cargar} />
       <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -680,7 +684,7 @@ export default function FinanzasProveedores() {
                   <span className={`font-mono font-semibold ${t.clase}`}>{t.texto}</span>
                 </span>
                 <span className="block text-[12px] text-gypi-dim">
-                  Último movimiento {fechaCorta(s.ultimo)}{!s.proveedor_id && " · No está en la lista de proveedores"}
+                  {s.ultimo ? `Último movimiento ${fechaCorta(s.ultimo)}` : "Sin movimientos"}{!s.proveedor_id && " · No está en la lista de proveedores"}
                 </span>
               </button>
             </li>
@@ -698,6 +702,10 @@ export default function FinanzasProveedores() {
       {unificados && <FinanzasUnificados onCerrar={() => setUnificados(false)} onCambio={cargar} />}
       {sos && <FinanzasSos onCerrar={() => setSos(false)} onImportado={() => { setSos(false); cargar(); }} />}
       {verCuentas && <CuentasDeProveedores datos={datos} cuentasProv={cuentasProv} aprendidas={aprendidas} onCerrar={() => setVerCuentas(false)} onGuardadas={() => { setVerCuentas(false); cargar(); }} />}
+      {varios && (
+        <AjusteVarios lado="proveedor" filas={saldos.map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.deuda }))}
+          onCerrar={() => setVarios(false)} onHecho={() => { setVarios(false); cargar(); }} />
+      )}
       {iniciales && <SaldosIniciales datos={datos} cuentasProv={cuentasProv} onCerrar={() => setIniciales(false)} onCargados={() => { setIniciales(false); cargar(); }} />}
     </div>
   );

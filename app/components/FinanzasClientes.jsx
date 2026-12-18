@@ -40,6 +40,7 @@ import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFina
 import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
 import { esDescuento } from "../lib/finanzasDescuentos";
 import Descuento from "./FinanzasDescuento";
+import AjusteVarios from "./FinanzasAjusteVarios";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -760,6 +761,7 @@ export default function FinanzasClientes() {
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("nuevo")}>＋ Cliente</button>
         <button type="button" className="g-btn g-btn-secondary" disabled={trayendo} onClick={traer}>{trayendo ? "Trayendo…" : "📋 Traer de las OT"}</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("iniciales")}>📥 Cargar saldos iniciales</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("varios")}>⚖ Ajustar varios saldos</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ventas")}>🧾 Ventas de las OT</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("por_ot")}>📋 Cuenta por OT</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("unificados")}>🔗 Cliente y proveedor</button>
@@ -808,6 +810,12 @@ export default function FinanzasClientes() {
       {modal === "por_ot" && <FinanzasOtClientes onCerrar={() => setModal(null)} />}
       {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={recargar} />}
       {modal === "ventas" && <VentasOt config={datos.ventas_ot} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); recargar(); }} />}
+      {/* 18/12: el ajuste va sobre el saldo de la contabilidad, como el ⚖ de la ficha */}
+      {modal === "varios" && (
+        <AjusteVarios lado="cliente"
+          filas={saldos.map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.libro?.saldo ?? x.saldo, nota: x.difiere ? `según sus OT ${textoSaldoCliente(x.saldo).texto}` : "" }))}
+          onCerrar={() => setModal(null)} onHecho={() => { setModal(null); recargar(); }} />
+      )}
       {modal === "iniciales" && <SaldosIniciales datos={datos} cuentasDeu={cuentasDeu} onCerrar={() => setModal(null)} onCargados={() => { setModal(null); recargar(); }} />}
     </div>
   );

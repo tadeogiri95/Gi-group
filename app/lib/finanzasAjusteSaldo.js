@@ -100,3 +100,42 @@ export function operacionAjusteSaldo(d = {}, { cuentaCc, cuentaAjuste } = {}) {
     },
   };
 }
+
+/* ─── Varios ajustes de una vez (18/12, pedido de Tadeo) ────────────────
+ * Se tildan varias cuentas (clientes o proveedores), cada una con el saldo
+ * en que tiene que quedar, y se anota un ajuste por cuenta, igual que el ⚖
+ * de la ficha: misma fecha y mismo motivo para todos. Las que ya tienen ese
+ * saldo se saltan (no es un error). Si alguna tiene un problema, no se anota
+ * ninguna. */
+
+export const MAX_AJUSTES_VARIOS = 300;
+
+/**
+ * @param {{ lado: "cliente"|"proveedor", items: {clave: string, saldoNuevo: any}[], saldos: Map<string, {nombre: string, saldo: number}>, fecha: string, motivo: string }} d
+ *   saldos: el saldo de hoy de cada cuenta (cliente = lo que nos debe; proveedor = lo que le debemos).
+ * @param {{ cuentaCc: string, cuentaAjuste: string }} cuentas
+ * @returns {{ ops: object[], diferencias: number[], sinCambio: string[], errores: string[] }}
+ */
+export function operacionesAjusteVarios(d = {}, cuentas = {}) {
+  const items = Array.isArray(d.items) ? d.items : [];
+  const r = { ops: [], diferencias: [], sinCambio: [], errores: [] };
+  if (!items.length) { r.errores.push("Tildá al menos una cuenta"); return r; }
+  if (items.length > MAX_AJUSTES_VARIOS) { r.errores.push(`Son muchas cuentas juntas: hasta ${MAX_AJUSTES_VARIOS} por vez`); return r; }
+  const vistas = new Set();
+  for (const it of items) {
+    const clave = String(it?.clave || "");
+    if (vistas.has(clave)) continue;
+    vistas.add(clave);
+    const fila = d.saldos?.get?.(clave);
+    if (!fila) { r.errores.push(`${clave}: ${d.lado === "cliente" ? "no encontré ese cliente" : "no encontré ese proveedor"}`); continue; }
+    const nombre = fila.nombre || "Sin nombre";
+    const nuevo = leerImporte(it?.saldoNuevo);
+    if (nuevo !== null && Math.abs(centavos(nuevo - centavos(fila.saldo))) < 0.01) { r.sinCambio.push(nombre); continue; }
+    const x = operacionAjusteSaldo({ lado: d.lado, clave, nombre: fila.nombre, saldoActual: fila.saldo, saldoNuevo: it?.saldoNuevo, fecha: d.fecha, motivo: d.motivo }, cuentas);
+    if (x.error) { r.errores.push(`${nombre}: ${x.error}`); continue; }
+    r.ops.push(x.op);
+    r.diferencias.push(x.diferencia);
+  }
+  if (!r.ops.length && !r.errores.length) r.errores.push("Todas las cuentas tildadas ya tienen ese saldo: no hay nada que ajustar");
+  return r;
+}

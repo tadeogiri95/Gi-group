@@ -69,6 +69,19 @@ export function saldosProveedores(ops, cuentasProv, proveedores = []) {
     .sort((a, b) => b.deuda - a.deuda || a.nombre.localeCompare(b.nombre));
 }
 
+/**
+ * 18/12: los proveedores de la lista que nunca tuvieron movimientos no salían
+ * (el saldo sale de las operaciones). Para poder ajustarlos se suman con $0.
+ */
+export function conProveedoresSinMovimientos(saldos = [], proveedores = []) {
+  const ya = new Set(saldos.map((s) => s.clave));
+  const extra = (proveedores || [])
+    .filter((p) => p && p.activo !== false && !ya.has(`p${p.id}`))
+    .map((p) => ({ clave: `p${p.id}`, proveedor_id: Number(p.id), nombre: p.nombre || "", comprado: 0, pagado: 0, deuda: 0, ultimo: "" }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return [...saldos, ...extra];
+}
+
 /** Movimientos de un proveedor, del más viejo al más nuevo, con el saldo renglón por renglón. */
 export function movimientosProveedor(ops, clave, cuentasProv) {
   let saldo = 0;
