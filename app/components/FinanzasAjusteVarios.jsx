@@ -30,10 +30,11 @@ export function saldoEscrito(v) {
 }
 
 /**
- * @param {{ lado: "cliente"|"proveedor", filas: {clave: string, nombre: string, saldo: number}[], onCerrar: () => void, onHecho: () => void }} props
+ * @param {{ lado: "cliente"|"proveedor", filas: {clave: string, nombre: string, saldo: number}[], onCambiarLado?: (lado: "cliente"|"proveedor") => void, onCerrar: () => void, onHecho: () => void }} props
  *   filas[].saldo: el saldo de la contabilidad (cliente = lo que nos debe; proveedor = lo que le debemos).
+ *   onCambiarLado: si viene (📒 Cuentas corrientes), arriba se elige entre clientes y proveedores.
  */
-export default function AjusteVarios({ lado, filas = [], onCerrar, onHecho }) {
+export default function AjusteVarios({ lado, filas = [], onCambiarLado, onCerrar, onHecho }) {
   const toast = useToast();
   const t = TEXTOS[lado];
   const [filtro, setFiltro] = useState("cero");
@@ -113,6 +114,12 @@ export default function AjusteVarios({ lado, filas = [], onCerrar, onHecho }) {
   return (
     <Modal open onClose={guardando ? () => {} : onCerrar} title="⚖ Ajustar varios saldos" maxWidth={720}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
+        {onCambiarLado && (
+          <div className="flex flex-wrap gap-2" aria-label="Clientes o proveedores">
+            <Chip active={lado === "cliente"} onClick={() => !guardando && onCambiarLado("cliente")}>👥 Clientes</Chip>
+            <Chip active={lado === "proveedor"} onClick={() => !guardando && onCambiarLado("proveedor")}>🏭 Proveedores</Chip>
+          </div>
+        )}
         <p className="m-0 text-[12px] text-gypi-dim">
           Tildá los {t.quienes} y escribí en cuánto tiene que quedar cada cuenta. Se anota un ajuste por cuenta contra &quot;{NOMBRE_CUENTA_AJUSTE}&quot; (patrimonio): no mueve ninguna caja ni banco, no cambia el resultado del mes y cada ajuste se puede anular desde la cuenta corriente.
         </p>
