@@ -55,6 +55,17 @@ export function leerImporte(v) {
 }
 
 /**
+ * 18/12: el origen_id de cada ajuste. Hay un índice único vivo por
+ * (empresa, origen, origen_id): si fuera solo la clave ("p12"), el segundo
+ * ajuste de la misma cuenta chocaba ("error interno"). Va la clave más una
+ * marca distinta en cada ajuste.
+ */
+export function origenIdAjuste(clave, marca) {
+  const m = String(marca || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`).replace(/[^a-z0-9-]/gi, "").slice(0, 14);
+  return `${String(clave || "").slice(0, 45)}:${m}`;
+}
+
+/**
  * La operación del ajuste.
  * @param {{ lado: "cliente"|"proveedor", clave: string, nombre: string, saldoActual: number, saldoNuevo: any, fecha: string, motivo: string }} d
  *   clave: "c<id>" / "p<id>" de la lista, o "e<nombre>" si no está en la lista.
@@ -96,7 +107,7 @@ export function operacionAjusteSaldo(d = {}, { cuentaCc, cuentaAjuste } = {}) {
       cuenta_debe: ccAlDebe ? cuentaCc : cuentaAjuste,
       cuenta_haber: ccAlDebe ? cuentaAjuste : cuentaCc,
       descripcion: `Ajuste de saldo · ${motivo}`.slice(0, 500),
-      referencia: null, origen: ORIGEN_AJUSTE_SALDO, origen_id: clave.slice(0, 60), estado: "confirmada",
+      referencia: null, origen: ORIGEN_AJUSTE_SALDO, origen_id: origenIdAjuste(clave, d.marca), estado: "confirmada",
     },
   };
 }

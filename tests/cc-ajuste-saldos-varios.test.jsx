@@ -6,7 +6,7 @@ import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { operacionesAjusteVarios, MAX_AJUSTES_VARIOS } from "../app/lib/finanzasAjusteSaldo.js";
+import { operacionAjusteSaldo, operacionesAjusteVarios, origenIdAjuste, MAX_AJUSTES_VARIOS } from "../app/lib/finanzasAjusteSaldo.js";
 import { conProveedoresSinMovimientos, saldosProveedores } from "../app/lib/finanzasProveedores.js";
 
 before(() => {
@@ -55,6 +55,19 @@ test("operacionesAjusteVarios — errores: sin motivo, sin tildar, cuenta que no
   assert.match(operacionesAjusteVarios({ ...base, saldos, items: [{ clave: "c1", saldoNuevo: "x" }] }, ctx).errores[0], /Ana: .*cuánto/);
   const muchas = Array.from({ length: MAX_AJUSTES_VARIOS + 1 }, (_, i) => ({ clave: `c${i}`, saldoNuevo: 1 }));
   assert.match(operacionesAjusteVarios({ ...base, saldos, items: muchas }, ctx).errores[0], /muchas/);
+});
+
+test("origen_id — cada ajuste lleva una marca propia (el índice único chocaba con el segundo ajuste de la misma cuenta)", () => {
+  const d = { lado: "proveedor", clave: "p12", nombre: "X", saldoActual: 0, saldoNuevo: 100, fecha: "2026-12-18", motivo: "Saldo real" };
+  const a = operacionAjusteSaldo(d, { cuentaCc: PROV, cuentaAjuste: AREA }).op.origen_id;
+  const b = operacionAjusteSaldo(d, { cuentaCc: PROV, cuentaAjuste: AREA }).op.origen_id;
+  assert.match(a, /^p12:/);
+  assert.notEqual(a, b);
+  assert.equal(origenIdAjuste("p12", "abc"), "p12:abc");
+  assert.ok(origenIdAjuste("e" + "X".repeat(200)).length <= 60);
+  const saldos = new Map([["p1", { nombre: "A", saldo: 0 }], ["p2", { nombre: "B", saldo: 0 }]]);
+  const r = operacionesAjusteVarios({ lado: "proveedor", fecha: "2026-12-18", motivo: "Saldo real", saldos, items: [{ clave: "p1", saldoNuevo: 1 }, { clave: "p2", saldoNuevo: 2 }] }, { cuentaCc: PROV, cuentaAjuste: AREA });
+  assert.equal(new Set(r.ops.map((o) => o.origen_id)).size, 2);
 });
 
 test("conProveedoresSinMovimientos — suma con $0 los proveedores activos que nunca tuvieron movimientos", () => {
