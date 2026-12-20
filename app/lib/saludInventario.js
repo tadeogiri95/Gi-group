@@ -9,6 +9,39 @@
 // Cada uno con su meta y un semáforo (verde, ámbar, rojo).
 
 import { exactitud } from "./conteoStock";
+import { PREFIJO_SIN_OT } from "./movimientosStock";
+
+// P3 del manual de gerencia (20/12): revisar cada semana los consumos sin OT,
+// por motivo y por persona, con la meta de bajar al 20 % o menos.
+export const META_SIN_OT = 20;
+
+/** El motivo de un retiro sin OT, de sus notas ("Sin OT: Mantenimiento · …"). */
+export function motivoDeNotas(notas) {
+  const t = String(notas || "").trim();
+  if (!t.startsWith(PREFIJO_SIN_OT)) return "Sin motivo";
+  return t.slice(PREFIJO_SIN_OT.length).split(" · ")[0].trim() || "Sin motivo";
+}
+
+const contar = (lista, clave) => {
+  const m = new Map();
+  for (const x of lista) { const k = clave(x); m.set(k, (m.get(k) || 0) + 1); }
+  return [...m].map(([nombre, n]) => ({ nombre, n })).sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, "es"));
+};
+
+/**
+ * Los consumos sin OT de una lista (ya de la semana): cuántos, qué % del
+ * total de consumos, y por motivo y por persona (de más a menos).
+ */
+export function detalleSinOt(consumos = []) {
+  const sin = consumos.filter((m) => !String(m.ot ?? "").trim());
+  const total = consumos.length;
+  return {
+    total: sin.length,
+    pct: total ? Math.round((sin.length / total) * 100) : null,
+    por_motivo: contar(sin, (m) => motivoDeNotas(m.notas)),
+    por_persona: contar(sin, (m) => String(m.empleado_nombre || "").trim() || "Sin nombre"),
+  };
+}
 
 export const SEMANAS = 8;
 
@@ -94,6 +127,7 @@ export function saludPorSemana({ semanas = [], negativosFotos = [], movimientos 
       conteos: ex.conteos,
       exactitud: ex.pct,
       personas: personas.size,
+      sin_ot: detalleSinOt(consumos),
     };
   });
 }
