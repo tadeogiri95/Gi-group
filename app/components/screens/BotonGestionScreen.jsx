@@ -7,6 +7,7 @@
 // apagó en Más → Módulos no aparece; lo que no contrató se ve con 🔒.
 // "Reportes" son los de producción (Del día, Indicadores, Lead time, Obra);
 // los del personal están en Equipo (revisión de la interfaz, 2026-10).
+import { claseModulo } from "../../lib/identidadModulos";
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import { tieneModulo } from "../../lib/modulos";
@@ -158,7 +159,9 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   const onPlanillas = onIr && oficina ? () => onIr("config:planillas") : null;
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
+    <div className={`flex-1 flex flex-col overflow-hidden ${claseModulo(boton)}`}>
+      {/* D1 (manual de gerencia): la franja con el color del módulo, como en el menú */}
+      <div aria-hidden="true" className="mod-franja shrink-0" />
       {/* En la computadora las opciones están en el menú de la izquierda (auditoría 01/11, PR 5) */}
       {pestanas.length > 0 && (
         <div className="solo-cel shrink-0">

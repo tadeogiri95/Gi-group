@@ -9,6 +9,7 @@
 import { tieneModulo } from '../../lib/modulos';
 import { BOTONES_GESTION, ICONO_GESTION, conBoton, opcionesBoton, renglonDe } from '../../lib/menuGestion';
 import { GRUPOS_FINANZAS } from '../../lib/finanzasInicio';
+import { claseModulo, identidadModulo } from '../../lib/identidadModulos';
 
 const ICONO = ICONO_GESTION;
 // Finanzas (171) solo aparece para el Dueño
@@ -115,9 +116,10 @@ export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccio
         </button>
       )}
       <nav aria-label="Navegación principal en la computadora">
+        {/* D1 (manual de gerencia): cada módulo con su color (rayita en el título y fondo de lo elegido) */}
         {grupos.map((g) => (
-          <div key={g.id} className="mb-3">
-            {g.titulo && <div className="g-overline text-gypi-dim px-2 mb-1">{g.titulo}</div>}
+          <div key={g.id} className={`mb-3 ${claseModulo(g.id)}`}>
+            {g.titulo && <div className={`g-overline text-gypi-dim px-2 mb-1${identidadModulo(g.id) ? ' mod-barra' : ''}`}>{g.titulo}</div>}
             {g.items.map((it, i) => {
               const on = activo(it);
               const tema = it.tema && it.tema !== g.items[i - 1]?.tema && it.tema !== it.label ? it.tema : null;
@@ -125,7 +127,7 @@ export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccio
                 <div key={it.id}>
                 {tema && <div className="text-xs font-bold text-gypi-dim px-2 pt-2 pb-0.5 pl-9">{tema}</div>}
                 <button type="button" onClick={() => onIr(it.destino)} aria-current={on ? 'page' : undefined}
-                  className={`w-full min-h-[44px] flex items-center gap-2 px-2 rounded-lg border-none cursor-pointer text-left text-[14px] ${on ? 'bg-gypi-amber/15 text-gypi-text font-bold' : 'bg-transparent text-gypi-dim font-medium hover:bg-gypi-surface'}`}>
+                  className={`w-full min-h-[44px] flex items-center gap-2 px-2 rounded-lg border-none cursor-pointer text-left text-[14px] ${on ? `${identidadModulo(g.id) ? 'mod-activo' : 'bg-gypi-amber/15'} text-gypi-text font-bold` : 'bg-transparent text-gypi-dim font-medium hover:bg-gypi-surface'}`}>
                   <span aria-hidden="true" className="w-5 text-center">{it.icono}</span>
                   <span className="flex-1 min-w-0 truncate">{it.label}</span>
                   {it.bloqueado && <span aria-label="No contratado">🔒</span>}

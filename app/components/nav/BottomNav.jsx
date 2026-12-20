@@ -2,6 +2,7 @@
 
 // BottomNav -- Barra de navegacion al pie de la app
 // Ubicacion: app/components/nav/BottomNav.jsx
+import { claseModulo } from '../../lib/identidadModulos';
 import { conBoton } from '../../lib/menuGestion';
 
 const Icons = {
@@ -91,15 +92,14 @@ export default function BottomNav({ active, onChange, role, pend, modulos, insta
             onClick={() => onChange(item.id)}
             aria-label={item.label}
             aria-current={isActive ? 'page' : undefined}
-            className={`${apretada ? 'flex-auto' : 'flex-1'} min-w-0 ${grande ? 'min-h-[60px] text-[14px] gap-1' : 'min-h-[52px] text-xs gap-0.5'} bg-transparent border-none py-1 px-0 flex flex-col items-center cursor-pointer font-body transition-colors duration-150 ${
+            className={`${claseModulo(item.id)} ${apretada ? 'flex-auto' : 'flex-1'} min-w-0 ${grande ? 'min-h-[60px] text-[14px] gap-1' : 'min-h-[52px] text-xs gap-0.5'} bg-transparent border-none py-1 px-0 flex flex-col items-center cursor-pointer font-body transition-colors duration-150 ${
               isActive ? 'text-gypi-text font-bold' : 'text-gypi-dim font-medium'
             }`}
           >
             <div
-              className={`flex items-center justify-center relative ${grande ? 'h-8 rounded-2xl' : 'h-7 rounded-[14px]'} transition-all duration-200 ease-out`}
+              className={`flex items-center justify-center relative ${grande ? 'h-8 rounded-2xl' : 'h-7 rounded-[14px]'} transition-all duration-200 ease-out ${isActive ? 'mod-activo mod-icono' : ''}`}
               style={{
                 width: isActive ? (grande ? 64 : 56) : (grande ? 44 : 36),
-                background: isActive ? 'var(--color-empresa-primary-subtle)' : 'transparent',
               }}
             >
               <span
