@@ -40,6 +40,7 @@ test("matriz — niveles 1°, 2° y 3°; cuántos por puesto; sin puesto y otra 
 
 test("pantalla — avisa los puestos de una sola persona y los que no tienen puesto; está en Gestión de personal", () => {
   render(<MatrizPolivalencia empleados={EMP} puestos={PUESTOS} />);
+  assert.equal(screen.queryByText(/Sin puesto cargado/), null, "cerrada no dibuja el detalle (no repite nombres en la pantalla)");
   fireEvent.click(screen.getByText("🧩 Matriz de polivalencia"));
   assert.match(screen.getByRole("alert").textContent, /CNC \(1 persona\)/);
   assert.ok(screen.getByText(/Sin puesto cargado .*Ruiz Leo/));

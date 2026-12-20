@@ -2,22 +2,27 @@
 // app/components/MatrizPolivalencia.jsx — 🧩 Matriz de polivalencia en
 // Gestión de personal (sugerencia H4 del manual de gerencia, 20/12). Reglas
 // en app/lib/polivalencia.js. Plegada: se abre cuando se quiere mirar.
+import { useState } from "react";
 import { matrizPolivalencia, puestosEnRiesgo } from "../lib/polivalencia";
 
 const MARCA = { 1: "1°", 2: "2°", 3: "3°" };
 const COLOR = { 1: "bg-gypi-green/15 text-gypi-green", 2: "bg-gypi-cyan/15 text-gypi-cyan", 3: "bg-gypi-amber/15 text-gypi-amber-ink" };
 
 export default function MatrizPolivalencia({ empleados = [], puestos = [] }) {
+  // Plegada de verdad: el detalle se dibuja recién al abrirla (así los nombres
+  // no aparecen repetidos en la pantalla mientras está cerrada).
+  const [abierta, setAbierta] = useState(false);
   const m = matrizPolivalencia(empleados, puestos);
   if (!m.filas.length) return null;
   const riesgo = puestosEnRiesgo(m);
   return (
-    <details className="g-card mb-4" aria-label="Matriz de polivalencia">
-      <summary className="cursor-pointer min-h-[44px] flex items-center gap-2 text-[15px] font-bold flex-wrap">
+    <details className="g-card mb-4" aria-label="Matriz de polivalencia" open={abierta}>
+      <summary onClick={(e) => { e.preventDefault(); setAbierta((a) => !a); }} className="cursor-pointer min-h-[44px] flex items-center gap-2 text-[15px] font-bold flex-wrap">
         🧩 Matriz de polivalencia
         {riesgo.length > 0 && <span className="text-[12px] font-semibold text-gypi-red">{riesgo.length === 1 ? "1 puesto depende" : `${riesgo.length} puestos dependen`} de una persona o menos</span>}
         {m.sinPuesto.length > 0 && <span className="text-[12px] font-semibold text-gypi-amber-ink">{m.sinPuesto.length} sin puesto</span>}
       </summary>
+      {abierta && (<>
       <p className="text-[12px] text-gypi-dim m-0 mb-2">
         Quién sabe hacer cada puesto: 1° es su puesto, 2° y 3° adonde pasa si en el suyo sobra gente. Se cargan en la ficha de cada operario (✏ Editar).
       </p>
@@ -60,6 +65,7 @@ export default function MatrizPolivalencia({ empleados = [], puestos = [] }) {
       </div>
       {m.columnas.some((c) => c.fuera) && <p className="text-[12px] text-gypi-dim m-0 mt-1">* Etapa que no se planifica.</p>}
       {m.otraLinea > 0 && <p className="text-[12px] text-gypi-dim m-0 mt-1">{m.otraLinea === 1 ? "1 operario es" : `${m.otraLinea} operarios son`} de otra línea y no aparece{m.otraLinea === 1 ? "" : "n"}.</p>}
+      </>)}
     </details>
   );
 }
