@@ -14,11 +14,11 @@ const todo = { modulos: ["proyectos", "actividad", "compras", "flota", "maquinar
 const ids = (empresa, usuario) => areasReportes(empresa, usuario).map((a) => a.id);
 
 test("Dueño: las cinco áreas, Producción primero", () => {
-  assert.deepEqual(ids(todo, { rol: "gerencial" }), ["produccion", "compras", "flota", "maquinaria", "plata"]);
+  assert.deepEqual(ids(todo, { rol: "gerencial" }), ["produccion", "costo-ot", "compras", "flota", "maquinaria", "plata"]);
 });
 
 test("Supervisor: todo menos la plata (Finanzas es solo del Dueño)", () => {
-  assert.deepEqual(ids(todo, { rol: "administrativo", solo_su_division: true }), ["produccion", "compras", "flota", "maquinaria"]);
+  assert.deepEqual(ids(todo, { rol: "administrativo", solo_su_division: true }), ["produccion", "costo-ot", "compras", "flota", "maquinaria"]);
 });
 
 test("Administración sin ser supervisor: sin Compras; operario: solo Producción", () => {
@@ -27,8 +27,9 @@ test("Administración sin ser supervisor: sin Compras; operario: solo Producció
 });
 
 test("Lo que la empresa no tiene o apagó no aparece", () => {
-  assert.deepEqual(ids({ modulos: ["proyectos", "actividad", "compras"] }, { rol: "gerencial" }), ["produccion", "compras"]);
-  assert.deepEqual(ids({ ...todo, modulos_apagados: ["flota", "finanzas"] }, { rol: "gerencial" }), ["produccion", "compras", "maquinaria"]);
+  assert.deepEqual(ids({ modulos: ["proyectos", "actividad", "compras"] }, { rol: "gerencial" }), ["produccion", "costo-ot", "compras"]);
+  assert.deepEqual(ids({ modulos: ["actividad", "compras"] }, { rol: "gerencial" }), ["produccion", "compras"], "sin OT no hay presupuestado vs real");
+  assert.deepEqual(ids({ ...todo, modulos_apagados: ["flota", "finanzas"] }, { rol: "gerencial" }), ["produccion", "costo-ot", "compras", "maquinaria"]);
 });
 
 test("La plata: los 7 informes de Finanzas con su nombre de siempre", () => {
@@ -38,7 +39,7 @@ test("La plata: los 7 informes de Finanzas con su nombre de siempre", () => {
 test("Pantalla: pestañas por área para el Dueño; sin pestañas para quien solo ve Producción", () => {
   render(<ReportesGerencia empresa={todo} usuario={{ rol: "gerencial", empresa_id: "e1" }} />);
   const grupo = screen.getByRole("group", { name: "Reportes de" });
-  assert.deepEqual([...grupo.querySelectorAll("button")].map((b) => b.textContent), ["🏭 Producción", "🛒 Compras", "🚚 Flota", "⚙️ Maquinaria", "💰 Plata"]);
+  assert.deepEqual([...grupo.querySelectorAll("button")].map((b) => b.textContent), ["🏭 Producción", "📐 Presupuestado vs real", "🛒 Compras", "🚚 Flota", "⚙️ Maquinaria", "💰 Plata"]);
   cleanup();
   render(<ReportesGerencia empresa={todo} usuario={{ rol: "operativo", empresa_id: "e1" }} />);
   assert.equal(screen.queryByRole("group", { name: "Reportes de" }), null);
@@ -53,4 +54,14 @@ test("Flota y Maquinaria abren directo en su reporte, sin las otras vistas", () 
     assert.match(src, /soloReporte = false \}/);
     assert.match(src, /\{!soloReporte && \(/);
   }
+});
+
+test("A6 (20/12): Presupuestado vs real elige el período y usa el costo por OT", async () => {
+  const { rangoPeriodo } = await import("../app/components/PresupuestadoVsReal.jsx");
+  assert.deepEqual(rangoPeriodo("mes", "2026-12-20"), { desde: "2026-12-01", hasta: "2026-12-20" });
+  assert.deepEqual(rangoPeriodo("anterior", "2026-12-20"), { desde: "2026-11-01", hasta: "2026-11-30" });
+  assert.deepEqual(rangoPeriodo("3m", "2026-12-20"), { desde: "2026-10-01", hasta: "2026-12-20" });
+  assert.deepEqual(rangoPeriodo("6m", "2026-02-10"), { desde: "2025-09-01", hasta: "2026-02-10" }, "cruza de año");
+  assert.deepEqual(rangoPeriodo("anterior", "2026-01-15"), { desde: "2025-12-01", hasta: "2025-12-31" });
+  assert.deepEqual(rangoPeriodo("anio", "2026-12-20"), { desde: "2026-01-01", hasta: "2026-12-20" });
 });

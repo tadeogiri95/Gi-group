@@ -2,7 +2,8 @@
 // ReportesGerencia — Un solo lugar de Reportes (N2, auditoría 28/11; era el
 // M5 del 12/11). Producción → 📊 Reportes junta los reportes de gerencia que
 // estaban en cinco lugares: producción, compras, flota, maquinaria y la plata
-// (los informes de Finanzas, solo el Dueño). Cada pestaña muestra el mismo
+// (los informes de Finanzas, solo el Dueño) y, desde el 20/12, el
+// presupuestado contra real por OT (Dueño y Supervisor). Cada pestaña muestra el mismo
 // reporte que sigue estando en su pantalla de siempre: no hay dos versiones.
 // Quien no es de la oficina ve lo de antes (solo Producción, sin pestañas).
 import { useState } from "react";
@@ -16,6 +17,7 @@ const cargando = () => <div className="flex-1 flex items-center justify-center p
 const ReportesScreen = dynamic(() => import("../reportes_screen"), { ssr: false, loading: cargando });
 const ReportesCompras = dynamic(() => import("./ReportesCompras"), { ssr: false, loading: cargando });
 const FlotaScreen = dynamic(() => import("./FlotaScreen"), { ssr: false, loading: cargando });
+const PresupuestadoVsReal = dynamic(() => import("./PresupuestadoVsReal"), { ssr: false, loading: cargando });
 const MaquinariaScreen = dynamic(() => import("./MaquinariaScreen"), { ssr: false, loading: cargando });
 const INFORMES_FINANZAS = {
   "fin-resultados": dynamic(() => import("./FinanzasResultados"), { ssr: false, loading: cargando }),
@@ -35,6 +37,8 @@ export function areasReportes(empresa, usuario) {
   const gerencia = comoDueno(usuario);
   return [
     { id: "produccion", label: "🏭 Producción" },
+    // Sugerencia A6 del manual (20/12): costo previsto contra real por OT
+    gerencia && usa(empresa, "proyectos") && { id: "costo-ot", label: "📐 Presupuestado vs real" },
     gerencia && usa(empresa, "compras") && { id: "compras", label: "🛒 Compras" },
     oficina && usa(empresa, "flota") && { id: "flota", label: "🚚 Flota" },
     oficina && usa(empresa, "maquinaria") && { id: "maquinaria", label: "⚙️ Maquinaria" },
@@ -79,6 +83,7 @@ export default function ReportesGerencia({ empresa, usuario }) {
         {actual === "compras" && <div className="flex-1 overflow-y-auto px-[18px] pb-6"><ReportesCompras empresaId={empresaId} /></div>}
         {actual === "flota" && <FlotaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial="costos" soloReporte />}
         {actual === "maquinaria" && <MaquinariaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial="indicadores" soloReporte />}
+        {actual === "costo-ot" && <PresupuestadoVsReal />}
         {actual === "plata" && <Plata />}
       </div>
     </div>

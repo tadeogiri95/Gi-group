@@ -54,15 +54,20 @@ export function margenPor(filas, clave, minimo = MARGEN_MINIMO) {
   for (const f of filas) {
     if (f.precio == null || f.precio <= 0 || f.total == null) continue;
     const k = clave(f) || "Sin dato";
-    const g = grupos.get(k) || { clave: k, ots: 0, precio: 0, costo: 0, bajas: 0 };
+    const g = grupos.get(k) || { clave: k, ots: 0, precio: 0, costo: 0, bajas: 0, previsto: 0, real_previsto: 0, con_previsto: 0 };
     g.ots += 1;
     g.precio += f.precio;
     g.costo += f.total;
     if (f.margen_bajo) g.bajas += 1;
+    // Presupuestado contra real del grupo: solo las OT que tienen previsto
+    if (f.previsto > 0) { g.previsto += f.previsto; g.real_previsto += f.total; g.con_previsto += 1; }
     grupos.set(k, g);
   }
   return [...grupos.values()].map((g) => {
     const m = margen({ precio: g.precio, costo: g.costo, minimo });
-    return { ...g, precio: r2(g.precio), costo: r2(g.costo), ganancia: m.ganancia, pct: m.pct, bajo: m.bajo };
+    const { real_previsto: rp, ...resto } = g;
+    const desvio = g.con_previsto ? r2(rp - g.previsto) : null;
+    const desvioPct = g.con_previsto ? Math.round((rp / g.previsto) * 100) : null;
+    return { ...resto, precio: r2(g.precio), costo: r2(g.costo), previsto: g.con_previsto ? r2(g.previsto) : null, desvio, desvio_pct: desvioPct, ganancia: m.ganancia, pct: m.pct, bajo: m.bajo };
   }).sort((a, b) => a.pct - b.pct);
 }
