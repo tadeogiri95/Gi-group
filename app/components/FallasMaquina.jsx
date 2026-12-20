@@ -12,6 +12,8 @@ import { Chip } from "./ui";
 import BotonFoto from "./BotonFoto";
 import ElegirTaller from "./ElegirTaller";
 import PedirParaProblema from "./PedirParaProblema";
+import RepuestosDelStock, { retirarRepuestos } from "./RepuestosDelStock";
+import { repuestosValidos, textoRepuestos } from "../lib/repuestosStock";
 
 async function postFalla(body) {
   const res = await apiFetch("/api/maquinaria", { method: "POST", body: JSON.stringify(body) });
@@ -114,6 +116,7 @@ export function FormArreglo({ falla, maquina, onCancelar, onGuardado }) {
   const [donde, setDonde] = useState("interno");
   const [taller, setTaller] = useState({ taller: "", proveedor_id: null });
   const [repuestos, setRepuestos] = useState("");
+  const [delStock, setDelStock] = useState([]);
   const [costo, setCosto] = useState("");
   const [factura, setFactura] = useState(null);
   const [fotos, setFotos] = useState([]);
@@ -122,12 +125,16 @@ export function FormArreglo({ falla, maquina, onCancelar, onGuardado }) {
 
   const guardar = async () => {
     if (!detalle.trim()) { setError("Escribí qué se hizo"); return; }
+    if (!repuestosValidos(delStock)) { setError("Poné la cantidad de cada repuesto del stock"); return; }
     const costoNum = pesosANumero(costo);
     if (costoNum !== null && !(Number.isFinite(costoNum) && costoNum >= 0)) { setError("El costo va en números, por ejemplo 85.000"); return; }
     setEnviando(true);
     setError(null);
     try {
-      await postFalla({ accion: "falla_resolver", id: falla.id, detalle: conTaller(detalle.trim(), donde === "externo" ? taller.taller : ""), donde, ...(donde === "externo" && taller.proveedor_id ? { proveedor_id: taller.proveedor_id } : {}), repuestos: repuestos.trim() || null, costo: costoNum, factura_url: factura, fotos });
+      // P6: primero salen del stock, a nombre de la máquina; después se guarda el arreglo
+      const listo = await retirarRepuestos(delStock, { tipo: "maquina", nombre: maquina ? `${maquina.codigo} ${maquina.nombre || ""}`.trim() : "", detalle: `Falla: ${falla.descripcion || ""}`.slice(0, 120) });
+      await postFalla({ accion: "falla_resolver", id: falla.id, detalle: conTaller(detalle.trim(), donde === "externo" ? taller.taller : ""), donde, ...(donde === "externo" && taller.proveedor_id ? { proveedor_id: taller.proveedor_id } : {}), repuestos: textoRepuestos(delStock, repuestos), costo: costoNum, factura_url: factura, fotos });
+      listo();
       await onGuardado();
     } catch (e) {
       setError(e.message);
@@ -147,7 +154,8 @@ export function FormArreglo({ falla, maquina, onCancelar, onGuardado }) {
         <Chip active={donde === "externo"} onClick={() => setDonde("externo")}>🏭 Servicio externo</Chip>
       </div>
       {donde === "externo" && <div className="mb-2"><ElegirTaller id="fa-taller" label="Qué servicio externo" valor={taller.taller} onCambio={setTaller} /></div>}
-      <label className="g-label" htmlFor="fa-repuestos">Repuestos o insumos</label>
+      <RepuestosDelStock id="fa-rep-stock" lista={delStock} onCambio={setDelStock} />
+      <label className="g-label" htmlFor="fa-repuestos">{delStock.length ? "Otros repuestos o insumos (que no salen del stock)" : "Repuestos o insumos"}</label>
       <input id="fa-repuestos" className="g-input w-full mb-2" maxLength={1000} value={repuestos} onChange={(e) => setRepuestos(e.target.value)} placeholder="Ej: correa A-42, 1 L de aceite" />
       <label className="g-label" htmlFor="fa-costo">Costo ($)</label>
       <input id="fa-costo" className="g-input w-full mb-2" inputMode="decimal" value={costo} onChange={(e) => setCosto(e.target.value)} />
