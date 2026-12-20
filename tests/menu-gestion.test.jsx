@@ -221,7 +221,7 @@ test("Equipo — Personas, Horarios, Calendario, Reportes y Documentos; abre en 
   const { default: EquipoScreen } = await import("../app/components/screens/EquipoScreen.jsx");
   render(<EquipoScreen empresa={{ modulos: ["fichaje"], plan_activo: "asistencia_15" }} usuario={DUENO} seccion="calendario" onVerPlanes={() => {}} />);
   const pestanas = screen.getAllByRole("tab").map((t) => t.textContent);
-  assert.deepEqual(pestanas, ["Personas", "Horarios", "Calendario 🔒", "Reportes 🔒", "Documentos"]);
+  assert.deepEqual(pestanas, ["Personas", "Horarios", "Calendario 🔒", "Reportes 🔒", "Documentos", "Inducción"]);
   assert.equal(screen.getByRole("tab", { name: "Calendario 🔒" }).getAttribute("aria-selected"), "true");
   const home = readFileSync(new URL("../app/[slug]/HomeContent.jsx", import.meta.url), "utf8");
   assert.match(home, /<EquipoScreen key=\{seccionMas \|\| "equipo"\} empresa=\{empresa\} usuario=\{u\} seccion=\{seccionMas\}/);
