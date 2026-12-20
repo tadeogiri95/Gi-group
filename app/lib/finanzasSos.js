@@ -65,9 +65,14 @@ const NOMBRES_CLASE = { FC: "Factura", NC: "Nota de crédito", ND: "Nota de déb
 
 /**
  * Lee el CSV del S.O.S.
+ * A2 del manual (20/12): el de ventas trae "Cliente" (o "Razón Social") en vez
+ * de "Proveedor"; nombres dice qué títulos buscar para el nombre. Cada renglón
+ * trae además neto_csv e iva_csv tal como vienen (sin separar por letra).
+ * @param {string} texto
+ * @param {{ nombres?: string[], que?: string }} [opciones]
  * @returns {{ filas: object[], errores: string[] }}
  */
-export function leerCsvSos(texto) {
+export function leerCsvSos(texto, { nombres = ["Proveedor"], que = "compras" } = {}) {
   const lineas = sinEntidades(String(texto || "").replace(/^﻿/, "")).split(/\r?\n/).filter((l) => l.trim());
   if (!lineas.length) return { filas: [], errores: ["El archivo está vacío"] };
   const titulos = lineas[0].split(";").map((t) => t.trim().toLowerCase());
@@ -77,8 +82,9 @@ export function leerCsvSos(texto) {
     neto: col("Neto"), ivaComp: col("IVA COMPUTABLE"), iva: col("IVA"), noGravado: col("No Gravado"), exento: col("Exento"),
     total: col("Total"), cuenta: col("Cuenta"), moneda: col("Moneda"), tc: col("Tipo Cambio"),
   };
+  c.proveedor = nombres.map(col).find((i) => i >= 0) ?? -1;
   const falta = ["fecha", "proveedor", "comprobante", "neto", "total"].filter((k) => c[k] < 0);
-  if (falta.length) return { filas: [], errores: ["No es el CSV de compras del S.O.S Contador: faltan las columnas Fecha Comprobante, Proveedor, Comprobante, Neto o Total"] };
+  if (falta.length) return { filas: [], errores: [`No es el CSV de ${que} del S.O.S Contador: faltan las columnas Fecha Comprobante, ${nombres[0]}, Comprobante, Neto o Total`] };
 
   const filas = [];
   const errores = [];
@@ -119,7 +125,7 @@ export function leerCsvSos(texto) {
       clave, renglon: n, fecha, cuit, nombre,
       clase: signo < 0 ? "NC" : comp.clase, letra: comp.letra, pv: comp.pv, numero: comp.numero,
       comprobante: `${comp.letra}-${String(comp.pv).padStart(5, "0")}-${String(comp.numero).padStart(8, "0")}`,
-      neto: netoFinal, iva: ivaFinal, otros, total: t, signo,
+      neto: netoFinal, iva: ivaFinal, otros, total: t, signo, neto_csv: nt, iva_csv: i2,
       // Lo que va a la cuenta del gasto: el neto (con percepciones) en la A, el total en las demás
       a_cuenta: centavos(t - ivaFinal), separa_iva: separa,
       moneda, tipo_cambio: tc, cuenta_sos: v("cuenta").slice(0, 120),
