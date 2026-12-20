@@ -30,6 +30,7 @@ import { detalleMisViajes } from "../../lib/logistica";
 import AvisarFalla from "../AvisarFalla";
 import PlanSemana from "../PlanSemana";
 import QueMeTocaHoy from "../QueMeTocaHoy";
+import SectorDelMes from "../SectorDelMes";
 import { CarteleraAvisos } from "../AvisosEmpresa";
 import VerPdfOt from "../VerPdfOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "../MisPlanillas";
@@ -235,6 +236,8 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
           </QueMeTocaHoy>
           {/* 03/12 (parte 4): lo que avisa la oficina y el plan de los próximos días, antes del trabajo */}
           {!demo && <CarteleraAvisos />}
+          {/* H5 (manual de gerencia): el sector del mes pasado, sin nombres de personas */}
+          {!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos") && <SectorDelMes />}
           {/* Parte 41 (138): lo que gerencia confirmó para la semana, solo lectura.
               El instalador trabaja en obra: el plan de la planta no le sirve (auditoría 01/11) */}
           {!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos") && <PlanSemana divisionUsuario={usuario?.division} />}

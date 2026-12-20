@@ -25,6 +25,7 @@ import MiCaja, { detalleMiCaja, useMiCaja } from "./components/MiCaja";
 import { AvisosOficina } from "./components/AvisosEmpresa";
 import ParaDecidirHoy from "./components/ParaDecidirHoy";
 import TarjetaCadena from "./components/TarjetaCadena";
+import SectorDelMes from "./components/SectorDelMes";
 import { otAtrasadas } from "./lib/paraDecidirHoy";
 import { avancePorOt } from "./lib/piezas";
 
@@ -266,6 +267,8 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
       {/* Lo que espera una decisión, en un solo lugar (auditoría 04/12, C3) */}
       {!isDemo && <ParaDecidirHoy empresa={empresa} usuario={usuario} goto={goto} vuelta={vuelta}
         permisos={(ctx.solicitudes || []).filter((x) => x.estado === "pendiente").length} atrasadas={atrasadas} />}
+      {/* Reconocer con datos, no castigar (manual de gerencia, H5) */}
+      {!isDemo && conOt && <SectorDelMes oficina={usuario?.rol === "gerencial" || usuario?.rol === "administrativo"} vuelta={vuelta} />}
       {showBilling && <BillingScreen onClose={() => setShowBilling(false)} />}
 
       {/* ─── 1. Equipo: con qué personal cuenta la empresa ─── */}
