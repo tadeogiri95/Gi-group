@@ -52,7 +52,8 @@ import { NextResponse } from "next/server";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { accionContable } from "../../../lib/finanzasContable";
 import { cambioDeEstado, operacionAlta } from "../../../lib/finanzasCheques";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { CLAVE_CFO, DIAS_UNIR, accionesOrden, sinRegistrar, cambioAlUnir, generarPago, movimientosParaUnir, ponerComprobantesFacturas, textoTercero, validarOrden } from "../../../lib/finanzasPagos";
@@ -157,7 +158,7 @@ function error(err, donde) {
 const refrescar = (e, ...tablas) => tablas.forEach((t) => broadcastRefresh(e, t));
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const e = sesion.empresa_id;
   const anuladas = new URL(request.url).searchParams.get("anuladas") === "1";
@@ -605,11 +606,13 @@ async function guardarCfo(sesion, d) {
 }
 
 export async function POST(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
   const d = await request.json().catch(() => null);
+  // P1 parte 2 (20/12): Administración contable arma y manda; pagar lo hace el Dueño
+  if (!accionContable("pagos", d?.accion, sesion)) return soloElDueno(sesion, "Pagar, anular o corregir una orden");
   try {
     if (d?.accion === "crear") return await crear(request, sesion, d);
     if (d?.accion === "mandar") return await mandar(request, sesion, d);

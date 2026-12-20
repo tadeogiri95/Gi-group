@@ -31,7 +31,8 @@ import { NextResponse } from "next/server";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { accionContable } from "../../../lib/finanzasContable";
 import { FECHA } from "../../../lib/finanzasOperaciones";
 import { ORIGEN_SALDO_INICIAL } from "../../../lib/finanzasProveedores";
 import { ORIGEN_LIBRO } from "../../../lib/finanzasHistorico";
@@ -52,7 +53,7 @@ async function nombreEmpleado(sesion) {
 }
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const e = sesion.empresa_id;
   try {
@@ -252,11 +253,13 @@ async function anularMiCaja(sesion, d) {
 }
 
 export async function POST(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
   const d = await request.json().catch(() => null);
+  // P1 parte 2 (20/12): Administración contable mira Cajas y bancos; los cambios los hace el Dueño
+  if (!accionContable("tesoreria", d?.accion, sesion)) return soloElDueno(sesion);
   try {
     if (d?.accion === "saldos_iniciales") return await saldosIniciales(sesion, d);
     if (d?.accion === "transferir") return await transferir(sesion, d);

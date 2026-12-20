@@ -27,6 +27,9 @@ const apiAccesos = await import("../app/api/accesos/route.js");
 const apiOperaciones = await import("../app/api/finanzas/operaciones/route.js");
 const apiClientes = await import("../app/api/finanzas/clientes/route.js");
 const apiProveedores = await import("../app/api/finanzas/proveedores/route.js");
+const apiPagos = await import("../app/api/finanzas/pagos/route.js");
+const apiBanco = await import("../app/api/finanzas/banco/route.js");
+const apiTesoreria = await import("../app/api/finanzas/tesoreria/route.js");
 
 const E = "11111111-1111-1111-1111-111111111111";
 const TITULAR = "22222222-2222-4222-8222-222222222222";
@@ -83,7 +86,7 @@ test("reglas — solo Administración puede ser contable; ve Finanzas aunque est
   assert.equal(esContable({}, { rol: "administrativo" }), false);
 });
 
-test("menú — Administración contable ve solo Cuentas corrientes en Finanzas", () => {
+test("menú — Administración contable ve Órdenes de pago, Cajas y bancos y Cuentas corrientes", () => {
   const empresa = { modulos: ["finanzas"], acceso: { contable: true } };
   assert.deepEqual(opcionesBoton("finanzas", empresa, { rol: "administrativo" }).map((o) => o.id), PANTALLAS_CONTABLE);
   assert.deepEqual(opcionesBoton("finanzas", { modulos: ["finanzas"] }, { rol: "administrativo" }).map((o) => o.id), []);
@@ -98,6 +101,8 @@ test("qué puede — carga sí, pagar y corregir no; sacar plata de una caja o u
   assert.equal(accionContable("clientes", "ajuste_saldo", c), false);
   assert.equal(accionContable("proveedores", "compra", c), true);
   assert.equal(accionContable("unificados", "unir", c), false);
+  assert.deepEqual(["crear", "mandar", "pagar", "marcar_pagada", "anular"].map((a) => accionContable("pagos", a, c)), [true, true, false, false, false]);
+  assert.deepEqual(["confirmar", "deshacer"].map((a) => accionContable("banco", a, c)), [true, false]);
   assert.equal(accionContable("operaciones", "anular", { rol: "gerencial" }), true, "el Dueño, todo");
   const cajas = new Set(["01.01.02.001"]);
   assert.equal(sacaPlata({ cuenta_debe: "02.01.02.001.001", cuenta_haber: "01.01.01.003.002" }, cajas), true, "pago por banco");
@@ -147,6 +152,15 @@ test("rutas — sin el tilde, Finanzas cerrada; con el tilde, lo que no es carga
     [apiClientes, "/api/finanzas/clientes", "ajuste_saldo"],
     [apiClientes, "/api/finanzas/clientes", "descuento"],
     [apiProveedores, "/api/finanzas/proveedores", "ajuste_saldo"],
+    // Parte 2: arma órdenes y sube extractos, pero pagar, anular, corregir y deshacer lo hace el Dueño
+    [apiPagos, "/api/finanzas/pagos", "pagar"],
+    [apiPagos, "/api/finanzas/pagos", "marcar_pagada"],
+    [apiPagos, "/api/finanzas/pagos", "anular"],
+    [apiPagos, "/api/finanzas/pagos", "corregir"],
+    [apiPagos, "/api/finanzas/pagos", "cfo"],
+    [apiBanco, "/api/finanzas/banco", "deshacer"],
+    [apiTesoreria, "/api/finanzas/tesoreria", "transferir"],
+    [apiTesoreria, "/api/finanzas/tesoreria", "saldos_iniciales"],
   ]) {
     res = await api.POST(await pedido(url, ANA, "administrativo", "POST", { accion }));
     assert.equal(res.status, 403, `${url} ${accion}`);
@@ -160,7 +174,7 @@ test("operaciones — la factura con pago y el gasto pagado se frenan si sacan p
   const src = readFileSync(new URL("../app/api/finanzas/operaciones/route.js", import.meta.url), "utf8");
   assert.match(src, /sacaPlata\(op, cajas\) \|\| \(pago && sacaPlata\(pago, cajas\)\)/);
   assert.match(src, /ops\.some\(\(op\) => sacaPlata\(op, cajas\)\)/);
-  for (const f of ["operaciones", "clientes", "proveedores", "unificados", "ot-clientes", "estado-cuenta"]) {
+  for (const f of ["operaciones", "clientes", "proveedores", "unificados", "ot-clientes", "estado-cuenta", "pagos", "banco", "tesoreria"]) {
     assert.match(readFileSync(new URL(`../app/api/finanzas/${f}/route.js`, import.meta.url), "utf8"), /sesionFinanzas\(request\)/, f);
   }
 });
@@ -174,4 +188,13 @@ test("migración 248 — la columna y las 14 tablas de Finanzas con el pase de c
   assert.equal(new Set(tablas).size, 14);
   assert.match(sql, /^do \$mig\$/m);
   assert.ok(MIGRACIONES.some((m) => m.n === 248 && m.tablas.accesos_personas?.includes("finanzas_carga")));
+});
+
+test("pantallas — la orden de pago no ofrece pagar a Administración contable; Cajas y bancos sin cambios de cajas", () => {
+  const pagos = readFileSync(new URL("../app/components/FinanzasPagos.jsx", import.meta.url), "utf8");
+  assert.match(pagos, /accionesOrden\(orden\.estado, orden\)\.filter\(\(a\) => !contable \|\| ACCIONES_CONTABLE\.pagos\.includes\(a\)\)/);
+  const tes = readFileSync(new URL("../app/components/FinanzasTesoreria.jsx", import.meta.url), "utf8");
+  assert.match(tes, /!contable && <button type="button" className="g-btn g-btn-secondary" onClick=\{\(\) => setNuevaCaja\(true\)\}>/);
+  const gestion = readFileSync(new URL("../app/components/screens/BotonGestionScreen.jsx", import.meta.url), "utf8");
+  for (const id of ["fin-pagos", "fin-tesoreria", "fin-cuentas"]) assert.match(gestion, new RegExp(`"${id}" && <ContableContext\\.Provider value=\\{contable\\}>`), id);
 });
