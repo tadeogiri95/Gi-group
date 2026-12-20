@@ -4,6 +4,8 @@
 // últimas 8), más lo de hoy. Solo la oficina. Reglas en
 // app/lib/saludInventario.js. Todo con el pase del usuario ({ sesion }); lo
 // que no se pueda leer (fotos 196, conteos 243) queda sin dato.
+// 20/12 (P3 del manual): cada semana trae también los consumos sin OT por
+// motivo (de las notas) y por persona.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { safeErrorMessage } from "../../../lib/validate";
@@ -35,7 +37,7 @@ export async function GET(request) {
     const desdeTs = encodeURIComponent(new Date(`${desde}T00:00:00-03:00`).toISOString());
     const [negativosFotos, movimientos, conteos, ultimoConteo] = await Promise.all([
       leer(sesion, `stock_fotos?empresa_id=eq.${e}&fecha=gte.${desde}&stock=lt.0&select=fecha,sku&order=fecha.asc`),
-      leer(sesion, `movimientos_stock?empresa_id=eq.${e}&anulado=eq.false&created_at=gte.${desdeTs}&select=tipo,ot,empleado_nombre,created_at,anulado&order=id.asc`, 100000),
+      leer(sesion, `movimientos_stock?empresa_id=eq.${e}&anulado=eq.false&created_at=gte.${desdeTs}&select=tipo,ot,empleado_nombre,notas,created_at,anulado&order=id.asc`, 100000),
       leer(sesion, `conteos_stock?empresa_id=eq.${e}&fecha=gte.${desde}&select=fecha,diferencia,created_at&order=id.asc`),
       leer(sesion, `conteos_stock?empresa_id=eq.${e}&select=fecha,created_at&order=id.desc&limit=1`, 1),
     ]);

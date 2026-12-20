@@ -4,9 +4,11 @@
 // Cinco números con su meta y semáforo, qué hacer para mejorar, y la
 // evolución de las últimas 8 semanas. Datos de GET /api/stock/salud; reglas
 // en app/lib/saludInventario.js.
+// 20/12 (P3 del manual): los consumos sin OT de la semana, por motivo y por
+// persona, con la meta de bajar al 20 %.
 import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
-import { semaforo, METAS } from "../lib/saludInventario";
+import { semaforo, METAS, META_SIN_OT } from "../lib/saludInventario";
 
 const dm = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
 const COLOR = {
@@ -24,6 +26,37 @@ const INDICADORES = [
   { clave: "conteos", icono: "🔢", nombre: "Contados en la semana", fmt: (v) => String(v) },
   { clave: "personas", icono: "👥", nombre: "Personas que cargan", fmt: (v) => String(v) },
 ];
+
+function ListaSinOt({ titulo, filas }) {
+  return (
+    <div className="flex-1 min-w-[180px]">
+      <div className="font-semibold mb-1">{titulo}</div>
+      <ul aria-label={titulo} className="list-none p-0 m-0">
+        {filas.map((f) => <li key={f.nombre} className="flex gap-2"><span className="flex-1">{f.nombre}</span><span className="tabular-nums">{f.n}</span></li>)}
+      </ul>
+    </div>
+  );
+}
+
+/** P3: los consumos sin OT de la semana, por motivo y por persona. */
+export function SinOtSemana({ semana }) {
+  const d = semana?.sin_ot;
+  if (!d || !d.total) return null;
+  const arriba = d.pct !== null && d.pct > META_SIN_OT;
+  return (
+    <details className="text-[13px] mb-1" aria-label="Consumos sin OT de la semana">
+      <summary className="cursor-pointer font-semibold min-h-[44px] flex items-center gap-1 flex-wrap">
+        📋 Consumos sin OT de la semana: {d.total} ({d.pct}%)
+        <span className={arriba ? "text-gypi-red" : "text-gypi-green"}>{arriba ? `· meta: ${META_SIN_OT}% o menos` : "· dentro de la meta"}</span>
+      </summary>
+      <p className="m-0 mb-2 text-[12px] text-gypi-dim">Revisalo cada lunes: si alguien retira seguido sin OT, preguntale para qué es. Los de &quot;Placas por asignar&quot; se asignan con los escaneos de Corte.</p>
+      <div className="flex flex-wrap gap-4">
+        <ListaSinOt titulo="Por motivo" filas={d.por_motivo} />
+        <ListaSinOt titulo="Por persona" filas={d.por_persona} />
+      </div>
+    </details>
+  );
+}
 
 /** La semana que se muestra: la última con algo cargado (la actual recién empieza). */
 export function semanaDeReferencia(semanas = []) {
@@ -70,6 +103,7 @@ export default function SaludInventario() {
           {d.consejos.map((c) => <li key={c}>{c}</li>)}
         </ul>
       )}
+      <SinOtSemana semana={s} />
       <details className="text-[13px]">
         <summary className="cursor-pointer font-semibold min-h-[44px] flex items-center">Semana a semana y quiénes cargan</summary>
         <div className="overflow-x-auto">

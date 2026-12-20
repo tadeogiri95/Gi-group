@@ -146,3 +146,37 @@ test("pantalla — muestra la última semana con datos, semáforos, consejos y q
   fireEvent.click(screen.getByText("Semana a semana y quiénes cargan"));
   assert.ok(screen.getByText("Torres Fabian"));
 });
+
+// ─── P3 del manual (20/12): consumos sin OT por motivo y por persona ───
+const { detalleSinOt, motivoDeNotas, META_SIN_OT } = await import("../app/lib/saludInventario.js");
+
+test("P3 — el motivo sale de las notas; sin OT por motivo y por persona, de más a menos", () => {
+  assert.equal(motivoDeNotas("Sin OT: Mantenimiento de máquinas · cuchillas"), "Mantenimiento de máquinas");
+  assert.equal(motivoDeNotas("Sin OT: Placas por asignar"), "Placas por asignar");
+  assert.equal(motivoDeNotas("algo"), "Sin motivo");
+  assert.equal(motivoDeNotas(null), "Sin motivo");
+  const d = detalleSinOt([
+    { ot: "1", empleado_nombre: "Ana" },
+    { ot: null, empleado_nombre: "Fabian", notas: "Sin OT: Uso general del taller" },
+    { ot: "", empleado_nombre: "Fabian", notas: "Sin OT: Uso general del taller · lija" },
+    { ot: null, empleado_nombre: "Tadeo", notas: "Sin OT: Muestra o prueba" },
+  ]);
+  assert.deepEqual([d.total, d.pct], [3, 75]);
+  assert.deepEqual(d.por_motivo, [{ nombre: "Uso general del taller", n: 2 }, { nombre: "Muestra o prueba", n: 1 }]);
+  assert.deepEqual(d.por_persona, [{ nombre: "Fabian", n: 2 }, { nombre: "Tadeo", n: 1 }]);
+  assert.deepEqual(detalleSinOt([]), { total: 0, pct: null, por_motivo: [], por_persona: [] });
+  assert.equal(META_SIN_OT, 20);
+  const [w] = saludPorSemana({ semanas: [{ desde: "2026-12-07", hasta: "2026-12-13" }], movimientos: [{ tipo: "consumo", ot: null, empleado_nombre: "Fabian", notas: "Sin OT: Otro", created_at: "2026-12-08T12:00:00Z" }] });
+  assert.deepEqual(w.sin_ot.por_motivo, [{ nombre: "Otro", n: 1 }]);
+});
+
+test("P3 — pantalla: los sin OT de la semana con la meta del 20 %", async () => {
+  const conSinOt = [{ ...SEMANAS[0], sin_ot: { total: 22, pct: 73, por_motivo: [{ nombre: "Uso general del taller", n: 15 }, { nombre: "Sin motivo", n: 7 }], por_persona: [{ nombre: "Torres Fabian", n: 20 }, { nombre: "Ana", n: 2 }] } }, SEMANAS[1]];
+  global.fetch = async () => new Response(JSON.stringify({ ok: true, hoy: "2026-12-16", semanas: conSinOt, actual: {}, consejos: [] }), { status: 200 });
+  render(<SaludInventario />);
+  const resumen = await screen.findByText(/Consumos sin OT de la semana: 22 \(73%\)/);
+  assert.match(resumen.textContent, /meta: 20% o menos/);
+  fireEvent.click(resumen);
+  assert.match(screen.getByRole("list", { name: "Por motivo" }).textContent, /Uso general del taller15/);
+  assert.match(screen.getByRole("list", { name: "Por persona" }).textContent, /Torres Fabian20/);
+});
