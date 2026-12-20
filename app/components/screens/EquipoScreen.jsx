@@ -18,6 +18,7 @@ const GrillaHorarioScreen = perezosa(() => import("../../grilla_horario_screen")
 const CalendarioScreen = perezosa(() => import("../../calendario_screen"));
 const ReportesScreen = perezosa(() => import("../../reportes_screen"));
 const DocumentosEmpleadoScreen = perezosa(() => import("../../documentos_empleado_screen"));
+const InduccionScreen = perezosa(() => import("../InduccionScreen"));
 
 export const OPCIONES_EQUIPO = [
   { id: "personas", label: "Personas" },
@@ -25,6 +26,8 @@ export const OPCIONES_EQUIPO = [
   { id: "calendario", label: "Calendario" },
   { id: "reportes", label: "Reportes" },
   { id: "documentacion", label: "Documentos" },
+  // H1 del manual (20/12): el checklist de las personas nuevas
+  { id: "induccion", label: "Inducción" },
 ];
 
 export default function EquipoScreen({ empresa, usuario, onVerPlanes, seccion = null, onSeccion = null }) {
@@ -49,6 +52,7 @@ export default function EquipoScreen({ empresa, usuario, onVerPlanes, seccion = 
         {!bloqueado && actual.id === "calendario" && <CalendarioScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "reportes" && <ReportesScreen grupo="personal" />}
         {!bloqueado && actual.id === "documentacion" && <DocumentosEmpleadoScreen empresaId={empresaId} />}
+        {!bloqueado && actual.id === "induccion" && <InduccionScreen />}
       </div>
     </div>
   );
