@@ -6,12 +6,18 @@ import { useAuth } from "./context/AuthContext";
 import { useToast } from "./components/ui/Toast";
 import { useConfirm } from "./components/ui/ConfirmDialog";
 import { useEscape } from "./hooks/useEscape";
+import { hoyArg } from "./lib/dates";
+import { estadoVencimiento, resumenVencimientos } from "./lib/vencimientosLegajo";
 
 const AMBER = "var(--color-empresa-primary, #F97316)";
 const GREEN = "#16A34A";
 const RED = "#DC2626";
 const CYAN = "#0891B2";
 const VIOLET = "#7C3AED";
+// 20/12 (H2 del manual de gerencia, migración 246): un tipo de documento puede
+// tener vencimiento; la oficina carga la fecha en Cumplimiento y ve arriba lo
+// vencido, lo que vence en 30 días y lo que no tiene fecha.
+const TONO_VENC = { vencido: RED, pronto: AMBER, ok: GREEN, sin_fecha: AMBER };
 
 const FORMATOS = [
   { id: "pdf", label: "PDF" },
@@ -75,6 +81,16 @@ function ModalTipo({ initial, onClose, onSave, saving }) {
           </div>
         </div>
 
+        <div className="mb-3 p-3 rounded-[10px] border border-gypi-border">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input type="checkbox" aria-label="Tiene vencimiento" checked={!!form.vence} onChange={(e) => set("vence", e.target.checked)} className="w-[18px] h-[18px] mt-0.5" />
+            <div>
+              <div className="text-[13px] font-bold text-gypi-text">📅 Tiene vencimiento</div>
+              <div className="text-xs text-gypi-dim mt-0.5">Licencia de conducir, apto médico, ART, cursos, ropa de seguridad entregada… En Cumplimiento cargás la fecha y Gypi avisa 30 días antes.</div>
+            </div>
+          </label>
+        </div>
+
         <div className="mb-5 p-3 rounded-[10px]" style={{ background: `${VIOLET}10`, border: `1px solid ${VIOLET}30` }}>
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input type="checkbox" checked={!!form.admite_multiples} onChange={(e) => set("admite_multiples", e.target.checked)} className="w-[18px] h-[18px] mt-0.5" style={{ accentColor: VIOLET }} />
@@ -115,7 +131,9 @@ export default function DocumentosEmpleadoScreen({ empresaId }) {
         sb.get("tipos_documento_requerido?order=orden.asc"),
         sb.get("empleados?activo=eq.true&order=nombre.asc&select=id,nombre,apodo,legajo,division"),
         sb.get("documentos_exigidos_empleado?select=empleado_id,tipo_documento_id"),
-        sb.get("documentos_empleado?select=id,empleado_id,tipo_documento_id,estado,nombre_archivo,fecha_carga&order=fecha_carga.desc"),
+        // Con la 246 trae la fecha de vencimiento; sin ella, como antes
+        sb.get("documentos_empleado?select=id,empleado_id,tipo_documento_id,estado,nombre_archivo,fecha_carga,vence_el&order=fecha_carga.desc")
+          .catch(() => sb.get("documentos_empleado?select=id,empleado_id,tipo_documento_id,estado,nombre_archivo,fecha_carga&order=fecha_carga.desc")),
       ]);
       setTipos(t || []); setEmpleados(e || []); setExigidos(ex || []); setCargados(ca || []);
     } catch (err) { console.error(err); }
@@ -134,6 +152,8 @@ export default function DocumentosEmpleadoScreen({ empresaId }) {
         formatos_aceptados: form.formatos_aceptados,
         admite_multiples: !!form.admite_multiples,
         tipo_carga: form.tipo_carga,
+        // Sin la 246 la columna no existe: solo se manda si se usa
+        ...(form.vence || tipos.some((t) => t.vence !== undefined) ? { vence: !!form.vence } : {}),
       };
       if (form.id) {
         await sb.patch(`tipos_documento_requerido?id=eq.${form.id}`, payload);
@@ -248,6 +268,18 @@ export default function DocumentosEmpleadoScreen({ empresaId }) {
     });
   }, [empleados, exigidos, cargados, tipos, filtroDivCumpl]);
 
+  const hoy = hoyArg();
+  const vencimientos = useMemo(() => resumenVencimientos(cumplimiento, hoy), [cumplimiento, hoy]);
+  const guardarVencimiento = async (documentoId, venceEl) => {
+    try {
+      const res = await apiFetch("/api/documentos/vencimiento", { method: "POST", body: JSON.stringify({ documento_id: documentoId, vence_el: venceEl || null }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) throw new Error(data.error || "No se pudo guardar el vencimiento");
+      setCargados((x) => x.map((c) => (c.id === documentoId ? { ...c, vence_el: data.vence_el } : c)));
+      showToast("✅ Vencimiento guardado", GREEN);
+    } catch (err) { showToast(`Error: ${err.message}`, RED); }
+  };
+
   const descargar = async (documentoId) => {
     try {
       const res = await apiFetch("/api/documentos/sign-url", { method: "POST", body: JSON.stringify({ documento_id: documentoId }) });
@@ -289,7 +321,7 @@ export default function DocumentosEmpleadoScreen({ empresaId }) {
                   <div className="flex items-center gap-2.5">
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-bold text-gypi-text truncate">{t.nombre}</div>
-                      <div className="text-xs text-gypi-dim mt-0.5">{(t.formatos_aceptados || []).join(", ")} · {t.tipo_carga}{t.admite_multiples ? " · múltiples" : ""}</div>
+                      <div className="text-xs text-gypi-dim mt-0.5">{(t.formatos_aceptados || []).join(", ")} · {t.tipo_carga}{t.admite_multiples ? " · múltiples" : ""}{t.vence ? " · 📅 vence" : ""}</div>
                     </div>
                     {t.activo === false && <Tag color="var(--color-text-muted)">inactivo</Tag>}
                   </div>
@@ -369,6 +401,19 @@ export default function DocumentosEmpleadoScreen({ empresaId }) {
       {/* ═══ TAB CUMPLIMIENTO ═══ */}
       {tab === "cumplimiento" && (
         <>
+          {(vencimientos.vencidos.length > 0 || vencimientos.pronto.length > 0 || vencimientos.sin_fecha.length > 0) && (
+            <div role="region" aria-label="Vencimientos" className="g-card mb-3 text-[13px]">
+              <div className="text-[14px] font-bold mb-1.5">📅 Vencimientos</div>
+              {[["vencidos", "🔴 Vencidos"], ["pronto", "🟡 Vencen en 30 días"], ["sin_fecha", "⚪ Sin fecha cargada"]].map(([k, titulo]) => vencimientos[k].length > 0 && (
+                <div key={k} className="mb-1.5">
+                  <div className="font-semibold">{titulo} ({vencimientos[k].length})</div>
+                  <ul className="list-none p-0 m-0 text-xs text-gypi-dim">
+                    {vencimientos[k].slice(0, 20).map((v, i) => <li key={i}>{v.empleado} · {v.tipo}{k !== "sin_fecha" ? ` · ${v.texto}` : ""}</li>)}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex gap-1 mb-3 overflow-x-auto pb-0.5">
             <Chip active={filtroDivCumpl === "todas"} onClick={() => setFiltroDivCumpl("todas")} color={AMBER}>Todas</Chip>
             {divisiones.filter((d) => d.id !== "todas").map((d) => <Chip key={d.id} active={filtroDivCumpl === d.id} onClick={() => setFiltroDivCumpl(d.id)} color={d.color || CYAN}>{d.label}</Chip>)}
@@ -400,11 +445,20 @@ export default function DocumentosEmpleadoScreen({ empresaId }) {
                         ) : (
                           <div className="flex flex-col gap-1.5">
                             {detalle.map(({ tipo, docs }) => (
-                              <div key={tipo.id} className="flex items-center gap-2 py-2 px-2.5 rounded-lg" style={{ background: docs.length > 0 ? `${GREEN}08` : `${RED}08`, border: `1px solid ${docs.length > 0 ? `${GREEN}20` : `${RED}20`}` }}>
+                              <div key={tipo.id} className="flex flex-wrap items-center gap-2 py-2 px-2.5 rounded-lg" style={{ background: docs.length > 0 ? `${GREEN}08` : `${RED}08`, border: `1px solid ${docs.length > 0 ? `${GREEN}20` : `${RED}20`}` }}>
                                 <span className="text-xs flex-1 font-semibold text-gypi-text">{tipo.nombre}</span>
                                 {docs.length > 0 ? (
                                   <>
-                                    <Tag color={GREEN}>cargado</Tag>
+                                    {tipo.vence ? (() => {
+                                      const v = estadoVencimiento(docs[0].vence_el, hoy);
+                                      return (
+                                        <>
+                                          <Tag color={TONO_VENC[v.estado]}>{v.estado === "vencido" ? "vencido" : v.estado === "pronto" ? "por vencer" : v.estado === "ok" ? "al día" : "sin fecha"}</Tag>
+                                          <input type="date" aria-label={`Vence el (${tipo.nombre} de ${emp.nombre})`} title={v.texto} className="g-input !w-[150px] !min-h-[44px] text-xs"
+                                            defaultValue={docs[0].vence_el || ""} onBlur={(e) => { if ((e.target.value || null) !== (docs[0].vence_el || null)) guardarVencimiento(docs[0].id, e.target.value); }} />
+                                        </>
+                                      );
+                                    })() : <Tag color={GREEN}>cargado</Tag>}
                                     <button onClick={() => descargar(docs[0].id)} className="py-1 px-2 rounded-md border-none bg-gypi-cyan/15 text-gypi-cyan text-xs font-bold cursor-pointer">⬇ Ver</button>
                                   </>
                                 ) : (
