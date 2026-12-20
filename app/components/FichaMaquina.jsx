@@ -342,7 +342,7 @@ export async function imprimirEtiquetaMaquina(maquina, empresa) {
   await imprimirEtiquetasArticulos({
     empresa: empresa?.nombre_corto || empresa?.nombre || "",
     articulos: [{ sku: maquina.codigo, nombre: maquina.nombre, unidad: "Escaneá para avisar una falla", division: maquina.ubicacion }],
-    origen, slug, tamano: TAMANOS_ETIQUETA[0], titulo: `Etiqueta ${maquina.codigo}`,
+    origen, slug, tamano: TAMANOS_ETIQUETA[0], titulo: `Etiqueta ${maquina.codigo}`, tipo: "maquina",
     linkDe: () => linkMaquina(origen, slug, maquina.codigo),
   });
 }

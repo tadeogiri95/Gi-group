@@ -6,6 +6,7 @@ import { svgQR } from "./tarjetasQR";
 import { svgBarras } from "./codigoBarras";
 import { detalleOt } from "./nombreOt";
 import { normalizarChecklist } from "./avance";
+import { cssEtiquetaBase, marcaTipo } from "./etiquetaBase";
 
 export const CLAVE_CHECKLIST_CARGA = "checklist_carga";
 
@@ -130,7 +131,7 @@ export async function htmlRotulos({ empresa, proyecto, bultos, link, tamano, tit
     return `
   <div class="rotulo${barras ? " con-barras" : ""}">
     <div class="texto">
-      <div class="empresa">${esc(empresa)}</div>
+      <div class="empresa">${marcaTipo(titulo === "Bulto" ? "bulto" : "modulo")}${esc(empresa)}</div>
       <div class="ot">OT ${esc(proyecto.ot)}</div>
       <div class="bulto">${esc(titulo)} ${b.numero} de ${total}</div>
       ${datosObra ? `<div class="obra">${esc(datosObra)}</div>` : ""}
@@ -147,8 +148,7 @@ export async function htmlRotulos({ empresa, proyecto, bultos, link, tamano, tit
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${titulo === "Bulto" ? "Rótulos" : "Etiquetas"} OT ${esc(proyecto.ot)}</title>
 <style>
   @page { size: ${enHoja ? "A4 landscape" : `${tamano.ancho}mm ${tamano.alto}mm`}; margin: 0; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; color: #000; }
+  ${cssEtiquetaBase()}
   .rotulo { width: ${tamano.ancho}mm; height: ${tamano.alto}mm; padding: 3mm; display: flex; gap: 3mm; align-items: center; overflow: hidden; page-break-after: always; break-after: page; }
   .texto { flex: 1; min-width: 0; }
   .empresa { font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; }
@@ -161,7 +161,7 @@ export async function htmlRotulos({ empresa, proyecto, bultos, link, tamano, tit
   .con-barras .texto { min-height: 0; overflow: hidden; }
   .barras { flex: none; border-top: .3mm solid #000; padding-top: 1mm; }
   .barras svg { width: 100%; height: ${Math.max(8, Math.min(enHoja ? 30 : 16, tamano.alto * 0.28))}mm; display: block; }
-  .codigo { font-family: ui-monospace, monospace; font-size: ${enHoja ? 14 : 9}pt; font-weight: 700; text-align: center; letter-spacing: .05em; }${enHoja ? `
+  .codigo { font-size: ${enHoja ? 14 : 9}pt; font-weight: 700; text-align: center; letter-spacing: .05em; }${enHoja ? `
   .hoja { width: 297mm; height: 210mm; display: grid; grid-template-columns: repeat(2, ${tamano.ancho}mm); grid-template-rows: repeat(2, ${tamano.alto}mm); overflow: hidden; }
   .hoja:not(:last-child) { page-break-after: always; break-after: page; }
   .hoja .rotulo { padding: 8mm; gap: 6mm; outline: .2mm dashed #999; outline-offset: -.1mm; page-break-after: auto; break-after: auto; }

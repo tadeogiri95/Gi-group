@@ -10,6 +10,7 @@ import { textoDeQr, linkQr } from "./linkQr";
 import { claveOt, leerBarrasPieza, leerBarrasPiezaNumero, svgBarras, textoBarrasPieza } from "./codigoBarras";
 import { textoMotivoPausa } from "./pausaOt";
 import { detalleOt, otCompleta, textoOt } from "./nombreOt";
+import { cssEtiquetaBase, marcaTipo } from "./etiquetaBase";
 
 /**
  * Las etapas que se escanean pieza por pieza son las de cada empresa: en
@@ -462,7 +463,7 @@ export async function htmlEtiquetasPiezas({ empresa = "", ot, proyecto = null, p
     const ruta = (p.etapas || []).map((c) => nombres[c] || `Etapa ${c}`).join(" › ");
     const texto = `
     <div class="texto">
-      <div class="ot">${empresa ? `${esc(empresa)} · ` : ""}OT ${esc(ot)}</div>
+      <div class="ot">${marcaTipo("pieza")}${empresa ? `${esc(empresa)} · ` : ""}OT ${esc(ot)}</div>
       ${deLaOt ? `<div class="deot" data-de-la-ot>${esc(deLaOt)}</div>` : ""}
       <div class="pieza">${esc(p.nombre)}</div>
       <div class="unidad">${p.de > 1 ? `Cant. ${p.de}` : "Cant. 1"}${medidas(p) ? ` · ${esc(medidas(p))}` : ""}</div>
@@ -486,8 +487,7 @@ export async function htmlEtiquetasPiezas({ empresa = "", ot, proyecto = null, p
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Piezas OT ${esc(ot)}</title>
 <style>
   @page { size: ${tamano.ancho}mm ${tamano.alto}mm; margin: 0; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; color: #000; }
+  ${cssEtiquetaBase()}
   .etiqueta { width: ${tamano.ancho}mm; height: ${tamano.alto}mm; padding: 2.5mm; display: flex; gap: 2.5mm; align-items: center; overflow: hidden; page-break-after: always; break-after: page; }
   .etiqueta.con-barras { flex-direction: column; align-items: stretch; gap: 1mm; padding: 2mm 2.5mm; }
   .texto { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
@@ -505,7 +505,7 @@ export async function htmlEtiquetasPiezas({ empresa = "", ot, proyecto = null, p
   .con-barras .ot, .con-barras .deot { order: -2; }
   .barras { flex: none; border-top: .3mm solid #000; padding-top: .8mm; }
   .barras svg { width: 100%; height: ${barrasMm}mm; display: block; }
-  .codigo { font-family: ui-monospace, monospace; font-size: ${pt(8)}; font-weight: 700; text-align: center; letter-spacing: .05em; }
+  .codigo { font-size: ${pt(8)}; font-weight: 700; text-align: center; letter-spacing: .05em; }
 </style></head><body>${items.join("")}</body></html>`;
 }
 
@@ -531,7 +531,7 @@ export async function htmlEtiquetasModulos({ empresa = "", ot, proyecto = null, 
   for (const [i, m] of modulos.entries()) {
     const texto = `
     <div class="texto">
-      <div class="ot">${empresa ? `${esc(empresa)} · ` : ""}OT ${esc(ot)}</div>
+      <div class="ot">${marcaTipo("modulo")}${empresa ? `${esc(empresa)} · ` : ""}OT ${esc(ot)}</div>
       ${deLaOt ? `<div class="deot" data-de-la-ot>${esc(deLaOt)}</div>` : ""}
       <div class="titulo">MÓDULO · BULTO ${i + 1} DE ${modulos.length}</div>
       <div class="modulo">${esc(m.modulo)}</div>
@@ -555,8 +555,7 @@ export async function htmlEtiquetasModulos({ empresa = "", ot, proyecto = null, 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Módulos OT ${esc(ot)}</title>
 <style>
   @page { size: ${tamano.ancho}mm ${tamano.alto}mm; margin: 0; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; color: #000; }
+  ${cssEtiquetaBase()}
   .etiqueta { width: ${tamano.ancho}mm; height: ${tamano.alto}mm; padding: 2.5mm; display: flex; gap: 2.5mm; align-items: center; overflow: hidden; page-break-after: always; break-after: page; }
   .texto { flex: 1; min-width: 0; }
   .ot { font-size: ${pt(8)}; font-weight: 700; text-transform: uppercase; }
@@ -569,7 +568,7 @@ export async function htmlEtiquetasModulos({ empresa = "", ot, proyecto = null, 
   .con-barras .texto { min-height: 0; overflow: hidden; }
   .barras { flex: none; border-top: .3mm solid #000; padding-top: .8mm; }
   .barras svg { width: 100%; height: ${barrasMm}mm; display: block; }
-  .codigo { font-family: ui-monospace, monospace; font-size: ${pt(8)}; font-weight: 700; text-align: center; letter-spacing: .05em; }
+  .codigo { font-size: ${pt(8)}; font-weight: 700; text-align: center; letter-spacing: .05em; }
 </style></head><body>${items.join("")}</body></html>`;
 }
 
