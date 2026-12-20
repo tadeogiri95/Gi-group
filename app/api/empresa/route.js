@@ -107,7 +107,7 @@ export async function GET(request) {
       ({ modulos, modulos_apagados: apagados } = modulosDePersona({ modulos, apagados }, acceso.ocultos));
     } catch { /* sin módulos en la respuesta */ }
     const cuerpo = modulos ? { ...data[0], modulos, modulos_apagados: apagados } : data[0];
-    if (modulos && acceso) cuerpo.acceso = { titular: acceso.titular, puede_configurar: acceso.puede_configurar };
+    if (modulos && acceso) cuerpo.acceso = { titular: acceso.titular, puede_configurar: acceso.puede_configurar, ...(acceso.contable ? { contable: true } : {}) };
     return NextResponse.json(cuerpo, {
       headers: { "Cache-Control": "private, no-store" },
     });

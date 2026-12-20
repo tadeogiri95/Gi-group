@@ -6,7 +6,8 @@
 // no se ve y lo que el rol no puede usar no se muestra (Facturación es solo
 // del dueño).
 import { seccionBloqueada, seccionApagada, tieneModulo, moduloApagado, conRegistroTareas } from "./modulos";
-import { puedeConfigurar, esTitular } from "./accesos";
+import { puedeConfigurar, esTitular, esContable } from "./accesos";
+import { PANTALLAS_CONTABLE } from "./finanzasContable";
 
 // Botones de la barra de gestión que agrupan pantallas en pestañas (menú
 // nuevo, parte 32): Proyectos (OT y reportes de producción), Inventario
@@ -180,7 +181,8 @@ export function opcionesBoton(boton, empresa, usuario = null) {
     .filter((o) => (!o.conTareas || conRegistroTareas(empresa)) && !moduloApagado(empresa, o.modulo))
     .filter((o) => !o.soloGerencia || comoDueno(usuario))
     .filter((o) => !o.soloOficina || usuario?.rol === "gerencial" || usuario?.rol === "administrativo")
-    .filter((o) => !o.soloDueno || usuario?.rol === "gerencial");
+    // P1 (20/12): Administración contable ve solo las pantallas de carga de Finanzas
+    .filter((o) => !o.soloDueno || usuario?.rol === "gerencial" || (PANTALLAS_CONTABLE.includes(o.id) && esContable(empresa, usuario)));
 }
 
 /** ¿Va el botón en la barra? Solo si la empresa tiene alguno de sus módulos

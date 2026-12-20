@@ -30,7 +30,8 @@ import { randomUUID } from "node:crypto";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { accionContable } from "../../../lib/finanzasContable";
 import { ajustarSaldo, ajustarSaldosVarios } from "../../../lib/finanzasAjusteSaldoServidor";
 import { confirmarComprasConCuenta } from "../../../lib/finanzasConfirmarCompras";
 import { FECHA, IVA_CREDITO } from "../../../lib/finanzasOperaciones";
@@ -106,7 +107,7 @@ async function cargarCompra(sesion, d) {
 }
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const e = sesion.empresa_id;
   try {
@@ -162,11 +163,13 @@ async function juntarNombre(sesion, d) {
 }
 
 export async function POST(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
   const d = await request.json().catch(() => null);
+  // P1 (20/12): Administración contable carga; lo demás lo hace el Dueño
+  if (!accionContable("proveedores", d?.accion, sesion)) return soloElDueno(sesion);
   try {
     if (d?.accion === "cuentas") return await guardarCuentas(sesion, d);
     if (d?.accion === "compra") return await cargarCompra(sesion, d);

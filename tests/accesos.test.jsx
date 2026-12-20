@@ -75,17 +75,17 @@ const req = (t, method = "GET", body) => new Request("http://localhost/api/acces
 // ─── Reglas ─────────────────────────────────────────────────────────────────
 
 test("accesoDe — titular ve todo; oficina sin elegir: todo menos Finanzas y sin configurar; operario no cambia", () => {
-  assert.deepEqual(accesoDe({ rol: "gerencial", titular: true }), { titular: true, puede_configurar: true, ocultos: [] });
-  assert.deepEqual(accesoDe({ rol: "gerencial" }), { titular: false, puede_configurar: false, ocultos: ["finanzas"] });
-  assert.deepEqual(accesoDe({ rol: "administrativo" }), { titular: false, puede_configurar: false, ocultos: ["finanzas"] });
-  assert.deepEqual(accesoDe({ rol: "operativo" }), { titular: false, puede_configurar: false, ocultos: [] });
+  assert.deepEqual(accesoDe({ rol: "gerencial", titular: true }), { titular: true, puede_configurar: true, ocultos: [], contable: false });
+  assert.deepEqual(accesoDe({ rol: "gerencial" }), { titular: false, puede_configurar: false, ocultos: ["finanzas"], contable: false });
+  assert.deepEqual(accesoDe({ rol: "administrativo" }), { titular: false, puede_configurar: false, ocultos: ["finanzas"], contable: false });
+  assert.deepEqual(accesoDe({ rol: "operativo" }), { titular: false, puede_configurar: false, ocultos: [], contable: false });
   assert.deepEqual(
     accesoDe({ rol: "gerencial", fila: { puede_configurar: true, modulos_ocultos: ["compras", "inventado", "compras"] } }),
-    { titular: false, puede_configurar: true, ocultos: ["compras"] }
+    { titular: false, puede_configurar: true, ocultos: ["compras"], contable: false }
   );
   assert.deepEqual(limpiarOcultos(["finanzas", 3, "nada"]), ["finanzas"]);
   // Sin la 181, como antes
-  assert.deepEqual(accesoSinMigracion("administrativo"), { titular: false, puede_configurar: true, ocultos: [], sin_migracion: true });
+  assert.deepEqual(accesoSinMigracion("administrativo"), { titular: false, puede_configurar: true, ocultos: [], contable: false, sin_migracion: true });
 });
 
 test("modulosDePersona — lo oculto sale de los módulos y se ve como apagado (sin candado)", () => {

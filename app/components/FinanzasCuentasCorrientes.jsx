@@ -30,6 +30,7 @@ import FinanzasOtClientes, { useOtClientes } from "./FinanzasOtClientes";
 import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
 import FinanzasSos from "./FinanzasSos";
 import AjusteVarios from "./FinanzasAjusteVarios";
+import { AvisoContable, useContable } from "./FinanzasContable";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -108,6 +109,7 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
   const [filtro, setFiltro] = useState(() => filtroInicialCc(seccion));
   const [abierta, setAbierta] = useState(null); // { clave, lado: "ambos"|"cliente"|"proveedor" }
   const [modal, setModal] = useState(null);
+  const contable = useContable();
   const [trayendo, setTrayendo] = useState(false);
   const [ladoVarios, setLadoVarios] = useState("cliente");
 
@@ -194,13 +196,14 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
+      <AvisoContable />
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <p className="m-0 text-[14px] text-gypi-text flex-1 min-w-[220px]">
           Nos deben <b>{plata(t.nos_deben, "ARS")}</b> · Les debemos <b>{plata(t.debemos, "ARS")}</b> · <b>{textoNeto(t.neto)}</b>
         </p>
         <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("nuevo")}>＋ Cliente</button>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("varios")}>⚖ Ajustar varios saldos</button>
-        <details className="relative">
+        {!contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("varios")}>⚖ Ajustar varios saldos</button>}
+        {!contable && <details className="relative">
           <summary className="g-btn g-btn-secondary list-none cursor-pointer" aria-label="Más herramientas de cuentas corrientes">🛠 Más</summary>
           <ul className="list-none m-0 p-1 absolute left-0 sm:left-auto sm:right-0 z-10 mt-1 w-[260px] max-w-[calc(100vw-36px)] rounded-lg border border-gypi-border bg-gypi-surface shadow-lg flex flex-col">
             {HERRAMIENTAS.map(([id, texto]) => (
@@ -213,7 +216,7 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
               </li>
             ))}
           </ul>
-        </details>
+        </details>}
       </div>
       <p className="m-0 mb-1 text-[13px] text-gypi-dim">
         {otError

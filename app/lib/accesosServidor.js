@@ -47,10 +47,10 @@ export async function leerAccesos(empresaId) {
   const guardado = cache.get(empresaId);
   if (guardado && Date.now() - guardado.ts < CACHE_MS) return guardado;
   const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const r = await fetch(
-    `${SB_URL}/rest/v1/accesos_personas?empresa_id=eq.${empresaId}&select=empleado_id,es_titular,puede_configurar,modulos_ocultos,actualizado_en`,
-    { headers: headers() }
-  );
+  const url = (extra) => `${SB_URL}/rest/v1/accesos_personas?empresa_id=eq.${empresaId}&select=empleado_id,es_titular,puede_configurar,modulos_ocultos,actualizado_en${extra}`;
+  // finanzas_carga es de la 248: sin ella, se lee como antes (nadie es contable)
+  let r = await fetch(url(",finanzas_carga"), { headers: headers() });
+  if (!r.ok && r.status === 400) r = await fetch(url(""), { headers: headers() });
   let dato;
   if (r.ok) {
     const lista = await r.json();
@@ -74,6 +74,12 @@ export async function accesoSesion(sesion) {
   if (sinMigracion) return accesoSinMigracion(sesion.rol);
   const titular = !!sesion.empleado_id && sesion.empleado_id === titularId;
   return accesoDe({ rol: sesion.rol, fila: filas.get(sesion.empleado_id) || null, titular });
+}
+
+/** ¿Es Administración contable? (P1, migración 248) */
+export async function esContableSesion(sesion) {
+  if (sesion?.rol !== "administrativo") return false;
+  return !!(await accesoSesion(sesion)).contable;
 }
 
 /** 403 si el titular le ocultó el módulo a esta persona; null para seguir. */

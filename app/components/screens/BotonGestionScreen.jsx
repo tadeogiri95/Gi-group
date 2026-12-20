@@ -18,6 +18,8 @@ import Pestanas from "../ui/Pestanas";
 import { Spinner } from "../ui";
 import { pedirCarga } from "../../lib/cargaPendiente";
 import { GRUPOS_FINANZAS } from "../../lib/finanzasInicio";
+import { esContable } from "../../lib/accesos";
+import { ContableContext } from "../FinanzasContable";
 
 /**
  * Las pestañas de arriba en el celular. En Finanzas no van las 14 (auditoría
@@ -205,7 +207,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "fin-inicio" && <FinanzasInicio opciones={OPCIONES} conCompras={Boolean(onIr) && tieneModulo(empresa, "compras")} onIr={(id) => (onIr ? onIr(id.includes(":") ? id : `${boton}:${id}`) : setOpcion(id))} />}
         {!bloqueado && actual.id === "fin-cheques" && <FinanzasCheques />}
         {!bloqueado && actual.id === "fin-tesoreria" && <FinanzasTesoreria onIr={setOpcion} />}
-        {!bloqueado && actual.id === "fin-cuentas" && <FinanzasCuentasCorrientes seccion={seccion} />}
+        {!bloqueado && actual.id === "fin-cuentas" && <ContableContext.Provider value={esContable(empresa, usuario)}><FinanzasCuentasCorrientes seccion={seccion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-sueldos" && <FinanzasSueldos />}
         {!bloqueado && actual.id === "fin-resultados" && <FinanzasResultados />}
         {!bloqueado && actual.id === "fin-patrimonio" && <FinanzasPatrimonio />}

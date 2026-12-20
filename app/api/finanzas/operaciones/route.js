@@ -80,7 +80,8 @@ import { NextResponse } from "next/server";
 import { sbGet, sbGetAll, sbPost, sbPatch } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { MENSAJE_SACA_PLATA, accionContable, sacaPlata } from "../../../lib/finanzasContable";
 import { FECHA, MAX_OPERACIONES, hoyAr, inicioMes, validarOperacion } from "../../../lib/finanzasOperaciones";
 import { ORIGEN_GASTO, PROMPT_GASTO, esquemaGasto, operacionesGasto, propuestaDeLectura, textoComprobante, tiposDeGasto, tiposParaIa } from "../../../lib/finanzasGastos";
 import { leyendaTipo } from "../../../lib/finanzasTipos";
@@ -359,7 +360,7 @@ async function reimputarVer(sesion, d) {
 }
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const url = new URL(request.url);
   const hoy = hoyAr();
@@ -419,12 +420,14 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
   const d = await request.json().catch(() => null);
   if (!d || typeof d !== "object") return NextResponse.json({ error: "Pedido inválido" }, { status: 400 });
+  // P1 (20/12): Administración contable carga, no paga ni corrige lo de otros
+  if (!accionContable("operaciones", d.accion, sesion)) return soloElDueno(sesion);
   const e = sesion.empresa_id;
   try {
     if (d.accion === "crear") {
@@ -439,6 +442,10 @@ export async function POST(request) {
         const r = operacionDelPago(op, d.pago, ctx);
         if (r.error) return NextResponse.json({ error: r.error, errores: [r.error] }, { status: 400 });
         pago = r.op;
+      }
+      if (sesion.fin_carga) {
+        const cajas = new Set(ctx.tesoreria.map((t) => t.cuenta));
+        if (sacaPlata(op, cajas) || (pago && sacaPlata(pago, cajas))) return NextResponse.json({ error: MENSAJE_SACA_PLATA, solo_dueno: true }, { status: 403 });
       }
       const quien = await nombreEmpleado(sesion);
       const nueva = { ...op, cargada_por_nombre: quien };
@@ -469,6 +476,10 @@ export async function POST(request) {
       const ctx = await listas(sesion);
       const { ops, errores } = operacionesGasto(d.gasto || {}, ctx);
       if (errores.length) return NextResponse.json({ error: errores.join(" "), errores }, { status: 400 });
+      if (sesion.fin_carga) {
+        const cajas = new Set(ctx.tesoreria.map((t) => t.cuenta));
+        if (ops.some((op) => sacaPlata(op, cajas))) return NextResponse.json({ error: MENSAJE_SACA_PLATA, solo_dueno: true }, { status: 403 });
+      }
       const adjGasto = adjuntos(sesion, d.gasto?.comprobantes);
       if (adjGasto.error) return NextResponse.json({ error: adjGasto.error }, { status: 400 });
       const repetida = await facturaRepetida(sesion, d.gasto);
