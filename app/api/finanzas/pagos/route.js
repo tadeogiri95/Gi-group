@@ -53,7 +53,7 @@ import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
-import { accionContable } from "../../../lib/finanzasContable";
+import { MARCA_ARMADA, accionContable } from "../../../lib/finanzasContable";
 import { cambioDeEstado, operacionAlta } from "../../../lib/finanzasCheques";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { CLAVE_CFO, DIAS_UNIR, accionesOrden, sinRegistrar, cambioAlUnir, generarPago, movimientosParaUnir, ponerComprobantesFacturas, textoTercero, validarOrden } from "../../../lib/finanzasPagos";
@@ -212,6 +212,8 @@ async function crear(request, sesion, d) {
       estado: mandar ? "para_aprobar" : "borrador", token: mandar ? nuevoToken() : null, enviada_at: mandar ? ahora : null,
       cargada_por_nombre: quien, created_at: ahora, updated_at: ahora,
       ...(adj.lista.length ? { adjuntos: adj.lista } : {}),
+      // P1 parte 3 (20/12): la que arma Administración contable espera al Dueño
+      ...(sesion.fin_carga ? { generado: { armada: MARCA_ARMADA } } : {}),
     };
     try {
       // Sin la 198 la orden se guarda igual, sin los adjuntos, y se avisa

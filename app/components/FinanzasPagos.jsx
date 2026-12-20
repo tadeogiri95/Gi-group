@@ -47,7 +47,7 @@ import {
 } from "../lib/finanzasSinDevengar";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { AvisoContable, useContable } from "./FinanzasContable";
-import { ACCIONES_CONTABLE } from "../lib/finanzasContable";
+import { ACCIONES_CONTABLE, esperaAlDueno, ordenesParaAprobar } from "../lib/finanzasContable";
 
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
@@ -490,6 +490,11 @@ function Detalle({ orden, datos, url, onCerrar, onCambio, corregirAlAbrir = fals
           <div className="text-[17px] font-bold">{orden.proveedor_nombre}</div>
           <div className="text-[13px] text-gypi-dim">{est.icono} {est.nombre} · {fechaCorta(orden.fecha)}{orden.cargada_por_nombre ? ` · ${orden.cargada_por_nombre}` : ""}</div>
         </div>
+        {esperaAlDueno(orden) && (
+          <p className="m-0 text-[13px] font-semibold text-gypi-amber-ink">
+            {contable ? "⏳ La armaste vos: espera que el Dueño la apruebe y la pague." : `✅ La armó ${orden.cargada_por_nombre || "Administración"} (Administración contable): espera tu aprobación. Registrá el pago para aprobarla.`}
+          </p>
+        )}
         <p className="m-0 text-[22px] font-bold font-mono">{plata(orden.total, "ARS")}</p>
         <ul className="list-none m-0 p-0 flex flex-col gap-1" aria-label="Formas de pago">
           {(orden.formas || []).map((f, i) => (
@@ -960,6 +965,50 @@ const FILTROS = {
   todas: { nombre: "Todas", estados: null },
 };
 
+/**
+ * P1 parte 3 (20/12): las órdenes que armó Administración contable, arriba de
+ * todo para el Dueño. ✅ Aprobar y pagar registra el pago con la fecha de hoy
+ * (un toque). Si el pago se puede unir con algo que ya está en el banco, se
+ * abre la orden para elegir.
+ */
+export function ParaAprobar({ ordenes, onAbrir, onCambio }) {
+  const toast = useToast();
+  const [haciendo, setHaciendo] = useState(null);
+  const lista = ordenesParaAprobar(ordenes);
+  if (!lista.length) return null;
+  async function aprobar(o) {
+    setHaciendo(o.id);
+    try {
+      await postPagos({ accion: "pagar", id: o.id, fecha: hoyAr() });
+      toast.success(`OP N° ${o.numero} aprobada y pagada`);
+      onCambio();
+    } catch (e) {
+      if (Array.isArray(e.datos?.elegir)) onAbrir(o.id);
+      else toast.error(e.message);
+    } finally {
+      setHaciendo(null);
+    }
+  }
+  return (
+    <section aria-label="Para aprobar" className="mb-3 p-3 rounded-lg border border-gypi-amber/40 bg-gypi-amber/10">
+      <div className="text-[14px] font-bold text-gypi-amber-ink mb-1.5">✅ {lista.length === 1 ? "1 orden armada por Administración" : `${lista.length} órdenes armadas por Administración`} para aprobar</div>
+      <ul className="list-none m-0 p-0 flex flex-col gap-1.5">
+        {lista.map((o) => (
+          <li key={o.id} className="flex flex-wrap items-center gap-2 text-[13px]">
+            <button type="button" className="flex-1 min-w-[180px] min-h-[44px] text-left bg-transparent border-none p-0 cursor-pointer text-gypi-text" onClick={() => onAbrir(o.id)}>
+              <b>OP N° {o.numero}</b> · {o.proveedor_nombre || "Proveedor"} · <span className="font-mono">{plata(o.total, "ARS")}</span>
+              {o.cargada_por_nombre && <span className="text-gypi-dim"> · armó {o.cargada_por_nombre}</span>}
+            </button>
+            <button type="button" className="g-btn g-btn-primary" disabled={haciendo !== null} onClick={() => aprobar(o)}>
+              {haciendo === o.id ? "Pagando…" : "✅ Aprobar y pagar"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function FinanzasPagos() {
   const contable = useContable();
   const [datos, setDatos] = useState(null);
@@ -1002,6 +1051,7 @@ export default function FinanzasPagos() {
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
       <AvisoContable />
+      {!contable && <ParaAprobar ordenes={datos.ordenes || []} onAbrir={setAbierta} onCambio={cargar} />}
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">
           CFO (solo le avisamos): <b className="text-gypi-text">{datos.cfo?.nombre || "sin cargar"}</b>{datos.cfo?.telefono ? ` · ${datos.cfo.telefono}` : ""}{" "}

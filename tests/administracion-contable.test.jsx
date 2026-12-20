@@ -198,3 +198,56 @@ test("pantallas — la orden de pago no ofrece pagar a Administración contable;
   const gestion = readFileSync(new URL("../app/components/screens/BotonGestionScreen.jsx", import.meta.url), "utf8");
   for (const id of ["fin-pagos", "fin-tesoreria", "fin-cuentas"]) assert.match(gestion, new RegExp(`"${id}" && <ContableContext\\.Provider value=\\{contable\\}>`), id);
 });
+
+// ─── Parte 3: el Dueño aprueba ──────────────────────────────────────────────
+const { esperaAlDueno, ordenesParaAprobar, textoParaAprobar } = await import("../app/lib/finanzasContable.js");
+const { pendientesFinanzas } = await import("../app/lib/finanzasInicio.js");
+const { render, screen, fireEvent, waitFor } = await import("@testing-library/react");
+const { ParaAprobar } = await import("../app/components/FinanzasPagos.jsx");
+
+const ARMADA = { id: 9, numero: 41, estado: "borrador", total: 1000, proveedor_nombre: "Maderas Uno", cargada_por_nombre: "Ana", generado: { armada: "contable" } };
+
+test("para aprobar — las que armó Administración contable, aparte en Para decidir hoy", () => {
+  assert.equal(esperaAlDueno(ARMADA), true);
+  assert.equal(esperaAlDueno({ ...ARMADA, estado: "pagada" }), false);
+  assert.equal(esperaAlDueno({ ...ARMADA, generado: null }), false);
+  assert.deepEqual(ordenesParaAprobar([{ ...ARMADA, numero: 50, id: 10 }, ARMADA, { id: 3, numero: 2, estado: "borrador" }]).map((o) => o.numero), [41, 50]);
+  assert.equal(textoParaAprobar(1), "1 orden de pago que armó Administración: aprobala y se paga");
+  const p = pendientesFinanzas({ hoy: "2026-12-20", ordenes: [ARMADA, { id: 3, numero: 2, estado: "borrador", total: 500 }] });
+  const aprobar = p.find((x) => x.id === "op_aprobar");
+  assert.deepEqual([aprobar.cantidad, aprobar.importe, aprobar.ir], [1, 1000, "fin-pagos"]);
+  assert.equal(p.find((x) => x.id === "op_pagar").cantidad, 1, "la armada no se cuenta dos veces");
+});
+
+test("pagos — la que crea Administración contable queda marcada para el Dueño", () => {
+  const src = readFileSync(new URL("../app/api/finanzas/pagos/route.js", import.meta.url), "utf8");
+  assert.match(src, /\.\.\.\(sesion\.fin_carga \? \{ generado: \{ armada: MARCA_ARMADA \} \} : \{\}\)/);
+  const inicio = readFileSync(new URL("../app/api/finanzas/inicio/route.js", import.meta.url), "utf8");
+  assert.match(inicio, /select=id,numero,estado,total,generado/);
+});
+
+test("✅ Aprobar y pagar — un toque registra el pago con la fecha de hoy", async () => {
+  const pedidos = [];
+  global.fetch = async (url, o = {}) => { pedidos.push({ url: String(url), body: o.body ? JSON.parse(o.body) : null }); return Response.json({ ok: true }); };
+  let cambio = 0;
+  render(<ParaAprobar ordenes={[ARMADA]} onAbrir={() => {}} onCambio={() => { cambio++; }} />);
+  const seccion = screen.getByRole("region", { name: "Para aprobar" });
+  assert.match(seccion.textContent, /OP N° 41 · Maderas Uno/);
+  assert.match(seccion.textContent, /armó Ana/);
+  fireEvent.click(screen.getByRole("button", { name: "✅ Aprobar y pagar" }));
+  await waitFor(() => assert.equal(cambio, 1));
+  assert.equal(pedidos[0].body.accion, "pagar");
+  assert.equal(pedidos[0].body.id, 9);
+  assert.match(pedidos[0].body.fecha, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("✅ Aprobar y pagar — si hay que elegir con qué del banco unirlo, abre la orden", async () => {
+  global.fetch = async () => Response.json({ error: "Elegí", elegir: [{ n: 1 }] }, { status: 409 });
+  let abierta = null;
+  render(<ParaAprobar ordenes={[ARMADA]} onAbrir={(id) => { abierta = id; }} onCambio={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "✅ Aprobar y pagar" }));
+  await waitFor(() => assert.equal(abierta, 9));
+  cleanup();
+  const { container } = render(<ParaAprobar ordenes={[{ ...ARMADA, generado: null }]} onAbrir={() => {}} onCambio={() => {}} />);
+  assert.equal(container.textContent, "");
+});
