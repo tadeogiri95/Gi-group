@@ -216,6 +216,8 @@ export function ajustesDe(ajustes = {}, costoHora = null) {
     // Para el resumen del cliente (parte 4)
     condiciones: textoDe(a.condiciones, MAX_CONDICIONES) ?? CONDICIONES_DEFECTO,
     contacto: textoDe(a.contacto, MAX_CONTACTO) ?? "",
+    // A1 (20/12): la OT del Plan de trabajo a la que se pasó (no se edita a mano)
+    ...(typeof a.ot === "string" && /^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,19}$/.test(a.ot.trim()) ? { ot: a.ot.trim(), ot_at: typeof a.ot_at === "string" ? a.ot_at.slice(0, 40) : null } : {}),
   };
 }
 

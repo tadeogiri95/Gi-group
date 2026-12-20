@@ -24,6 +24,7 @@ import BotonFoto from "./BotonFoto";
 import RecortarFoto from "./RecortarFoto";
 import { subirImagen } from "../lib/foto";
 import ClientePresupuesto from "./PresupuestoCliente";
+import PasarAlPlan from "./PasarAlPlan";
 import { sugerirArticulos } from "../lib/stock";
 import { hoyArg } from "../lib/dates";
 import {
@@ -449,6 +450,7 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
   const [ocupado, setOcupado] = useState(null);
   const [vista, setVista] = useState("items");
   const [puedeEliminar, setPuedeEliminar] = useState(false);
+  const [enPlan, setEnPlan] = useState(null);
 
   const datosDe = useCallback((pr) => ({
     cliente: pr.cliente || "", cliente_id: pr.cliente_id ?? null, fecha: pr.fecha, estado: pr.estado || "borrador",
@@ -464,6 +466,7 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
         setP(datos);
         setEmpresa(d.empresa || null);
         setPuedeEliminar(!!d.puede_eliminar);
+        setEnPlan(d.en_plan ?? null);
         setAbierto(datos.items[0]?.id || null);
       })
       .catch((e) => vivo && setError(e.message));
@@ -673,6 +676,17 @@ function Editor({ id, articulos, costoHora, clientes, onAgenda, pantallaCompleta
                   {avisos.map((a) => <li key={a}>{a}</li>)}
                 </ul>
               )}
+            </Caja>
+            {/* A1 (manual de gerencia): del presupuesto aprobado al Plan de trabajo, ligado a su OT */}
+            <Caja titulo="Plan de trabajo" etiqueta="Pasar al Plan de trabajo">
+              <PasarAlPlan id={id} ot={p.ajustes.ot || null} enPlan={enPlan} aprobado={original.estado === "aprobado"} sucio={sucio}
+                onLigado={(d) => {
+                  const ligar = (x) => ({ ...x, ajustes: { ...x.ajustes, ot: d.ot, ot_at: d.ot_at } });
+                  setOriginal(ligar);
+                  setP(ligar);
+                  setEnPlan(d.en_plan ?? null);
+                  toast.success(`Ligado a la OT ${d.ot}`);
+                }} />
             </Caja>
             <Caja titulo="Para el cliente" etiqueta="Resumen para el cliente">
               <p className="m-0 mb-2 text-[12px] text-gypi-dim">Cada ítem con su descripción y su precio final (con IVA), sin costos ni rentabilidad. El contacto y las condiciones pasan solos al próximo presupuesto.</p>

@@ -1714,6 +1714,9 @@ const ajustesPpto = z.object({
   // Parte 4: el pie del resumen para el cliente
   condiciones: z.string().max(2000).nullable().optional(),
   contacto: z.string().max(500).nullable().optional(),
+  // A1 (20/12): la OT ligada viaja con el presupuesto pero el servidor la ignora (usa la guardada)
+  ot: z.string().max(20).nullable().optional(),
+  ot_at: z.string().max(40).nullable().optional(),
 }).strict();
 export const presupuestoCrearBody = z.object({
   // 11/12: el código entero (P-Año-N°-Versión), sugerido y editable. El número solo queda por compatibilidad.
@@ -1744,6 +1747,12 @@ export const presupuestoClienteBody = z.object({
     nombre: textoCliente(120), cuit: textoCliente(20), telefono: textoCliente(60), email: textoCliente(160),
     direccion: textoCliente(200), contacto: textoCliente(200), notas: textoCliente(500),
   }).strict().optional(),
+}).strict();
+// A1 (20/12): Pasar al Plan de trabajo (el renglón para pegar) y ligar la OT
+export const presupuestoPlanBody = z.object({
+  accion: z.enum(["plan_renglon", "ligar_ot"]),
+  id: z.number().int().positive(),
+  ot: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,19}$/, "OT inválida").optional(),
 }).strict();
 export const presupuestoNuevaVersionBody = z.object({
   accion: z.literal("nueva_version"),
