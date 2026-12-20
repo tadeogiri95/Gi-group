@@ -64,7 +64,7 @@ import { broadcastRefresh } from "../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
 import { puedePedir, puedeComprar, puedeAnularPedido, puedeEditarPedido, cambiosPedido, formatoCuit } from "../../lib/compras";
-import { ESTADOS_OC_CERRABLE, NOMBRE_A_COTIZAR, ocACotizar, pedidosAlCerrar } from "../../lib/ordenesCompra";
+import { ESTADOS_OC_CERRABLE, NOMBRE_A_COTIZAR, notaDiferencias, ocACotizar, pedidosAlCerrar } from "../../lib/ordenesCompra";
 import { logger } from "../../lib/logger";
 import { sincronizarCompra } from "../../lib/finanzasCompras";
 import { buscarFacturaRepetida } from "../../lib/facturaUnicaServidor";
@@ -767,6 +767,11 @@ async function facturaOrden(sesion, d) {
     p_quien: { empleado_id: sesion.empleado_id || null, legajo: Number.isInteger(sesion.legajo) ? sesion.legajo : null, empleado_nombre: await nombreEmpleado(sesion) },
   });
   if (!r?.ok) return rechazoTransaccion(r);
+  // P5 (20/12): la diferencia aceptada y su motivo quedan en las notas de la orden
+  if (d.motivo_diferencia && d.diferencias?.length) {
+    const notas = notaDiferencias(oc.notas, { numero: d.factura_numero, fecha: d.factura_fecha, diferencias: d.diferencias.map((texto) => ({ texto })), motivo: d.motivo_diferencia });
+    await sbPatch(`ordenes_compra?id=eq.${oc.id}&empresa_id=eq.${e}`, { notas }, opts).catch((err) => logger.error("[compras] notas de la diferencia", err));
+  }
   broadcastRefresh(e, "ordenes_compra");
   if (r.reemplazados) broadcastRefresh(e, "movimientos_stock");
   // La compra en Finanzas (172): se crea o se corrige sola

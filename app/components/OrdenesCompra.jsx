@@ -13,7 +13,7 @@ import { leerCantidadMovimiento } from "../lib/movimientosStock";
 import { faltaTabla, numeroWhatsapp } from "../lib/compras";
 import {
   ESTADOS_OC, ESTADOS_OC_ABIERTA, ESTADOS_OC_CERRABLE, faltaFacturaOc, MONEDAS, pendienteItem, importeTexto, leerImporte, imprimirOrdenCompra, ocAtrasada, textoOrdenCompra, totalOrden,
-  ALICUOTAS_IVA, IVA_POR_DEFECTO, cantidadFacturaInicial, renglonFactura, totalesFactura, faltaFacturar,
+  ALICUOTAS_IVA, IVA_POR_DEFECTO, TOLERANCIA_PRECIO_FACTURA, cantidadFacturaInicial, diferenciasFactura, renglonFactura, totalesFactura, faltaFacturar,
   ocACotizar, estadoOcVisible, cotizacionMasBarata, textoCotizacion,
   factorItem, convertirUnidad, equivalenciaStock,
 } from "../lib/ordenesCompra";
@@ -42,6 +42,9 @@ async function postCompras(body) {
  * llegar después del material. Por renglón se carga cantidad, precio sin IVA e
  * IVA %; neto, IVA y total los calcula Gypi. Otros impuestos van una sola vez
  * para toda la factura. Si cambia el precio, los ingresos de stock se reemplazan.
+ * 20/12 (P5 del manual): si cobra más de un 2 % sobre el precio de la OC, o más
+ * cantidad que la recibida o la pedida, avisa y pide el motivo (queda en las
+ * notas de la orden).
  */
 function FacturaOrden({ oc, items, onGuardada, enfocar = false }) {
   // D2 (28/11): llegando desde 🧾 Cargar factura, el cursor va al N° de factura
@@ -74,11 +77,14 @@ function FacturaOrden({ oc, items, onGuardada, enfocar = false }) {
     return { it, cantidad: leerCantidadMovimiento(r.cantidad), precio: r.precio.trim() ? leerImporte(r.precio) : null, iva: Number(r.iva) };
   });
   const totales = totalesFactura(leidos, leerImporte(otros) || 0);
+  const [motivo, setMotivo] = useState("");
+  const diferencias = diferenciasFactura(leidos);
 
   const guardar = async (forzar = false) => {
     setError(null);
     setAviso(null);
     setRepetida(null);
+    if (diferencias.length && !motivo.trim()) { setError("La factura cobra más que la orden o que lo recibido: escribí el motivo para guardarla."); return; }
     const cambios = [];
     const numeroO = (v) => (v === null || v === undefined ? null : Number(v));
     for (const { it, cantidad, precio, iva } of leidos) {
@@ -98,6 +104,7 @@ function FacturaOrden({ oc, items, onGuardada, enfocar = false }) {
       const data = await postCompras({
         accion: "oc_factura", id: oc.id, factura_numero: numero.trim() || null, factura_fecha: fecha || null,
         tipo_cambio: tipoCambio, otros_impuestos: otrosImp, ...(cambios.length ? { renglones: cambios } : {}), ...(forzar ? { forzar: true } : {}),
+        ...(diferencias.length ? { motivo_diferencia: motivo.trim(), diferencias: diferencias.map((x) => x.texto) } : {}),
       });
       setAviso(`Factura guardada${data.reemplazados ? `. Corregí ${data.reemplazados} ingreso${data.reemplazados === 1 ? "" : "s"} de stock con el precio nuevo` : ""}.`);
       await onGuardada();
@@ -170,6 +177,17 @@ function FacturaOrden({ oc, items, onGuardada, enfocar = false }) {
         <div className="flex justify-between font-bold text-[14px]"><span>Total de la factura</span><span>{plata(totales.total)}</span></div>
         <div className="text-[12px] text-gypi-dim mt-1">Comparalo con el total del papel. Al stock entra el precio sin IVA.</div>
       </div>
+      {diferencias.length > 0 && (
+        <div role="group" aria-label="Diferencias con la orden" className="mt-2 p-2.5 rounded-[10px] border-[1.5px] border-gypi-amber/40 bg-gypi-amber/10 text-[13px]">
+          <div className="font-bold text-gypi-amber-ink mb-1">⚠️ La factura cobra más de lo pactado</div>
+          <ul className="list-disc pl-5 m-0 mb-2">
+            {diferencias.map((x) => <li key={`${x.item_id}-${x.tipo}`}>{x.texto}</li>)}
+          </ul>
+          <div className="text-[12px] text-gypi-dim mb-1">Avisa si el precio pasa en más de {TOLERANCIA_PRECIO_FACTURA} % el de la orden, o si facturan más de lo que llegó. Antes de pagar, reclamale al proveedor o anotá por qué se acepta.</div>
+          <label className="g-label" htmlFor="fac-motivo">Motivo (queda en las notas de la orden)</label>
+          <input id="fac-motivo" className="g-input w-full" maxLength={300} placeholder="Ej.: aumento avisado por el proveedor el 15/12" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        </div>
+      )}
       <button onClick={() => guardar()} disabled={enviando} className="g-btn g-btn-secondary w-full mt-2">{enviando ? "Guardando…" : "Guardar factura"}</button>
       <AvisoFacturaRepetida mensaje={repetida} enviando={enviando} onCargarIgual={() => guardar(true)}
         onRevisar={() => { setRepetida(null); document.getElementById("fac-numero")?.focus(); }} />
