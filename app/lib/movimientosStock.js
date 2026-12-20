@@ -32,7 +32,8 @@ export function puedeCargar(tipo, rol) {
 // en las notas ("Sin OT: …"). Devoluciones y ajustes siguen igual.
 
 /** Por qué un retiro no lleva OT. */
-export const MOTIVOS_SIN_OT = ["Mantenimiento de máquinas", "Uso general del taller", "Muestra o prueba", "Otro"];
+// P6 (manual de gerencia, 20/12): los repuestos de un arreglo de vehículo salen con su motivo
+export const MOTIVOS_SIN_OT = ["Mantenimiento de máquinas", "Mantenimiento de vehículos", "Uso general del taller", "Muestra o prueba", "Otro"];
 export const PREFIJO_SIN_OT = "Sin OT: ";
 // 03/12 (Tadeo): las placas que corta el operario van sin OT y la oficina las
 // asigna con los escaneos de Corte (app/lib/placasPorAsignar.js). Es un motivo

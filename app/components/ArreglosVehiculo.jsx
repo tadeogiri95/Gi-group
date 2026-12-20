@@ -12,6 +12,8 @@ import { Chip } from "./ui";
 import BotonFoto from "./BotonFoto";
 import ElegirTaller from "./ElegirTaller";
 import PedirParaProblema from "./PedirParaProblema";
+import RepuestosDelStock, { retirarRepuestos } from "./RepuestosDelStock";
+import { repuestosValidos, textoRepuestos } from "../lib/repuestosStock";
 
 async function postFlota(body) {
   const res = await apiFetch("/api/flota", { method: "POST", body: JSON.stringify(body) });
@@ -177,6 +179,7 @@ export function FormMantenimiento({ vehiculo, arreglo = null, tipoInicial = "ser
   const [taller, setTaller] = useState({ taller: "", proveedor_id: null });
   const [detalle, setDetalle] = useState(arreglo ? arreglo.descripcion : "");
   const [repuestos, setRepuestos] = useState("");
+  const [delStock, setDelStock] = useState([]);
   const [costo, setCosto] = useState("");
   const [factura, setFactura] = useState(null);
   const [fotos, setFotos] = useState([]);
@@ -185,6 +188,7 @@ export function FormMantenimiento({ vehiculo, arreglo = null, tipoInicial = "ser
 
   const guardar = async () => {
     if (!detalle.trim()) { setError("Escribí qué se hizo"); return; }
+    if (!repuestosValidos(delStock)) { setError("Poné la cantidad de cada repuesto del stock"); return; }
     const kmNum = String(km).trim() === "" ? null : Number(String(km).replace(/\./g, ""));
     if (kmNum !== null && !(Number.isInteger(kmNum) && kmNum >= 0)) { setError("Los kilómetros van en números enteros"); return; }
     const costoNum = pesosANumero(costo);
@@ -192,12 +196,15 @@ export function FormMantenimiento({ vehiculo, arreglo = null, tipoInicial = "ser
     setEnviando(true);
     setError(null);
     try {
+      // P6: primero salen del stock, a nombre del vehículo; después se guarda el arreglo
+      const listo = await retirarRepuestos(delStock, { tipo: "vehiculo", nombre: vehiculo.patente || "", detalle: detalle.trim().slice(0, 120) });
       await postFlota({
         accion: "mantenimiento_crear", vehiculo_id: vehiculo.id, arreglo_id: arreglo?.id ?? null, tipo, fecha, km: kmNum,
         donde, taller: donde === "taller" ? taller.taller.trim() || null : null,
-        proveedor_id: donde === "taller" ? taller.proveedor_id : null, detalle: detalle.trim(), repuestos: repuestos.trim() || null,
+        proveedor_id: donde === "taller" ? taller.proveedor_id : null, detalle: detalle.trim(), repuestos: textoRepuestos(delStock, repuestos),
         costo: costoNum, factura_url: factura, fotos,
       });
+      listo();
       await onGuardado();
     } catch (e) {
       setError(e.message);
@@ -232,7 +239,8 @@ export function FormMantenimiento({ vehiculo, arreglo = null, tipoInicial = "ser
         <Campo id="man-detalle" label="Qué se hizo">
           <textarea id="man-detalle" className="g-input w-full" rows={3} maxLength={1000} value={detalle} onChange={(e) => setDetalle(e.target.value)} />
         </Campo>
-        <Campo id="man-rep" label="Repuestos (opcional)">
+        <RepuestosDelStock id="man-rep-stock" lista={delStock} onCambio={setDelStock} />
+        <Campo id="man-rep" label={delStock.length ? "Otros repuestos (que no salen del stock)" : "Repuestos (opcional)"}>
           <input id="man-rep" className="g-input w-full" maxLength={1000} value={repuestos} onChange={(e) => setRepuestos(e.target.value)} placeholder={tipo === "service" ? "Aceite, filtro de aceite, de aire…" : ""} />
         </Campo>
         <Campo id="man-costo" label="Costo total ($)">
