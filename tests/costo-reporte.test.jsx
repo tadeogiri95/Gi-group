@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { filaReporte, totalesReporte, planillaReporte } from "../app/lib/costoReporte.js";
+import { filaReporte, totalesReporte, planillaReporte, ordenarFilas } from "../app/lib/costoReporte.js";
+import { margenPor } from "../app/lib/margenOt.js";
 
 before(() => {
   if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
@@ -46,9 +47,42 @@ test("totales y planilla — suman lo que hay; la planilla trae encabezado, OT c
   const hoja = planillaReporte(filas);
   assert.equal(hoja[0][0], "OT");
   assert.equal(hoja[1][0], "OT M-1 · PEREZ");
-  assert.equal(hoja[1][2], "02/11/2026");
-  assert.equal(hoja[2][4], "50000,5", "números en formato argentino, sin separador de miles");
-  assert.deepEqual(hoja.at(-1).slice(0, 4), ["Total", "", "", "0 de 2 finales"]);
+  assert.equal(hoja[1][2], "Sin tipo (promedio)");
+  assert.equal(hoja[1][3], "02/11/2026");
+  assert.equal(hoja[2][5], "50000,5", "números en formato argentino, sin separador de miles");
+  assert.deepEqual(hoja.at(-1).slice(0, 5), ["Total", "", "", "", "0 de 2 finales"]);
+});
+
+test("A6 — tipo de mueble: el elegido a mano o el que sale de la descripción", () => {
+  assert.equal(filaReporte({ proyecto: { ot: "M-3", descripcion: "COCINA COMPLETA" } }).tipo, "cocina");
+  assert.equal(filaReporte({ proyecto: { ot: "M-4", descripcion: "COCINA", tipo_proyecto: "placard" } }).tipo, "placard");
+});
+
+test("A6 — ranking: más pasadas de lo previsto primero, o menor margen primero; sin dato al final", () => {
+  const filas = [
+    { ot: "A", desvio_pct: 105, desvio: 50, margen: 30 },
+    { ot: "B", desvio_pct: null, desvio: null, margen: null },
+    { ot: "C", desvio_pct: 140, desvio: 400, margen: 5 },
+    { ot: "D", desvio_pct: 90, desvio: -100, margen: 20 },
+  ];
+  assert.deepEqual(ordenarFilas(filas, "desvio").map((f) => f.ot), ["C", "A", "D", "B"]);
+  assert.deepEqual(ordenarFilas(filas, "margen").map((f) => f.ot), ["C", "D", "A", "B"]);
+  assert.deepEqual(ordenarFilas(filas, "carga").map((f) => f.ot), ["A", "B", "C", "D"], "sin orden elegido, el de carga");
+  assert.deepEqual(filas.map((f) => f.ot), ["A", "B", "C", "D"], "no cambia la lista original");
+});
+
+test("A6 — por grupo: presupuestado contra real solo con las OT que tienen previsto", () => {
+  const filas = [
+    { tipo: "cocina", precio: 1000, total: 800, previsto: 700 },
+    { tipo: "cocina", precio: 1000, total: 900, previsto: null },
+    { tipo: "placard", precio: 500, total: 300, previsto: 400 },
+  ];
+  const g = margenPor(filas, (f) => f.tipo);
+  const cocina = g.find((x) => x.clave === "cocina");
+  const placard = g.find((x) => x.clave === "placard");
+  assert.deepEqual([cocina.ots, cocina.con_previsto, cocina.previsto, cocina.desvio, cocina.desvio_pct], [2, 1, 700, 100, 114]);
+  assert.deepEqual([placard.desvio, placard.desvio_pct], [-100, 75]);
+  assert.equal(margenPor([{ precio: 10, total: 5, previsto: null }], () => "x")[0].desvio_pct, null);
 });
 
 // ─── Servidor ───
@@ -122,4 +156,24 @@ test("pestaña — totales, filtro por división y exportar", async () => {
   const reportes = readFileSync(new URL("../app/reportes_screen.jsx", import.meta.url), "utf8");
   // 23/11 (Tadeo): Costo por OT ya no está en Producción → Reportes
   assert.doesNotMatch(reportes, /CostoOtTab|Costo por OT<\/Chip>/);
+});
+
+test("A6 — pestaña: ordenar por desvío o margen, y agrupar por tipo de mueble", async () => {
+  global.fetch = async () => Response.json({ ok: true, truncado: false, margen_minimo: 10, filas: [
+    { ot: "M-1", cliente: "PEREZ", tipo: "cocina", fecha_ot: "2026-11-02", costo: "provisorio", total: 105, previsto: 100, desvio: 5, desvio_pct: 105, precio: 200, ganancia: 95, margen: 47.5 },
+    { ot: "M-2", cliente: "GOMEZ", tipo: "placard", fecha_ot: "2026-11-03", costo: "provisorio", total: 150, previsto: 100, desvio: 50, desvio_pct: 150, precio: 160, ganancia: 10, margen: 6.3, margen_bajo: true },
+  ] });
+  render(<CostoOtTab fechaDesde="2026-11-01" fechaHasta="2026-11-30" divisiones={[]} division="todas" />);
+  await waitFor(() => screen.getByText("Costo total de 2 OT"));
+  const orden = () => [...document.querySelectorAll("li .font-semibold")].map((n) => n.textContent).filter((t) => /M-\d/.test(t)).map((t) => t.match(/M-\d/)[0]);
+  assert.deepEqual(orden(), ["M-1", "M-2"], "por fecha de carga");
+  fireEvent.click(screen.getByText("Más pasadas de lo previsto"));
+  assert.deepEqual(orden(), ["M-2", "M-1"]);
+  fireEvent.click(screen.getByText("Menor margen"));
+  assert.deepEqual(orden(), ["M-2", "M-1"]);
+  fireEvent.click(screen.getByText("Por tipo de mueble"));
+  const lista = screen.getByRole("list", { name: "Margen por tipo de mueble" });
+  assert.match(lista.textContent, /Placard/);
+  assert.match(lista.textContent, /Cocina/);
+  assert.match(lista.textContent, /Real contra previsto 150 %/);
 });

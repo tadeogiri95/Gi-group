@@ -10,6 +10,7 @@
 import { textoOt } from "./nombreOt";
 import { resumenReal } from "./costoReal";
 import { MARGEN_MINIMO, margen } from "./margenOt";
+import { nombreTipo, tipoDeOt } from "./tipoProyecto";
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -27,6 +28,8 @@ export function filaReporte({ proyecto, materiales = null, horas = null, costoHo
     obra: proyecto.obra || null,
     descripcion: proyecto.descripcion || null,
     division: proyecto.division ?? null,
+    // Tipo de mueble (cocina, placard…): el elegido a mano o el que sale de la descripción
+    tipo: tipoDeOt(proyecto).id,
     fecha_ot: fechaOt,
     estado_ot: proyecto.estado || null,
   };
@@ -129,14 +132,30 @@ const n = (v, d = 2) => (v === null || v === undefined ? "" : Number(v).toLocale
 /** Planilla para Excel (CSV con los números en formato argentino). */
 export function planillaReporte(filas = [], { nombreDivision = (d) => d ?? "" } = {}) {
   const t = totalesReporte(filas);
-  const enc = ["OT", "División", "Fecha de carga", "Costo", "Materiales", "Artículos sin precio", "Horas presupuestadas", "Horas reales", "Diferencia", "% real/presup.", "Costo de la hora", "Mano de obra", "Gastos de la OT", "Costo final", "Costo previsto", "Desvío", "% real/previsto", "Precio sin IVA", "Ganancia", "Margen %", "Bajo el mínimo"];
+  const enc = ["OT", "División", "Tipo de mueble", "Fecha de carga", "Costo", "Materiales", "Artículos sin precio", "Horas presupuestadas", "Horas reales", "Diferencia", "% real/presup.", "Costo de la hora", "Mano de obra", "Gastos de la OT", "Costo final", "Costo previsto", "Desvío", "% real/previsto", "Precio sin IVA", "Ganancia", "Margen %", "Bajo el mínimo"];
   const fila = (f) => [
     textoOt({ ot: f.ot, cliente: f.cliente, obra: f.obra, descripcion: f.descripcion }) || f.ot,
-    nombreDivision(f.division), f.fecha_ot ? f.fecha_ot.split("-").reverse().join("/") : "",
+    nombreDivision(f.division), nombreTipo(f.tipo), f.fecha_ot ? f.fecha_ot.split("-").reverse().join("/") : "",
     f.costo === "final" ? "Final (OT cerrada)" : "Provisorio",
     n(f.materiales), f.sin_precio || "", n(f.horas_presupuestadas, 1), n(f.horas_reales, 1), n(f.diferencia, 1), f.pct ?? "",
     n(f.costo_hora), n(f.mano_obra), n(f.gastos), n(f.total), n(f.previsto), n(f.desvio), f.desvio_pct ?? "",
     n(f.precio), n(f.ganancia), n(f.margen, 1), f.margen_bajo ? "Sí" : "",
   ];
-  return [enc, ...filas.map(fila), ["Total", "", "", `${t.finales} de ${t.ots} finales`, n(t.materiales), t.sin_precio || "", n(t.horas_presupuestadas, 1), n(t.horas_reales, 1), n(t.diferencia, 1), t.pct ?? "", "", n(t.mano_obra), "", n(t.total), n(t.previsto), n(t.desvio), t.desvio_pct ?? "", n(t.precio), n(t.ganancia), n(t.margen, 1), t.margen_bajo || ""]];
+  return [enc, ...filas.map(fila), ["Total", "", "", "", `${t.finales} de ${t.ots} finales`, n(t.materiales), t.sin_precio || "", n(t.horas_presupuestadas, 1), n(t.horas_reales, 1), n(t.diferencia, 1), t.pct ?? "", "", n(t.mano_obra), "", n(t.total), n(t.previsto), n(t.desvio), t.desvio_pct ?? "", n(t.precio), n(t.ganancia), n(t.margen, 1), t.margen_bajo || ""]];
+}
+
+/** Cuánto más alto es el desvío, más arriba (las que no tienen previsto, al final). */
+const desvioOrden = (f) => (f.desvio_pct == null ? -Infinity : f.desvio_pct);
+/** Cuánto más bajo el margen, más arriba (las que no tienen precio, al final). */
+const margenOrden = (f) => (f.margen == null ? Infinity : f.margen);
+
+/**
+ * Ranking de OT (sugerencia A6 del manual, 20/12): "desvio" = las que más se
+ * pasaron de lo previsto primero; "margen" = las de menor margen primero;
+ * cualquier otro valor deja el orden de carga.
+ */
+export function ordenarFilas(filas = [], orden = "carga") {
+  if (orden === "desvio") return [...filas].sort((a, b) => desvioOrden(b) - desvioOrden(a) || (b.desvio || 0) - (a.desvio || 0));
+  if (orden === "margen") return [...filas].sort((a, b) => margenOrden(a) - margenOrden(b));
+  return filas;
 }
