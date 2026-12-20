@@ -42,7 +42,8 @@ import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { datosAgendaDeCliente } from "../../../lib/proveedoresUnicos";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { accionContable } from "../../../lib/finanzasContable";
 import { FECHA } from "../../../lib/finanzasOperaciones";
 import { CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL } from "../../../lib/finanzasProveedores";
 import { operacionAlta } from "../../../lib/finanzasCheques";
@@ -79,7 +80,7 @@ const leerProyectos = (sesion) => {
 };
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const e = sesion.empresa_id;
   try {
@@ -338,11 +339,13 @@ async function revisarVentas(sesion) {
 }
 
 export async function POST(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
   const d = await request.json().catch(() => null);
+  // P1 (20/12): Administración contable carga; lo demás lo hace el Dueño
+  if (!accionContable("clientes", d?.accion, sesion)) return soloElDueno(sesion);
   if (!d || typeof d !== "object") return NextResponse.json({ error: "Pedido inválido" }, { status: 400 });
   try {
     if (d.accion === "crear" || d.accion === "editar") return await guardarCliente(sesion, d);

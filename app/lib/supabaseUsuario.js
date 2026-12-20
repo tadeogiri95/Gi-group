@@ -33,7 +33,10 @@ export function configRlsFaltante() {
 
 export async function firmarPaseSupabase(sesion) {
   const secreto = new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET);
-  return new SignJWT({ role: "authenticated", eid: sesion.empresa_id, rol: sesion.rol })
+  // P1 (20/12, migración 248): Administración contable entra a las tablas de
+  // Finanzas solo con este claim, que pone sesionFinanzas en las rutas de carga
+  const fin = sesion.fin_carga && sesion.rol === "administrativo" ? { fin: "carga" } : {};
+  return new SignJWT({ role: "authenticated", eid: sesion.empresa_id, rol: sesion.rol, ...fin })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setSubject(String(sesion.empleado_id))
     .setAudience("authenticated")

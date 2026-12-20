@@ -5,6 +5,9 @@
 //           lo que ve cada uno y si puede configurar, y los módulos de la empresa.
 //   PATCH { empleado_id, puede_configurar?, modulos_ocultos? } → cambia el
 //           acceso de una persona.
+//   PATCH { empleado_id, finanzas_carga } → P1 (20/12, migración 248): una
+//           persona de Administración pasa a "Administración contable" (ve
+//           Finanzas para cargar; no paga).
 //   PATCH { empleado_id, titular: true } → pasa la titularidad a otro Dueño
 //           (el que la deja sigue viendo todo y configurando).
 //
@@ -13,7 +16,7 @@ import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { getModulosEmpresa } from "../../lib/planEnforcement";
 import { accesoSesion, leerAccesos, invalidarCacheAccesos } from "../../lib/accesosServidor";
-import { accesoDe, limpiarOcultos, MODULOS_SOLO_DUENO } from "../../lib/accesos";
+import { accesoDe, limpiarOcultos, MODULOS_SOLO_DUENO, puedeSerContable } from "../../lib/accesos";
 import { MODULOS } from "../../lib/modulos";
 import { logAudit } from "../../lib/audit";
 import { ipCliente } from "../../lib/ip";
@@ -60,6 +63,8 @@ async function estado(empresaId) {
       titular: a.titular,
       puede_configurar: a.puede_configurar,
       ocultos: a.ocultos.filter((m) => modulos.includes(m)),
+      contable: a.contable,
+      puede_contable: puedeSerContable(p.rol) && !p.solo_su_division,
       a_mano: filas.has(p.id),
     };
   });
@@ -112,6 +117,10 @@ export async function PATCH(request) {
       await guardar(e, { empleado_id: sesion.empleado_id, es_titular: false, puede_configurar: true, modulos_ocultos: [], actualizado_por: sesion.empleado_id });
     } else {
       const puede = typeof body.puede_configurar === "boolean" ? body.puede_configurar : antes.puede_configurar;
+      const contable = typeof body.finanzas_carga === "boolean" ? body.finanzas_carga : antes.contable;
+      if (contable && (!puedeSerContable(persona.rol) || persona.solo_su_division)) {
+        return NextResponse.json({ error: "Administración contable es solo para una persona de Administración (no un Supervisor)." }, { status: 400 });
+      }
       let ocultos = antes.ocultos;
       if (Array.isArray(body.modulos_ocultos)) {
         // La pantalla muestra solo los módulos prendidos: lo oculto de uno
@@ -119,9 +128,13 @@ export async function PATCH(request) {
         const { modulos } = await getModulosEmpresa(e);
         ocultos = limpiarOcultos([...body.modulos_ocultos, ...antes.ocultos.filter((m) => !modulos.includes(m))]);
       }
-      // Finanzas: la base solo deja entrar al rol Dueño (RLS de la 171)
+      // Finanzas: la base solo deja entrar al rol Dueño (RLS de la 171) y a
+      // Administración contable (248); para esa persona, Finanzas la da el tilde
       if (persona.rol !== "gerencial") ocultos = [...new Set([...ocultos, ...MODULOS_SOLO_DUENO])];
-      await guardar(e, { empleado_id: empleadoId, es_titular: false, puede_configurar: puede, modulos_ocultos: ocultos, actualizado_por: sesion.empleado_id });
+      const fila = { empleado_id: empleadoId, es_titular: false, puede_configurar: puede, modulos_ocultos: ocultos, actualizado_por: sesion.empleado_id };
+      // Solo se manda la columna si se tocó o ya estaba prendida (sin la 248 no existe)
+      if (typeof body.finanzas_carga === "boolean" || antes.contable) fila.finanzas_carga = contable;
+      await guardar(e, fila);
     }
     invalidarCacheAccesos(e);
 
@@ -134,7 +147,7 @@ export async function PATCH(request) {
       entidad: "accesos_personas",
       entidad_id: empleadoId,
       datos_antes: antes,
-      datos_despues: body.titular === true ? { titular: true } : { puede_configurar: body.puede_configurar, modulos_ocultos: body.modulos_ocultos },
+      datos_despues: body.titular === true ? { titular: true } : { puede_configurar: body.puede_configurar, modulos_ocultos: body.modulos_ocultos, finanzas_carga: body.finanzas_carga },
       ip: ipCliente(request),
     });
     return NextResponse.json({ ok: true, ...(await estado(e)) });

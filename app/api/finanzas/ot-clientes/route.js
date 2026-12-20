@@ -8,11 +8,11 @@
 //
 // Solo el rol Dueño (la base también lo exige).
 import { NextResponse } from "next/server";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, errorFinanzas } from "../../../lib/finanzasApi";
 import { leerCuentasOtClientes } from "../../../lib/finanzasOtClientesServidor";
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   try {
     // 05/12: la lectura pasó a finanzasOtClientesServidor.js (la usa también el Reporte)

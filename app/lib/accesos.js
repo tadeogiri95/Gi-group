@@ -17,8 +17,14 @@ import { MODULOS } from "./modulos";
 /** Lo que no ve una persona de la oficina hasta que el titular se lo habilite. */
 export const OCULTOS_POR_DEFECTO = ["finanzas"];
 
-/** Finanzas es solo para el rol Dueño (la base lo exige, RLS de la 171). */
+/** Finanzas es solo para el rol Dueño (la base lo exige, RLS de la 171)… */
 export const MODULOS_SOLO_DUENO = ["finanzas"];
+// …salvo Administración contable (P1 del manual, 20/12, migración 248): una
+// persona de Administración que el titular tilda carga facturas, cobros y
+// extractos y arma órdenes de pago, pero no paga; el Dueño aprueba.
+
+/** ¿Puede ser Administración contable? Solo el rol Administración. */
+export const puedeSerContable = (rol) => rol === "administrativo";
 
 export const MENSAJE_SIN_CONFIGURAR = "Solo el titular de la cuenta o quien él designe puede cambiar la configuración.";
 
@@ -41,15 +47,17 @@ export function limpiarOcultos(lista) {
  * @returns {{ titular: boolean, puede_configurar: boolean, ocultos: string[] }}
  */
 export function accesoDe({ rol, fila = null, titular = false }) {
-  if (titular || fila?.es_titular) return { titular: true, puede_configurar: true, ocultos: [] };
-  if (!esOficina(rol)) return { titular: false, puede_configurar: false, ocultos: [] };
-  if (!fila) return { titular: false, puede_configurar: false, ocultos: [...OCULTOS_POR_DEFECTO] };
-  return { titular: false, puede_configurar: !!fila.puede_configurar, ocultos: limpiarOcultos(fila.modulos_ocultos) };
+  if (titular || fila?.es_titular) return { titular: true, puede_configurar: true, ocultos: [], contable: false };
+  if (!esOficina(rol)) return { titular: false, puede_configurar: false, ocultos: [], contable: false };
+  if (!fila) return { titular: false, puede_configurar: false, ocultos: [...OCULTOS_POR_DEFECTO], contable: false };
+  const contable = puedeSerContable(rol) && !!fila.finanzas_carga;
+  const ocultos = limpiarOcultos(fila.modulos_ocultos);
+  return { titular: false, puede_configurar: !!fila.puede_configurar, ocultos: contable ? ocultos.filter((m) => m !== "finanzas") : ocultos, contable };
 }
 
 /** Sin la migración 181 todo queda como antes: nada oculto y la configuración la cambia la gestión. */
 export function accesoSinMigracion(rol) {
-  return { titular: rol === "gerencial", puede_configurar: esOficina(rol), ocultos: [], sin_migracion: true };
+  return { titular: rol === "gerencial", puede_configurar: esOficina(rol), ocultos: [], contable: false, sin_migracion: true };
 }
 
 /**
@@ -73,6 +81,11 @@ export function modulosDePersona({ modulos = [], apagados = [] }, ocultos = []) 
 export function puedeConfigurar(empresa, usuario) {
   if (empresa?.acceso) return !!empresa.acceso.puede_configurar;
   return esOficina(usuario?.rol);
+}
+
+/** ¿Es Administración contable (Finanzas solo para cargar)? */
+export function esContable(empresa, usuario) {
+  return !!empresa?.acceso?.contable && usuario?.rol === "administrativo";
 }
 
 /** ¿Es el titular de la cuenta (da los accesos)? */

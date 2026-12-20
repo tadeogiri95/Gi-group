@@ -19,7 +19,8 @@ import { randomUUID } from "node:crypto";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { accionContable } from "../../../lib/finanzasContable";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { cuentasProveedores } from "../../../lib/finanzasProveedores";
 import { CLAVE_UNIFICADOS, cuentasUnificadas, leerPares, operacionCompensacion, sugerirPares, juntarPares } from "../../../lib/finanzasUnificados";
@@ -88,7 +89,7 @@ async function separarEnAgenda(sesion, personas, clientes, clienteId) {
 }
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   try {
     const d = await leerTodo(sesion);
@@ -104,11 +105,13 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
   const d = await request.json().catch(() => null);
+  // P1 (20/12): Administración contable carga; lo demás lo hace el Dueño
+  if (!accionContable("unificados", d?.accion, sesion)) return soloElDueno(sesion);
   if (!["unir", "separar", "compensar"].includes(d?.accion)) return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   const e = sesion.empresa_id;
   const clienteId = Number(d.cliente_id);

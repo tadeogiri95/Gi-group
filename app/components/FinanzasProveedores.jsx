@@ -26,6 +26,7 @@ import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import BotonEstadoCuenta from "./FinanzasEstadoCuenta";
 import { NuevaOrden, leerDatosPagos } from "./FinanzasPagos";
 import BotonCargar from "./FinanzasCargar";
+import { useContable } from "./FinanzasContable";
 import FinanzasSos from "./FinanzasSos";
 import FinanzasUnificados, { LineaUnificada } from "./FinanzasUnificados";
 import { useToast } from "./ui/Toast";
@@ -374,6 +375,8 @@ function CompraManual({ clase, saldo, datos, cuentasProv, cuenta, onCerrar, onCa
 /* ─── Ficha de un proveedor ──────────────────────────────────────────── */
 
 export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCargada }) {
+  // P1 (20/12): Administración contable carga facturas; pagar, ajustar y cambiar cuentas lo hace el Dueño
+  const contable = useContable();
   const [vista, setVista] = useState("pendientes");
   const [manual, setManual] = useState(null);
   const [ajuste, setAjuste] = useState(false);
@@ -427,19 +430,19 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
         {nombreCuenta && <p className="m-0 text-[13px]">Cuenta: <b>{nombreCuenta}</b>{!(datos.cuentas_guardadas || {})[saldo.clave] && <span className="text-gypi-dim"> (sugerida)</span>}</p>}
         {saldo.proveedor_id ? (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="g-btn g-btn-primary" disabled={abriendo} onClick={pagar}>{abriendo ? "Abriendo…" : "💸 Pagar"}</button>
+            {!contable && <button type="button" className="g-btn g-btn-primary" disabled={abriendo} onClick={pagar}>{abriendo ? "Abriendo…" : "💸 Pagar"}</button>}
             {/* Etapa 3 (14/11): el mismo formulario de factura o gasto que en el resto de Finanzas */}
             <BotonCargar documentos={["gasto"]} contexto={{ proveedorId: saldo.proveedor_id, cuentaGasto: cuenta }} onHecho={onCargada} className="g-btn g-btn-secondary">🧾 Factura o gasto</BotonCargar>
             {/* C4 (07/12): el cheque propio sale del mismo formulario de Cheques, con el proveedor puesto */}
-            <BotonCargar documentos={["cheque_propio"]} contexto={{ proveedorId: saldo.proveedor_id }} onHecho={onCargada} className="g-btn g-btn-secondary">🏦 Cheque</BotonCargar>
+            {!contable && <BotonCargar documentos={["cheque_propio"]} contexto={{ proveedorId: saldo.proveedor_id }} onHecho={onCargada} className="g-btn g-btn-secondary">🏦 Cheque</BotonCargar>}
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setManual("nota_credito")}>＋ Nota de crédito</button>
-            <button type="button" className="g-btn g-btn-secondary" onClick={() => setAjuste(true)}>⚖ Ajustar saldo</button>
-            <button type="button" className="g-btn g-btn-secondary" onClick={() => setReimputar(true)}>🔁 Cambiar cuenta de compras</button>
+            {!contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => setAjuste(true)}>⚖ Ajustar saldo</button>}
+            {!contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => setReimputar(true)}>🔁 Cambiar cuenta de compras</button>}
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            <JuntarConProveedor saldo={saldo} proveedores={datos.proveedores} onHecho={onCargada} />
-            <div><button type="button" className="g-btn g-btn-secondary" onClick={() => setAjuste(true)}>⚖ Ajustar saldo</button></div>
+            {!contable && <JuntarConProveedor saldo={saldo} proveedores={datos.proveedores} onHecho={onCargada} />}
+            {!contable && <div><button type="button" className="g-btn g-btn-secondary" onClick={() => setAjuste(true)}>⚖ Ajustar saldo</button></div>}
           </div>
         )}
         <div><BotonEstadoCuenta proveedor={saldo.clave} nombre={saldo.nombre} /></div>
@@ -501,7 +504,7 @@ export function Ficha({ saldo, datos, cuentasProv, aprendidas, onCerrar, onCarga
                     <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(m.op.fecha)}</span> {m.op.tipo}
                     {m.op.descripcion && <span className="block text-[12px] text-gypi-dim break-words">{m.op.descripcion}</span>}
                     {m.pago > 0 && medioDe(m.op) && <span className="block text-[12px] text-gypi-dim">Forma de pago: {medioDe(m.op)}</span>}
-                    {m.op.origen === ORIGEN_AJUSTE_SALDO && <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anularElAjuste(m.op.id)}>Anular el ajuste</button>}
+                    {m.op.origen === ORIGEN_AJUSTE_SALDO && !contable && <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anularElAjuste(m.op.id)}>Anular el ajuste</button>}
                   </td>
                   <td className="py-1 text-right font-mono">{m.compra ? plata(m.compra, "ARS") : ""}</td>
                   <td className="py-1 text-right font-mono">{m.pago ? plata(m.pago, "ARS") : ""}</td>

@@ -14,7 +14,7 @@
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
 import { sbGet, sbGetAll } from "../../../lib/sbHelpers";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, errorFinanzas } from "../../../lib/finanzasApi";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { CLASES_COMPRA, ORIGEN_COMPRA_MANUAL, cuentasProveedores, movimientosProveedor } from "../../../lib/finanzasProveedores";
 import { cuentasPorOt } from "../../../lib/finanzasOtClientes";
@@ -99,7 +99,7 @@ async function datosProveedor(sesion, clave) {
 }
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const { searchParams } = new URL(request.url);
   const cliente = String(searchParams.get("cliente") || "");

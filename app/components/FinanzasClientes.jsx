@@ -20,6 +20,7 @@ import { medioDePago } from "../lib/finanzasTipos";
 import { apiFetch } from "../lib/supabase";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import BotonCargar from "./FinanzasCargar";
+import { useContable } from "./FinanzasContable";
 
 /** Lo que ofrece ➕ Cargar en Clientes (C4, 07/12). */
 export const DOCUMENTOS_CLIENTE = ["cobro", "cheque_tercero", "desarrollismo"];
@@ -381,6 +382,8 @@ export function VentasOt({ config, onCerrar, onHecho }) {
 /* ─── Ficha ──────────────────────────────────────────────────────────── */
 
 export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes: otDePadre }) {
+  // P1 (20/12): Administración contable cobra y edita datos; descuentos, ajustes y uniones los hace el Dueño
+  const contable = useContable();
   const toast = useToast();
   const [vista, setVista] = useState("deuda");
   const [modal, setModal] = useState(null);
@@ -473,17 +476,17 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
         {cliente ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("cobrar")}>💵 Cobrar</button>
-            <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("descuento")}>🏷 Descuento</button>
+            {!contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("descuento")}>🏷 Descuento</button>}
             {/* C4 (07/12): el mismo ➕ Cargar de todo Finanzas, con el cliente puesto. C6: sin el cobro, que ya es 💵 Cobrar */}
-            <BotonCargar documentos={DOCUMENTOS_CLIENTE.filter((d) => d !== "cobro")} contexto={{ cliente: { id: cliente.id, nombre: cliente.nombre } }} onHecho={onCambio} className="g-btn g-btn-secondary">➕ Otro</BotonCargar>
+            {!contable && <BotonCargar documentos={DOCUMENTOS_CLIENTE.filter((d) => d !== "cobro")} contexto={{ cliente: { id: cliente.id, nombre: cliente.nombre } }} onHecho={onCambio} className="g-btn g-btn-secondary">➕ Otro</BotonCargar>}
             <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("datos")}>✏ Datos y otros nombres</button>
-            <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("unir")}>🔗 Unir un repetido</button>
-            <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ajuste")}>⚖ Ajustar saldo</button>
+            {!contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("unir")}>🔗 Unir un repetido</button>}
+            {!contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ajuste")}>⚖ Ajustar saldo</button>}
           </div>
         ) : (
           <div className="flex flex-col gap-2">
             <p className="m-0 text-[12px] text-gypi-dim">Este nombre no está en la lista de clientes: creá el cliente o sumalo como otro nombre de uno que ya esté.</p>
-            <div><button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ajuste")}>⚖ Ajustar saldo</button></div>
+            {!contable && <div><button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ajuste")}>⚖ Ajustar saldo</button></div>}
           </div>
         )}
         <div><BotonEstadoCuenta cliente={saldo.clave} nombre={saldo.nombre} /></div>
@@ -551,7 +554,7 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
                         </span>
                       )}
                       {m.cobro > 0 && !esDescuento(m.op) && medioDe(m.op) && <span className="block text-[12px] text-gypi-dim">Forma de pago: {medioDe(m.op)}</span>}
-                      {grupo && (
+                      {grupo && !contable && (
                         <span className="flex flex-wrap gap-3">
                           <button type="button" className="text-[12px] text-gypi-text underline bg-transparent border-none p-0 cursor-pointer" onClick={() => abrirCorregir(grupo)}>✏ Corregir el cobro</button>
                           <button type="button" className="text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" onClick={() => anular(grupo)}>Anular el cobro</button>

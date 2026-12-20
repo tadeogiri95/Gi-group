@@ -4,7 +4,7 @@
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "./auth";
 import { safeErrorMessage } from "./validate";
-import { requireModuloSesion } from "./accesosServidor";
+import { esContableSesion, requireModuloSesion } from "./accesosServidor";
 import { logger } from "./logger";
 import { esDuenoFinanzas } from "./finanzas";
 import { mesCerradoDeError, textoMesCerrado } from "./finanzasMeses";
@@ -36,6 +36,31 @@ export async function sesionDueno(request) {
   const sinModulo = await requireModuloSesion(sesion, "finanzas");
   if (sinModulo) return { response: sinModulo };
   return { sesion };
+}
+
+/**
+ * Como sesionDueno, y además deja pasar a Administración contable (P1 del
+ * manual, 20/12, migración 248) en las rutas de carga: la sesión vuelve con
+ * fin_carga = true (el pase de Supabase lleva fin "carga", que la RLS acepta).
+ * Cada ruta decide qué acciones le abre (app/lib/finanzasContable.js).
+ */
+export async function sesionFinanzas(request) {
+  const sesion = await validarToken(request);
+  if (!sesion?.empresa_id) return { response: respuestaNoAutorizado() };
+  if (esDuenoFinanzas(sesion)) {
+    const sinModulo = await requireModuloSesion(sesion, "finanzas");
+    return sinModulo ? { response: sinModulo } : { sesion };
+  }
+  if (!(await esContableSesion(sesion))) return { response: NextResponse.json({ error: "Finanzas es solo para el dueño" }, { status: 403 }) };
+  const sinModulo = await requireModuloSesion(sesion, "finanzas");
+  if (sinModulo) return { response: sinModulo };
+  return { sesion: { ...sesion, fin_carga: true } };
+}
+
+/** 403 para Administración contable en lo que hace solo el Dueño; null para seguir. */
+export function soloElDueno(sesion, que = "Esto") {
+  if (!sesion?.fin_carga) return null;
+  return NextResponse.json({ error: `${que} lo hace el Dueño. Administración contable carga y arma; el Dueño aprueba y paga.`, solo_dueno: true }, { status: 403 });
 }
 
 /** Respuesta de error: 409 si falta la migración o el mes está cerrado, 500 si no. */

@@ -85,12 +85,26 @@ export default function AccesosScreen() {
               >
                 {guardando === p.id ? "Guardando…" : p.puede_configurar ? "✓ Puede cambiar configuraciones" : "Solo mira la configuración"}
               </button>
+              {p.puede_contable && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!!p.contable}
+                  aria-label={`${p.nombre}: Administración contable`}
+                  onClick={() => guardar(p, { finanzas_carga: !p.contable })}
+                  disabled={guardando !== null}
+                  className={`min-h-[44px] px-3 rounded-lg border-none text-[13px] font-bold cursor-pointer text-left ${p.contable ? "bg-gypi-green/15 text-gypi-green" : "bg-gypi-surface text-gypi-dim"}`}
+                >
+                  {p.contable ? "✓ Administración contable: carga en Finanzas, vos aprobás los pagos" : "💰 Hacerla Administración contable (carga en Finanzas, no paga)"}
+                </button>
+              )}
               <div>
                 <div className="text-[12px] text-gypi-dim mb-1.5">Módulos que ve (tocá para mostrar u ocultar)</div>
                 <div className="flex flex-wrap gap-1.5">
                   {datos.modulos.map((m) => {
                     const bloqueado = m.solo_dueno && p.rol !== "gerencial";
-                    const ve = !p.ocultos.includes(m.id) && !bloqueado;
+                    // Administración contable ve Finanzas para cargar (el tilde de arriba)
+                    const ve = !p.ocultos.includes(m.id) && (!bloqueado || !!p.contable);
                     return (
                       <Chip
                         key={m.id}
@@ -106,7 +120,7 @@ export default function AccesosScreen() {
                   })}
                 </div>
                 {datos.modulos.some((m) => m.solo_dueno) && p.rol !== "gerencial" && (
-                  <div className="text-[12px] text-gypi-dim mt-1.5">Finanzas solo se puede dar a un Dueño.</div>
+                  <div className="text-[12px] text-gypi-dim mt-1.5">{p.contable ? "Finanzas: solo lo que carga Administración contable." : "Finanzas solo se puede dar a un Dueño (o a Administración contable)."}</div>
                 )}
               </div>
               {p.rol === "gerencial" && (
