@@ -34,7 +34,7 @@
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { validateBody, safeErrorMessage } from "../../lib/validate";
-import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody, presupuestoNuevaVersionBody, presupuestoClienteBody } from "../../lib/schemas";
+import { presupuestoCrearBody, presupuestoGuardarBody, presupuestoConfirmarPrecioBody, presupuestoNuevaVersionBody, presupuestoClienteBody, presupuestoPlanBody } from "../../lib/schemas";
 import { sbGet, sbGetAll, sbPost, sbPatch, sbDelete, sbHeaders } from "../../lib/sbHelpers";
 import { logAudit } from "../../lib/audit";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
@@ -43,6 +43,9 @@ import { ultimosPrecios } from "../../lib/preciosArticulos";
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 import { agendaEmpresa, clientesElegibles, guardarCliente } from "../../lib/presupuestoClientesServidor";
+import { linksPlanilla } from "../../lib/csvProyectos";
+import { descargarCsv } from "../../lib/syncOt";
+import { leerHojaPlan, descripcionPresupuesto } from "../../lib/pasarAlPlan";
 import {
   puedePresupuestar, puedeEliminarPresupuesto, fotosDeItem, codigoPresupuesto, siguienteCorrelativo, validarCodigoNuevo, siguienteVersion, totalesPresupuesto, ajustesDe, AVISO_MIGRACION_233, AVISO_MIGRACION_234, AVISO_MIGRACION_235,
 } from "../../lib/presupuestos";
@@ -131,7 +134,7 @@ export async function GET(request) {
         const [p] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=*&limit=1`)) || [];
         if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
         const [emp] = (await sbGet(`empresa?id=eq.${e}&select=nombre,nombre_corto,razon_social,cuit,logo_url,color_primario&limit=1`, { silent: true, fallback: [] })) || [];
-        return json({ ok: true, presupuesto: p, empresa: emp || null, puede_eliminar: puedeEliminarPresupuesto(sesion) });
+        return json({ ok: true, presupuesto: p, empresa: emp || null, puede_eliminar: puedeEliminarPresupuesto(sesion), en_plan: await otEnPlan(e, p.ajustes?.ot) });
       }
       const { data } = await sbGetAll(`presupuestos?empresa_id=eq.${e}&select=${CAMPOS_LISTA}&order=anio.desc,numero.desc,version.desc`, { maxFilas: 20000 });
       const anio = Number(hoyArg().slice(0, 4));
@@ -153,6 +156,7 @@ export async function POST(request) {
     const raw = await request.json().catch(() => null);
     if (raw?.accion === "confirmar_precio") return confirmarPrecio(sesion, yo, raw);
     if (raw?.accion === "nueva_version") return nuevaVersion(sesion, yo, raw);
+    if (raw?.accion === "plan_renglon" || raw?.accion === "ligar_ot") return pasarAlPlan(sesion, yo, raw);
     if (raw?.accion === "cliente") {
       const p = validateBody(presupuestoClienteBody, raw);
       if (p.response) return p.response;
@@ -204,7 +208,11 @@ export async function PATCH(request) {
     // Fotos: solo las subidas a Gypi (nada de links de afuera en el PDF al cliente)
     const items = parsed.data.items.map((it) => (it.fotos ? { ...it, fotos: fotosDeItem(it, process.env.NEXT_PUBLIC_SUPABASE_URL) } : it));
     const e = sesion.empresa_id;
-    const ajustes = ajustesDe(parsed.data.ajustes || {}, parsed.data.ajustes?.valor_hora != null ? null : await costoHora(e));
+    const { ot: _ot, ot_at: _otAt, ...enviados } = parsed.data.ajustes || {};
+    // A1: la OT ligada no se cambia al guardar (queda la que está guardada)
+    const [guardado] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=ajustes&limit=1`, { silent: true, fallback: [] })) || [];
+    const ligada = guardado?.ajustes?.ot ? { ot: guardado.ajustes.ot, ot_at: guardado.ajustes.ot_at || null } : {};
+    const ajustes = ajustesDe({ ...enviados, ...ligada }, enviados.valor_hora != null ? null : await costoHora(e));
     try {
       const { filas, aviso } = await conCliente((f) => sbPatch(`presupuestos?id=eq.${id}&empresa_id=eq.${e}`, f), {
         cliente: cliente || null, fecha, items, ajustes,
@@ -278,7 +286,8 @@ async function nuevaVersion(sesion, yo, raw) {
     const [nuevo] = await sbPost("presupuestos", {
       empresa_id: e, anio: p.anio, numero: p.numero, version, codigo, cliente: p.cliente, fecha: hoyArg(),
       ...(p.cliente_id ? { cliente_id: p.cliente_id } : {}),
-      estado: "borrador", items: p.items || [], ajustes: p.ajustes || {}, total: p.total,
+      // La versión nueva no queda ligada a la OT de la anterior (A1)
+      estado: "borrador", items: p.items || [], ajustes: sinOt(p.ajustes), total: p.total,
       creado_por: yo?.id || null, creado_nombre: yo?.nombre || null, actualizado_nombre: yo?.nombre || null,
     });
     logger.info(`[presupuestos] ${yo?.nombre || "?"} armó ${codigo} desde ${p.codigo}`);
@@ -319,5 +328,56 @@ export async function DELETE(request) {
   } catch (err) {
     logger.error("[presupuestos] DELETE", err);
     return json({ error: safeErrorMessage(err) }, 500);
+  }
+}
+
+/** Los ajustes sin la OT ligada (para una versión nueva). */
+function sinOt(ajustes) {
+  const { ot: _ot, ot_at: _otAt, ...resto } = ajustes || {};
+  return resto;
+}
+
+/** La OT ligada, si ya apareció en las OT de Gypi (que salen del Plan de trabajo). */
+async function otEnPlan(e, ot) {
+  if (!ot) return null;
+  const [fila] = (await sbGet(`proyectos?empresa_id=eq.${e}&ot=eq.${encodeURIComponent(ot)}&select=ot,cliente,obra,estado&limit=1`, { silent: true, fallback: [] })) || [];
+  return fila || false;
+}
+
+/**
+ * A1 (manual de gerencia, 20/12): "Pasar al Plan de trabajo".
+ *   plan_renglon → los títulos de la hoja principal del Plan de trabajo, el
+ *                  NUMERO SIGUIENTE y los datos del presupuesto para el renglón.
+ *   ligar_ot     → deja el presupuesto ligado a esa OT (ajustes.ot).
+ * Solo con el presupuesto aprobado (guardado así).
+ */
+async function pasarAlPlan(sesion, yo, raw) {
+  const parsed = validateBody(presupuestoPlanBody, raw);
+  if (parsed.response) return parsed.response;
+  const { accion, id, ot } = parsed.data;
+  const e = sesion.empresa_id;
+  const [p] = (await sbGet(`presupuestos?id=eq.${id}&empresa_id=eq.${e}&select=id,codigo,cliente,estado,items,ajustes&limit=1`)) || [];
+  if (!p) return json({ error: "No encontré ese presupuesto" }, 404);
+  if (p.estado !== "aprobado") return json({ error: "Primero marcá el presupuesto como Aprobado y guardalo." }, 409);
+
+  if (accion === "ligar_ot") {
+    if (!ot) return json({ error: "Falta el número de OT" }, 400);
+    const ajustes = { ...(p.ajustes || {}), ot, ot_at: new Date().toISOString() };
+    await sbPatch(`presupuestos?id=eq.${id}&empresa_id=eq.${e}`, { ajustes, actualizado_nombre: yo?.nombre || null, updated_at: new Date().toISOString() });
+    logger.info(`[presupuestos] ${yo?.nombre || "?"} pasó ${p.codigo} al Plan de trabajo como OT ${ot}`);
+    return json({ ok: true, ot, ot_at: ajustes.ot_at, en_plan: await otEnPlan(e, ot) });
+  }
+
+  const totales = totalesPresupuesto(p);
+  const datos = { cliente: p.cliente || "", descripcion: descripcionPresupuesto(p.items), precio: totales.neto, codigo: p.codigo };
+  const [cfg] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.proyectos_csv_url&select=valor&limit=1`, { silent: true, fallback: [] })) || [];
+  const [link] = linksPlanilla(cfg?.valor);
+  if (!link) return json({ ok: true, datos, titulos: [], siguiente: null, aviso: "No hay link del Plan de trabajo (Más → Planillas conectadas): copiá los datos a mano." });
+  try {
+    const { titulos, siguiente } = leerHojaPlan(await descargarCsv(link));
+    return json({ ok: true, datos, titulos, siguiente, ...(titulos.length ? {} : { aviso: "No encontré la fila de títulos (con OT) en la hoja: copiá los datos a mano." }) });
+  } catch (err) {
+    logger.warn("[presupuestos] no se pudo leer el Plan de trabajo", { error: String(err?.message || err) });
+    return json({ ok: true, datos, titulos: [], siguiente: null, aviso: "No pude leer el Plan de trabajo ahora: copiá los datos a mano." });
   }
 }
