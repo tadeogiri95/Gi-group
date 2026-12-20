@@ -35,7 +35,7 @@ export async function datosRemito(token) {
   if (!p) return null;
   const e = p.empresa_id;
   const [[empresa], [viaje]] = await Promise.all([
-    sbGet(`empresa?id=eq.${e}&select=nombre,logo_url&limit=1`, opts).then((r) => r || []),
+    sbGet(`empresa?id=eq.${e}&select=nombre,logo_url,color_primario,cuit,domicilio_fiscal&limit=1`, opts).then((r) => r || []),
     sbGet(`logistica_viajes?id=eq.${p.viaje_id}&empresa_id=eq.${e}&select=numero,tipo,fecha,estado,origen_id,chofer_id,vehiculo_id&limit=1`, opts).then((r) => r || []),
   ]);
   const v = viaje || {};
@@ -53,7 +53,7 @@ export async function datosRemito(token) {
     firmada_link_at: p.firmada_link_at,
   };
   return {
-    empresa: { nombre: empresa?.nombre || "", logo: empresa?.logo_url || null },
+    empresa: { nombre: empresa?.nombre || "", logo: empresa?.logo_url || null, color: empresa?.color_primario || null, cuit: empresa?.cuit || "", domicilio: empresa?.domicilio_fiscal || "" },
     viaje: { numero: v.numero, tipo: v.tipo, fecha: v.fecha },
     parada,
     origen: origen?.nombre ? origen : null,
