@@ -152,6 +152,7 @@ export const MIGRACIONES = [
   { n: 242, archivo: "242_presupuesto_eerr.sql", nombre: "Presupuesto del Estado de Resultados (Budget)", tablas: { fin_presupuesto: [] } },
   { n: 243, archivo: "243_conteos_stock.sql", nombre: "Contar stock (conteo físico)", tablas: { conteos_stock: [] } },
   { n: 244, archivo: "244_unidades_compra.sql", nombre: "Unidad de compra de cada artículo", tablas: { unidades_compra: [] } },
+  { n: 246, archivo: "246_vencimientos_legajo.sql", nombre: "Vencimientos de los documentos del legajo", tablas: { tipos_documento_requerido: ["vence"], documentos_empleado: ["vence_el"] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */

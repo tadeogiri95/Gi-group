@@ -119,8 +119,9 @@ export const CAMPOS_PERMITIDOS: Record<string, Record<string, string[]>> = {
     PATCH: ["usada"],
   },
   tipos_documento_requerido: {
-    POST: ["nombre", "formatos_aceptados", "admite_multiples", "tipo_carga", "orden"],
-    PATCH: ["nombre", "formatos_aceptados", "admite_multiples", "tipo_carga", "activo", "orden"],
+    // vence: 20/12 (H2 del manual, migración 246)
+    POST: ["nombre", "formatos_aceptados", "admite_multiples", "tipo_carga", "orden", "vence"],
+    PATCH: ["nombre", "formatos_aceptados", "admite_multiples", "tipo_carga", "activo", "orden", "vence"],
   },
   documentos_exigidos_empleado: {
     POST: ["empleado_id", "tipo_documento_id"],
