@@ -13,6 +13,7 @@ import { useEscape } from "./hooks/useEscape";
 import { tieneModulo } from "./lib/modulos";
 import { leToca } from "./lib/mantenimiento";
 import { puestosPlanta } from "./lib/cargaPlanta";
+import MatrizPolivalencia from "./components/MatrizPolivalencia";
 import { etapasDePlanta } from "./lib/etapasProduccion";
 import { normalizarParametros } from "./lib/planificacion";
 import CargarVacaciones from "./components/CargarVacaciones";
@@ -772,6 +773,9 @@ export default function GestionPersonalScreen({ empresaId }) {
           <div className="font-heading text-[26px] font-bold text-gypi-cyan mt-0.5">{preCargados}</div>
         </div>
       </div>
+
+      {/* H4 del manual (20/12): quién sabe hacer cada puesto */}
+      <MatrizPolivalencia empleados={empleados} puestos={puestos} />
 
       {/* Buscador y filtros plegados */}
       <div className="flex gap-2 mb-3">
