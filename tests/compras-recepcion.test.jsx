@@ -251,6 +251,17 @@ test("/api/compras oc_factura — la factura y el reemplazo de ingresos van junt
   assert.deepEqual(body.p_quien, { empleado_id: EMP, legajo: 7, empleado_nombre: "Pedro Jefe" });
 });
 
+test("/api/compras oc_factura — P5: la diferencia aceptada y su motivo quedan en las notas de la orden", async () => {
+  const escrito = mockRuta({ oc: { ...OC, estado: "recibida", notas: "Urgente" }, items: [{ ...PERFIL, cantidad_recibida: 12 }] });
+  const res = await api.POST(req(await token("gerencial"), {
+    accion: "oc_factura", id: 101, factura_numero: "A-9", factura_fecha: "2026-12-20", renglones: [{ item_id: 1, precio_unitario: 1600 }],
+    motivo_diferencia: "Aumento avisado", diferencias: ["Perfil 0277: el precio es 6,7 % más alto que en la orden"],
+  }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(escrito.map((x) => [x.tabla, x.metodo]), [["rpc:compras_factura", "POST"], ["ordenes_compra", "PATCH"]]);
+  assert.equal(escrito[1].body.notas, "Urgente · Factura A-9 (20/12/2026) con diferencias: Perfil 0277: el precio es 6,7 % más alto que en la orden. Motivo: Aumento avisado");
+});
+
 test("/api/compras oc_factura — sin cambios en los renglones no los manda; OC anulada no; un operario no", async () => {
   let escrito = mockRuta({ oc: { ...OC, estado: "recibida", factura_numero: "F-1" }, items: [{ ...PERFIL, cantidad_recibida: 12 }] });
   let res = await api.POST(req(await token("gerencial"), { accion: "oc_factura", id: 101, factura_numero: "F-1", renglones: [{ item_id: 1, precio_unitario: 1500 }] }));
@@ -379,13 +390,33 @@ test("Órdenes — la factura con tipo de cambio, cantidad, IVA y otros impuesto
   // 4 × 11,5 = 46 neto; IVA 10,5% = 4,83; + 2 otros = 52,83
   await screen.findByText("Neto US$ 46 · IVA US$ 4,83 · Total US$ 50,83");
   assert.ok(screen.getByText("US$ 52,83"));
+  // P5 (20/12): 11,5 contra 10 de la orden es 15 % más: avisa y pide el motivo
+  assert.match(screen.getByRole("group", { name: "Diferencias con la orden" }).textContent, /Perfil 0277: el precio es 15 % más alto que en la orden/);
+  fireEvent.click(screen.getByText("Guardar factura"));
+  assert.match(screen.getByRole("alert").textContent, /escribí el motivo/);
+  assert.equal(enviados.length, 0);
+  fireEvent.change(screen.getByLabelText("Motivo (queda en las notas de la orden)"), { target: { value: "Aumento avisado" } });
   fireEvent.click(screen.getByText("Guardar factura"));
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.deepEqual(enviados[0], {
     accion: "oc_factura", id: 101, factura_numero: "A-0003-00001234", factura_fecha: null, tipo_cambio: 1050, otros_impuestos: 2,
     renglones: [{ item_id: 1, precio_unitario: 11.5, cantidad_facturada: 4, iva_alicuota: 10.5 }],
+    motivo_diferencia: "Aumento avisado", diferencias: ["Perfil 0277: el precio es 15 % más alto que en la orden"],
   });
   await screen.findByText(/Corregí 1 ingreso de stock con el precio nuevo/);
+});
+
+test("P5 — diferencias de la factura: precio más de 2 % arriba de la OC y cantidad de más", async () => {
+  const { diferenciasFactura, notaDiferencias } = await import("../app/lib/ordenesCompra.js");
+  const it = { id: 1, descripcion: "Melamina", precio_unitario: 100, cantidad: 10, cantidad_recibida: 8 };
+  assert.deepEqual(diferenciasFactura([{ it, cantidad: 8, precio: 102 }]), [], "2 % exacto no avisa");
+  assert.deepEqual(diferenciasFactura([{ it, cantidad: 8, precio: 95 }]), [], "más barato no avisa");
+  assert.deepEqual(diferenciasFactura([{ it, cantidad: 9, precio: 110 }]).map((d) => d.texto), ["Melamina: el precio es 10 % más alto que en la orden", "Melamina: facturan 9 y se recibieron 8"]);
+  assert.deepEqual(diferenciasFactura([{ it: { ...it, cantidad_recibida: 0 }, cantidad: 3, precio: null }]).map((d) => d.texto), ["Melamina: facturan 3 y todavía no se recibió nada"]);
+  assert.deepEqual(diferenciasFactura([{ it: { ...it, precio_unitario: null }, cantidad: 8, precio: 500 }]), [], "sin precio en la OC no compara");
+  const nota = notaDiferencias("Entregar por la tarde", { numero: "A-1", fecha: "2026-12-20", diferencias: [{ texto: "Melamina: el precio es 10 % más alto que en la orden" }], motivo: " Aumento " });
+  assert.equal(nota, "Entregar por la tarde · Factura A-1 (20/12/2026) con diferencias: Melamina: el precio es 10 % más alto que en la orden. Motivo: Aumento");
+  assert.ok(notaDiferencias("x".repeat(600), { diferencias: [{ texto: "a" }], motivo: "b" }).length <= 500);
 });
 
 test("factura — neto, IVA y total por renglón y al pie", () => {

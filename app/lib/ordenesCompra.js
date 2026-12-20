@@ -480,6 +480,45 @@ export function cantidadFacturaInicial(it) {
   return Number.isFinite(recibida) && recibida > 0 ? recibida : Number(it.cantidad);
 }
 
+// ─── P5 del manual de gerencia (20/12): control en tres pasos (OC, remito y factura) ───
+
+/** Desde cuánto más caro que la OC se avisa (en %). */
+export const TOLERANCIA_PRECIO_FACTURA = 2;
+const fmtCant = (n) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
+
+/**
+ * Lo que la factura cobra de más: precio más de un 2 % arriba del de la OC, o
+ * más cantidad que la recibida (o que la pedida). Una por renglón y tipo.
+ * @param {{ it: object, cantidad: number|null, precio: number|null }[]} leidos los renglones como se ven en la factura
+ * @returns {{ item_id: number, tipo: "precio"|"cantidad", texto: string }[]}
+ */
+export function diferenciasFactura(leidos = [], { tolerancia = TOLERANCIA_PRECIO_FACTURA } = {}) {
+  const out = [];
+  for (const { it, cantidad, precio } of leidos) {
+    const pactado = Number(it.precio_unitario);
+    if (precio !== null && precio !== undefined && Number.isFinite(pactado) && pactado > 0 && precio > pactado * (1 + tolerancia / 100) + 1e-9) {
+      const pct = Math.round(((precio - pactado) / pactado) * 1000) / 10;
+      out.push({ item_id: it.id, tipo: "precio", texto: `${it.descripcion}: el precio es ${String(pct).replace(".", ",")} % más alto que en la orden` });
+    }
+    if (cantidad === null || cantidad === undefined) continue;
+    const recibida = Number(it.cantidad_recibida) || 0;
+    const pedida = Number(it.cantidad) || 0;
+    if (cantidad > recibida + 1e-6) {
+      out.push({ item_id: it.id, tipo: "cantidad", texto: `${it.descripcion}: facturan ${fmtCant(cantidad)} y ${recibida ? `se recibieron ${fmtCant(recibida)}` : "todavía no se recibió nada"}` });
+    } else if (pedida && cantidad > pedida + 1e-6) {
+      out.push({ item_id: it.id, tipo: "cantidad", texto: `${it.descripcion}: facturan ${fmtCant(cantidad)} y se pidieron ${fmtCant(pedida)}` });
+    }
+  }
+  return out;
+}
+
+/** La nota que queda en la orden: qué difería y por qué se aceptó (hasta 500 letras con lo anterior). */
+export function notaDiferencias(notasAnteriores, { numero, diferencias = [], motivo, fecha }) {
+  const que = diferencias.map((d) => d.texto).join("; ");
+  const linea = `Factura${numero ? ` ${numero}` : ""}${fecha ? ` (${fecha.split("-").reverse().join("/")})` : ""} con diferencias: ${que}. Motivo: ${String(motivo || "").trim()}`;
+  return [String(notasAnteriores || "").trim(), linea].filter(Boolean).join(" · ").slice(-500);
+}
+
 /** Neto, IVA y total de un renglón de factura; null si falta la cantidad o el precio. */
 export function renglonFactura({ cantidad, precio, iva = IVA_POR_DEFECTO }) {
   const q = Number(cantidad);

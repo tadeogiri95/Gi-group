@@ -708,6 +708,9 @@ export const comprasBody = z.discriminatedUnion("accion", [
     id: idCompras,
     // 12/11 (auditoría, parte 1): guardar igual una factura cuyo número ya está cargado
     forzar: z.boolean().optional(),
+    // P5 del manual (20/12): por qué se acepta una factura que cobra más que la OC o lo recibido
+    motivo_diferencia: z.string().trim().min(1).max(300).optional(),
+    diferencias: z.array(z.string().trim().min(1).max(300)).max(200).optional(),
     factura_numero: textoSuelto(60),
     factura_fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().transform((v) => v || null),
     tipo_cambio: z.number().finite().positive().max(1e7).nullable().optional().transform((v) => v ?? null),
