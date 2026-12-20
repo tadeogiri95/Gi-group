@@ -10,7 +10,7 @@ import { materialesDeOts, leerEntregasOt, leerModoSemana, leerPreciosOt, leerPro
 import { medioDePago } from "./finanzasTipos";
 import { hoyAr } from "./finanzasOperaciones";
 
-const COLUMNAS = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,anulada_at";
+const COLUMNAS = "id,fecha,tipo,cliente_id,entidad,proyecto_id,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,origen_id,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 
 /**

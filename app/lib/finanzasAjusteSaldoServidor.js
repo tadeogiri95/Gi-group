@@ -9,6 +9,8 @@ import { cuentasDeudores, saldosClientes } from "./finanzasClientes";
 import { conProveedoresSinMovimientos, cuentasProveedores, saldosProveedores } from "./finanzasProveedores";
 import { cuentaAjusteAnteriores, cuentaAjusteNueva, operacionAjusteSaldo, operacionesAjusteVarios } from "./finanzasAjusteSaldo";
 import { registrarOperaciones } from "./finanzasMotor";
+import { saldosClientesSegunOt } from "./finanzasOtClientes";
+import { leerCuentasOtClientes } from "./finanzasOtClientesServidor";
 
 const COLS = "id,fecha,proveedor_id,cliente_id,entidad,total,total_ars,cuenta_debe,cuenta_haber,anulada_at";
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
@@ -34,7 +36,7 @@ async function nombreEmpleado(sesion) {
 const faltaCc = (cliente) => NextResponse.json({ error: cliente ? "Falta la cuenta \"Deudores por Ventas\" en el plan de cuentas" : "Falta la cuenta \"Proveedores\" en el plan de cuentas" }, { status: 400 });
 
 /** El plan de cuentas, las cuentas de la CC y el saldo de hoy de cada uno (lo calcula el servidor). */
-async function saldosDeHoy(sesion, cliente) {
+async function saldosDeHoy(sesion, cliente, { segunOt = false } = {}) {
   const e = sesion.empresa_id;
   const cuentas = await leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,activa&order=codigo.asc`);
   const cc = [...(cliente ? cuentasDeudores(cuentas) : cuentasProveedores(cuentas))];
@@ -48,6 +50,13 @@ async function saldosDeHoy(sesion, cliente) {
   const ccSet = new Set(cc);
   // 18/12: los proveedores sin movimientos también se pueden ajustar (saldo $0)
   const saldos = cliente ? saldosClientes(ops, ccSet, personas) : conProveedoresSinMovimientos(saldosProveedores(ops, ccSet, personas), personas);
+  if (cliente && segunOt) {
+    // 18/12 (pedido de Tadeo): el cliente con OT se ajusta desde el saldo que
+    // se ve en la lista (lo pedido en sus OT menos lo pagado), no desde el libro
+    const ot = await leerCuentasOtClientes(sesion).catch(() => null);
+    const segun = new Map(saldosClientesSegunOt(saldos, ot?.clientes || null).map((x) => [x.clave, x]));
+    return { cuentas, cc, saldos: saldos.map((s) => { const o = segun.get(s.clave); return { ...s, saldoHoy: o ? o.saldo : s.saldo, porOt: Boolean(o?.porOt) }; }) };
+  }
   return { cuentas, cc, saldos: saldos.map((s) => ({ ...s, saldoHoy: cliente ? s.saldo : s.deuda })) };
 }
 
@@ -82,9 +91,9 @@ export async function ajustarSaldo(sesion, d, lado) {
  */
 export async function ajustarSaldosVarios(sesion, d, lado) {
   const cliente = lado === "cliente";
-  const { cuentas, cc, saldos } = await saldosDeHoy(sesion, cliente);
+  const { cuentas, cc, saldos } = await saldosDeHoy(sesion, cliente, { segunOt: true });
   if (!cc.length) return faltaCc(cliente);
-  const porClave = new Map(saldos.map((s) => [s.clave, { nombre: s.nombre, saldo: s.saldoHoy }]));
+  const porClave = new Map(saldos.map((s) => [s.clave, { nombre: s.nombre, saldo: s.saldoHoy, porOt: Boolean(s.porOt) }]));
   const items = (Array.isArray(d.items) ? d.items : []).map((it) => ({ clave: it?.clave, saldoNuevo: it?.saldo_nuevo }));
   const base = { lado, items, saldos: porClave, fecha: d.fecha, motivo: d.motivo };
   const previa = operacionesAjusteVarios(base, { cuentaCc: cc[0], cuentaAjuste: "x" });
