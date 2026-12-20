@@ -2,6 +2,7 @@
 // parte 4; migración 206): sin precios, con lo entregado, las fotos y la
 // firma. La usan la página pública /remito/<token> y el PDF (pdfDeHtml).
 import { accionParada, estadoParada, numeroRemito, tipoViaje } from "./logistica";
+import { empresaDocumento, cssIdentidad, cabeceraDocumento, pieDocumento } from "./identidadDocumento";
 
 const ESCAPES = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ['"', "&quot;"], ["'", "&#39;"]]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES.get(c));
@@ -43,30 +44,26 @@ export function htmlRemito(d) {
   const rs = Array.isArray(parada.renglones) ? parada.renglones : [];
   const fotos = (parada.fotos || []).map(urlSegura).filter(Boolean);
   const firma = urlSegura(parada.firma_url);
+  // D3 (20/12): misma cabecera, letra, paleta y pie que el presupuesto, el estado de cuenta y el acta
+  const emp = empresaDocumento(empresa);
+  const numero = `N° ${numeroRemito(parada.remito_numero)}`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Remito ${esc(numeroRemito(parada.remito_numero))}</title>
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 4px; font-family: system-ui, sans-serif; color: #000; font-size: 11pt; background: #fff; }
-  .cabecera { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 8px; }
-  .empresa { font-size: 15pt; font-weight: 700; }
-  .num { text-align: right; }
-  .num b { font-size: 15pt; display: block; }
-  .chico { font-size: 9pt; color: #444; }
+  ${cssIdentidad(emp)}
+  body { padding: 4px; font-size: 11pt; }
+  .chico { font-size: 9pt; color: #6b7280; }
   table { border-collapse: collapse; width: 100%; }
   td, th { padding: 4px 6px; vertical-align: top; text-align: left; }
   td.k { width: 120px; font-weight: 700; }
-  .renglones th { border-bottom: 1px solid #000; font-size: 10pt; }
+  .renglones th { background: var(--marca); color: #fff; font-size: 9.5pt; }
   .renglones td { border-bottom: 1px solid #ddd; }
   .renglones td.n { text-align: right; white-space: nowrap; }
-  h2 { font-size: 12pt; margin: 12px 0 4px; }
+  h2 { font-size: 11pt; color: var(--marca); margin: 12px 0 4px; text-transform: uppercase; letter-spacing: .5px; }
   .fotos img { width: 120px; height: 90px; object-fit: cover; margin: 0 6px 6px 0; border: 1px solid #ccc; }
   .firma img { max-width: 260px; max-height: 110px; display: block; }
   .linea { border-top: 1px solid #000; padding-top: 3px; font-size: 9pt; width: 260px; }
 </style></head><body>
-  <section class="cabecera">
-    <div><div class="empresa">${esc(empresa.nombre)}</div><div class="chico">Remito interno · sin valor fiscal</div></div>
-    <div class="num"><b>Remito N° ${esc(numeroRemito(parada.remito_numero))}</b><span class="chico">${esc(est.emoji)} ${esc(est.label)}</span></div>
-  </section>
+  ${cabeceraDocumento(emp, { titulo: "Remito", numero, lineas: ["Remito interno · sin valor fiscal", `${est.emoji} ${est.label}`], etiqueta: "section" })}
   <section><table>${filasRemito(d).map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></section>
   <section>
     <h2>${parada.accion === "retirar" ? "Lo retirado" : "Lo entregado"}</h2>
@@ -81,5 +78,6 @@ export function htmlRemito(d) {
     ${firma ? `<img src="${esc(firma)}" alt="Firma" crossorigin="anonymous">` : `<div style="height:70px"></div>`}
     <div class="linea">${firma ? esc([parada.firma_nombre, parada.firma_dni && `DNI ${parada.firma_dni}`].filter(Boolean).join(" · ") || "Firma") : "Firma, aclaración y DNI"}${parada.firmada_link_at ? ` · firmó desde el link el ${esc(fechaHora(parada.firmada_link_at))}` : ""}</div>
   </section>
+  <section>${pieDocumento(emp, `Remito ${numero}`)}</section>
 </body></html>`;
 }

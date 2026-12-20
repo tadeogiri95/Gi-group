@@ -4,6 +4,7 @@
 // con el dedo en el celular. "La obra se cierra con un acta firmada".
 import { normalizarChecklist } from "./avance";
 import { partesOt } from "./nombreOt";
+import { empresaDocumento, cssIdentidad, cabeceraDocumento, pieDocumento } from "./identidadDocumento";
 
 export const CLAVE_CHECKLIST_INSTALACION = "checklist_instalacion";
 
@@ -63,7 +64,7 @@ const urlSegura = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : n
 
 /**
  * El acta lista para imprimir o guardar en PDF (hoja A4).
- * @param {{ empresa: string, proyecto: object, acta: object, bultos: object[], pendientes: object[], checklist: string[] }} datos
+ * @param {{ empresa: string|object, proyecto: object, acta: object, bultos: object[], pendientes: object[], checklist: string[] }} datos
  */
 export function htmlActa({ empresa, proyecto, acta, bultos = [], pendientes = [], checklist = [] }) {
   const est = estadoActa({ bultos, pendientes, acta, checklist });
@@ -79,14 +80,14 @@ export function htmlActa({ empresa, proyecto, acta, bultos = [], pendientes = []
     ["Fecha", fecha(acta?.firmada_at) || fecha(new Date().toISOString())],
   ].filter(([, v]) => v);
   const firma = urlSegura(acta?.firma_url);
+  // D3 (20/12): misma cabecera, letra, paleta y pie que el presupuesto, el estado de cuenta y el remito
+  const emp = empresaDocumento(empresa);
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Acta de conformidad OT ${esc(proyecto.ot)}</title>
 <style>
   @page { size: A4; margin: 18mm; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; color: #000; font-size: 11pt; }
-  h1 { font-size: 18pt; margin: 0 0 2mm; }
-  h2 { font-size: 12pt; margin: 6mm 0 2mm; border-bottom: .3mm solid #000; padding-bottom: 1mm; }
-  .empresa { font-size: 10pt; text-transform: uppercase; letter-spacing: .05em; }
+  ${cssIdentidad(emp)}
+  body { font-size: 11pt; }
+  h2 { font-size: 11pt; color: var(--marca); margin: 6mm 0 2mm; border-bottom: .3mm solid var(--marca); padding-bottom: 1mm; text-transform: uppercase; letter-spacing: .5px; }
   table { border-collapse: collapse; width: 100%; }
   td { padding: 1mm 0; vertical-align: top; }
   td.k { width: 30mm; font-weight: 700; }
@@ -96,8 +97,7 @@ export function htmlActa({ empresa, proyecto, acta, bultos = [], pendientes = []
   .linea { border-top: .3mm solid #000; padding-top: 1mm; font-size: 9pt; min-width: 70mm; }
   .texto { font-size: 10pt; line-height: 1.4; }
 </style></head><body>
-  <div class="empresa">${esc(empresa)}</div>
-  <h1>Acta de conformidad de instalación</h1>
+  ${cabeceraDocumento(emp, { titulo: "Acta de conformidad de instalación", numero: proyecto?.ot ? `OT ${proyecto.ot}` : "" })}
   <table>${datosObra.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
   <p class="texto">El cliente recibe los trabajos de la obra instalados y declara su conformidad${pendientes.length ? ", con los pendientes que se detallan abajo" : ""}.</p>
   ${bultos.length ? `<h2>Entrega</h2><div class="texto">Se recibieron ${est.descargados} de ${est.bultos} bultos.${est.noRecibidos.length ? ` No llegaron: ${est.noRecibidos.map((n) => `bulto ${n}`).join(", ")}.` : ""}</div>` : ""}
@@ -114,6 +114,7 @@ export function htmlActa({ empresa, proyecto, acta, bultos = [], pendientes = []
       <div class="linea">Instalador · ${esc(acta?.instalador || "")}</div>
     </div>
   </div>
+  ${pieDocumento(emp, `Acta de instalación · OT ${proyecto?.ot ?? ""}`)}
 </body></html>`;
 }
 

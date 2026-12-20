@@ -96,7 +96,7 @@ test("la hoja — lo del otro lado se lee bien, sin estimados ni costos; cliente
   assert.equal(nombreArchivoEstado("Construcción <Ñandú> S.A.", HOY), "Estado de cuenta - Construccion Nandu S.A. - 2026-11-20.pdf");
   const empresa = { nombre: "Gi Group SRL", cuit: "30-00000000-0", logo: "javascript:alert(1)", color: "red;}" };
   const solo = htmlEstadoCuenta({ empresa, nombre: "Constructora <b>", cliente: estadoCliente(CLI, { hoy: HOY }), hoy: HOY });
-  assert.match(solo, /ESTADO DE CUENTA/);
+  assert.match(solo, /<h1>Estado de cuenta<\/h1>/, "misma cabecera que el resto (D3; mayúsculas por estilo)");
   assert.match(solo, /Constructora &lt;b&gt;/);
   assert.match(solo, /OT 7795/);
   assert.match(solo, /OT con monto a confirmar/);

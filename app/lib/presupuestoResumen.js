@@ -11,12 +11,11 @@
 //   - el contacto de la empresa (teléfono, mail, CUIT) y las condiciones
 //     (forma de pago, validez, instalación).
 // No lleva costos, horas ni rentabilidad: eso queda en el cómputo.
+import { empresaDocumento, cssIdentidad, cabeceraDocumento, pieDocumento } from "./identidadDocumento";
 import { totalesPresupuesto, numeracionResumen, fotosDeItem, pesos, numeroTexto, fechaTexto } from "./presupuestos";
 
 const ESCAPES = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ['"', "&quot;"], ["'", "&#39;"]]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES.get(c));
-/** Solo se muestran imágenes por https (el logo subido por la app). */
-const urlSegura = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
 const cuitTexto = (c) => (c ? String(c).replace(/\D/g, "").replace(/^(\d{2})(\d{8})(\d)$/, "$1-$2-$3") : "");
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -74,9 +73,9 @@ export const colorMarca = (c) => (typeof c === "string" && /^#([0-9a-f]{3}|[0-9a
  * @param {{ nombre?: string, nombre_corto?: string, razon_social?: string, cuit?: string, logo_url?: string, color_primario?: string }|null} [empresa]
  */
 export function htmlResumen(d, empresa = null) {
-  const logo = urlSegura(empresa?.logo_url);
-  const color = colorMarca(empresa?.color_primario);
-  const nombreEmpresa = empresa?.nombre || empresa?.razon_social || empresa?.nombre_corto || "";
+  // D3 (20/12): misma cabecera, letra, paleta y pie que el estado de cuenta, el remito y el acta
+  const emp = empresaDocumento(empresa);
+  const nombreEmpresa = emp.nombre;
   const cuit = cuitTexto(empresa?.cuit);
   const contacto = [...d.contacto, ...(cuit && !d.contacto.some((l) => /cuit/i.test(l)) ? [`CUIT: ${cuit}`] : [])];
   const items = d.items.map((it) => `<div class="item">
@@ -90,20 +89,8 @@ export function htmlResumen(d, empresa = null) {
     </div>`).join("");
   const varios = d.totales.length > 1;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(nombreResumen(d))}</title><style>
-    :root { --marca: #1f2937; }${color ? ` :root { --marca: ${color}; }` : ""}
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: "Helvetica Neue", Arial, Helvetica, sans-serif; color: #1f2937; font-size: 12px; background: white; }
-    .franja { height: 6px; background: var(--marca); border-radius: 3px; margin-bottom: 18px; }
-    .cabecera { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-bottom: 22px; }
-    .marca { display: flex; align-items: center; gap: 14px; min-width: 0; }
-    .marca img { max-height: 70px; max-width: 180px; object-fit: contain; display: block; }
-    .marca h1 { margin: 0; font-size: 22px; letter-spacing: .5px; text-transform: uppercase; }
-    .numero { border: 1.5px solid var(--marca); border-radius: 10px; padding: 10px 16px; min-width: 210px; }
-    .numero .k { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--marca); font-weight: bold; }
-    .numero .c { font-size: 20px; font-weight: bold; margin: 2px 0 6px; white-space: nowrap; }
-    .numero table { border-collapse: collapse; font-size: 12px; }
-    .numero td { padding: 1px 0; }
-    .numero td.k2 { color: #6b7280; padding-right: 10px; }
+    ${cssIdentidad(emp)}
+    body { font-size: 12px; }
     .titulos { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: #6b7280; padding: 0 4px 6px; border-bottom: 1.5px solid #1f2937; }
     .item { padding: 12px 4px; border-bottom: 1px solid #e5e7eb; }
     .fila { display: flex; align-items: baseline; gap: 12px; }
@@ -130,18 +117,7 @@ export function htmlResumen(d, empresa = null) {
     .pie ul { margin: 0; padding-left: 16px; }
     .pie li { margin-bottom: 3px; line-height: 1.45; }
   </style></head><body>
-    <div class="franja"></div>
-    <div class="cabecera">
-      <div class="marca">${logo ? `<img src="${esc(logo)}" alt="" crossorigin="anonymous">` : ""}${nombreEmpresa && !logo ? `<div><h1>${esc(nombreEmpresa)}</h1></div>` : ""}</div>
-      <div class="numero">
-        <div class="k">Presupuesto</div>
-        <div class="c">${esc(d.codigo)}</div>
-        <table>
-          <tr><td class="k2">Cliente</td><td>${esc(d.cliente) || "—"}</td></tr>
-          <tr><td class="k2">Fecha</td><td>${esc(fechaTexto(d.fecha))}</td></tr>
-        </table>
-      </div>
-    </div>
+    ${cabeceraDocumento(emp, { titulo: "Presupuesto", numero: d.codigo, lineas: [`Cliente: ${d.cliente || "—"}`, `Fecha: ${fechaTexto(d.fecha)}`] })}
     <div class="titulos"><span>Ítem</span><span>Total</span></div>
     ${items || `<div class="item vacio">Todavía no tiene ítems.</div>`}
     <div class="totales"><div class="caja">
@@ -152,6 +128,7 @@ export function htmlResumen(d, empresa = null) {
       ${d.condiciones.length ? `<div><h3>Condiciones</h3><ul>${d.condiciones.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}
       ${contacto.length || nombreEmpresa ? `<div><h3>Contacto</h3>${nombreEmpresa ? `<p><b>${esc(nombreEmpresa)}</b></p>` : ""}${contacto.map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : ""}
     </div>
+    ${pieDocumento(emp, `Presupuesto ${d.codigo}`)}
   </body></html>`;
 }
 
@@ -163,5 +140,5 @@ export function htmlResumen(d, empresa = null) {
 export async function descargarResumen(p, { costoHora = null, empresa = null } = {}) {
   const d = datosResumen(p, costoHora);
   const { descargarPdfDeHtml } = await import("./pdfDeHtml");
-  return descargarPdfDeHtml(htmlResumen(d, empresa), { archivo: `${nombreResumen(d)}.pdf`, bloques: ".cabecera, .item, .totales, .pie" });
+  return descargarPdfDeHtml(htmlResumen(d, empresa), { archivo: `${nombreResumen(d)}.pdf`, bloques: ".cabecera, .item, .totales, .pie, .doc-pie" });
 }

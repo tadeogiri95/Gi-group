@@ -169,7 +169,7 @@ export default function ActaOt({ ot, empresaId, empresa = null, checklist = [], 
   };
   const imprimir = () => {
     try {
-      imprimirActa({ empresa: empresa?.nombre || empresa?.nombre_corto || "", proyecto: proyecto || { ot: otStr }, acta, bultos, pendientes, checklist: lista });
+      imprimirActa({ empresa: empresa || "", proyecto: proyecto || { ot: otStr }, acta, bultos, pendientes, checklist: lista });
     } catch (e) {
       setError(e.message);
     }

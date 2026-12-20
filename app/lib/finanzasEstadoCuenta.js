@@ -28,6 +28,7 @@
 // 01/12: las entregadas van agrupadas por obra, con el subtotal de cada obra
 // (todas las del período, pagadas o no; y las de antes que deben algo).
 
+import { empresaDocumento, cssIdentidad, cabeceraDocumento, pieDocumento } from "./identidadDocumento";
 import { CLASES_COMPRA, ORIGEN_COMPRA_MANUAL, ORIGEN_SALDO_INICIAL, pendientesProveedor } from "./finanzasProveedores";
 import { ORIGEN_AJUSTE_SALDO } from "./finanzasAjusteSaldo";
 import { agruparPorObra, factorIva } from "./finanzasOtClientes";
@@ -212,8 +213,6 @@ export function nombreArchivoEstado(nombre, hoy) {
 
 const ESCAPES = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ['"', "&quot;"], ["'", "&#39;"]]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ESCAPES.get(ch));
-const urlSegura = (u) => (/^https:\/\/[^\s"'<>]{1,500}$/.test(String(u ?? "").trim()) ? String(u).trim() : null);
-const colorSeguro = (c) => (/^#[0-9a-f]{6}$/i.test(String(c ?? "").trim()) ? String(c).trim() : null);
 const fechaLarga = (f) => (FECHA_ISO.test(String(f || "")) ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : "");
 const fechaCorta = (f) => (FECHA_ISO.test(String(f || "")) && f !== "0000-00-00" ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const pesos = (n) => {
@@ -262,9 +261,8 @@ function seccionHtml(titulo, s, { desde, corte }) {
  * @param {{ empresa: object, nombre: string, cuit?: string, cliente?: object, proveedor?: object, desde?: string, hasta?: string, hoy: string }} e
  */
 export function htmlEstadoCuenta({ empresa = {}, nombre, cuit = "", cliente = null, proveedor = null, desde = "", hasta = "", hoy }) {
-  const color = colorSeguro(empresa.color);
-  const logo = urlSegura(empresa.logo);
-  const nombreEmpresa = empresa.nombre || "";
+  // D3 (20/12): misma cabecera, letra, paleta y pie que el presupuesto, el remito y el acta
+  const emp = empresaDocumento(empresa);
   const corte = hasta || hoy;
   const ambos = Boolean(cliente && proveedor);
   const lado = ambos ? "neto" : cliente ? "cliente" : "proveedor";
@@ -284,20 +282,9 @@ export function htmlEstadoCuenta({ empresa = {}, nombre, cuit = "", cliente = nu
   const secciones = ambos
     ? seccionHtml("Cuenta como cliente", cliente, { desde, corte }) + seccionHtml("Cuenta como proveedor", proveedor, { desde, corte })
     : seccionHtml("", cliente || proveedor, { desde, corte });
-  const datosEmpresa = [empresa.cuit ? `CUIT ${empresa.cuit}` : "", empresa.domicilio || ""].filter(Boolean).join(" · ");
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Estado de cuenta - ${esc(nombre)}</title>
 <style>
-  :root { --marca: #0f4c81; }
-  ${color ? `:root { --marca: ${color}; }` : ""}
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; color: #1f2937; font-size: 11px; background: #fff; }
-  .cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 3px solid var(--marca); padding-bottom: 10px; }
-  .marca { display: flex; gap: 10px; align-items: center; }
-  .marca img { max-height: 52px; max-width: 150px; object-fit: contain; display: block; }
-  .marca b { font-size: 16px; color: var(--marca); display: block; }
-  .gris { color: #6b7280; font-size: 10px; line-height: 1.6; }
-  .tit { text-align: right; }
-  .tit h1 { margin: 0 0 2px; font-size: 18px; color: var(--marca); letter-spacing: .5px; }
+  ${cssIdentidad(emp)}
   .para { display: flex; gap: 12px; margin: 14px 0 12px; }
   .box { flex: 1; background: #f3f6fa; border-radius: 8px; padding: 10px 12px; }
   .box .l, .k .l { font-size: 9px; text-transform: uppercase; color: #6b7280; letter-spacing: .5px; }
@@ -330,10 +317,7 @@ export function htmlEstadoCuenta({ empresa = {}, nombre, cuit = "", cliente = nu
   .aclara.reparto { margin: 8px 0 0; color: #374151; font-size: 11px; }
   .nota { margin-top: 16px; background: #f3f6fa; border-left: 3px solid var(--marca); padding: 9px 12px; color: #4b5563; font-size: 10px; line-height: 1.6; }
 </style></head><body>
-  <div class="cabecera">
-    <div class="marca">${logo ? `<img src="${esc(logo)}" alt="" crossorigin="anonymous">` : ""}<div><b>${esc(nombreEmpresa)}</b>${datosEmpresa ? `<div class="gris">${esc(datosEmpresa)}</div>` : ""}</div></div>
-    <div class="tit"><h1>ESTADO DE CUENTA</h1><div class="gris">${esc(tipo)}<br>Emitido el ${esc(fechaLarga(hoy))}<br>${esc(periodo)}${iva ? `<br>${esc(iva)}` : ""}</div></div>
-  </div>
+  ${cabeceraDocumento(emp, { titulo: "Estado de cuenta", lineas: [tipo, `Emitido el ${fechaLarga(hoy)}`, periodo, iva] })}
   <div class="para">
     <div class="box"><div class="l">${esc(tipo)}</div><div class="v">${esc(nombre)}</div>${cuit ? `<div class="sub">CUIT ${esc(cuit)}</div>` : ""}</div>
     <div class="box"><div class="l">${esc(ambos ? (Math.abs(saldo) < 0.01 ? "Saldo neto" : `${textoSaldo("neto", saldo)} (neto)`) : textoSaldo(lado, saldo))}</div><div class="v grande">${esc(pesos(Math.abs(saldo)))}</div><div class="sub">al ${esc(fechaLarga(corte))}</div></div>
@@ -341,11 +325,12 @@ export function htmlEstadoCuenta({ empresa = {}, nombre, cuit = "", cliente = nu
   ${resumen}
   ${secciones}
   <div class="nota">Este es nuestro registro al ${esc(fechaLarga(corte))}. Si en sus registros figura otro saldo, por favor avísenos para revisarlo juntos.</div>
+  ${pieDocumento(emp, `Estado de cuenta · ${nombre}`)}
 </body></html>`;
 }
 
 /** Descarga el PDF (solo en el navegador). */
 export async function descargarEstadoCuenta(datos) {
   const { descargarPdfDeHtml } = await import("./pdfDeHtml");
-  return descargarPdfDeHtml(htmlEstadoCuenta(datos), { archivo: nombreArchivoEstado(datos.nombre, datos.hoy), bloques: ".cabecera, .para, .res, h2, h3, .aclara, tr, .nota" });
+  return descargarPdfDeHtml(htmlEstadoCuenta(datos), { archivo: nombreArchivoEstado(datos.nombre, datos.hoy), bloques: ".cabecera, .para, .res, h2, h3, .aclara, tr, .nota, .doc-pie" });
 }
