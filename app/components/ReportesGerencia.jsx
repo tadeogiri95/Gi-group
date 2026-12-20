@@ -17,6 +17,7 @@ const cargando = () => <div className="flex-1 flex items-center justify-center p
 const ReportesScreen = dynamic(() => import("../reportes_screen"), { ssr: false, loading: cargando });
 const ReportesCompras = dynamic(() => import("./ReportesCompras"), { ssr: false, loading: cargando });
 const FlotaScreen = dynamic(() => import("./FlotaScreen"), { ssr: false, loading: cargando });
+const TableroMes = dynamic(() => import("./TableroMes"), { ssr: false, loading: cargando });
 const PresupuestadoVsReal = dynamic(() => import("./PresupuestadoVsReal"), { ssr: false, loading: cargando });
 const MaquinariaScreen = dynamic(() => import("./MaquinariaScreen"), { ssr: false, loading: cargando });
 const INFORMES_FINANZAS = {
@@ -37,6 +38,8 @@ export function areasReportes(empresa, usuario) {
   const gerencia = comoDueno(usuario);
   return [
     { id: "produccion", label: "🏭 Producción" },
+    // Sugerencia A5 del manual (20/12): los 8 números de la reunión mensual (usa Finanzas: solo el Dueño)
+    usuario?.rol === "gerencial" && usa(empresa, "finanzas") && { id: "tablero", label: "🎯 Tablero del mes" },
     // Sugerencia A6 del manual (20/12): costo previsto contra real por OT
     gerencia && usa(empresa, "proyectos") && { id: "costo-ot", label: "📐 Presupuestado vs real" },
     gerencia && usa(empresa, "compras") && { id: "compras", label: "🛒 Compras" },
@@ -84,6 +87,7 @@ export default function ReportesGerencia({ empresa, usuario }) {
         {actual === "flota" && <FlotaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial="costos" soloReporte />}
         {actual === "maquinaria" && <MaquinariaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial="indicadores" soloReporte />}
         {actual === "costo-ot" && <PresupuestadoVsReal />}
+        {actual === "tablero" && <TableroMes empresaId={empresaId} />}
         {actual === "plata" && <Plata />}
       </div>
     </div>

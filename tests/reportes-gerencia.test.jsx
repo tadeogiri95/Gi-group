@@ -14,7 +14,7 @@ const todo = { modulos: ["proyectos", "actividad", "compras", "flota", "maquinar
 const ids = (empresa, usuario) => areasReportes(empresa, usuario).map((a) => a.id);
 
 test("Dueño: las cinco áreas, Producción primero", () => {
-  assert.deepEqual(ids(todo, { rol: "gerencial" }), ["produccion", "costo-ot", "compras", "flota", "maquinaria", "plata"]);
+  assert.deepEqual(ids(todo, { rol: "gerencial" }), ["produccion", "tablero", "costo-ot", "compras", "flota", "maquinaria", "plata"]);
 });
 
 test("Supervisor: todo menos la plata (Finanzas es solo del Dueño)", () => {
@@ -39,7 +39,7 @@ test("La plata: los 7 informes de Finanzas con su nombre de siempre", () => {
 test("Pantalla: pestañas por área para el Dueño; sin pestañas para quien solo ve Producción", () => {
   render(<ReportesGerencia empresa={todo} usuario={{ rol: "gerencial", empresa_id: "e1" }} />);
   const grupo = screen.getByRole("group", { name: "Reportes de" });
-  assert.deepEqual([...grupo.querySelectorAll("button")].map((b) => b.textContent), ["🏭 Producción", "📐 Presupuestado vs real", "🛒 Compras", "🚚 Flota", "⚙️ Maquinaria", "💰 Plata"]);
+  assert.deepEqual([...grupo.querySelectorAll("button")].map((b) => b.textContent), ["🏭 Producción", "🎯 Tablero del mes", "📐 Presupuestado vs real", "🛒 Compras", "🚚 Flota", "⚙️ Maquinaria", "💰 Plata"]);
   cleanup();
   render(<ReportesGerencia empresa={todo} usuario={{ rol: "operativo", empresa_id: "e1" }} />);
   assert.equal(screen.queryByRole("group", { name: "Reportes de" }), null);
