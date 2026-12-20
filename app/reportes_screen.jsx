@@ -9,6 +9,7 @@ import { duracionMinutos } from "./lib/calc";
 import { exportCSV, exportImagen } from "./lib/exportarReporte";
 import Stat from "./components/ui/Stat";
 import InformeProduccionTab from "./components/InformeProduccionTab";
+import IndicadoresPersonalTab from "./components/IndicadoresPersonalTab";
 
 /* ═══════════════════════════════════════════════════════
    REPORTES & CUMPLIMIENTO HORARIO
@@ -507,10 +508,12 @@ export default function ReportesScreen({ grupo = null }) {
         {ver("produccion") && conRegistroTareas(empresa) && <Chip active={tab === "produccion"} onClick={() => setTab("produccion")} color={MARCA}>⚙️ Producción</Chip>}
         {ver("personal") && <Chip active={tab === "reportes"} onClick={() => setTab("reportes")} color={MARCA}>📥 Descargar</Chip>}
         {ver("personal") && <Chip active={tab === "liquidacion"} onClick={() => setTab("liquidacion")} color={MARCA}>💰 Liquidación</Chip>}
+        {/* H3 del manual (20/12): los indicadores de personal de cada mes */}
+        {ver("personal") && <Chip active={tab === "indicadores"} onClick={() => setTab("indicadores")} color={MARCA}>👥 Indicadores del personal</Chip>}
       </FilaDeslizable>
 
       {/* Periodo (el informe de producción tiene el suyo) */}
-      {tab !== "ninguno" && tab !== "informe" && <>
+      {tab !== "ninguno" && tab !== "informe" && tab !== "indicadores" && <>
       <div className="flex gap-1.5 mb-2.5">
         <Chip active={periodo === "semana"} onClick={() => setPeriodo("semana")} color={MARCA}>Por semana</Chip>
         <Chip active={periodo === "mes"} onClick={() => setPeriodo("mes")} color={MARCA}>Por mes</Chip>
@@ -537,6 +540,8 @@ export default function ReportesScreen({ grupo = null }) {
         </div>
       ) : tab === "informe" ? (
         <InformeProduccionTab empresa={empresa} />
+      ) : tab === "indicadores" ? (
+        <IndicadoresPersonalTab />
       ) : loading ? (
         <Puntos />
       ) : tab === "produccion" ? (
