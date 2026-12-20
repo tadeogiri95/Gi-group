@@ -18,6 +18,10 @@
 // orden y el resumen muestran "A rescatar del FCI" (transferencias + plazos).
 // 04/12: 🤝 "Lo paga un cliente": un cliente le paga directo al proveedor;
 // baja lo que nos debe y lo que le debemos, sin caja ni banco.
+// 20/12 (sugerencia P4 del manual): la orden nueva (desde acá o desde la
+// ficha del proveedor) avisa si paga más de lo que se le debe, igual que
+// ➕ Registrar → Pagos: es un gasto del mes (se devenga al guardar) o un
+// anticipo hasta que llegue la factura.
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -36,9 +40,23 @@ import {
 import { fotoBase64, subirImagen } from "../lib/foto";
 import Comprobantes from "./FinanzasComprobantes";
 import RescateFci from "./RescateFci";
+import AvisoSinDevengar from "./FinanzasAvisoSinDevengar";
+import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import {
+  DESTINO_ANTICIPO, conceptoPropuesto, conceptosParaDevengar, erroresDevengar, gastoParaDevengar, notaAnticipo, sinDevengar,
+} from "../lib/finanzasSinDevengar";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** P4: el gasto sin factura que se devenga al guardar la orden (mismo pedido que ➕ Registrar → Pagos). */
+async function devengarGasto(gasto) {
+  const canal = "orden-devengar";
+  const res = await apiFetch("/api/finanzas/operaciones", { method: "POST", body: JSON.stringify(conOpId(canal, { accion: "gasto", gasto })) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`No se pudo devengar el gasto: ${d.error || "error"}`);
+  olvidarOp(canal);
+}
 
 async function postPagos(body) {
   const res = await apiFetch("/api/finanzas/pagos", { method: "POST", body: JSON.stringify(body) });
@@ -188,6 +206,17 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
   const total = formas.reduce((s, f) => s + importeDe(f), 0);
   const aPagar = pendientes.filter((p) => elegidas.has(p.op.id)).reduce((s, p) => s + p.falta, 0);
   const diferencia = Math.round((total - aPagar) * 100) / 100;
+  // P4 (20/12): ¿la orden paga más de lo que se le debe al proveedor? Solo en una orden nueva
+  const conceptos = useMemo(() => conceptosParaDevengar(datos.tipos || [], datos.tesoreria || []), [datos.tipos, datos.tesoreria]);
+  const [dev, setDev] = useState(() => ({ dev_tipo: conceptoPropuesto((datos.proveedores || []).find((p) => String(p.id) === String(proveedorId)), conceptosParaDevengar(datos.tipos || [], datos.tesoreria || [])) }));
+  const renglonDev = { ...dev, proveedor, importe: total };
+  const aviso = !corregir && conceptos.length ? sinDevengar([renglonDev], { proveedores: datos.proveedores }).at(0) : null;
+  const cambiarDev = (_i, cambio) => setDev((x) => ({ ...x, ...cambio }));
+  const elegirProveedor = (id) => {
+    setProveedor(id);
+    // Otro proveedor: se propone el concepto que ya usó y se olvida lo devengado del anterior
+    setDev((x) => ({ destino: x.destino, dev_tipo: conceptoPropuesto((datos.proveedores || []).find((p) => String(p.id) === String(id)), conceptos) }));
+  };
 
   const agregar = (forma) => setFormas((x) => [...x, {
     forma, ...FORMA_VACIA[forma],
@@ -221,12 +250,19 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
 
   async function guardar(mandar) {
     setError(null);
+    const faltan = aviso ? erroresDevengar([renglonDev], [aviso], { tipos: conceptos }).map((e) => e.replace(/^Pago 1: /, "")) : [];
+    if (faltan.length) { setError(faltan.join(" · ")); return; }
     setGuardando(true);
     try {
+      // P4: primero el gasto del mes contra la deuda; después la orden lo paga
+      if (aviso && dev.destino !== DESTINO_ANTICIPO && !dev.devengado) {
+        await devengarGasto(gastoParaDevengar(renglonDev, aviso, { fecha, tipos: conceptos, descripcion: "Devengado al armar la orden de pago (llega sin factura)" }));
+        setDev((x) => ({ ...x, devengado: true }));
+      }
       const d = await postPagos({
         ...(corregir ? { accion: "corregir", id: corregir.id } : { accion: "crear", mandar }),
         orden: {
-          proveedor_id: proveedor ? Number(proveedor) : null, fecha, notas,
+          proveedor_id: proveedor ? Number(proveedor) : null, fecha, notas: notaAnticipo({ ...dev, nota: notas }, aviso),
           // Al corregir, lo que pagaba sigue igual
           facturas: corregir ? corregir.facturas || [] : pendientes.filter((p) => elegidas.has(p.op.id)).map((p) => ({ op_id: p.op.id, fecha: p.op.fecha, detalle: [p.op.tipo, p.op.descripcion].filter(Boolean).join(" · "), importe: p.falta })),
           formas: formas.map(terceroParaMandar).map(({ pf, pf_importe: pfImporte, pf_vence: pfVence, ...f }) => ({
@@ -257,7 +293,7 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
         <div className="flex flex-wrap gap-2">
           <div className="flex-1 min-w-[200px]">
             {campo("Proveedor", (
-              <ElegirProveedor aria-label="Proveedor" vacio="Elegí…" value={proveedor} disabled={!!proveedorId || (!!corregir && (corregir.facturas || []).length > 0)} proveedores={datos.proveedores} onChange={(e) => setProveedor(e.target.value)} />
+              <ElegirProveedor aria-label="Proveedor" vacio="Elegí…" value={proveedor} disabled={!!proveedorId || (!!corregir && (corregir.facturas || []).length > 0)} proveedores={datos.proveedores} onChange={(e) => elegirProveedor(e.target.value)} />
             ))}
           </div>
           {campo("Fecha", <input type="date" className="g-input" aria-label="Fecha de la orden" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} />)}
@@ -363,6 +399,9 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
           <p className="m-0 text-[13px] text-gypi-amber-ink">
             {diferencia > 0 ? `Pagás ${plata(diferencia, "ARS")} más que lo elegido: queda a cuenta.` : `Faltan ${plata(-diferencia, "ARS")} para cubrir lo elegido: queda un pago parcial.`}
           </p>
+        )}
+        {aviso && !dev.devengado && (
+          <AvisoSinDevengar i={0} r={renglonDev} aviso={aviso} nombre={proveedorNombre} conceptos={conceptos} centros={datos.centros || []} fecha={fecha} cambiar={cambiarDev} disabled={guardando} />
         )}
         {campo("Nota (opcional, la ve el CFO)", <textarea className="g-input w-full min-h-[60px]" aria-label="Nota" value={notas} maxLength={500} onChange={(e) => setNotas(e.target.value)} />)}
         <Comprobantes titulo="Facturas o presupuestos (opcional, los ve el CFO)" lista={adjuntos} onCambio={setAdjuntos} disabled={guardando} />

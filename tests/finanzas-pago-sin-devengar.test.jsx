@@ -118,3 +118,44 @@ test("pantalla: anticipo no devenga y deja la nota; sin concepto no deja guardar
   assert.deepEqual(pedidos.map((p) => p.accion), ["crear", "pagar"]);
   assert.match(pedidos[0].orden.notas, /Anticipo: la factura llega después/);
 });
+
+// ─── P4 del manual (20/12): el mismo aviso en la orden de pago (también la que se arma desde la ficha) ───
+const { NuevaOrden } = await import("../app/components/FinanzasPagos.jsx");
+
+test("orden de pago: avisa si paga más de lo que se debe y devenga antes de guardar la orden", async () => {
+  const pedidos = mockPost();
+  let guardada = null;
+  render(<NuevaOrden datos={DATOS} proveedorId={5} onCerrar={() => {}} onGuardada={(o) => { guardada = o; }} />);
+  fireEvent.click(screen.getByRole("button", { name: "+ Transferencia" }));
+  fireEvent.change(screen.getByLabelText("Importe en Transferencia"), { target: { value: "80" } });
+  assert.equal(screen.queryByText("⚠️ Este pago no tiene factura devengada"), null, "alcanza la deuda");
+  fireEvent.change(screen.getByLabelText("Importe en Transferencia"), { target: { value: "150" } });
+  assert.ok(screen.getByText("⚠️ Este pago no tiene factura devengada"));
+  assert.match(screen.getByLabelText("Asiento del pago 1").textContent, /Electricidad .* a Proveedores · EDENOR: \$\s?50/);
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => assert.ok(guardada));
+  assert.deepEqual(pedidos.map((p) => p.accion), ["gasto", "crear"]);
+  assert.deepEqual([pedidos[0].gasto.tipo, pedidos[0].gasto.neto, pedidos[0].gasto.proveedor_id], ["LUZ", 50, 5]);
+  assert.match(pedidos[0].gasto.descripcion, /orden de pago/);
+});
+
+test("orden de pago: anticipo deja la nota para el CFO; sin concepto no deja guardar; corregir no avisa", async () => {
+  const pedidos = mockPost();
+  let guardada = null;
+  render(<NuevaOrden datos={DATOS} proveedorId={6} onCerrar={() => {}} onGuardada={(o) => { guardada = o; }} />);
+  fireEvent.click(screen.getByRole("button", { name: "+ Transferencia" }));
+  fireEvent.change(screen.getByLabelText("Importe en Transferencia"), { target: { value: "500" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  assert.match(screen.getByRole("alert").textContent, /elegí el concepto del gasto/);
+  assert.doesNotMatch(screen.getByRole("alert").textContent, /Pago 1/);
+  assert.equal(pedidos.length, 0);
+  fireEvent.click(screen.getByRole("radio", { name: "Es un anticipo (pago 1)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => assert.ok(guardada));
+  assert.deepEqual(pedidos.map((p) => p.accion), ["crear"]);
+  assert.match(pedidos[0].orden.notas, /Anticipo: la factura llega después/);
+  cleanup();
+  const corregir = { id: 9, numero: 9, proveedor_id: 6, fecha: "2026-12-20", estado: "borrador", formas: [{ forma: "transferencia", importe: 500, cuenta: BANCO.cuenta }], facturas: [] };
+  render(<NuevaOrden datos={DATOS} corregir={corregir} onCerrar={() => {}} onGuardada={() => {}} />);
+  assert.equal(screen.queryByText("⚠️ Este pago no tiene factura devengada"), null);
+});
