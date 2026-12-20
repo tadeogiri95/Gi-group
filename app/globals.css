@@ -96,6 +96,16 @@
   /* ── Nav ── */
   --color-nav-bg: rgba(255,255,255,0.95);
 
+  /* ── Un color por módulo (manual de gerencia, D1; los mismos del manual) ── */
+  --color-mod-comercial: #C2281F;
+  --color-mod-produccion: #E8640C;
+  --color-mod-materiales: #1D5FD1;
+  --color-mod-logistica: #0A5E66;
+  --color-mod-finanzas: #15803D;
+  --color-mod-mantenimiento: #B26A00;
+  --color-mod-personal: #0E7C86;
+  --color-mod-config: #4A505C;
+
   /* ═══ DESIGN TOKENS ═══ */
 
   /* ── Type scale ── */
@@ -613,4 +623,23 @@ input[type="range"] {
   .tabla-pc tbody > tr[data-total] > * { position: sticky; bottom: 0; z-index: 2; background-color: var(--color-gypi-surface); background-image: linear-gradient(var(--color-gypi-surf-hi), var(--color-gypi-surf-hi)); box-shadow: inset 0 2px 0 var(--color-gypi-border); }
   .tabla-pc tfoot > tr:last-child > :first-child,
   .tabla-pc tbody > tr[data-total] > :first-child { left: 0; z-index: 3; }
+}
+
+/* Un color por módulo (D1): "mod-<id>" deja el color en --mod */
+@layer components {
+  .mod-comercial { --mod: var(--color-mod-comercial); }
+  .mod-produccion { --mod: var(--color-mod-produccion); }
+  .mod-materiales { --mod: var(--color-mod-materiales); }
+  .mod-logistica { --mod: var(--color-mod-logistica); }
+  .mod-finanzas { --mod: var(--color-mod-finanzas); }
+  .mod-mantenimiento { --mod: var(--color-mod-mantenimiento); }
+  .mod-personal { --mod: var(--color-mod-personal); }
+  .mod-config { --mod: var(--color-mod-config); }
+  /* Rayita del color del módulo a la izquierda (títulos del menú y de cada módulo) */
+  .mod-barra { border-left: 3px solid var(--mod, transparent); padding-left: 6px; }
+  /* Fondo suave del color del módulo (lo elegido en el menú y en la barra de abajo) */
+  .mod-activo { background: color-mix(in srgb, var(--mod, var(--color-empresa-primary)) 14%, transparent); }
+  .mod-icono { color: var(--mod, currentColor); }
+  /* Franja fina arriba de cada módulo */
+  .mod-franja { height: 4px; background: var(--mod, transparent); }
 }

@@ -7,6 +7,7 @@
 // Pedir permiso está en la pestaña "Permisos" y horario, fichadas, documentos,
 // PIN y salir en la pestaña "Mi cuenta" (revisión de la interfaz, 2026-10).
 // Sin estilos sueltos (R11).
+import { claseModulo } from "../../lib/identidadModulos";
 import { Children, cloneElement, isValidElement, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { fmtDate } from "../../lib/theme";
@@ -62,6 +63,9 @@ function BotonAccion({ icono, titulo, detalle, destacado = false, ancha = false,
  * dos. Sin botones no aparece; si queda uno solo o el último sin pareja, va
  * a lo ancho.
  */
+// D1 (manual de gerencia): cada sección con el color de su módulo
+const MODULO_SECCION = { "Producción": "proyectos", "Materiales": "inventario", "Logística": "logistica", "Mantenimiento": "mantenimiento", "Mi caja": "finanzas" };
+
 function Seccion({ titulo, children }) {
   const botones = Children.toArray(children).filter(Boolean);
   if (!botones.length) return null;
@@ -69,8 +73,8 @@ function Seccion({ titulo, children }) {
   let ultimoAngosto = -1;
   botones.forEach((b, i) => { if (!b.props?.ancha) ultimoAngosto = i; });
   return (
-    <section aria-label={titulo} className="mb-[18px]">
-      <h3 className="m-0 mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-gypi-dim font-heading">{titulo}</h3>
+    <section aria-label={titulo} className={`mb-[18px] ${claseModulo(MODULO_SECCION[titulo])}`}>
+      <h3 className={`m-0 mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-gypi-dim font-heading${MODULO_SECCION[titulo] ? " mod-barra" : ""}`}>{titulo}</h3>
       <div className="grid grid-cols-2 gap-2.5">
         {botones.map((b, i) => (sinPareja && i === ultimoAngosto && isValidElement(b) ? cloneElement(b, { ancha: true }) : b))}
       </div>
