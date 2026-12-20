@@ -19,6 +19,7 @@
 // la app; en la parte 14 el mismo QR sirve para retirar material.
 import { filasCsv, fechaPlanilla } from "./csvProyectos";
 import { svgQR } from "./tarjetasQR";
+import { cssEtiquetaBase, marcaTipo } from "./etiquetaBase";
 
 export const CLAVE_STOCK_CSV = "stock_csv_url";
 export { AVISO_DEMORA_GOOGLE } from "./csvProyectos";
@@ -346,9 +347,9 @@ const fotoValida = (u) => typeof u === "string" && /^https:\/\//i.test(u) && u.l
  * cuatro (2 × 2) por hoja, con línea de corte, para una impresora común.
  * linkDe y titulo sirven para otras etiquetas con el mismo formato (las de
  * las máquinas, Mantenimiento parte 35: sku = código, ?maquina=).
- * @param {{ empresa: string, articulos: object[], origen: string, slug: string, tamano: { ancho: number, alto: number }, linkDe?: (a: object) => string, titulo?: string }} datos
+ * @param {{ empresa: string, articulos: object[], origen: string, slug: string, tamano: { ancho: number, alto: number }, linkDe?: (a: object) => string, titulo?: string, tipo?: string }} datos
  */
-export async function htmlEtiquetasArticulos({ empresa, articulos, origen, slug, tamano, linkDe = (a) => linkArticulo(origen, slug, a.sku), titulo = "Etiquetas de artículos" }) {
+export async function htmlEtiquetasArticulos({ empresa, articulos, origen, slug, tamano, linkDe = (a) => linkArticulo(origen, slug, a.sku), titulo = "Etiquetas de artículos", tipo = "articulo" }) {
   const lista = articulos.slice(0, MAX_ETIQUETAS_ARTICULO);
   const enHoja = tamano.hoja === "A4";
   const porHoja = tamano.porHoja || 8;
@@ -372,7 +373,7 @@ export async function htmlEtiquetasArticulos({ empresa, articulos, origen, slug,
   <div class="etiqueta"${cuadrado && !foto ? ' data-sin-foto' : ""}>
     ${foto}
     <div class="texto">
-      <div class="empresa">${esc(empresa)}</div>
+      <div class="empresa">${marcaTipo(tipo)}${esc(empresa)}</div>
       <div class="nombre">${esc(a.nombre || a.sku)}</div>
       <div class="sku">${esc(a.sku)}</div>
       ${detalle ? `<div class="detalle">${esc(detalle)}</div>` : ""}
@@ -391,13 +392,12 @@ export async function htmlEtiquetasArticulos({ empresa, articulos, origen, slug,
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title>
 <style>
   @page { size: ${enHoja ? "A4 portrait" : `${tamano.ancho}mm ${tamano.alto}mm`}; margin: 0; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; color: #000; }
+  ${cssEtiquetaBase()}
   .etiqueta { width: ${tamano.ancho}mm; height: ${tamano.alto}mm; padding: 3mm; display: flex; gap: 3mm; align-items: center; overflow: hidden; page-break-after: always; break-after: page;${alto ? " flex-direction: column; justify-content: center; text-align: center;" : ""} }
   .texto { ${alto ? "width: 100%;" : "flex: 1;"} min-width: 0; }
   .empresa { font-size: 7pt; text-transform: uppercase; letter-spacing: .04em; }
   .nombre { font-size: 11pt; font-weight: 800; line-height: 1.15; max-height: 3.5em; overflow: hidden; overflow-wrap: anywhere; }
-  .sku { font-size: 10pt; font-family: ui-monospace, monospace; margin-top: 1mm; }
+  .sku { font-size: 10pt; font-family: ui-monospace, Menlo, Consolas, monospace; margin-top: 1mm; }
   .detalle { font-size: 8pt; margin-top: .5mm; }
   .foto { width: ${fotoMm}mm; height: ${fotoMm}mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
   .foto img { width: 100%; height: 100%; object-fit: contain; display: block; }
