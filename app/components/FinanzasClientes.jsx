@@ -13,6 +13,7 @@
 // (F4b, app/lib/finanzasVentas.js). Plan del 09/11: "📋 Cuenta por OT"
 // (parte 6, FinanzasOtClientes.jsx) y "🔗 Cliente y proveedor" (parte 5).
 // 10/12: 🏷 Descuento (FinanzasDescuento.jsx), con OT o a la cuenta en general.
+// A2 del manual (20/12): "📄 Facturas del S.O.S" liga cada factura de venta a su OT (FinanzasSosVentas.jsx).
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { medioDePago } from "../lib/finanzasTipos";
@@ -35,6 +36,7 @@ import AjusteSaldo, { anularAjuste } from "./FinanzasAjusteSaldo";
 import { ORIGEN_AJUSTE_SALDO } from "../lib/finanzasAjusteSaldo";
 import FinanzasUnificados, { LineaUnificada } from "./FinanzasUnificados";
 import FinanzasOtClientes, { ComposicionOt, resumenOtDe, textoIva, useOtClientes } from "./FinanzasOtClientes";
+import FinanzasSosVentas from "./FinanzasSosVentas";
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFinanzas";
 import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
@@ -764,6 +766,7 @@ export default function FinanzasClientes() {
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("varios")}>⚖ Ajustar varios saldos</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("ventas")}>🧾 Ventas de las OT</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("por_ot")}>📋 Cuenta por OT</button>
+        <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("sos_ventas")}>📄 Facturas del S.O.S</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setModal("unificados")}>🔗 Cliente y proveedor</button>
       </div>
       <p className="m-0 mb-1 text-[13px] text-gypi-dim">
@@ -808,6 +811,7 @@ export default function FinanzasClientes() {
       {fichaActual && <Ficha saldo={fichaActual} datos={datos} cuentasDeu={cuentasDeu} otClientes={otClientes} onCerrar={() => setFicha(null)} onCambio={recargar} />}
       {modal === "nuevo" && <DatosCliente cliente={null} onCerrar={() => setModal(null)} onGuardado={() => { setModal(null); recargar(); }} />}
       {modal === "por_ot" && <FinanzasOtClientes onCerrar={() => setModal(null)} />}
+      {modal === "sos_ventas" && <FinanzasSosVentas onCerrar={() => setModal(null)} />}
       {modal === "unificados" && <FinanzasUnificados onCerrar={() => setModal(null)} onCambio={recargar} />}
       {modal === "ventas" && <VentasOt config={datos.ventas_ot} onCerrar={() => setModal(null)} onHecho={() => { setModal(null); recargar(); }} />}
       {/* 18/12: clientes con OT desde el saldo según sus OT (el de la lista), como lo calcula el servidor */}
