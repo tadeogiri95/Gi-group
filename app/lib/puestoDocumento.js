@@ -4,6 +4,7 @@
 // misma cabecera y pie que los demás documentos (identidadDocumento.js).
 // También el manual con todos los puestos (uno por hoja) y el organigrama.
 import { cabeceraDocumento, cssIdentidad, empresaDocumento, pieDocumento } from "./identidadDocumento";
+import { dibujarOrganigrama, escalaPara } from "./organigramaDibujo";
 import { LISTAS_PUESTO, nombreEnPuesto, organigrama, textoNivel, textoOcupacion } from "./puestosTrabajo";
 
 const ESCAPES = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ['"', "&quot;"], ["'", "&#39;"]]);
@@ -24,37 +25,27 @@ const CSS = `
   .firmas { display: flex; gap: 40px; margin-top: 34px; }
   .firmas div { flex: 1; border-top: 1px solid #9ca3af; padding-top: 4px; text-align: center; color: #6b7280; font-size: 10px; }
   .falta { color: #b91c1c; }
-  /* Organigrama clásico (Tadeo, 21/12): árbol horizontal de cajas, de arriba
-     hacia abajo, en hoja apaisada y con un color por área */
-  @page apaisada { size: A4 landscape; margin: 10mm; }
-  .hoja[data-org] { page: apaisada; max-width: none; }
-  .lienzo { width: 100%; overflow: hidden; display: flex; justify-content: center; padding: 6px 0 4px; }
-  .arbol { display: inline-block; }
-  .arbol ul { display: flex; justify-content: center; margin: 0; padding: 20px 0 0; position: relative; list-style: none; }
-  .arbol > ul { padding-top: 0; }
-  .arbol li { position: relative; padding: 20px 5px 0; text-align: center; break-inside: avoid; }
-  .arbol li::before, .arbol li::after { content: ""; position: absolute; top: 0; right: 50%; width: 50%; height: 20px; border-top: 2px solid #cbd5e1; }
-  .arbol li::after { right: auto; left: 50%; border-left: 2px solid #cbd5e1; }
-  .arbol li:only-child::before, .arbol li:only-child::after { display: none; }
-  .arbol li:only-child { padding-top: 0; }
-  .arbol li:first-child::before, .arbol li:last-child::after { border: 0 none; }
-  .arbol li:last-child::before { border-right: 2px solid #cbd5e1; border-radius: 0 8px 0 0; }
-  .arbol li:first-child::after { border-radius: 8px 0 0 0; }
-  .arbol ul ul::before { content: ""; position: absolute; top: 0; left: 50%; height: 20px; border-left: 2px solid #cbd5e1; }
-  .arbol > ul > li { padding-top: 0; }
-  .arbol > ul > li::before, .arbol > ul > li::after { display: none; }
-  .nodo { display: inline-block; min-width: 118px; max-width: 168px; text-align: left; border-radius: 10px; padding: 7px 9px 8px;
-    background: color-mix(in srgb, var(--c) 7%, #fff); border: 1px solid color-mix(in srgb, var(--c) 28%, #fff); border-top: 4px solid var(--c);
+  /* Organigrama clásico (Tadeo, 21/12): cajas de arriba hacia abajo, cada
+     puesto en la fila de su nivel, hoja apaisada y un color por área. Las
+     posiciones salen de organigramaDibujo.js y todo se achica para entrar. */
+  .hoja[data-org] { max-width: none; }
+  .lienzo { margin: 4px auto 0; overflow: hidden; break-inside: avoid; }
+  .dibujo { position: relative; transform-origin: 0 0; }
+  .dibujo svg { position: absolute; left: 0; top: 0; overflow: visible; }
+  .dibujo path { fill: none; stroke: #94a3b8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .nodo { position: absolute; width: 150px; height: 80px; overflow: hidden; border-radius: 10px; padding: 6px 9px 6px;
+    background: color-mix(in srgb, var(--c) 7%, #fff); border: 1px solid color-mix(in srgb, var(--c) 30%, #fff); border-top: 4px solid var(--c);
     box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 4px 10px rgba(15, 23, 42, .05); }
-  .nodo .niv { display: inline-block; font-size: 7.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #fff; background: var(--c); border-radius: 999px; padding: 1px 6px; margin-bottom: 3px; }
-  .nodo b { display: block; font-size: 10.5px; line-height: 1.25; color: #0f172a; }
-  .nodo .gente { font-size: 9px; line-height: 1.35; color: #334155; margin-top: 3px; }
-  .nodo .vac { font-size: 9px; color: #94a3b8; font-style: italic; margin-top: 3px; }
-  .nodo .pie { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
-  .nodo .pie span { font-size: 8px; border-radius: 999px; padding: 1px 6px; background: #fff; border: 1px solid #e2e8f0; color: #475569; }
+  .nodo .cab { display: flex; align-items: center; gap: 3px; margin-bottom: 2px; min-height: 12px; }
+  .nodo .niv { flex: 0 1 auto; min-width: 0; font-size: 8px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #fff; background: var(--c); border-radius: 999px; padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nodo b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11.5px; line-height: 1.2; color: #0f172a; }
+  .nodo .gente { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 9.5px; line-height: 1.3; color: #334155; margin-top: 2px; }
+  .nodo .vac { font-size: 9.5px; color: #94a3b8; font-style: italic; margin-top: 2px; }
+  .nodo .pie { margin-left: auto; flex: 0 0 auto; display: flex; gap: 3px; }
+  .nodo .pie span { font-size: 8px; white-space: nowrap; border-radius: 999px; padding: 1px 5px; background: #fff; border: 1px solid #e2e8f0; color: #475569; }
   .nodo .pie .falta { border-color: #fecaca; background: #fef2f2; color: #b91c1c; font-weight: 700; }
-  .nodo .cubre { font-size: 8.5px; color: #64748b; margin-top: 3px; }
-  .leyenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 12px; font-size: 9.5px; color: #475569; }
+  .nodo .cubre { font-size: 8.5px; color: #64748b; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .leyenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 10px; font-size: 9.5px; color: #475569; }
   .leyenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: 4px; vertical-align: -1px; }
   /* Un color por área (en el orden de las áreas), moderno y que se distinga impreso */
   .c0 { --c: #2563eb; } .c1 { --c: #059669; } .c2 { --c: #d97706; } .c3 { --c: #7c3aed; } .c4 { --c: #db2777; }
@@ -71,8 +62,9 @@ function coloresDeAreas(areas = []) {
   return new Map(orden.map((a, i) => [a.id, `c${i % CANT_COLORES}`]));
 }
 
-// Achica el árbol para que entre en la hoja (ancho y alto) antes de imprimir
-const AJUSTAR = `<script>(function(){function f(){document.querySelectorAll(".lienzo").forEach(function(l){var a=l.querySelector(".arbol");if(!a)return;a.style.zoom=1;var k=Math.min(1,l.clientWidth/Math.max(1,a.scrollWidth),560/Math.max(1,a.scrollHeight));if(k<1)a.style.zoom=k;});}if(document.readyState==="complete")f();else window.addEventListener("load",f);window.addEventListener("beforeprint",f);})();</script>`;
+// Lo que entra del dibujo en la hoja apaisada (px a 96 ppp, menos márgenes,
+// cabecera, leyenda y pie)
+const LUGAR = { A4: { ancho: 1040, alto: 520 }, A3: { ancho: 1500, alto: 850 }, vertical: { ancho: 700, alto: 820 } };
 
 /** Lo que la ficha necesita saber del catálogo (nombres por id). */
 function contexto(cat = {}, { etapas = [], maquinas = [], empleados = [] } = {}) {
@@ -118,9 +110,9 @@ function cuerpoFicha(p, ctx) {
   <div class="firmas"><div>Ocupante del puesto</div><div>Responsable del área</div><div>Recursos Humanos</div></div>`;
 }
 
-function documento(emp, titulo, hojas, extra = "") {
+function documento(emp, titulo, hojas, css = "") {
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title>
-<style>${cssIdentidad(emp)}${CSS}</style></head><body>${hojas.join("")}${extra}</body></html>`;
+<style>${cssIdentidad(emp)}${CSS}${css}</style></head><body>${hojas.join("")}</body></html>`;
 }
 
 /**
@@ -136,7 +128,7 @@ export function htmlFichaPuesto(puesto, { cat = {}, empresa = null, etapas = [],
   return documento(emp, `Puesto ${puesto.nombre}`, [hoja]);
 }
 
-function nodoHtml(n, colores) {
+function nodoHtml({ nodo: n, x, y }, colores) {
   // El área va en el color (y en la leyenda)
   const c = colores.get(n.puesto.area_id) || SIN_AREA;
   const gente = n.personas.length
@@ -147,16 +139,12 @@ function nodoHtml(n, colores) {
     n.faltan ? `<span class="falta">${n.faltan === 1 ? "falta 1" : `faltan ${n.faltan}`}</span>` : "",
   ].join("");
   const cubre = n.cubren?.length ? `<div class="cubre">Lo cubren: ${esc(n.cubren.map((e) => nombreEnPuesto(e, n.puesto.id)).join(", "))}</div>` : "";
-  return `<div class="nodo ${c}">${n.puesto.nivel ? `<span class="niv">${esc(n.puesto.nivel.nombre)}</span>` : ""}<b>${esc(n.puesto.nombre)}</b>${gente}${cubre}${pie ? `<div class="pie">${pie}</div>` : ""}</div>`;
+  const cab = (n.puesto.nivel ? `<span class="niv">${esc(n.puesto.nivel.nombre)}</span>` : "") + (pie ? `<span class="pie">${pie}</span>` : "");
+  return `<div class="nodo ${c}" style="left:${Math.round(x)}px;top:${Math.round(y)}px">${cab ? `<div class="cab">${cab}</div>` : ""}<b>${esc(n.puesto.nombre)}</b>${gente}${cubre}</div>`;
 }
 
-function ramaHtml(nodos, colores) {
-  if (!nodos.length) return "";
-  return `<ul>${nodos.map((n) => `<li>${nodoHtml(n, colores)}${ramaHtml(n.hijos, colores)}</li>`).join("")}</ul>`;
-}
-
-/** El árbol clásico con la leyenda de colores por área. */
-function organigramaHtml(cat, arbol) {
+/** El organigrama clásico (cajas y líneas) con la leyenda de colores por área. */
+function organigramaHtml(cat, arbol, hoja = "A4") {
   if (!arbol.length) return '<p class="vacio">Todavía no hay puestos.</p>';
   const colores = coloresDeAreas(cat.areas || []);
   const usadas = new Set();
@@ -165,16 +153,22 @@ function organigramaHtml(cat, arbol) {
   const areas = (cat.areas || []).filter((a) => usadas.has(a.id)).sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99));
   const leyenda = [...areas.map((a) => `<span><i class="${colores.get(a.id)}"></i>${esc(a.nombre)}</span>`),
     ...(usadas.has(null) ? [`<span><i class="${SIN_AREA}"></i>Sin área</span>`] : [])].join("");
-  return `<div class="lienzo"><div class="arbol">${ramaHtml(arbol, colores)}</div></div>${leyenda ? `<div class="leyenda">${leyenda}</div>` : ""}`;
+  const d = dibujarOrganigrama(arbol);
+  const lugar = LUGAR[hoja] || LUGAR.A4;
+  const k = escalaPara(d, lugar.ancho, lugar.alto);
+  const svg = `<svg width="${d.ancho}" height="${d.alto}" viewBox="0 0 ${d.ancho} ${d.alto}" aria-hidden="true">${d.lineas.map((l) => `<path d="${l}"/>`).join("")}</svg>`;
+  return `<div class="lienzo" style="width:${Math.ceil(d.ancho * k)}px;height:${Math.ceil(d.alto * k)}px"><div class="dibujo" style="width:${d.ancho}px;height:${d.alto}px;transform:scale(${k.toFixed(4)})">${svg}${d.cajas.map((c) => nodoHtml(c, colores)).join("")}</div></div>${leyenda ? `<div class="leyenda">${leyenda}</div>` : ""}`;
 }
 
 /** Solo el organigrama, en una hoja. */
-export function htmlOrganigrama({ cat = {}, empresa = null, empleados = [], hoy = new Date() } = {}) {
+export function htmlOrganigrama({ cat = {}, empresa = null, empleados = [], hoy = new Date(), hoja = "A4" } = {}) {
   const emp = empresaDocumento(empresa);
   const arbol = organigrama(cat, empleados);
-  const hoja = `<div class="hoja" data-org>${cabeceraDocumento(emp, { titulo: "Organigrama", lineas: [`Fecha: ${fechaHoy(hoy)}`] })}
-  ${organigramaHtml(cat, arbol)}${pieDocumento(emp, "Organigrama")}</div>`;
-  return documento(emp, "Organigrama", [hoja], AJUSTAR);
+  const tam = hoja === "A3" ? "A3" : "A4";
+  const html = `<div class="hoja" data-org="${tam}">${cabeceraDocumento(emp, { titulo: "Organigrama", lineas: [`Fecha: ${fechaHoy(hoy)}`] })}
+  ${organigramaHtml(cat, arbol, tam)}${pieDocumento(emp, "Organigrama")}</div>`;
+  // Toda la hoja apaisada (Chrome arma el ancho con la hoja de base)
+  return documento(emp, "Organigrama", [html], `@page { size: ${tam} landscape; margin: 8mm; }`);
 }
 
 /**
@@ -188,11 +182,13 @@ export function htmlManualPuestos({ cat = {}, empresa = null, etapas = [], maqui
   const enOrden = [];
   const recorrer = (ns) => ns.forEach((n) => { enOrden.push(n.puesto); recorrer(n.hijos); });
   recorrer(arbol);
-  const portada = `<div class="hoja" data-org>${cabeceraDocumento(emp, { titulo: "Manual de puestos", lineas: [`Fecha: ${fechaHoy(hoy)}`, `${enOrden.length} ${enOrden.length === 1 ? "puesto" : "puestos"}`] })}
-  <h2>Organigrama</h2>${organigramaHtml(cat, arbol)}${pieDocumento(emp, "Manual de puestos")}</div>`;
+  const portada = `<div class="hoja">${cabeceraDocumento(emp, { titulo: "Manual de puestos", lineas: [`Fecha: ${fechaHoy(hoy)}`, `${enOrden.length} ${enOrden.length === 1 ? "puesto" : "puestos"}`] })}
+  <h2>Organigrama</h2>${organigramaHtml(cat, arbol, "vertical")}${pieDocumento(emp, "Manual de puestos")}</div>`;
   const fichas = enOrden.map((p) => `<div class="hoja">${cabeceraDocumento(emp, { titulo: "Descripción de puesto", numero: p.nombre })}
   ${cuerpoFicha(ctx.puestos.get(p.id) || p, ctx)}${pieDocumento(emp, `Puesto: ${p.nombre}`)}</div>`);
-  return documento(emp, "Manual de puestos", [portada, ...fichas], AJUSTAR);
+  // El manual va vertical (Chrome no cambia el ancho de una sola hoja): el
+  // organigrama de la portada se achica a esa hoja
+  return documento(emp, "Manual de puestos", [portada, ...fichas], "@page { size: A4 portrait; margin: 12mm; }");
 }
 
 /** Abre el documento en una ventana nueva y pide imprimir (o guardar en PDF). */

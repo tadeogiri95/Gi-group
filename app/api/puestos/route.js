@@ -5,6 +5,7 @@
 //        { accion: "desde_etapas" }         → crea un puesto por cada etapa de la planta que no tenga
 //        { accion: "guardar", tipo, fila }  → crea (sin id) o cambia (con id) un área, nivel o puesto
 //        { accion: "borrar", tipo, id }     → borra; un área o nivel con puestos no se borra (se desactiva)
+//        { accion: "ordenar", ids }         → orden 10, 20… de unos puestos hermanos del organigrama
 //        { accion: "pasar_areas" }          → pasa el área vieja de cada persona (produccion, diseño…) a la nueva
 //        { accion: "pasar_planta", aplicar } → puesto 1°/2°/3° de la planta ↔ puestos del catálogo (migración 252):
 //            completa los puestos del catálogo con lo que ya tenía en la planta y recalcula la etapa de cada
@@ -142,6 +143,21 @@ async function guardar(sesion, cat, tipo, d) {
   return NextResponse.json({ ok: true, fila: guardada || null, recalculadas });
 }
 
+/**
+ * El orden de unos hermanos del organigrama (Tadeo, 21/12: reordenarlo para
+ * que quede coherente): orden 10, 20, 30… en el orden recibido.
+ */
+async function ordenar(sesion, cat, ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200) return error("Faltan los puestos a ordenar");
+  if (ids.some((id) => !isUUID(id) || !cat.puestos.some((p) => p.id === id))) return error("Hay un puesto que no es de la empresa");
+  if (new Set(ids).size !== ids.length) return error("Hay un puesto repetido");
+  const cambios = ids.map((id, i) => ({ id, orden: (i + 1) * 10 })).filter(({ id, orden }) => cat.puestos.find((p) => p.id === id)?.orden !== orden);
+  for (const { id, orden } of cambios) {
+    await sbPatch(`puestos_trabajo?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}`, { orden, updated_at: new Date().toISOString() }, { sesion });
+  }
+  return NextResponse.json({ ok: true, ordenados: cambios.length, ...(await catalogo(sesion)) });
+}
+
 const nombreDe = (e) => String(e.nombre || e.apodo || "").trim() || `Legajo ${e.legajo ?? "?"}`;
 
 /**
@@ -206,6 +222,7 @@ export async function POST(req) {
       if (d.accion === "desde_etapas") return await traerDeEtapas(sesion, cat);
       if (d.accion === "guardar") return await guardar(sesion, cat, d.tipo, d.fila);
       if (d.accion === "borrar") return await borrar(sesion, cat, d.tipo, d.id);
+      if (d.accion === "ordenar") return await ordenar(sesion, cat, d.ids);
       if (d.accion === "pasar_areas") return NextResponse.json({ ok: true, pasadas: await pasarAreasViejas(sesion, cat.areas) });
       if (d.accion === "pasar_planta") {
         const r = await revisarPlanta(sesion, cat.puestos, { aplicar: d.aplicar === true });

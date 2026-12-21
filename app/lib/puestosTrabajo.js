@@ -506,9 +506,12 @@ export function organigrama({ areas = [], niveles = [], puestos = [] } = {}, emp
     if (!hijosDe.has(jefe)) hijosDe.set(jefe, []);
     hijosDe.get(jefe).push(p);
   }
-  const orden = (a, b) => (nivel.get(b.nivel_id)?.orden ?? -1) - (nivel.get(a.nivel_id)?.orden ?? -1)
+  // Entre hermanos manda el orden que se elige en el organigrama (↑ ↓, Tadeo
+  // 21/12); después el nivel (el más alto primero), el área y el nombre
+  const orden = (a, b) => (a.orden ?? 0) - (b.orden ?? 0)
+    || (nivel.get(b.nivel_id)?.orden ?? -1) - (nivel.get(a.nivel_id)?.orden ?? -1)
     || (area.get(a.area_id)?.orden ?? 99) - (area.get(b.area_id)?.orden ?? 99)
-    || (a.orden ?? 0) - (b.orden ?? 0) || String(a.nombre).localeCompare(String(b.nombre), "es");
+    || String(a.nombre).localeCompare(String(b.nombre), "es");
   const vistos = new Set();
   const nodo = (p) => {
     vistos.add(p.id);
