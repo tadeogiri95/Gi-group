@@ -5,6 +5,7 @@
 //        { accion: "desde_etapas" }         → crea un puesto por cada etapa de la planta que no tenga
 //        { accion: "guardar", tipo, fila }  → crea (sin id) o cambia (con id) un área, nivel o puesto
 //        { accion: "borrar", tipo, id }     → borra; un área o nivel con puestos no se borra (se desactiva)
+//        { accion: "pasar_areas" }          → pasa el área vieja de cada persona (produccion, diseño…) a la nueva
 // Lo ve la oficina (Dueño y Administración); cambiarlo, quien puede configurar.
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -13,7 +14,7 @@ import { isUUID, safeErrorMessage } from "../../lib/validate";
 import { sbGet, sbPost, sbPatch, sbDelete } from "../../lib/sbHelpers";
 import { logger } from "../../lib/logger";
 import { rechazarSiNoConfigura } from "../../lib/accesosServidor";
-import { armaCiclo, armarPlantilla, destinoEtapas, limpiar, puestosDesdeEtapas } from "../../lib/puestosTrabajo";
+import { armaCiclo, armarPlantilla, areaNuevaDe, destinoEtapas, limpiar, puestosDesdeEtapas } from "../../lib/puestosTrabajo";
 
 const ROLES_OK = new Set(["gerencial", "administrativo"]);
 const TABLA = { area: "areas_trabajo", nivel: "niveles_puesto", puesto: "puestos_trabajo" };
@@ -72,7 +73,24 @@ async function cargarPlantilla(sesion, cat) {
   const porNivel = new Map(p.niveles.map((n) => [n.id, n.orden]));
   const puestos = [...p.puestos].sort((a, b) => (porNivel.get(b.nivel_id) ?? 0) - (porNivel.get(a.nivel_id) ?? 0));
   await sbPost("puestos_trabajo", conEmpresa(sesion, puestos), { sesion });
-  return NextResponse.json({ ok: true, ...(await catalogo(sesion)) });
+  const nuevo = await catalogo(sesion);
+  const pasadas = await pasarAreasViejas(sesion, nuevo.areas);
+  return NextResponse.json({ ok: true, pasadas, ...nuevo });
+}
+
+// Las 4 áreas fijas de antes (y como las escribe el alta de empresa)
+const VIEJAS = ["produccion", "administracion", "administración", "logistica", "diseño", "diseno"];
+
+/** Parte 2: el área vieja de cada persona pasa a la del catálogo ("diseño" → "Diseño y Técnica"). */
+async function pasarAreasViejas(sesion, areas) {
+  let pasadas = 0;
+  for (const vieja of VIEJAS) {
+    const nueva = areaNuevaDe(vieja, areas);
+    if (!nueva || nueva.nombre === vieja) continue;
+    const filas = await sbPatch(`empleados?empresa_id=eq.${sesion.empresa_id}&area=eq.${encodeURIComponent(vieja)}`, { area: nueva.nombre }, { sesion });
+    pasadas += (filas || []).length;
+  }
+  return pasadas;
 }
 
 async function traerDeEtapas(sesion, cat) {
@@ -139,6 +157,7 @@ export async function POST(req) {
       if (d.accion === "desde_etapas") return await traerDeEtapas(sesion, cat);
       if (d.accion === "guardar") return await guardar(sesion, cat, d.tipo, d.fila);
       if (d.accion === "borrar") return await borrar(sesion, cat, d.tipo, d.id);
+      if (d.accion === "pasar_areas") return NextResponse.json({ ok: true, pasadas: await pasarAreasViejas(sesion, cat.areas) });
       return error("Acción desconocida");
     } catch (err) {
       if (falta249(err)) return faltaMigracion();

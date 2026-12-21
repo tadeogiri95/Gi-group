@@ -152,9 +152,10 @@ export function dotacionDeEtapa(etapa) {
 
 /** Etapas de planta que todavía no tienen un puesto ligado. */
 export function etapasSinPuesto(etapas = [], puestos = []) {
-  const ligadas = new Set(puestos.map((p) => p.etapa_codigo).filter(Boolean));
+  // etapas.codigo es un número y puestos_trabajo.etapa_codigo, texto
+  const ligadas = new Set(puestos.map((p) => p.etapa_codigo).filter(Boolean).map(String));
   return etapas
-    .filter((e) => e?.codigo && e.activa !== false && !ligadas.has(e.codigo))
+    .filter((e) => e?.codigo != null && e.codigo !== "" && e.activa !== false && !ligadas.has(String(e.codigo)))
     .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
 }
 
@@ -163,7 +164,7 @@ export function puestosDesdeEtapas(etapas = [], puestos = [], { area_id = null, 
   return etapasSinPuesto(etapas, puestos).map((e, i) => ({
     nombre: nombrePuestoDeEtapa(e),
     area_id, nivel_id, reporta_a,
-    etapa_codigo: e.codigo,
+    etapa_codigo: String(e.codigo),
     dotacion: dotacionDeEtapa(e),
     mision: `Hacer la etapa ${e.nombre || e.codigo} de cada OT con la calidad y el tiempo previstos.`,
     tareas: [`Hacer ${e.nombre || e.codigo} según la OT y el plano`, "Escanear o registrar lo que pasa por su puesto", "Avisar fallas de máquina y defectos", "Mantener el puesto limpio y ordenado"],
@@ -286,3 +287,72 @@ export function catalogoPorArea({ areas = [], niveles = [], puestos = [] } = {})
 
 /** "Nivel 2 · Operativo / Oficial" */
 export const textoNivel = (n) => (n ? `Nivel ${n.orden} · ${n.nombre}` : "Sin nivel");
+
+// ─── La persona y su puesto (parte 2, migración 250) ───────────────────────
+
+// Las 4 áreas fijas de antes (empleados.area); se siguen leyendo
+const AREA_VIEJA = {
+  produccion: { nombre: "Producción", busca: /^producci/ },
+  administracion: { nombre: "Administración", busca: /^administraci/ },
+  "administración": { nombre: "Administración", busca: /^administraci/ },
+  logistica: { nombre: "Logística", busca: /^logistic/ },
+  "diseño": { nombre: "Diseño", busca: /^disen/ },
+  diseno: { nombre: "Diseño", busca: /^disen/ },
+};
+export const AREAS_VIEJAS = ["produccion", "administracion", "logistica", "diseño"];
+
+/** Nombre del área de una persona para mostrar ("produccion" → "Producción"; las nuevas, tal cual). */
+export function nombreArea(area) {
+  const a = String(area || "").trim();
+  return AREA_VIEJA[a.toLowerCase()]?.nombre || a || "Sin área";
+}
+
+/** El área del catálogo que corresponde a un área vieja ("diseño" → "Diseño y Técnica"), o null. */
+export function areaNuevaDe(areaVieja, areas = []) {
+  const vieja = AREA_VIEJA[String(areaVieja || "").trim().toLowerCase()];
+  if (!vieja) return null;
+  return areas.find((a) => a.activa !== false && vieja.busca.test(sinTildes(a.nombre))) || null;
+}
+
+/** ¿El área de la persona es una de las 4 de antes y hay una nueva para pasarla? */
+export const tieneAreaVieja = (emp, areas = []) => !!areaNuevaDe(emp?.area, areas) && areaNuevaDe(emp.area, areas).nombre !== emp.area;
+
+/**
+ * El puesto de la planta (1°) que sale de la etapa del puesto: el id de la
+ * línea (corte, canteado… o e<código>) si está entre los puestos de la ficha.
+ * @param {{ id: string, codigo?: any }[]} procesos  la línea (etapasDePlanta)
+ * @param {{ id: string }[]} lista  los puestos de la ficha (puestosPlanta)
+ */
+export function puestoPlantaDeEtapa(etapaCodigo, procesos = [], lista = []) {
+  if (etapaCodigo == null || etapaCodigo === "") return null;
+  const cod = String(etapaCodigo);
+  const proc = procesos.find((q) => q.codigo != null && String(q.codigo) === cod);
+  const id = proc?.id || `e${cod}`;
+  return lista.some((p) => p.id === id) ? id : null;
+}
+
+/**
+ * Lo que cambia en la ficha al elegir un puesto: el área (su nombre), el
+ * puesto de la planta si el puesto es de una etapa, y las marcas de
+ * instalador y mantenimiento si el área es esa (solo se prenden: una persona
+ * puede ser armador y además responsable de mantenimiento).
+ */
+export function datosDelPuesto(puesto, { areas = [], procesos = [], puestosPlanta = [] } = {}) {
+  if (!puesto) return {};
+  const area = areas.find((a) => a.id === puesto.area_id) || null;
+  const out = {};
+  if (area) out.area = area.nombre;
+  const planta = puestoPlantaDeEtapa(puesto.etapa_codigo, procesos, puestosPlanta);
+  if (planta) out.puesto_planta = planta;
+  const n = sinTildes(area?.nombre);
+  if (/^instala/.test(n) || /instalador/.test(sinTildes(puesto.nombre))) out.es_instalador = true;
+  if (/^mantenim/.test(n)) out.es_mantenimiento = true;
+  return out;
+}
+
+/** El puesto del catálogo con ese nombre (sin importar mayúsculas ni tildes), para el CSV. */
+export function puestoPorNombre(nombre, puestos = []) {
+  const n = sinTildes(nombre).trim();
+  if (!n) return null;
+  return puestos.find((p) => p.activo !== false && sinTildes(p.nombre).trim() === n) || null;
+}

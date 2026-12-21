@@ -373,6 +373,41 @@ test("PATCH empleados — puesto en la planta: uno de la lista o vacío", async 
   assert.equal(mal.status, 400);
 });
 
+test("PATCH empleados — puesto principal (250): uno del catálogo de la empresa o vacío", async () => {
+  const token = await tokenConRol("gerencial");
+  const PUESTO = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  let patchedData = null;
+  global.fetch = createFetchMock([
+    ...authPassHandlers(),
+    {
+      match: (url) => url.includes("/rest/v1/puestos_trabajo"),
+      respond: (url) => ({ status: 200, body: url.includes(`id=eq.${PUESTO}`) ? [{ id: PUESTO }] : [] }),
+    },
+    {
+      match: (url, opts) => url.includes("/rest/v1/empleados") && url.includes(`id=eq.${OTRO_EMPLEADO_ID}`) && (!opts?.method || opts.method === "GET"),
+      respond: () => ({ status: 200, body: [{ id: OTRO_EMPLEADO_ID }] }),
+    },
+    {
+      match: (url, opts) => url.includes("/rest/v1/empleados") && opts?.method === "PATCH",
+      respond: (url, opts) => {
+        patchedData = JSON.parse(opts.body);
+        return { status: 200, body: [{ id: OTRO_EMPLEADO_ID, ...patchedData }] };
+      },
+    },
+  ]);
+  const ok = await PATCH(jsonReq("PATCH", { puesto_id: PUESTO, area: "Producción" }, token, { id: OTRO_EMPLEADO_ID }));
+  assert.equal(ok.status, 200);
+  assert.equal(patchedData.puesto_id, PUESTO);
+  assert.equal(patchedData.area, "Producción");
+  const vacio = await PATCH(jsonReq("PATCH", { puesto_id: null }, token, { id: OTRO_EMPLEADO_ID }));
+  assert.equal(vacio.status, 200);
+  assert.equal(patchedData.puesto_id, null);
+  const ajeno = await PATCH(jsonReq("PATCH", { puesto_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }, token, { id: OTRO_EMPLEADO_ID }));
+  assert.equal(ajeno.status, 400);
+  const mal = await PATCH(jsonReq("PATCH", { puesto_id: "no-es-uuid" }, token, { id: OTRO_EMPLEADO_ID }));
+  assert.equal(mal.status, 400);
+});
+
 // ─── DELETE ───
 
 test("DELETE empleados — no puede desactivarse a sí mismo", async () => {

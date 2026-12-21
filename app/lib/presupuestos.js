@@ -64,7 +64,8 @@ export function filtrarPorEstado(lista = [], estado = "todos") {
 /** "diseño", "Diseño", "diseno" → true. Las personas del área Diseño presupuestan. */
 export function esDeDiseno(area) {
   const a = String(area || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-  return a.startsWith("disen");
+  // Con el catálogo de puestos (21/12) el área se llama "Diseño y Técnica" (o "Técnica", "DyT")
+  return a.startsWith("disen") || a.startsWith("tecnic") || a === "dyt";
 }
 
 /** ¿Puede usar el Presupuestero? La oficina (Dueño, Supervisor, Administración) y el área Diseño. */

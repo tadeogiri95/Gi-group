@@ -6,7 +6,7 @@
 // Arranca con una plantilla sugerida; en Producción, un puesto por etapa.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
-import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, textoNivel } from "../lib/puestosTrabajo";
+import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, textoNivel, tieneAreaVieja } from "../lib/puestosTrabajo";
 import { Button } from "./ui";
 import Modal from "./ui/Modal";
 import Field from "./ui/Field";
@@ -63,7 +63,7 @@ function Editor({ editando, cat, etapas, maquinas, empleados, onCerrar, onGuarda
     try { await postPuestos({ accion: "borrar", tipo, id: f.id }); toast.success("Borrado"); onGuardado(); } catch (e) { toast.error(e.message); }
     setGuardando(false);
   };
-  const etapaElegida = tipo === "puesto" && f.etapa_codigo ? etapas.find((e) => e.codigo === f.etapa_codigo) : null;
+  const etapaElegida = tipo === "puesto" && f.etapa_codigo ? etapas.find((e) => String(e.codigo) === String(f.etapa_codigo)) : null;
   const dotacionEtapa = etapaElegida ? dotacionDeEtapa(etapaElegida) : null;
   const jefes = cat.puestos.filter((p) => p.id !== f.id).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   const titulo = `${f.id ? "Editar" : "Nuevo"} ${NOMBRE_TIPO[tipo]}`;
@@ -181,15 +181,16 @@ export default function PuestosScreen({ etapas = [] }) {
     } catch (e) { setAviso(e.message); setCat({ areas: [], niveles: [], puestos: [] }); }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
+  const cargarEmpleados = useCallback(() => sb.get("empleados?activo=eq.true&select=id,nombre,area&order=nombre.asc").then((r) => setEmpleados(r || [])).catch(() => {}), []);
   useEffect(() => {
-    sb.get("empleados?activo=eq.true&select=id,nombre&order=nombre.asc").then((r) => setEmpleados(r || [])).catch(() => {});
+    cargarEmpleados();
     sb.get("maquinas?select=id,codigo,nombre&order=codigo.asc").then((r) => setMaquinas(Array.isArray(r) ? r : [])).catch(() => {});
-  }, []);
+  }, [cargarEmpleados]);
 
   const etapasActivas = useMemo(() => etapas.filter((e) => e?.codigo && e.activa !== false), [etapas]);
   const grupos = useMemo(() => (cat ? catalogoPorArea(cat) : []), [cat]);
   const faltanEtapas = useMemo(() => (cat ? etapasSinPuesto(etapasActivas, cat.puestos) : []), [cat, etapasActivas]);
-  const nombreEtapa = (codigo) => etapas.find((e) => e.codigo === codigo)?.nombre || codigo;
+  const nombreEtapa = (codigo) => etapas.find((e) => String(e.codigo) === String(codigo))?.nombre || codigo;
   const nombrePuesto = (id) => cat?.puestos.find((p) => p.id === id)?.nombre;
 
   const accion = async (body, ok) => {
@@ -198,10 +199,22 @@ export default function PuestosScreen({ etapas = [] }) {
       const d = await postPuestos(body);
       setCat({ areas: d.areas || [], niveles: d.niveles || [], puestos: d.puestos || [] });
       toast.success(ok(d));
+      if (d.pasadas) cargarEmpleados();
     } catch (e) { toast.error(e.message); }
     setTrabajando(false);
   };
   const guardado = () => { setEditando(null); cargar(); };
+  // Parte 2: las personas que todavía tienen un área de antes (produccion, diseño…)
+  const conAreaVieja = useMemo(() => (cat ? empleados.filter((e) => tieneAreaVieja(e, cat.areas)) : []), [cat, empleados]);
+  const pasarAreas = async () => {
+    setTrabajando(true);
+    try {
+      const d = await postPuestos({ accion: "pasar_areas" });
+      toast.success(d.pasadas === 1 ? "1 persona con el área nueva" : `${d.pasadas} personas con el área nueva`);
+      await cargarEmpleados();
+    } catch (e) { toast.error(e.message); }
+    setTrabajando(false);
+  };
 
   if (!cat) return <div role="status" className="p-4 text-[13px] text-gypi-dim">Cargando…</div>;
   const vacio = !cat.areas.length && !cat.niveles.length && !cat.puestos.length;
@@ -222,7 +235,7 @@ export default function PuestosScreen({ etapas = [] }) {
               10 áreas (Dirección, Comercial, Diseño y Técnica, Compras, Producción, Logística, Instalación, Mantenimiento, Administración y Finanzas, Recursos Humanos), 6 niveles (de Ayudante a Dirección) y los puestos típicos, con un puesto por cada etapa de la planta. Después cambiás lo que quieras.
             </p>
             <div className="flex gap-2 flex-wrap">
-              <Button onClick={() => accion({ accion: "plantilla" }, () => "Plantilla cargada")} loading={trabajando} disabled={trabajando}>Cargar la plantilla</Button>
+              <Button onClick={() => accion({ accion: "plantilla" }, (d) => (d.pasadas ? `Plantilla cargada; ${d.pasadas === 1 ? "1 persona pasó" : `${d.pasadas} personas pasaron`} al área nueva` : "Plantilla cargada"))} loading={trabajando} disabled={trabajando}>Cargar la plantilla</Button>
               <Button variant="secondary" onClick={() => setDesdeCero(true)} disabled={trabajando}>Armarlo desde cero</Button>
             </div>
           </div>
@@ -231,6 +244,14 @@ export default function PuestosScreen({ etapas = [] }) {
         <Pestanas label="Puestos de trabajo" opciones={PESTANAS} actual={tab} onElegir={setTab} />
         <div role="tabpanel" aria-label={PESTANAS.find((p) => p.id === tab)?.label} className="flex-1 overflow-y-auto px-[18px] pb-[110px]">
           {tab === "puestos" && (<>
+            {conAreaVieja.length > 0 && (
+              <div role="status" className="g-card mb-3 text-[13px]">
+                <p className="m-0 mb-2 text-gypi-text">
+                  {conAreaVieja.length === 1 ? "1 persona tiene" : `${conAreaVieja.length} personas tienen`} el área de antes (Producción, Administración, Logística o Diseño). Pasalas a las áreas nuevas; después elegí el puesto de cada una en Equipo (✏ Editar).
+                </p>
+                <Button size="sm" variant="secondary" onClick={pasarAreas} loading={trabajando} disabled={trabajando}>Pasar a las áreas nuevas</Button>
+              </div>
+            )}
             <div className="flex gap-2 flex-wrap mb-3">
               <Button size="sm" onClick={() => setEditando({ tipo: "puesto", fila: { orden: 0 } })}>＋ Puesto</Button>
               {faltanEtapas.length > 0 && (
