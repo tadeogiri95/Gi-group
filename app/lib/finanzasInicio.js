@@ -8,6 +8,7 @@ import { fechaDebito } from "./finanzasDiasHabiles";
 import { textoParaOrdenar } from "./finanzasParaOrdenar";
 import { textoDirectos } from "./finanzasDevengarSiempre";
 import { textoRepetidosLibro } from "./finanzasRepetidosLibro";
+import { esperaAlDueno, ordenesParaAprobar, textoParaAprobar } from "./finanzasContable";
 
 /** Las pantallas de Finanzas agrupadas por tema, en el orden del menú. */
 export const GRUPOS_FINANZAS = [
@@ -81,8 +82,16 @@ export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = 
       texto: plural(terceros.length, "1 cheque de terceros ya se puede depositar", "N cheques de terceros ya se pueden depositar"),
     });
   }
+  // P1 parte 3 (20/12): las que armó Administración contable, primero y aparte
+  const paraAprobar = ordenesParaAprobar(ordenes);
+  if (paraAprobar.length) {
+    out.push({
+      id: "op_aprobar", ir: "fin-pagos", cantidad: paraAprobar.length, importe: centavos(paraAprobar.reduce((s, o) => s + Number(o.total || 0), 0)), tono: "ambar",
+      texto: textoParaAprobar(paraAprobar.length),
+    });
+  }
   // Órdenes de pago sin pagar: no esperan al CFO (13/11), se pagan cuando se quiere
-  const sinPagar = ordenes.filter((o) => ["borrador", "para_aprobar", "aprobada", "rechazada"].includes(o.estado));
+  const sinPagar = ordenes.filter((o) => ["borrador", "para_aprobar", "aprobada", "rechazada"].includes(o.estado) && !esperaAlDueno(o));
   if (sinPagar.length) {
     out.push({
       id: "op_pagar", ir: "fin-pagos", cantidad: sinPagar.length, importe: centavos(sinPagar.reduce((s, o) => s + Number(o.total || 0), 0)), tono: "normal",

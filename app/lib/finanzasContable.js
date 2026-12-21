@@ -45,3 +45,20 @@ export function sacaPlata(op, cajas = new Set()) {
 }
 
 export const MENSAJE_SACA_PLATA = "Administración contable no registra pagos: armá una orden de pago y el Dueño la aprueba.";
+
+// ─── Parte 3: el Dueño aprueba ──────────────────────────────────────────────
+// La orden que arma Administración contable queda marcada (generado.armada =
+// "contable", sin migración). Al Dueño le aparece en Para decidir hoy y arriba
+// de Órdenes de pago con ✅ Aprobar y pagar: un toque registra el pago.
+
+export const MARCA_ARMADA = "contable";
+
+/** ¿La armó Administración contable y espera al Dueño? */
+export const esperaAlDueno = (o) => o?.generado?.armada === MARCA_ARMADA && !["pagada", "anulada"].includes(o?.estado);
+
+/** Las que esperan al Dueño, las más viejas primero. */
+export const ordenesParaAprobar = (ordenes = []) => ordenes.filter(esperaAlDueno).sort((a, b) => Number(a.numero || a.id) - Number(b.numero || b.id));
+
+export const textoParaAprobar = (n) => (n === 1
+  ? "1 orden de pago que armó Administración: aprobala y se paga"
+  : `${n} órdenes de pago que armó Administración: aprobalas y se pagan`);
