@@ -221,6 +221,8 @@ const SECCIONES = [
   { id: "mantenimiento", pantalla: "mantenimiento", grupo: "apoyo", icono: "🔧", label: "Mantenimiento", detalle: "Flota vehicular y maquinaria", conMantenimiento: true },
   // N3 (auditoría 12/12): la Minuta de la reunión de Buenos Días salió de las pestañas de Producción
   { id: "minuta", pantalla: "proyectos:minuta", grupo: "personas", icono: "📝", label: "Minuta", detalle: "La reunión de Buenos Días y sus compromisos", soloGerencia: true, conProyectos: true },
+  // 21/12 (Tadeo): catálogo de puestos por área y nivel (migración 249)
+  { id: "puestos", grupo: "personas", icono: "🪪", label: "Puestos de trabajo", detalle: "Áreas, niveles y la ficha de cada puesto", config: true },
   { id: "asistencia", grupo: "personas", icono: "⏱️", label: "Reglas de asistencia y permisos", detalle: "Tolerancia, bloqueos y tipos de permiso", config: true },
   { id: "proyectos", grupo: "planta", icono: "📋", label: "OT", detalle: "Órdenes de trabajo", soloSinProyectos: true },
   { id: "produccion", grupo: "planta", icono: "🏭", label: "Producción", detalle: "Divisiones, etapas, rutas, paradas, liberación, carga, defectos", config: true },

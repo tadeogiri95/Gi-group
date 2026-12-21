@@ -1,0 +1,151 @@
+// app/api/puestos — 🪪 Puestos de trabajo por área y nivel (pedido de Tadeo,
+// 21/12; migración 249; reglas en app/lib/puestosTrabajo.js).
+//   GET  → { areas, niveles, puestos } de la empresa.
+//   POST { accion: "plantilla" }            → carga la plantilla sugerida (solo con el catálogo vacío)
+//        { accion: "desde_etapas" }         → crea un puesto por cada etapa de la planta que no tenga
+//        { accion: "guardar", tipo, fila }  → crea (sin id) o cambia (con id) un área, nivel o puesto
+//        { accion: "borrar", tipo, id }     → borra; un área o nivel con puestos no se borra (se desactiva)
+// Lo ve la oficina (Dueño y Administración); cambiarlo, quien puede configurar.
+import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
+import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
+import { isUUID, safeErrorMessage } from "../../lib/validate";
+import { sbGet, sbPost, sbPatch, sbDelete } from "../../lib/sbHelpers";
+import { logger } from "../../lib/logger";
+import { rechazarSiNoConfigura } from "../../lib/accesosServidor";
+import { armaCiclo, armarPlantilla, destinoEtapas, limpiar, puestosDesdeEtapas } from "../../lib/puestosTrabajo";
+
+const ROLES_OK = new Set(["gerencial", "administrativo"]);
+const TABLA = { area: "areas_trabajo", nivel: "niveles_puesto", puesto: "puestos_trabajo" };
+const FALTA_249 = "Para usar los puestos de trabajo falta correr la migración 249 en Supabase.";
+const falta249 = (err) => /areas_trabajo|niveles_puesto|puestos_trabajo/.test(String(err?.message)) && /does not exist|42P01|PGRST20[05]|schema cache/.test(String(err?.message));
+const faltaMigracion = () => NextResponse.json({ error: FALTA_249, falta_migracion: 249 }, { status: 409 });
+const error = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
+
+async function sesionOficina(req) {
+  const sesion = await validarToken(req);
+  if (!sesion?.empresa_id) return { response: respuestaNoAutorizado() };
+  if (!ROLES_OK.has(sesion.rol)) return { response: error("Los puestos los arma la oficina", 403) };
+  return { sesion };
+}
+
+async function catalogo(sesion) {
+  const e = sesion.empresa_id;
+  const [areas, niveles, puestos] = await Promise.all([
+    sbGet(`areas_trabajo?empresa_id=eq.${e}&select=*&order=orden.asc,nombre.asc`, { sesion }),
+    sbGet(`niveles_puesto?empresa_id=eq.${e}&select=*&order=orden.asc`, { sesion }),
+    sbGet(`puestos_trabajo?empresa_id=eq.${e}&select=*&order=orden.asc,nombre.asc`, { sesion }),
+  ]);
+  return { areas: areas || [], niveles: niveles || [], puestos: puestos || [] };
+}
+
+export async function GET(req) {
+  try {
+    const { sesion, response } = await sesionOficina(req);
+    if (response) return response;
+    try {
+      return NextResponse.json({ ok: true, ...(await catalogo(sesion)) });
+    } catch (err) {
+      if (falta249(err)) return NextResponse.json({ ok: false, error: FALTA_249, falta_migracion: 249 });
+      throw err;
+    }
+  } catch (err) {
+    logger.error("[puestos] GET", err);
+    return NextResponse.json({ error: safeErrorMessage(err) }, { status: 500 });
+  }
+}
+
+// Con la columna plan (migración 231) la dotación sale de la etapa; sin ella, igual se leen
+const etapasDe = async (sesion) => {
+  const base = `etapas?empresa_id=eq.${sesion.empresa_id}&activa=eq.true&order=orden.asc&select=id,codigo,nombre,orden`;
+  const conPlan = await sbGet(`${base},plan`, { sesion, silent: true });
+  return conPlan || (await sbGet(base, { sesion })) || [];
+};
+const conEmpresa = (sesion, filas) => filas.map((f) => ({ ...f, empresa_id: sesion.empresa_id }));
+
+async function cargarPlantilla(sesion, cat) {
+  if (cat.areas.length || cat.niveles.length || cat.puestos.length) return error("Ya hay puestos cargados: la plantilla se usa solo para empezar", 409);
+  const p = armarPlantilla(await etapasDe(sesion), randomUUID);
+  await sbPost("areas_trabajo", conEmpresa(sesion, p.areas), { sesion });
+  await sbPost("niveles_puesto", conEmpresa(sesion, p.niveles), { sesion });
+  // Los jefes van primero: así cada "reporta a" ya existe cuando entra el suyo
+  const porNivel = new Map(p.niveles.map((n) => [n.id, n.orden]));
+  const puestos = [...p.puestos].sort((a, b) => (porNivel.get(b.nivel_id) ?? 0) - (porNivel.get(a.nivel_id) ?? 0));
+  await sbPost("puestos_trabajo", conEmpresa(sesion, puestos), { sesion });
+  return NextResponse.json({ ok: true, ...(await catalogo(sesion)) });
+}
+
+async function traerDeEtapas(sesion, cat) {
+  const nuevos = puestosDesdeEtapas(await etapasDe(sesion), cat.puestos, destinoEtapas(cat));
+  if (nuevos.length) await sbPost("puestos_trabajo", conEmpresa(sesion, nuevos), { sesion });
+  return NextResponse.json({ ok: true, creados: nuevos.length, ...(await catalogo(sesion)) });
+}
+
+async function guardar(sesion, cat, tipo, d) {
+  const { fila, error: msg } = limpiar(tipo, d || {});
+  if (msg) return error(msg);
+  const id = d?.id ?? null;
+  if (id !== null && !isUUID(id)) return error("id inválido");
+  const lista = tipo === "area" ? cat.areas : tipo === "nivel" ? cat.niveles : cat.puestos;
+  if (id && !lista.some((x) => x.id === id)) return error("No encontré eso en la empresa", 404);
+  if (tipo === "area" && fila.responsable_id) {
+    if (!isUUID(fila.responsable_id)) return error("Responsable inválido");
+    const [emp] = (await sbGet(`empleados?id=eq.${fila.responsable_id}&empresa_id=eq.${sesion.empresa_id}&select=id&limit=1`, { sesion })) || [];
+    if (!emp) return error("Ese responsable no es de la empresa");
+  }
+  if (tipo === "puesto") {
+    if (fila.area_id && !cat.areas.some((a) => a.id === fila.area_id)) return error("Esa área no es de la empresa");
+    if (fila.nivel_id && !cat.niveles.some((n) => n.id === fila.nivel_id)) return error("Ese nivel no es de la empresa");
+    if (fila.reporta_a) {
+      if (!cat.puestos.some((p) => p.id === fila.reporta_a)) return error("Ese jefe no es un puesto de la empresa");
+      if (fila.reporta_a === id || armaCiclo(cat.puestos, id, fila.reporta_a)) return error("Así quedaría una vuelta: el jefe terminaría reportando a este puesto");
+    }
+    if (fila.maquina_id) {
+      const [maq] = (await sbGet(`maquinas?id=eq.${fila.maquina_id}&empresa_id=eq.${sesion.empresa_id}&select=id&limit=1`, { sesion, silent: true })) || [];
+      if (!maq) return error("Esa máquina no es de la empresa");
+    }
+    fila.updated_at = new Date().toISOString();
+  }
+  const tabla = TABLA[tipo];
+  const [guardada] = id
+    ? (await sbPatch(`${tabla}?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}`, fila, { sesion })) || []
+    : (await sbPost(tabla, { ...fila, empresa_id: sesion.empresa_id }, { sesion })) || [];
+  return NextResponse.json({ ok: true, fila: guardada || null });
+}
+
+async function borrar(sesion, cat, tipo, id) {
+  if (!isUUID(id)) return error("id inválido");
+  const lista = tipo === "area" ? cat.areas : tipo === "nivel" ? cat.niveles : cat.puestos;
+  if (!lista.some((x) => x.id === id)) return error("No encontré eso en la empresa", 404);
+  const campo = tipo === "area" ? "area_id" : tipo === "nivel" ? "nivel_id" : null;
+  const usados = campo ? cat.puestos.filter((p) => p[campo] === id).length : 0;
+  if (usados) return error(`Tiene ${usados === 1 ? "1 puesto" : `${usados} puestos`}: ${tipo === "area" ? "pasalos a otra área o desactivala" : "pasalos a otro nivel o desactivalo"} en vez de borrar`, 409);
+  await sbDelete(`${TABLA[tipo]}?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}`, { sesion });
+  return NextResponse.json({ ok: true });
+}
+
+export async function POST(req) {
+  try {
+    const { sesion, response } = await sesionOficina(req);
+    if (response) return response;
+    const sinConfigurar = await rechazarSiNoConfigura(sesion);
+    if (sinConfigurar) return sinConfigurar;
+    const d = await req.json().catch(() => null);
+    if (!d?.accion) return error("Falta la acción");
+    if ((d.accion === "guardar" || d.accion === "borrar") && !TABLA[d.tipo]) return error("Tipo desconocido");
+    try {
+      const cat = await catalogo(sesion);
+      if (d.accion === "plantilla") return await cargarPlantilla(sesion, cat);
+      if (d.accion === "desde_etapas") return await traerDeEtapas(sesion, cat);
+      if (d.accion === "guardar") return await guardar(sesion, cat, d.tipo, d.fila);
+      if (d.accion === "borrar") return await borrar(sesion, cat, d.tipo, d.id);
+      return error("Acción desconocida");
+    } catch (err) {
+      if (falta249(err)) return faltaMigracion();
+      throw err;
+    }
+  } catch (err) {
+    logger.error("[puestos] POST", err);
+    return NextResponse.json({ error: safeErrorMessage(err) }, { status: 500 });
+  }
+}

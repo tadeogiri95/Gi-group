@@ -1,0 +1,283 @@
+'use client';
+// app/components/PuestosScreen.jsx — Más → Configuración → 🪪 Puestos de
+// trabajo (pedido de Tadeo, 21/12; migración 249; /api/puestos; reglas en
+// app/lib/puestosTrabajo.js). Tres listas que la empresa edita: Puestos
+// (agrupados por área, del nivel más alto al más bajo), Áreas y Niveles.
+// Arranca con una plantilla sugerida; en Producción, un puesto por etapa.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { sb, apiFetch } from "../lib/supabase";
+import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, textoNivel } from "../lib/puestosTrabajo";
+import { Button } from "./ui";
+import Modal from "./ui/Modal";
+import Field from "./ui/Field";
+import Pestanas from "./ui/Pestanas";
+import { confirmar } from "./ui/Confirmador";
+import { useToast } from "./ui/Toast";
+
+const PESTANAS = [{ id: "puestos", label: "Puestos" }, { id: "areas", label: "Áreas" }, { id: "niveles", label: "Niveles" }];
+const NOMBRE_TIPO = { puesto: "puesto", area: "área", nivel: "nivel" };
+
+async function postPuestos(body) {
+  const res = await apiFetch("/api/puestos", { method: "POST", body: JSON.stringify(body) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || d.error) throw new Error(d.error || "No se pudo guardar");
+  return d;
+}
+
+const renglones = (v) => (Array.isArray(v) ? v.join("\n") : v || "");
+
+function Renglon({ titulo, detalle, apagado, onClick }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick}
+        className={`w-full text-left min-h-[48px] px-3 py-2 rounded-lg bg-gypi-surface border border-gypi-border cursor-pointer flex items-center gap-2 ${apagado ? "opacity-60" : ""}`}>
+        <span className="flex-1 min-w-0">
+          <span className="block text-[14px] font-semibold text-gypi-text">{titulo}{apagado ? " (desactivado)" : ""}</span>
+          {detalle && <span className="block text-[12px] text-gypi-dim">{detalle}</span>}
+        </span>
+        <span aria-hidden="true" className="text-gypi-dim">›</span>
+      </button>
+    </li>
+  );
+}
+
+function Editor({ editando, cat, etapas, maquinas, empleados, onCerrar, onGuardado }) {
+  const toast = useToast();
+  const { tipo } = editando;
+  const [f, setF] = useState(() => {
+    const base = { ...editando.fila };
+    for (const { campo } of LISTAS_PUESTO) base[campo] = renglones(base[campo]);
+    return base;
+  });
+  const [guardando, setGuardando] = useState(false);
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const activoCampo = tipo === "area" ? "activa" : "activo";
+  const guardar = async () => {
+    setGuardando(true);
+    try { await postPuestos({ accion: "guardar", tipo, fila: f }); toast.success("Guardado"); onGuardado(); } catch (e) { toast.error(e.message); }
+    setGuardando(false);
+  };
+  const borrar = async () => {
+    if (!(await confirmar(`¿Borrar ${NOMBRE_TIPO[tipo] === "área" ? "el área" : `el ${NOMBRE_TIPO[tipo]}`} "${f.nombre}"?`, { titulo: "Borrar", boton: "Borrar", peligro: true }))) return;
+    setGuardando(true);
+    try { await postPuestos({ accion: "borrar", tipo, id: f.id }); toast.success("Borrado"); onGuardado(); } catch (e) { toast.error(e.message); }
+    setGuardando(false);
+  };
+  const etapaElegida = tipo === "puesto" && f.etapa_codigo ? etapas.find((e) => e.codigo === f.etapa_codigo) : null;
+  const dotacionEtapa = etapaElegida ? dotacionDeEtapa(etapaElegida) : null;
+  const jefes = cat.puestos.filter((p) => p.id !== f.id).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const titulo = `${f.id ? "Editar" : "Nuevo"} ${NOMBRE_TIPO[tipo]}`;
+  return (
+    <Modal open onClose={onCerrar} title={titulo} grande={tipo === "puesto"}>
+      <div className={tipo === "puesto" ? "grid md:grid-cols-2 gap-x-4" : ""}>
+        <div>
+          <Field label="Nombre"><input className="g-input" value={f.nombre || ""} onChange={(e) => set("nombre", e.target.value)} /></Field>
+          {tipo === "area" && (<>
+            <Field label="Ícono" help="Un emoji, por ejemplo 🏭"><input className="g-input" value={f.icono || ""} onChange={(e) => set("icono", e.target.value)} /></Field>
+            <Field label="Qué hace"><input className="g-input" value={f.descripcion || ""} onChange={(e) => set("descripcion", e.target.value)} /></Field>
+            <Field label="Responsable">
+              <select className="g-input" value={f.responsable_id || ""} onChange={(e) => set("responsable_id", e.target.value || null)}>
+                <option value="">Sin responsable</option>
+                {empleados.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
+              </select>
+            </Field>
+          </>)}
+          {tipo === "nivel" && (<>
+            <Field label="Qué significa"><input className="g-input" value={f.descripcion || ""} onChange={(e) => set("descripcion", e.target.value)} /></Field>
+            <Field label="Rol de Gypi sugerido" help="Solo una sugerencia: el permiso de cada persona se sigue eligiendo en su ficha.">
+              <select className="g-input" value={f.rol_sugerido || ""} onChange={(e) => set("rol_sugerido", e.target.value || null)}>
+                <option value="">Ninguno</option>
+                {Object.entries(ROLES_SUGERIDOS).map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+              </select>
+            </Field>
+          </>)}
+          {tipo !== "puesto" && (
+            <Field label="Orden" help={tipo === "nivel" ? "1 es el nivel más bajo." : "Las áreas se muestran de menor a mayor."}>
+              <input className="g-input" type="number" inputMode="numeric" value={f.orden ?? ""} onChange={(e) => set("orden", e.target.value)} />
+            </Field>
+          )}
+          {tipo === "puesto" && (<>
+            <Field label="Área">
+              <select className="g-input" value={f.area_id || ""} onChange={(e) => set("area_id", e.target.value || null)}>
+                <option value="">Sin área</option>
+                {cat.areas.map((a) => <option key={a.id} value={a.id}>{a.icono ? `${a.icono} ` : ""}{a.nombre}</option>)}
+              </select>
+            </Field>
+            <Field label="Nivel">
+              <select className="g-input" value={f.nivel_id || ""} onChange={(e) => set("nivel_id", e.target.value || null)}>
+                <option value="">Sin nivel</option>
+                {[...cat.niveles].sort((a, b) => a.orden - b.orden).map((n) => <option key={n.id} value={n.id}>{textoNivel(n)}</option>)}
+              </select>
+            </Field>
+            <Field label="Reporta a">
+              <select className="g-input" value={f.reporta_a || ""} onChange={(e) => set("reporta_a", e.target.value || null)}>
+                <option value="">Nadie (es la cabeza)</option>
+                {jefes.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              </select>
+            </Field>
+            <Field label="Misión" help="Para qué existe el puesto, en una línea.">
+              <textarea className="g-input" rows={2} value={f.mision || ""} onChange={(e) => set("mision", e.target.value)} />
+            </Field>
+            <Field label="Etapa de la planta" help="Solo en Producción: la etapa que hace este puesto. Una etapa puede tener más de un puesto (por ejemplo Armador y Ayudante de armado).">
+              <select className="g-input" value={f.etapa_codigo || ""} onChange={(e) => set("etapa_codigo", e.target.value || null)}>
+                <option value="">Ninguna</option>
+                {etapas.map((e) => <option key={e.codigo} value={e.codigo}>{e.nombre}</option>)}
+              </select>
+            </Field>
+            {maquinas.length > 0 && (
+              <Field label="Máquina" help="Si la etapa tiene máquinas distintas que no maneja cualquiera.">
+                <select className="g-input" value={f.maquina_id || ""} onChange={(e) => set("maquina_id", e.target.value || null)}>
+                  <option value="">Cualquiera de la etapa</option>
+                  {maquinas.map((m) => <option key={m.id} value={m.id}>{[m.codigo, m.nombre].filter(Boolean).join(" · ")}</option>)}
+                </select>
+              </Field>
+            )}
+            <Field label="Dotación" help={dotacionEtapa != null
+              ? `Cuántos lugares tiene este puesto. En Configuración → Etapas, la planificación cuenta ${dotacionEtapa} ${dotacionEtapa === 1 ? "persona" : "personas"} en ${etapaElegida.nombre}.`
+              : "Cuántos lugares tiene este puesto (por ejemplo 2 en la pegadora de canto, 4 en Armado)."}>
+              <input className="g-input" type="number" inputMode="numeric" min={0} value={f.dotacion ?? ""} onChange={(e) => set("dotacion", e.target.value)} />
+            </Field>
+          </>)}
+        </div>
+        {tipo === "puesto" && (
+          <div>
+            {LISTAS_PUESTO.map(({ campo, nombre }) => (
+              <Field key={campo} label={nombre} help="Un renglón por cosa.">
+                <textarea className="g-input" rows={3} value={f[campo] || ""} onChange={(e) => set(campo, e.target.value)} />
+              </Field>
+            ))}
+          </div>
+        )}
+      </div>
+      <label className="flex items-center gap-2 mb-4 text-[14px] text-gypi-text cursor-pointer min-h-[44px]">
+        <input type="checkbox" className="w-[18px] h-[18px]" checked={f[activoCampo] !== false} onChange={(e) => set(activoCampo, e.target.checked)} />
+        {tipo === "area" ? "Activa" : "Activo"}
+      </label>
+      <div className="flex gap-2 flex-wrap">
+        <Button onClick={guardar} loading={guardando} disabled={guardando || !String(f.nombre || "").trim()}>Guardar</Button>
+        {f.id && <Button variant="danger" onClick={borrar} disabled={guardando}>Borrar</Button>}
+        <Button variant="ghost" onClick={onCerrar} disabled={guardando}>Cancelar</Button>
+      </div>
+    </Modal>
+  );
+}
+
+export default function PuestosScreen({ etapas = [] }) {
+  const toast = useToast();
+  const [cat, setCat] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const [tab, setTab] = useState("puestos");
+  const [editando, setEditando] = useState(null);
+  const [desdeCero, setDesdeCero] = useState(false);
+  const [trabajando, setTrabajando] = useState(false);
+  const [empleados, setEmpleados] = useState([]);
+  const [maquinas, setMaquinas] = useState([]);
+
+  const cargar = useCallback(async () => {
+    try {
+      const d = await apiFetch("/api/puestos").then((r) => r.json().catch(() => ({})));
+      if (d.error) setAviso(d.error);
+      setCat({ areas: d.areas || [], niveles: d.niveles || [], puestos: d.puestos || [] });
+    } catch (e) { setAviso(e.message); setCat({ areas: [], niveles: [], puestos: [] }); }
+  }, []);
+  useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => {
+    sb.get("empleados?activo=eq.true&select=id,nombre&order=nombre.asc").then((r) => setEmpleados(r || [])).catch(() => {});
+    sb.get("maquinas?select=id,codigo,nombre&order=codigo.asc").then((r) => setMaquinas(Array.isArray(r) ? r : [])).catch(() => {});
+  }, []);
+
+  const etapasActivas = useMemo(() => etapas.filter((e) => e?.codigo && e.activa !== false), [etapas]);
+  const grupos = useMemo(() => (cat ? catalogoPorArea(cat) : []), [cat]);
+  const faltanEtapas = useMemo(() => (cat ? etapasSinPuesto(etapasActivas, cat.puestos) : []), [cat, etapasActivas]);
+  const nombreEtapa = (codigo) => etapas.find((e) => e.codigo === codigo)?.nombre || codigo;
+  const nombrePuesto = (id) => cat?.puestos.find((p) => p.id === id)?.nombre;
+
+  const accion = async (body, ok) => {
+    setTrabajando(true);
+    try {
+      const d = await postPuestos(body);
+      setCat({ areas: d.areas || [], niveles: d.niveles || [], puestos: d.puestos || [] });
+      toast.success(ok(d));
+    } catch (e) { toast.error(e.message); }
+    setTrabajando(false);
+  };
+  const guardado = () => { setEditando(null); cargar(); };
+
+  if (!cat) return <div role="status" className="p-4 text-[13px] text-gypi-dim">Cargando…</div>;
+  const vacio = !cat.areas.length && !cat.niveles.length && !cat.puestos.length;
+
+  return (
+    <section aria-label="Puestos de trabajo" className="font-body flex-1 flex flex-col overflow-hidden">
+      <div className="px-[18px]">
+        <p className="text-[13px] text-gypi-dim m-0 mb-2">
+          Los puestos de la empresa, por área y nivel, con su ficha: para qué está, qué hace, qué necesita saber y a quién reporta. En Producción, un puesto por etapa de la línea.
+        </p>
+        {aviso && <div role="alert" className="text-[13px] text-gypi-red mb-2">{aviso}</div>}
+      </div>
+      {vacio && !desdeCero && !aviso ? (
+        <div className="px-[18px] overflow-y-auto">
+          <div className="g-card">
+            <h3 className="m-0 mb-1 text-[16px] font-bold text-gypi-text">Empezá con la plantilla sugerida</h3>
+            <p className="m-0 mb-3 text-[13px] text-gypi-dim">
+              10 áreas (Dirección, Comercial, Diseño y Técnica, Compras, Producción, Logística, Instalación, Mantenimiento, Administración y Finanzas, Recursos Humanos), 6 niveles (de Ayudante a Dirección) y los puestos típicos, con un puesto por cada etapa de la planta. Después cambiás lo que quieras.
+            </p>
+            <div className="flex gap-2 flex-wrap">
+              <Button onClick={() => accion({ accion: "plantilla" }, () => "Plantilla cargada")} loading={trabajando} disabled={trabajando}>Cargar la plantilla</Button>
+              <Button variant="secondary" onClick={() => setDesdeCero(true)} disabled={trabajando}>Armarlo desde cero</Button>
+            </div>
+          </div>
+        </div>
+      ) : (<>
+        <Pestanas label="Puestos de trabajo" opciones={PESTANAS} actual={tab} onElegir={setTab} />
+        <div role="tabpanel" aria-label={PESTANAS.find((p) => p.id === tab)?.label} className="flex-1 overflow-y-auto px-[18px] pb-[110px]">
+          {tab === "puestos" && (<>
+            <div className="flex gap-2 flex-wrap mb-3">
+              <Button size="sm" onClick={() => setEditando({ tipo: "puesto", fila: { orden: 0 } })}>＋ Puesto</Button>
+              {faltanEtapas.length > 0 && (
+                <Button size="sm" variant="secondary" loading={trabajando} disabled={trabajando}
+                  onClick={() => accion({ accion: "desde_etapas" }, (d) => (d.creados === 1 ? "1 puesto nuevo" : `${d.creados} puestos nuevos`))}>
+                  Traer puestos desde Etapas ({faltanEtapas.length})
+                </Button>
+              )}
+            </div>
+            {grupos.every((g) => !g.puestos.length) && <p className="text-[13px] text-gypi-dim">Todavía no hay puestos. Tocá ＋ Puesto{faltanEtapas.length ? " o traé uno por cada etapa de la planta" : ""}.</p>}
+            {grupos.filter((g) => g.puestos.length).map((g) => (
+              <div key={g.area?.id || "sin-area"} className="mb-4">
+                <h3 className="g-overline m-0 mb-1.5">{g.area ? `${g.area.icono ? `${g.area.icono} ` : ""}${g.area.nombre}` : "Sin área"} · {g.puestos.length}</h3>
+                <ul className="list-none p-0 m-0 flex flex-col gap-1.5">
+                  {g.puestos.map((p) => (
+                    <Renglon key={p.id} titulo={p.nombre} apagado={p.activo === false} onClick={() => setEditando({ tipo: "puesto", fila: p })}
+                      detalle={[textoNivel(p.nivel), p.etapa_codigo ? `Etapa ${nombreEtapa(p.etapa_codigo)}` : null, p.dotacion ? `${p.dotacion} ${p.dotacion === 1 ? "lugar" : "lugares"}` : null, p.reporta_a ? `reporta a ${nombrePuesto(p.reporta_a) || "?"}` : null].filter(Boolean).join(" · ")} />
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </>)}
+          {tab === "areas" && (<>
+            <div className="mb-3"><Button size="sm" onClick={() => setEditando({ tipo: "area", fila: { orden: cat.areas.length + 1 } })}>＋ Área</Button></div>
+            <ul className="list-none p-0 m-0 flex flex-col gap-1.5">
+              {grupos.filter((g) => g.area).map(({ area, puestos }) => (
+                <Renglon key={area.id} titulo={`${area.icono ? `${area.icono} ` : ""}${area.nombre}`} apagado={area.activa === false} onClick={() => setEditando({ tipo: "area", fila: area })}
+                  detalle={[puestos.length === 1 ? "1 puesto" : `${puestos.length} puestos`, area.responsable_id ? `responsable: ${empleados.find((e) => e.id === area.responsable_id)?.nombre || "?"}` : null, area.descripcion].filter(Boolean).join(" · ")} />
+              ))}
+            </ul>
+          </>)}
+          {tab === "niveles" && (<>
+            <p className="text-[13px] text-gypi-dim m-0 mb-2">El nivel dice dónde está el puesto en la organización. No es el permiso: lo que cada persona ve en Gypi se sigue eligiendo en su ficha.</p>
+            <div className="mb-3"><Button size="sm" onClick={() => setEditando({ tipo: "nivel", fila: { orden: cat.niveles.length + 1 } })}>＋ Nivel</Button></div>
+            <ul className="list-none p-0 m-0 flex flex-col gap-1.5">
+              {[...cat.niveles].sort((a, b) => b.orden - a.orden).map((n) => (
+                <Renglon key={n.id} titulo={textoNivel(n)} apagado={n.activo === false} onClick={() => setEditando({ tipo: "nivel", fila: n })}
+                  detalle={[n.descripcion, n.rol_sugerido ? `sugiere ${ROLES_SUGERIDOS[n.rol_sugerido]}` : null, `${cat.puestos.filter((p) => p.nivel_id === n.id).length} puestos`].filter(Boolean).join(" · ")} />
+              ))}
+            </ul>
+          </>)}
+        </div>
+      </>)}
+      {editando && (
+        <Editor key={editando.fila?.id || `nuevo-${editando.tipo}`} editando={editando} cat={cat} etapas={etapasActivas} maquinas={maquinas} empleados={empleados}
+          onCerrar={() => setEditando(null)} onGuardado={guardado} />
+      )}
+    </section>
+  );
+}
