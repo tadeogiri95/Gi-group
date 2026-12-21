@@ -87,7 +87,9 @@ test("Personas — buscador y Filtrar a la vista; filtros, CSV, tarjetas y kiosc
 
 test("Personas — el área se ve con tilde (en la base sigue sin tilde)", () => {
   const src = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
-  assert.match(src, /produccion: "producción"/);
+  // 21/12: el nombre del área sale de app/lib/puestosTrabajo.js (también las del catálogo)
+  assert.match(src, /import \{[^}]*nombreArea[^}]*\} from "\.\/lib\/puestosTrabajo"/);
+  assert.match(readFileSync(new URL("../app/lib/puestosTrabajo.js", import.meta.url), "utf8"), /produccion: \{ nombre: "Producción"/);
   assert.match(src, /\{nombreArea\(emp\.area \|\| "produccion"\)\}/);
   assert.match(src, /<option key=\{a\} value=\{a\}>\{nombreArea\(a\)\}<\/option>/);
 });

@@ -9,7 +9,9 @@ import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   armarPlantilla, armaCiclo, dotacionDeEtapa, catalogoPorArea, destinoEtapas, etapasSinPuesto, limpiar, lista,
   nombrePuestoDeEtapa, puestosDesdeEtapas, PLANTILLA_AREAS, PLANTILLA_NIVELES,
+  areaNuevaDe, datosDelPuesto, nombreArea, puestoPlantaDeEtapa, puestoPorNombre, tieneAreaVieja,
 } from "../app/lib/puestosTrabajo.js";
+import { esDeDiseno, puedePresupuestar } from "../app/lib/presupuestos.js";
 
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
@@ -186,4 +188,64 @@ test("pantalla — vacía ofrece la plantilla; después muestra los puestos por 
   assert.match(menu, /id: "puestos", grupo: "personas".*config: true/);
   assert.match(readFileSync(new URL("../app/components/screens/ConfigScreen.jsx", import.meta.url), "utf8"), /id === "puestos"\s+&& <PuestosScreen/);
   assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /n: 249, archivo: "249_puestos_trabajo\.sql"/);
+});
+
+// ─── Parte 2: la persona y su puesto (migración 250) ───────────────────────
+
+const AREAS = [
+  { id: "ap", nombre: "Producción" }, { id: "ad", nombre: "Diseño y Técnica" }, { id: "aa", nombre: "Administración y Finanzas" },
+  { id: "al", nombre: "Logística" }, { id: "ai", nombre: "Instalación" }, { id: "am", nombre: "Mantenimiento" },
+];
+
+test("áreas de antes → nuevas; el Presupuestero sigue abierto para Diseño y Técnica", () => {
+  assert.equal(nombreArea("produccion"), "Producción");
+  assert.equal(nombreArea("Comercial"), "Comercial");
+  assert.equal(areaNuevaDe("diseño", AREAS).nombre, "Diseño y Técnica");
+  assert.equal(areaNuevaDe("administracion", AREAS).nombre, "Administración y Finanzas");
+  assert.equal(areaNuevaDe("administración", AREAS).nombre, "Administración y Finanzas", "como la escribe el alta de empresa");
+  assert.equal(areaNuevaDe("Comercial", AREAS), null);
+  assert.equal(tieneAreaVieja({ area: "logistica" }, AREAS), true);
+  assert.equal(tieneAreaVieja({ area: "Logística" }, AREAS), false);
+  assert.equal(esDeDiseno("Diseño y Técnica"), true);
+  assert.equal(esDeDiseno("Técnica"), true);
+  assert.equal(esDeDiseno("Producción"), false);
+  assert.equal(puedePresupuestar({ rol: "operativo", area: "Diseño y Técnica" }), true);
+});
+
+test("elegir el puesto — área, puesto de la planta y marcas salen solos", () => {
+  const procesos = [{ id: "corte", codigo: 1 }, { id: "canteado", codigo: 2 }, { id: "e5", codigo: 5 }];
+  const lista = [{ id: "corte" }, { id: "canteado" }, { id: "e5" }, { id: "e9", fuera: true }, { id: "otra_linea" }];
+  assert.equal(puestoPlantaDeEtapa("2", procesos, lista), "canteado", "el código de la etapa viene como texto");
+  assert.equal(puestoPlantaDeEtapa("9", procesos, lista), "e9", "etapa que no se planifica");
+  assert.equal(puestoPlantaDeEtapa("77", procesos, lista), null);
+  assert.deepEqual(datosDelPuesto({ area_id: "ap", etapa_codigo: "1", nombre: "Operario de seccionadora" }, { areas: AREAS, procesos, puestosPlanta: lista }),
+    { area: "Producción", puesto_planta: "corte" });
+  assert.deepEqual(datosDelPuesto({ area_id: "ai", nombre: "Instalador" }, { areas: AREAS }), { area: "Instalación", es_instalador: true });
+  assert.deepEqual(datosDelPuesto({ area_id: "am", nombre: "Técnico de máquinas" }, { areas: AREAS }), { area: "Mantenimiento", es_mantenimiento: true });
+  assert.equal(puestoPorNombre("  operario cnc ", [{ id: "x", nombre: "Operario CNC" }]).id, "x");
+  assert.equal(puestoPorNombre("Armador", [{ id: "x", nombre: "Armador", activo: false }]), null);
+});
+
+test("/api/puestos pasar_areas — cada área vieja a la nueva, solo de la empresa", async () => {
+  const parches = [];
+  global.fetch = createFetchMock([
+    ...authPassHandlers(),
+    { match: (u, o) => u.includes("/rest/v1/empleados?") && o.method === "PATCH", respond: (u, o) => { parches.push({ u: decodeURIComponent(u), body: JSON.parse(o.body) }); return { status: 200, body: u.includes("area=eq.produccion") ? [{ id: 1 }, { id: 2 }] : [] }; } },
+    { match: (u) => u.includes("/rest/v1/areas_trabajo"), respond: () => ({ status: 200, body: AREAS }) },
+    { match: (u) => u.includes("/rest/v1/niveles_puesto") || u.includes("/rest/v1/puestos_trabajo"), respond: () => ({ status: 200, body: [] }) },
+  ]);
+  const res = await api.POST(await req("gerencial", { accion: "pasar_areas" }));
+  assert.equal((await res.json()).pasadas, 2);
+  assert.ok(parches.every((p) => p.u.includes(`empresa_id=eq.${E}`)));
+  assert.deepEqual(parches.find((p) => p.u.includes("area=eq.diseño")).body, { area: "Diseño y Técnica" });
+  assert.ok(!parches.some((p) => p.body.area === "Comercial"));
+});
+
+test("ficha de la persona — elige el puesto del catálogo y el área sale del puesto", () => {
+  const src = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  assert.match(src, /id="emp-puesto"/);
+  assert.match(src, /datosDelPuesto\(puesto/);
+  assert.match(src, /puesto_id: form\.puesto_id \|\| null/);
+  assert.match(readFileSync(new URL("../app/api/empleados/import-csv/route.js", import.meta.url), "utf8"), /puestoPorNombre\(row\.puesto/);
+  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /n: 250, archivo: "250_puesto_empleado\.sql"/);
 });

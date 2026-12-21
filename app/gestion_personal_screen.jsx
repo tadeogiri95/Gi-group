@@ -17,6 +17,7 @@ import MatrizPolivalencia from "./components/MatrizPolivalencia";
 import { etapasDePlanta } from "./lib/etapasProduccion";
 import { normalizarParametros } from "./lib/planificacion";
 import CargarVacaciones from "./components/CargarVacaciones";
+import { AREAS_VIEJAS, catalogoPorArea, datosDelPuesto, nombreArea, textoNivel } from "./lib/puestosTrabajo";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
 // responsable o suplente. Se asigna desde Mantenimiento.
@@ -36,10 +37,9 @@ function LeToca({ empleadoId }) {
 }
 
 const ROLES = ["operativo", "gerencial", "administrativo"];
-const AREAS = ["produccion", "administracion", "logistica", "diseño"];
-// En la base el área va sin tilde; en pantalla, bien escrita
-const AREA_NOMBRE = { produccion: "producción", administracion: "administración", logistica: "logística" };
-const nombreArea = (a) => AREA_NOMBRE[a] || a;
+// Sin catálogo de puestos (migración 249) siguen las 4 áreas de siempre; con
+// catálogo, las áreas de Más → Configuración → Puestos de trabajo
+const AREAS = AREAS_VIEJAS;
 
 const AMBER = "var(--color-empresa-primary, #F97316)";
 const GREEN = "#16A34A";
@@ -66,6 +66,7 @@ function parseEmpleadosCSV(text) {
   const iDiv = headers.findIndex(h => h.includes("division") || h.includes("división"));
   const iRol = headers.findIndex(h => h.includes("rol"));
   const iArea = headers.findIndex(h => h.includes("area") || h.includes("área"));
+  const iPuesto = headers.findIndex(h => h.includes("puesto"));
   const iEmail = headers.findIndex(h => h.includes("email") || h.includes("correo"));
   if (iNombre < 0) return [];
   return lines.slice(1).map(line => {
@@ -77,6 +78,7 @@ function parseEmpleadosCSV(text) {
       rol: iRol >= 0 ? c[iRol] || "operativo" : "operativo",
       area: iArea >= 0 ? c[iArea] || "produccion" : "produccion",
       email: iEmail >= 0 ? c[iEmail] || "" : "",
+      puesto: iPuesto >= 0 ? c[iPuesto] || "" : "",
     };
   }).filter(r => r.nombre.length > 2);
 }
@@ -93,10 +95,36 @@ function legajoProvisorio() {
 }
 
 /* ═══ MODAL EMPLEADO ═══ */
-function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [], puestos = puestosPlanta() }) {
+function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [], puestos = puestosPlanta(), catalogo = null, procesos = [], conPuestoId = false }) {
   useEscape(onClose);
-  const [form, setForm] = useState(initialData);
+  // Alta con catálogo: el área por defecto es Producción del catálogo (antes, "produccion")
+  const [form, setForm] = useState(() => {
+    const activas = (catalogo?.areas || []).filter((a) => a.activa !== false);
+    if (initialData.area || !activas.length) return initialData;
+    return { ...initialData, area: (activas.find((a) => /^producci/i.test(a.nombre)) || activas[0]).nombre };
+  });
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
+  // Puesto principal (puestos de trabajo, parte 2, migración 250): al elegirlo,
+  // el área sale del puesto y, en Producción, también el puesto de la planta
+  const conCatalogo = conPuestoId && (catalogo?.puestos?.length ?? 0) > 0;
+  const areasCatalogo = (catalogo?.areas || []).filter((a) => a.activa !== false);
+  const puestoElegido = conCatalogo ? catalogo.puestos.find((p) => p.id === form.puesto_id) || null : null;
+  const nivelElegido = puestoElegido ? (catalogo.niveles || []).find((n) => n.id === puestoElegido.nivel_id) : null;
+  const jefeElegido = puestoElegido?.reporta_a ? catalogo.puestos.find((p) => p.id === puestoElegido.reporta_a) : null;
+  const elegirPuesto = (id) => {
+    const puesto = catalogo.puestos.find((p) => p.id === id) || null;
+    const datos = datosDelPuesto(puesto, { areas: catalogo.areas, procesos, puestosPlanta: puestos });
+    setForm((p) => {
+      const n = { ...p, puesto_id: id || null };
+      if (datos.area) n.area = datos.area;
+      // El puesto de la planta y las marcas solo donde la ficha los tiene
+      if (datos.puesto_planta && p.puesto_planta !== undefined && (p.rol || "operativo") === "operativo") n.puesto_planta = datos.puesto_planta;
+      if (datos.es_instalador && p.es_instalador !== undefined) n.es_instalador = true;
+      if (datos.es_mantenimiento && p.es_mantenimiento !== undefined) n.es_mantenimiento = true;
+      return n;
+    });
+  };
+  const opcionesArea = areasCatalogo.length ? areasCatalogo.map((a) => a.nombre) : AREAS;
   const valid = form.nombre?.trim();
   const titulo = mode === "alta" ? "Alta de empleado" : "Editar empleado";
   const btnLabel = mode === "editar" ? "Guardar cambios" : "Dar de alta";
@@ -120,11 +148,36 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
           );
         })}
 
+        {conCatalogo && (
+          <div className="mb-3">
+            <label htmlFor="emp-puesto" className="g-label block mb-1.5">Puesto</label>
+            <select id="emp-puesto" value={form.puesto_id || ""} onChange={e => elegirPuesto(e.target.value)} className="g-input cursor-pointer text-[13px]">
+              <option value="">Sin puesto</option>
+              {catalogoPorArea(catalogo).map((g) => {
+                const lista = g.puestos.filter((p) => p.activo !== false || p.id === form.puesto_id);
+                if (!lista.length) return null;
+                return (
+                  <optgroup key={g.area?.id || "sin-area"} label={g.area?.nombre || "Sin área"}>
+                    {lista.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                  </optgroup>
+                );
+              })}
+            </select>
+            <div className="text-xs text-gypi-dim mt-1">
+              {puestoElegido
+                ? `${textoNivel(nivelElegido)}${jefeElegido ? ` · reporta a ${jefeElegido.nombre}` : ""}. El área sale del puesto${puestoElegido.etapa_codigo ? " y también el puesto en la planta" : ""}.`
+                : "Los puestos se arman en Más → Configuración → Puestos de trabajo."}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2.5 mb-3">
           <div>
             <label className="g-label block mb-1.5">Área</label>
-            <select aria-label="Área" value={form.area || "produccion"} onChange={e => set("area", e.target.value)} className="g-input cursor-pointer text-[13px]">
-              {AREAS.map(a => <option key={a} value={a}>{nombreArea(a)}</option>)}
+            <select aria-label="Área" value={form.area || "produccion"} onChange={e => set("area", e.target.value)} disabled={!!puestoElegido?.area_id} className="g-input cursor-pointer text-[13px]">
+              {opcionesArea.map(a => <option key={a} value={a}>{nombreArea(a)}</option>)}
+              {/* El área que tiene hoy, aunque ya no esté en la lista (una vieja o una desactivada) */}
+              {!opcionesArea.includes(form.area || "produccion") && <option value={form.area || "produccion"}>{nombreArea(form.area || "produccion")}</option>}
             </select>
           </div>
           <div>
@@ -444,7 +497,17 @@ export default function GestionPersonalScreen({ empresaId }) {
   const { divisiones: divisionesCtx, usuario: sesion, empresa, plantas: plantasCtx, etapas: etapasCtx } = useAuth();
   const plantas = ordenarPlantas(plantasCtx);
   // Puestos de la planta (Tadeo, 11/12): todas las etapas de Configuración → Etapas, primero las de la línea
-  const puestos = puestosPlanta(etapasDePlanta(etapasCtx || [], normalizarParametros(null), divisionesCtx || []), etapasCtx || []);
+  const procesos = etapasDePlanta(etapasCtx || [], normalizarParametros(null), divisionesCtx || []);
+  const puestos = puestosPlanta(procesos, etapasCtx || []);
+  // Catálogo de puestos de trabajo (migración 249); sin la migración, null
+  const [catalogo, setCatalogo] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch("/api/puestos").then((r) => r.json().catch(() => ({}))).then((d) => {
+      if (vivo && d?.ok) setCatalogo({ areas: d.areas || [], niveles: d.niveles || [], puestos: d.puestos || [] });
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
   // Un administrativo (o supervisor) no puede crear/asignar rol gerencial (misma regla que /api/empleados)
   const rolesPermitidos = sesion?.rol === "gerencial" ? ROLES : ROLES.filter(r => r !== "gerencial");
   const DIVISIONES = getDivisionesConSinAsignar(divisionesCtx);
@@ -489,6 +552,9 @@ export default function GestionPersonalScreen({ empresaId }) {
   }, [empresaId]);
 
   useEffect(() => { cargar(); }, [cargar]);
+  // La columna empleados.puesto_id (migración 250) viene en select=* si se corrió
+  const conPuestoId = empleados.some((e) => e && "puesto_id" in e);
+  const nombrePuesto = (id) => (id && catalogo?.puestos.find((p) => p.id === id)?.nombre) || null;
 
   /* ── Filtrado ── */
   // Cuántos filtros cambiaron del valor de siempre: se ve en el botón Filtrar
@@ -569,6 +635,7 @@ export default function GestionPersonalScreen({ empresaId }) {
           area: form.area || "produccion",
           email: form.email?.trim() || null,
           pre_cargado: !!form.pre_cargado,
+          ...(conPuestoId && form.puesto_id ? { puesto_id: form.puesto_id } : {}),
           ...(plantas.length > 1 && form.planta_id ? { planta_id: form.planta_id } : {}),
         }),
       });
@@ -608,6 +675,7 @@ export default function GestionPersonalScreen({ empresaId }) {
           area: form.area || "produccion",
           email: form.email?.trim() || null,
           ...(plantas.length > 1 && form.planta_id ? { planta_id: form.planta_id } : {}),
+          ...(form.puesto_id !== undefined ? { puesto_id: form.puesto_id || null } : {}),
           ...(form.es_instalador !== undefined ? { es_instalador: !!form.es_instalador } : {}),
           ...(form.es_mantenimiento !== undefined ? { es_mantenimiento: !!form.es_mantenimiento } : {}),
           ...(form.puesto_planta !== undefined ? { puesto_planta: form.puesto_planta || null } : {}),
@@ -909,7 +977,7 @@ export default function GestionPersonalScreen({ empresaId }) {
                   <div className="flex-1 min-w-0">
                     <div className="text-[13px] font-bold text-gypi-text truncate">{emp.nombre}</div>
                     <div className="text-xs text-gypi-dim mt-px truncate">
-                      {divInfo?.label || "Sin división"} · {nombreArea(emp.area || "produccion")} · {nombreRol(emp.rol, { soloSuDivision: emp.solo_su_division })}{emp.es_instalador ? " · instalador" : ""}{emp.es_mantenimiento ? " · mantenimiento" : ""}
+                      {divInfo?.label || "Sin división"} · {nombrePuesto(emp.puesto_id) ? `${nombrePuesto(emp.puesto_id)} · ` : ""}{nombreArea(emp.area || "produccion")} · {nombreRol(emp.rol, { soloSuDivision: emp.solo_su_division })}{emp.es_instalador ? " · instalador" : ""}{emp.es_mantenimiento ? " · mantenimiento" : ""}
                       {plantas.length > 1 && nombrePlanta(plantas, emp.planta_id) ? ` · 🏭 ${nombrePlanta(plantas, emp.planta_id)}` : ""}
                     </div>
                   </div>
@@ -981,6 +1049,9 @@ export default function GestionPersonalScreen({ empresaId }) {
           divisiones={DIVISIONES}
           rolesPermitidos={rolesPermitidos}
           plantas={plantas}
+          catalogo={catalogo}
+          procesos={procesos}
+          conPuestoId={conPuestoId}
           onClose={() => setModalAlta(null)}
           onSave={handleAlta}
           saving={saving}
@@ -995,6 +1066,9 @@ export default function GestionPersonalScreen({ empresaId }) {
           rolesPermitidos={rolesPermitidos}
           plantas={plantas}
           puestos={puestos}
+          catalogo={catalogo}
+          procesos={procesos}
+          conPuestoId={conPuestoId}
           onClose={() => setModalEditar(null)}
           onSave={handleEditar}
           saving={saving}

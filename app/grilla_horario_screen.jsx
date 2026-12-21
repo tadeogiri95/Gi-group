@@ -14,6 +14,7 @@ const DEFAULT_OUT = "17:30";
 
 import { getDivisionesConTodos } from "./lib/constants";
 import { useAuth } from "./context/AuthContext";
+import { nombreArea } from "./lib/puestosTrabajo";
 
 const calcHoras = (row) => {
   let t = 0;
@@ -188,7 +189,7 @@ export default function GrillaHorarioScreen({ empresaId }) {
                     <div className={`w-[22px] h-[22px] rounded-md flex items-center justify-center text-xs font-bold shrink-0 border-2 text-black ${sel ? "border-gypi-cyan bg-gypi-cyan" : "border-(--color-text-muted) bg-transparent"}`} aria-hidden="true">{sel && "✓"}</div>
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-semibold text-gypi-text truncate">{emp.nombre}</div>
-                      <div className="text-xs text-gypi-dim truncate">{DIVISIONES.find(d => d.id === emp.division)?.label || "Sin división"} · {emp.area || "produccion"} · {emp.rol || "operativo"}</div>
+                      <div className="text-xs text-gypi-dim truncate">{DIVISIONES.find(d => d.id === emp.division)?.label || "Sin división"} · {nombreArea(emp.area || "produccion")} · {emp.rol || "operativo"}</div>
                     </div>
                     {changed && <Tag color={MARCA}>Editado</Tag>}
                   </button>
@@ -217,7 +218,7 @@ export default function GrillaHorarioScreen({ empresaId }) {
                   <button onClick={() => setExpandedId(isExp ? null : emp.id)} aria-expanded={isExp} className="w-full py-3 px-3.5 bg-transparent border-none cursor-pointer flex items-center gap-2.5 font-body text-left">
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-bold text-gypi-text truncate">{emp.nombre}</div>
-                      <div className="text-xs text-gypi-dim mt-0.5">{DIVISIONES.find(d => d.id === emp.division)?.label || "Sin división"} · {emp.area || "produccion"} · {emp.rol || "operativo"} · {diasActivos} días · {horas.toFixed(1)} h/semana</div>
+                      <div className="text-xs text-gypi-dim mt-0.5">{DIVISIONES.find(d => d.id === emp.division)?.label || "Sin división"} · {nombreArea(emp.area || "produccion")} · {emp.rol || "operativo"} · {diasActivos} días · {horas.toFixed(1)} h/semana</div>
                     </div>
                     <div className="flex items-center gap-1.5">
                       {changed && <Tag color={MARCA}>Editado</Tag>}

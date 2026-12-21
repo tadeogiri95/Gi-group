@@ -29,6 +29,14 @@ async function plantaInvalida(sesion, plantaId) {
   return filas?.length ? null : error;
 }
 
+/** 400 si el puesto (migración 250) no es del catálogo de la empresa; null si está bien. */
+async function puestoInvalido(sesion, puestoId) {
+  const error = NextResponse.json({ error: "El puesto elegido no existe" }, { status: 400 });
+  if (!isUUID(puestoId)) return error;
+  const filas = await sbGet(`puestos_trabajo?id=eq.${puestoId}&empresa_id=eq.${sesion.empresa_id}&select=id&limit=1`, { sesion, silent: true, fallback: [] });
+  return filas?.length ? null : error;
+}
+
 const CAMPOS_PUBLICOS =
   "id,legajo,nombre,apodo,email,rol,area,division,diagrama,activo,debe_cambiar_password,estado_activacion,created_at";
 
@@ -64,7 +72,11 @@ export async function POST(request) {
   if (sinPlan) return sinPlan;
 
   const body = await request.json();
-  const { legajo, nombre, email, area, division, rol, apodo, pre_cargado, planta_id } = body;
+  const { legajo, nombre, email, area, division, rol, apodo, pre_cargado, planta_id, puesto_id } = body;
+  if (puesto_id !== undefined && puesto_id !== null) {
+    const malo = await puestoInvalido(sesion, puesto_id);
+    if (malo) return malo;
+  }
 
   if (!legajo || !nombre) {
     return NextResponse.json({ error: "legajo y nombre son requeridos" }, { status: 400 });
@@ -133,6 +145,7 @@ export async function POST(request) {
       area: area?.trim() || "produccion",
       division: division?.trim() || null,
       ...(planta_id ? { planta_id } : {}),
+      ...(puesto_id ? { puesto_id } : {}),
       rol: rolFinal,
       activo: true,
       password: passwordHash,
@@ -217,7 +230,7 @@ export async function PATCH(request) {
   // Campos permitidos — rol y "Supervisor" (solo_su_division) solo el dueño.
   // Desde el 05/11 el supervisor gestiona a toda la empresa como el dueño.
   const CAMPOS_EDITABLES = ["nombre", "apodo", "email", "area", "diagrama", "activo",
-    "division", "planta_id", "es_instalador", "es_mantenimiento", "puesto_planta", "puesto_planta_2", "puesto_planta_3"];
+    "division", "planta_id", "es_instalador", "es_mantenimiento", "puesto_planta", "puesto_planta_2", "puesto_planta_3", "puesto_id"];
   if (sesion.rol === "gerencial") CAMPOS_EDITABLES.push("rol", "solo_su_division");
   for (const campo of ["solo_su_division", "es_instalador", "es_mantenimiento"]) {
     if (body[campo] !== undefined && typeof body[campo] !== "boolean") {
@@ -235,6 +248,12 @@ export async function PATCH(request) {
     if (v !== undefined && v !== null && (!esPuestoPlanta(v) || v === "otra_linea")) {
       return NextResponse.json({ error: `${campo} inválido` }, { status: 400 });
     }
+  }
+
+  // Puesto principal (migración 250): un puesto del catálogo de la empresa o vacío
+  if (body.puesto_id !== undefined && body.puesto_id !== null) {
+    const malo = await puestoInvalido(sesion, body.puesto_id);
+    if (malo) return malo;
   }
 
   const updates = {};

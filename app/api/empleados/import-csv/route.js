@@ -18,6 +18,7 @@ import { safeErrorMessage } from "../../../lib/validate";
 import { logger } from "../../../lib/logger";
 import { nuevaActivacion, linkActivacion, DIAS_VIGENCIA } from "../../../lib/activacion";
 import { validarDiagrama, horasSemanales } from "../../../lib/onboarding";
+import { puestoPorNombre } from "../../../lib/puestosTrabajo";
 
 const APP_BASE = process.env.NEXT_PUBLIC_APP_URL || "https://gypi.app";
 
@@ -82,6 +83,21 @@ export async function POST(req) {
   const actuales = legajosExistentes.size;
 
   const results = { created: 0, skipped: 0, errors: [...parseErrors], activaciones: [] };
+
+  // Columna "puesto" (puestos de trabajo, migraciones 249 y 250): se busca por
+  // nombre en el catálogo; el área sale del puesto. Sin las migraciones, se ignora.
+  const conPuesto = rows.some((r) => r.puesto?.trim())
+    && (await sbGet(`empleados?empresa_id=eq.${empresaId}&select=puesto_id&limit=1`, { sesion, silent: true })) !== null;
+  const [catPuestos, catAreas] = conPuesto ? await Promise.all([
+    sbGet(`puestos_trabajo?empresa_id=eq.${empresaId}&select=id,nombre,area_id,activo`, { sesion, silent: true, fallback: [] }),
+    sbGet(`areas_trabajo?empresa_id=eq.${empresaId}&select=id,nombre`, { sesion, silent: true, fallback: [] }),
+  ]) : [[], []];
+  const delPuesto = (row) => {
+    const p = conPuesto ? puestoPorNombre(row.puesto, catPuestos || []) : null;
+    if (!p) return {};
+    const area = (catAreas || []).find((a) => a.id === p.area_id);
+    return { puesto_id: p.id, ...(area ? { area: area.nombre } : {}) };
+  };
   let added = 0;
 
   // Validar todas las filas primero, acumular batch para insert masivo
@@ -160,6 +176,7 @@ export async function POST(req) {
       estado_activacion: "pendiente_activacion",
       ...activacion.columnas,
       ...(diagrama ? { diagrama, horas_semanales: horasSemanales(diagrama) } : {}),
+      ...delPuesto(row),
     }));
 
     try {
