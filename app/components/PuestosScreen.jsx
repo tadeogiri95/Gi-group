@@ -6,7 +6,8 @@
 // Arranca con una plantilla sugerida; en Producción, un puesto por etapa.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
-import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, textoNivel, tieneAreaVieja } from "../lib/puestosTrabajo";
+import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, organigrama, textoNivel, textoOcupacion, tieneAreaVieja } from "../lib/puestosTrabajo";
+import { htmlFichaPuesto, htmlManualPuestos, htmlOrganigrama, imprimirHtml } from "../lib/puestoDocumento";
 import { Button } from "./ui";
 import Modal from "./ui/Modal";
 import Field from "./ui/Field";
@@ -14,7 +15,32 @@ import Pestanas from "./ui/Pestanas";
 import { confirmar } from "./ui/Confirmador";
 import { useToast } from "./ui/Toast";
 
-const PESTANAS = [{ id: "puestos", label: "Puestos" }, { id: "areas", label: "Áreas" }, { id: "niveles", label: "Niveles" }];
+const PESTANAS = [{ id: "puestos", label: "Puestos" }, { id: "organigrama", label: "Organigrama" }, { id: "areas", label: "Áreas" }, { id: "niveles", label: "Niveles" }];
+
+function imprimir(html, toast) {
+  try { imprimirHtml(html); } catch (e) { toast.error(e.message); }
+}
+
+// Parte 4: el árbol de "Reporta a", con quién ocupa cada puesto y si faltan
+function Rama({ nodos, onElegir }) {
+  return (
+    <ul className="list-none p-0 m-0 flex flex-col gap-1.5">
+      {nodos.map((n) => (
+        <li key={n.puesto.id}>
+          <button type="button" onClick={() => onElegir(n.puesto)}
+            className="w-full text-left min-h-[48px] px-3 py-2 rounded-lg bg-gypi-surface border border-gypi-border border-l-4 border-l-gypi-amber cursor-pointer">
+            <span className="block text-[14px] font-semibold text-gypi-text">
+              {n.puesto.nombre} <span className="font-normal text-[12px] text-gypi-dim">· {textoOcupacion(n)}{n.puesto.area ? ` · ${n.puesto.area.nombre}` : ""}</span>
+              {n.faltan > 0 && <span className="font-normal text-[12px] text-gypi-red"> · {n.faltan === 1 ? "falta 1" : `faltan ${n.faltan}`}</span>}
+            </span>
+            <span className="block text-[12px] text-gypi-dim">{n.personas.length ? n.personas.map((e) => e.nombre).join(", ") : "Nadie con este puesto"}</span>
+          </button>
+          {n.hijos.length > 0 && <div className="mt-1.5 ml-3 pl-3 border-l border-dashed border-gypi-border"><Rama nodos={n.hijos} onElegir={onElegir} /></div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 const NOMBRE_TIPO = { puesto: "puesto", area: "área", nivel: "nivel" };
 
 async function postPuestos(body) {
@@ -41,7 +67,7 @@ function Renglon({ titulo, detalle, apagado, onClick }) {
   );
 }
 
-function Editor({ editando, cat, etapas, maquinas, empleados, onCerrar, onGuardado }) {
+function Editor({ editando, cat, etapas, maquinas, empleados, empresa, onCerrar, onGuardado }) {
   const toast = useToast();
   const { tipo } = editando;
   const [f, setF] = useState(() => {
@@ -155,6 +181,10 @@ function Editor({ editando, cat, etapas, maquinas, empleados, onCerrar, onGuarda
       </label>
       <div className="flex gap-2 flex-wrap">
         <Button onClick={guardar} loading={guardando} disabled={guardando || !String(f.nombre || "").trim()}>Guardar</Button>
+        {f.id && tipo === "puesto" && (
+          <Button variant="secondary" disabled={guardando}
+            onClick={() => imprimir(htmlFichaPuesto({ ...editando.fila, ...f }, { cat, empresa, etapas, maquinas, empleados }), toast)}>🖨 Ficha en PDF</Button>
+        )}
         {f.id && <Button variant="danger" onClick={borrar} disabled={guardando}>Borrar</Button>}
         <Button variant="ghost" onClick={onCerrar} disabled={guardando}>Cancelar</Button>
       </div>
@@ -162,7 +192,7 @@ function Editor({ editando, cat, etapas, maquinas, empleados, onCerrar, onGuarda
   );
 }
 
-export default function PuestosScreen({ etapas = [] }) {
+export default function PuestosScreen({ etapas = [], empresa = null }) {
   const toast = useToast();
   const [cat, setCat] = useState(null);
   const [aviso, setAviso] = useState(null);
@@ -181,7 +211,10 @@ export default function PuestosScreen({ etapas = [] }) {
     } catch (e) { setAviso(e.message); setCat({ areas: [], niveles: [], puestos: [] }); }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
-  const cargarEmpleados = useCallback(() => sb.get("empleados?activo=eq.true&select=id,nombre,area&order=nombre.asc").then((r) => setEmpleados(r || [])).catch(() => {}), []);
+  // puesto_id es de la migración 250: sin ella, sin personas en el organigrama
+  const cargarEmpleados = useCallback(() => sb.get("empleados?activo=eq.true&select=id,nombre,area,puesto_id&order=nombre.asc")
+    .catch(() => sb.get("empleados?activo=eq.true&select=id,nombre,area&order=nombre.asc"))
+    .then((r) => setEmpleados(Array.isArray(r) ? r : [])).catch(() => {}), []);
   useEffect(() => {
     cargarEmpleados();
     sb.get("maquinas?select=id,codigo,nombre&order=codigo.asc").then((r) => setMaquinas(Array.isArray(r) ? r : [])).catch(() => {});
@@ -192,6 +225,8 @@ export default function PuestosScreen({ etapas = [] }) {
   const faltanEtapas = useMemo(() => (cat ? etapasSinPuesto(etapasActivas, cat.puestos) : []), [cat, etapasActivas]);
   const nombreEtapa = (codigo) => etapas.find((e) => String(e.codigo) === String(codigo))?.nombre || codigo;
   const nombrePuesto = (id) => cat?.puestos.find((p) => p.id === id)?.nombre;
+  const arbol = useMemo(() => (cat ? organigrama(cat, empleados) : []), [cat, empleados]);
+  const datosDoc = { cat, empresa, etapas: etapasActivas, maquinas, empleados };
 
   const accion = async (body, ok) => {
     setTrabajando(true);
@@ -254,6 +289,7 @@ export default function PuestosScreen({ etapas = [] }) {
             )}
             <div className="flex gap-2 flex-wrap mb-3">
               <Button size="sm" onClick={() => setEditando({ tipo: "puesto", fila: { orden: 0 } })}>＋ Puesto</Button>
+              {cat.puestos.length > 0 && <Button size="sm" variant="secondary" onClick={() => imprimir(htmlManualPuestos(datosDoc), toast)}>🖨 Manual de puestos</Button>}
               {faltanEtapas.length > 0 && (
                 <Button size="sm" variant="secondary" loading={trabajando} disabled={trabajando}
                   onClick={() => accion({ accion: "desde_etapas" }, (d) => (d.creados === 1 ? "1 puesto nuevo" : `${d.creados} puestos nuevos`))}>
@@ -273,6 +309,12 @@ export default function PuestosScreen({ etapas = [] }) {
                 </ul>
               </div>
             ))}
+          </>)}
+          {tab === "organigrama" && (<>
+            <p className="text-[13px] text-gypi-dim m-0 mb-2">Sale de &quot;Reporta a&quot; de cada puesto. Al lado, cuántas personas lo tienen como puesto principal (en Equipo) y cuántos lugares tiene. Tocá un puesto para editarlo.</p>
+            {arbol.length > 0 && <div className="mb-3"><Button size="sm" variant="secondary" onClick={() => imprimir(htmlOrganigrama(datosDoc), toast)}>🖨 Organigrama en PDF</Button></div>}
+            {arbol.length ? <Rama nodos={arbol} onElegir={(p) => setEditando({ tipo: "puesto", fila: cat.puestos.find((x) => x.id === p.id) || p })} />
+              : <p className="text-[13px] text-gypi-dim">Todavía no hay puestos activos.</p>}
           </>)}
           {tab === "areas" && (<>
             <div className="mb-3"><Button size="sm" onClick={() => setEditando({ tipo: "area", fila: { orden: cat.areas.length + 1 } })}>＋ Área</Button></div>
@@ -296,7 +338,7 @@ export default function PuestosScreen({ etapas = [] }) {
         </div>
       </>)}
       {editando && (
-        <Editor key={editando.fila?.id || `nuevo-${editando.tipo}`} editando={editando} cat={cat} etapas={etapasActivas} maquinas={maquinas} empleados={empleados}
+        <Editor key={editando.fila?.id || `nuevo-${editando.tipo}`} editando={editando} cat={cat} etapas={etapasActivas} maquinas={maquinas} empleados={empleados} empresa={empresa}
           onCerrar={() => setEditando(null)} onGuardado={guardado} />
       )}
     </section>

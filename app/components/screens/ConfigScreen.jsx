@@ -157,7 +157,7 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
         {id === "proyectos"     && <ProyectosScreen empresaId={empresaId} />}
         {id === "ubicaciones"   && <GeolocalizacionScreen empresaId={empresaId} />}
         {id === "asistencia"    && <AsistenciaReglasScreen />}
-        {id === "puestos"       && <PuestosScreen etapas={etapas} />}
+        {id === "puestos"       && <PuestosScreen etapas={etapas} empresa={empresa} />}
         {id === "reglas"        && <ReglasScreen ctx={ctx} reload={reload} usuario={usuario} />}
         {id === "admin"         && <AdminEmpresaScreen grupo="empresa" soloLectura={soloLectura} empresa={empresa} empresaId={usuario?.empresa_id} onUpdate={onUpdateEmpresa} divisiones={divisiones} etapas={etapas} />}
         {id === "produccion"    && <AdminEmpresaScreen grupo="produccion" soloLectura={soloLectura} empresa={empresa} empresaId={usuario?.empresa_id} onUpdate={onUpdateEmpresa} divisiones={divisiones} etapas={etapas} />}

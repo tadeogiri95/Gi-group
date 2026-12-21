@@ -59,22 +59,48 @@ export const PLANTILLAS = {
 export const ID_PLANTILLAS = Object.keys(PLANTILLAS);
 const MANUAL = P("manual", "Leyó el Manual del empleado de su puesto");
 
-/** Todos los pasos de una plantilla: los comunes, los del puesto y el manual. */
-export function pasosDe(plantilla) {
-  return [...COMUNES, ...(PLANTILLAS[plantilla]?.pasos || []), MANUAL];
+const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Lo que aprende en su puesto del catálogo (puestos de trabajo, parte 4,
+ * 21/12): el campo "Inducción" de la ficha del puesto. Cada renglón es un
+ * paso; su id sale del texto, así lo ya tildado sigue tildado aunque se
+ * cambie el orden.
+ */
+export function pasosDePuesto(puesto) {
+  const vistos = new Set();
+  return (Array.isArray(puesto?.induccion) ? puesto.induccion : [])
+    .map((t) => String(t || "").trim()).filter(Boolean)
+    .map((texto) => P(`pu_${sinTildes(texto).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40)}`, texto))
+    .filter((p) => p.id !== "pu_" && !vistos.has(p.id) && vistos.add(p.id));
 }
 
-/** La plantilla que se propone para una persona (se puede cambiar). */
-export function plantillaPropuesta(emp = {}) {
+/** Todos los pasos de una plantilla: los comunes, los del puesto (y los de su puesto del catálogo) y el manual. */
+export function pasosDe(plantilla, extra = []) {
+  return [...COMUNES, ...(PLANTILLAS[plantilla]?.pasos || []), ...extra, MANUAL];
+}
+
+/**
+ * La plantilla que se propone para una persona (se puede cambiar). Con el
+ * puesto del catálogo, también por su área ("Instalación", "Diseño y Técnica"…).
+ */
+export function plantillaPropuesta(emp = {}, { area = "", puesto = "" } = {}) {
   if (emp.es_instalador) return "instalador";
   if (emp.es_mantenimiento) return "mantenimiento";
+  const a = sinTildes(area || emp.area);
+  const p = sinTildes(puesto);
+  if (/^instala/.test(a)) return "instalador";
+  if (/^mantenim/.test(a)) return "mantenimiento";
+  if (/chofer/.test(p)) return "chofer";
+  if (/caja/.test(p)) return "caja";
+  if (/^(disen|tecnic)/.test(a)) return "diseno";
   if (emp.rol === "operativo") return "operario";
   return "oficina";
 }
 
 /** Cuánto lleva: hechos de total, y si ya la firmó el jefe. */
-export function avance(fila, plantilla) {
-  const pasos = pasosDe(plantilla);
+export function avance(fila, plantilla, extra = []) {
+  const pasos = pasosDe(plantilla, extra);
   const hechos = pasos.filter((p) => fila?.pasos?.[p.id]).length;
   return { hechos, total: pasos.length, completa: hechos === pasos.length, firmada: !!fila?.firmada_at };
 }

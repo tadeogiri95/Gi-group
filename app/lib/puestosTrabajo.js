@@ -356,3 +356,60 @@ export function puestoPorNombre(nombre, puestos = []) {
   if (!n) return null;
   return puestos.find((p) => p.activo !== false && sinTildes(p.nombre).trim() === n) || null;
 }
+
+// ─── Organigrama (parte 4) ─────────────────────────────────────────────────
+
+/**
+ * El organigrama sale de "Reporta a": cada puesto cuelga de su jefe. Los que
+ * no reportan a nadie (o a un puesto que no está) son cabezas. Cada nodo trae
+ * las personas que tienen ese puesto como principal y la dotación: "3 de 4".
+ * Un ciclo (A reporta a B y B a A) no debería pasar (la API lo frena), pero si
+ * pasa, el puesto aparece una sola vez.
+ * @param {{ areas?: any[], niveles?: any[], puestos?: any[] }} cat
+ * @param {any[]} empleados  con puesto_id
+ * @returns {{ puesto: any, personas: any[], faltan: number, hijos: any[] }[]}
+ */
+export function organigrama({ areas = [], niveles = [], puestos = [] } = {}, empleados = []) {
+  const activos = puestos.filter((p) => p.activo !== false);
+  const ids = new Set(activos.map((p) => p.id));
+  const area = new Map(areas.map((a) => [a.id, a]));
+  const nivel = new Map(niveles.map((n) => [n.id, n]));
+  const personas = new Map();
+  for (const e of empleados) {
+    if (!e?.puesto_id || e.activo === false) continue;
+    if (!personas.has(e.puesto_id)) personas.set(e.puesto_id, []);
+    personas.get(e.puesto_id).push(e);
+  }
+  const hijosDe = new Map();
+  for (const p of activos) {
+    const jefe = p.reporta_a && ids.has(p.reporta_a) && p.reporta_a !== p.id ? p.reporta_a : null;
+    if (!hijosDe.has(jefe)) hijosDe.set(jefe, []);
+    hijosDe.get(jefe).push(p);
+  }
+  const orden = (a, b) => (nivel.get(b.nivel_id)?.orden ?? -1) - (nivel.get(a.nivel_id)?.orden ?? -1)
+    || (area.get(a.area_id)?.orden ?? 99) - (area.get(b.area_id)?.orden ?? 99)
+    || (a.orden ?? 0) - (b.orden ?? 0) || String(a.nombre).localeCompare(String(b.nombre), "es");
+  const vistos = new Set();
+  const nodo = (p) => {
+    vistos.add(p.id);
+    const gente = (personas.get(p.id) || []).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), "es"));
+    const dot = Number(p.dotacion) || 0;
+    return {
+      puesto: { ...p, area: area.get(p.area_id) || null, nivel: nivel.get(p.nivel_id) || null },
+      personas: gente,
+      faltan: Math.max(0, dot - gente.length),
+      hijos: (hijosDe.get(p.id) || []).filter((h) => !vistos.has(h.id)).sort(orden).map(nodo),
+    };
+  };
+  const raices = (hijosDe.get(null) || []).sort(orden).map(nodo);
+  // Lo que quedó afuera por un ciclo va como cabeza
+  for (const p of activos.filter((x) => !vistos.has(x.id)).sort(orden)) if (!vistos.has(p.id)) raices.push(nodo(p));
+  return raices;
+}
+
+/** "3 de 4" / "2" (sin dotación) / "0 de 2". */
+export function textoOcupacion(nodo) {
+  const dot = Number(nodo?.puesto?.dotacion) || 0;
+  const hay = nodo?.personas?.length || 0;
+  return dot ? `${hay} de ${dot}` : String(hay);
+}
