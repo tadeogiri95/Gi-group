@@ -80,7 +80,7 @@ export function leerCsvSos(texto, { nombres = ["Proveedor"], que = "compras" } =
   const c = {
     fecha: col("Fecha Comprobante"), cuit: col("CUIT"), proveedor: col("Proveedor"), comprobante: col("Comprobante"),
     neto: col("Neto"), ivaComp: col("IVA COMPUTABLE"), iva: col("IVA"), noGravado: col("No Gravado"), exento: col("Exento"),
-    total: col("Total"), cuenta: col("Cuenta"), moneda: col("Moneda"), tc: col("Tipo Cambio"),
+    total: col("Total"), cuenta: col("Cuenta"), moneda: col("Moneda"), tc: col("Tipo Cambio"), obs: col("Observaciones"),
   };
   c.proveedor = nombres.map(col).find((i) => i >= 0) ?? -1;
   const falta = ["fecha", "proveedor", "comprobante", "neto", "total"].filter((k) => c[k] < 0);
@@ -129,6 +129,8 @@ export function leerCsvSos(texto, { nombres = ["Proveedor"], que = "compras" } =
       // Lo que va a la cuenta del gasto: el neto (con percepciones) en la A, el total en las demás
       a_cuenta: centavos(t - ivaFinal), separa_iva: separa,
       moneda, tipo_cambio: tc, cuenta_sos: v("cuenta").slice(0, 120),
+      // 21/12: la observación del S.O.S (en ventas suele decir la obra o el presupuesto)
+      observaciones: v("obs").replace(/\s+/g, " ").slice(0, 200),
     });
   }
   return { filas, errores };

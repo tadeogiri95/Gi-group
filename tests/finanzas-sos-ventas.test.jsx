@@ -8,6 +8,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   CLAVE_SOS_VENTAS, MAX_GUARDADAS, juntarGuardadas, leerCsvVentas, resumenFacturacion, sugerirOts, ventasDeOts, nombreVenta,
+  otsDelPlan, otEnTexto, clientesAprendidos,
 } from "../app/lib/finanzasSosVentas.js";
 import { leerCsvSos } from "../app/lib/finanzasSos.js";
 
@@ -93,6 +94,53 @@ test("guardar — lo nuevo manda, con tope y sin ligas sueltas", () => {
   assert.equal(juntarGuardadas(null, muchas, {}).facturas.length, MAX_GUARDADAS);
 });
 
+// 21/12: el CSV real de diciembre (títulos del S.O.S, CRLF, comprobante con espacio adelante)
+const CSV_REAL = [
+  "Fecha Comprobante;Fecha IVA;Fecha Vencimiento;CUIT;Cliente;Email;Condicion IVA;Lista de precios;Vendedor;Comprobante;Neto;IVA;No Gravado;Exento;Percepciones IVA;Percepciones IIBB;Percepciones ITC;Otros impuestos;Total;CAE;Jurisdiccion;Rubro;Cuenta;Centro Costo;Observaciones;Pedido CAE;Letra;Sucursal;Numero;",
+  "01/12/2026;01/12/2026;15/01/2027;33500000009;COOPERATIVA DE PRUEBA;;1;1;99; A-00003-00000109;172140000,00;36149400,00;0,00;0,00;0,00;0,00;0,00;0,00;208289400,00;1;Santa Fe;Ventas;Ventas Generales;CC-ALU;CORRESPONDE CUOTA 1 OBRA M-9001;01/12/2026 09:12;A;3;109;",
+  "02/12/2026;02/12/2026;16/01/2027;30500000007;FEDERACION DE PRUEBA;;4;1;99; B-00003-00000140;20856991,74;4379968,26;0,00;0,00;0,00;0,00;0,00;0,00;25236960,00;2;Cordoba;Ventas;Ventas Generales;CC-AMO;EQUIPAMIENTO   PISO 3;02/12/2026 15:23;B;3;140;",
+  "",
+].join("\r\n");
+
+test("CSV real del S.O.S — lee las facturas con su observación", () => {
+  const { facturas, errores } = leerCsvVentas(CSV_REAL);
+  assert.deepEqual(errores, []);
+  assert.deepEqual(facturas.map((f) => [f.comprobante, f.neto, f.iva, f.total]), [["A-00003-00000109", 172140000, 36149400, 208289400], ["B-00003-00000140", 20856991.74, 4379968.26, 25236960]]);
+  assert.equal(facturas[1].observaciones, "EQUIPAMIENTO PISO 3");
+});
+
+test("cualquier OT del Plan — sin venta en Gypi, por la observación y por el cliente aprendido", () => {
+  const proyectos = [...PROYECTOS, { id: 21, ot: "M-9001", cliente: "COOPE", obra: "EDIFICIO" }, { id: 22, ot: "M-9002", cliente: "FEDE", obra: "PISO 3" }, { id: 23, ot: "M-9003", cliente: "FEDE", obra: "PISO 4" }, { id: 24, ot: "" }];
+  const ventas = ventasDeOts(OPS, proyectos);
+  const ots = otsDelPlan(proyectos, ventas);
+  assert.deepEqual(ots.map((o) => o.proyecto_id), [11, 12, 13, 21, 22, 23], "las de venta primero, sin las que no tienen número");
+  assert.equal(ots[3].sin_venta, true);
+  assert.equal(nombreVenta(ots[3]), "OT M-9001 · COOPE · EDIFICIO");
+  assert.equal(otEnTexto("CUOTA 1 OBRA M-9001", ots)?.proyecto_id, 21);
+  assert.equal(otEnTexto("SEGUN PRESUPUESTO 1201", ots), null, "un número suelto no es la OT");
+  assert.equal(otEnTexto("ANTICIPO OT 1201", ots)?.proyecto_id, 11);
+
+  const { facturas } = leerCsvVentas(CSV_REAL);
+  let s = sugerirOts(facturas, { ventas, ots, clientes: [] });
+  assert.deepEqual(s.map((f) => [f.proyecto_id, f.como]), [[21, "texto"], [null, null]]);
+  // Elegida una vez a mano para ese CUIT, la próxima vez sus OT van primero
+  const aprendidos = clientesAprendidos([{ ...facturas[1], clave: "vieja" }], { vieja: 22 }, ots);
+  s = sugerirOts(facturas, { ventas, ots, clientes: [], aprendidos });
+  assert.deepEqual(s[1].del_cliente, [22, 23]);
+  assert.equal(s[1].proyecto_id, null, "dos OT del cliente: se elige a mano");
+
+  const r = resumenFacturacion([{ ...s[0] }, { ...s[1], proyecto_id: 22 }], ventas, {}, ots);
+  assert.deepEqual(r.ots.map((o) => [o.proyecto_id, o.estado, o.facturado]), [[21, "sin_venta", 172140000], [22, "sin_venta", 20856991.74]]);
+});
+
+test("entregadas — la entrega con origen_id \"p123\" (como en la base) cuenta", () => {
+  const ops = OPS.map((o) => ({ ...o, origen_id: `p${o.proyecto_id}` }));
+  const ventas = ventasDeOts(ops, PROYECTOS);
+  assert.deepEqual(ventas.map((v) => v.proyecto_id), [11, 12, 13]);
+  assert.equal(ventas[1].entregada, "2026-11-20");
+  assert.deepEqual(resumenFacturacion([], ventas, { desde: "2026-11-01", hasta: "2026-11-30" }).entregadas_sin_factura.map((v) => v.proyecto_id), [12]);
+});
+
 // ─── Servidor ───
 
 const token = async (rol) => (await signAccessToken({ empleadoId: EMP, empresaId: E, legajo: 7, rol })).token;
@@ -137,7 +185,7 @@ test("/api/finanzas/sos-ventas — solo el Dueño; ver sugiere, guardar guarda e
   assert.equal(escrito[0].metodo, "POST");
   assert.equal(escrito[0].body.clave, CLAVE_SOS_VENTAS);
   assert.equal(escrito[0].body.valor.ligas[clave], 12);
-  assert.equal(escrito[0].body.valor.ligas[d.filas[1].clave], null, "una OT sin venta no se liga");
+  assert.equal(escrito[0].body.valor.ligas[d.filas[1].clave], null, "una OT que no está en el Plan no se liga");
   assert.equal((await api.POST(await req("POST", { accion: "ver", texto: "" }))).status, 400);
   assert.equal((await api.POST(await req("POST", { accion: "borrar" }))).status, 400);
 });
@@ -157,6 +205,7 @@ test("/api/finanzas/sos-ventas — GET el último mes; ligar una guardada", asyn
   assert.equal(escrito[0].metodo, "PATCH");
   assert.equal(escrito[0].body.valor.ligas[facturas[3].clave], 12);
   assert.equal((await api.POST(await req("POST", { accion: "ligar", clave: "nada", proyecto_id: 12 }))).status, 404);
+  assert.equal((await api.POST(await req("POST", { accion: "ligar", clave: facturas[3].clave, proyecto_id: 999 }))).status, 400);
 });
 
 test("pantalla — el mes, lo facturado, las facturas sin OT y las entregadas sin factura", async () => {

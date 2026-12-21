@@ -11,13 +11,14 @@
 //   POST { accion: "ligar", clave, proyecto_id } → cambia la OT de una guardada.
 //
 // No crea asientos: la venta de cada OT ya la anota Gypi desde el Plan.
+// 21/12: se puede ligar cualquier OT del Plan (ots), aunque no tenga la venta.
 // Solo el rol Dueño, con el pase del usuario.
 import { NextResponse } from "next/server";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import {
-  CLAVE_SOS_VENTAS, juntarGuardadas, leerCsvVentas, resumenFacturacion, sugerirOts, ventasDeOts,
+  CLAVE_SOS_VENTAS, clientesAprendidos, juntarGuardadas, leerCsvVentas, otsDelPlan, resumenFacturacion, sugerirOts, ventasDeOts,
 } from "../../../lib/finanzasSosVentas";
 
 const MAX_TEXTO = 3_000_000;
@@ -28,16 +29,20 @@ async function leerTodo(sesion) {
   const e = sesion.empresa_id;
   const [ops, proyectos, clientes, cfg] = await Promise.all([
     leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=in.(venta_ot,entrega_ot)&select=id,origen,origen_id,proyecto_id,fecha,neto,total,cliente_id,entidad,referencia,anulada_at&order=id.asc`, 100000),
-    leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente&order=id.asc`),
+    leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,obra&order=id.asc`),
     leer(sesion, `fin_clientes?empresa_id=eq.${e}&select=id,nombre,cuit,alias,activo,unido_a&order=id.asc`, 10000),
     sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_SOS_VENTAS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   const fila = Array.isArray(cfg) ? cfg[0] : null;
   const valor = fila?.valor && typeof fila.valor === "object" && !Array.isArray(fila.valor) ? fila.valor : {};
+  const ventas = ventasDeOts(ops, proyectos);
+  const ots = otsDelPlan(proyectos, ventas);
+  const guardadas = Array.isArray(valor.facturas) ? valor.facturas : [];
+  const ligas = valor.ligas && typeof valor.ligas === "object" ? valor.ligas : {};
   return {
-    ventas: ventasDeOts(ops, proyectos), clientes, existe: Boolean(fila),
-    guardadas: Array.isArray(valor.facturas) ? valor.facturas : [], ligas: valor.ligas && typeof valor.ligas === "object" ? valor.ligas : {},
-    valor,
+    ventas, ots, clientes, existe: Boolean(fila), guardadas, ligas, valor,
+    // Para sugerir: todas las OT, y el cliente del Plan elegido antes para el mismo CUIT
+    ctx: { ventas, ots, clientes, ligas, aprendidos: clientesAprendidos(guardadas, ligas, ots) },
   };
 }
 
@@ -62,15 +67,15 @@ export async function GET(request) {
     const meses = [...new Set(d.guardadas.map((f) => String(f.fecha).slice(0, 7)))].sort().reverse();
     const mes = pedido || meses[0] || null;
     const delMes = mes ? d.guardadas.filter((f) => String(f.fecha).startsWith(mes)) : [];
-    const facturas = sugerirOts(delMes, { ventas: d.ventas, clientes: d.clientes, ligas: d.ligas });
+    const facturas = sugerirOts(delMes, d.ctx);
     // Lo facturado de cada OT cuenta todas las facturas guardadas (un anticipo de otro mes también)
-    const todas = sugerirOts(d.guardadas, { ventas: d.ventas, clientes: d.clientes, ligas: d.ligas });
-    const resumen = resumenFacturacion(facturas, d.ventas, mes ? { desde: `${mes}-01`, hasta: finDeMes(mes) } : {});
-    const total = resumenFacturacion(todas, d.ventas);
+    const todas = sugerirOts(d.guardadas, d.ctx);
+    const resumen = resumenFacturacion(facturas, d.ventas, mes ? { desde: `${mes}-01`, hasta: finDeMes(mes) } : {}, d.ots);
+    const total = resumenFacturacion(todas, d.ventas, {}, d.ots);
     const conFactura = new Set(todas.filter((f) => f.proyecto_id).map((f) => f.proyecto_id));
     resumen.entregadas_sin_factura = resumen.entregadas_sin_factura.filter((v) => !conFactura.has(v.proyecto_id));
     resumen.ots = total.ots.filter((o) => facturas.some((f) => f.proyecto_id === o.proyecto_id));
-    return NextResponse.json({ ok: true, meses, mes, facturas, resumen, ventas: d.ventas });
+    return NextResponse.json({ ok: true, meses, mes, facturas, resumen, ventas: d.ots });
   } catch (err) {
     return errorFinanzas(err, "sos-ventas GET");
   }
@@ -90,7 +95,7 @@ export async function POST(request) {
       const clave = String(body.clave || "");
       const id = body.proyecto_id == null || body.proyecto_id === "" ? null : Number(body.proyecto_id);
       if (!d.guardadas.some((f) => f.clave === clave)) return NextResponse.json({ error: "No encontré esa factura" }, { status: 404 });
-      if (id !== null && !d.ventas.some((v) => v.proyecto_id === id)) return NextResponse.json({ error: "Esa OT no tiene venta en Gypi" }, { status: 400 });
+      if (id !== null && !d.ots.some((v) => v.proyecto_id === id)) return NextResponse.json({ error: "No encontré esa OT en el Plan" }, { status: 400 });
       await guardar(sesion, d.existe, { ...d.valor, ...juntarGuardadas(d.valor, [], { [clave]: id }) });
       return NextResponse.json({ ok: true });
     }
@@ -100,13 +105,13 @@ export async function POST(request) {
     if (!facturas.length) return NextResponse.json({ error: errores[0] || "El archivo no trae facturas" }, { status: 400 });
     if (accion === "ver") {
       const guardadas = new Set(d.guardadas.map((f) => f.clave));
-      const filas = sugerirOts(facturas, { ventas: d.ventas, clientes: d.clientes, ligas: d.ligas }).map((f) => ({ ...f, guardada: guardadas.has(f.clave) }));
-      return NextResponse.json({ ok: true, filas, errores, ventas: d.ventas });
+      const filas = sugerirOts(facturas, d.ctx).map((f) => ({ ...f, guardada: guardadas.has(f.clave) }));
+      return NextResponse.json({ ok: true, filas, errores, ventas: d.ots });
     }
     // guardar: la OT elegida de cada factura del CSV (las que no vienen, la sugerida)
     const elegidas = body.ligas && typeof body.ligas === "object" ? body.ligas : {};
-    const sugeridas = sugerirOts(facturas, { ventas: d.ventas, clientes: d.clientes, ligas: d.ligas });
-    const validas = new Set(d.ventas.map((v) => v.proyecto_id));
+    const sugeridas = sugerirOts(facturas, d.ctx);
+    const validas = new Set(d.ots.map((v) => v.proyecto_id));
     const ligas = {};
     for (const f of sugeridas) {
       const v = Object.prototype.hasOwnProperty.call(elegidas, f.clave) ? elegidas[f.clave] : f.proyecto_id;

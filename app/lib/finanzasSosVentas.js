@@ -14,6 +14,12 @@
 // El resumen dice cuánto se facturó contra cuánto se vendió en cada OT, las
 // facturas sin OT, las OT entregadas sin factura y el IVA de ventas.
 // No crea asientos: la venta ya está en Gypi y facturarla no la cambia.
+//
+// 21/12 (probado con el CSV real de diciembre): se puede elegir cualquier OT
+// del Plan, aunque todavía no tenga la venta anotada en Gypi (un anticipo o
+// una cuota se facturan antes de entregar). La OT se sugiere también si la
+// observación del S.O.S trae su número, y por el nombre del cliente en el Plan
+// que se eligió antes para el mismo CUIT ("FATLYF" para la Federación).
 import { claveNombre } from "./finanzasProveedores";
 import { emparejarCliente, indiceClientes } from "./finanzasClientes";
 import { leerCsvSos } from "./finanzasSos";
@@ -35,6 +41,7 @@ export function leerCsvVentas(texto) {
     facturas: filas.map((f) => ({
       clave: `v${f.clave}`, fecha: f.fecha, cuit: f.cuit, nombre: f.nombre, clase: f.clase, comprobante: f.comprobante,
       neto: f.neto_csv, iva: f.iva_csv, total: f.total, signo: f.signo, moneda: f.moneda,
+      ...(f.observaciones ? { observaciones: f.observaciones } : {}),
     })),
   };
 }
@@ -48,51 +55,117 @@ export function clienteDeFactura(f, clientes = []) {
   return emparejarCliente(f.nombre, clientes);
 }
 
+/** El id del proyecto de una operación: origen_id viene como "p123" (o "123"). */
+const idDeOp = (o) => Number(String(o.origen_id ?? "").replace(/^p/i, "")) || Number(o.proyecto_id) || 0;
+
 /**
  * Las ventas de las OT (operaciones venta_ot vivas), una por OT.
  * @param {object[]} ops fin_operaciones con origen venta_ot / entrega_ot
- * @param {object[]} proyectos id, ot, cliente
+ * @param {object[]} proyectos id, ot, cliente, obra
  */
 export function ventasDeOts(ops = [], proyectos = []) {
   const porId = new Map(proyectos.map((p) => [Number(p.id), p]));
   const entregadas = new Map();
-  for (const o of ops) if (o.origen === "entrega_ot" && !o.anulada_at) entregadas.set(String(o.origen_id), o.fecha);
+  for (const o of ops) if (o.origen === "entrega_ot" && !o.anulada_at && idDeOp(o)) entregadas.set(idDeOp(o), o.fecha);
   const out = [];
   for (const o of ops) {
     if (o.origen !== "venta_ot" || o.anulada_at) continue;
-    const p = porId.get(Number(o.origen_id)) || porId.get(Number(o.proyecto_id));
-    const id = Number(o.origen_id) || Number(o.proyecto_id);
+    const id = idDeOp(o);
     if (!id) continue;
+    const p = porId.get(id);
     out.push({
       proyecto_id: id, ot: p?.ot ? String(p.ot) : String(o.referencia || "").replace(/^OT\s*/i, ""),
-      cliente: p?.cliente || o.entidad || "", cliente_id: o.cliente_id ? Number(o.cliente_id) : null,
-      neto: centavos(o.neto ?? o.total), total: centavos(o.total), fecha: o.fecha, entregada: entregadas.get(String(id)) || null,
+      cliente: p?.cliente || o.entidad || "", obra: p?.obra || "", cliente_id: o.cliente_id ? Number(o.cliente_id) : null,
+      neto: centavos(o.neto ?? o.total), total: centavos(o.total), fecha: o.fecha, entregada: entregadas.get(id) || null,
     });
   }
   return out;
+}
+
+/**
+ * Todas las OT del Plan para elegir: las que tienen la venta en Gypi (con su
+ * importe) y las que todavía no (sin_venta, sin importe).
+ */
+export function otsDelPlan(proyectos = [], ventas = []) {
+  const conVenta = new Set(ventas.map((v) => v.proyecto_id));
+  const resto = proyectos
+    .filter((p) => p.ot && !conVenta.has(Number(p.id)))
+    .map((p) => ({ proyecto_id: Number(p.id), ot: String(p.ot), cliente: p.cliente || "", obra: p.obra || "", cliente_id: null, neto: null, total: null, fecha: null, entregada: null, sin_venta: true }));
+  return [...ventas, ...resto];
+}
+
+const claveFactura = (f) => (f.cuit ? `c${f.cuit}` : `n${claveNombre(f.nombre)}`);
+
+/** Los nombres de cliente del Plan elegidos antes para el mismo CUIT (o nombre). */
+export function clientesAprendidos(guardadas = [], ligas = {}, ots = []) {
+  const porId = new Map(ots.map((o) => [o.proyecto_id, o]));
+  const out = new Map();
+  for (const f of guardadas) {
+    const o = porId.get(Number(ligas[f.clave]));
+    const n = o && claveNombre(o.cliente);
+    if (!n) continue;
+    const k = claveFactura(f);
+    if (!out.has(k)) out.set(k, new Set());
+    out.get(k).add(n);
+  }
+  return out;
+}
+
+/** ¿Aparece el número de OT en el texto, como palabra suelta? Uno solo de números necesita "OT" adelante. */
+function otEstaEn(t, ot) {
+  const conLetra = /[A-Z]/.test(ot);
+  for (let i = t.indexOf(ot); i >= 0; i = t.indexOf(ot, i + 1)) {
+    const antes = t[i - 1] || " ";
+    const despues = t[i + ot.length] || " ";
+    if (/[0-9-]/.test(despues)) continue;
+    if (conLetra) { if (!/[A-Z0-9-]/.test(antes)) return true; continue; }
+    if (/[A-Z0-9]/.test(antes)) continue;
+    if (/\bOT\s*(N[°ºO.]?\s*)?$/.test(t.slice(Math.max(0, i - 8), i))) return true;
+  }
+  return false;
+}
+
+/** La OT cuyo número aparece en la observación ("M-7806"; uno solo de números, con "OT" adelante). */
+export function otEnTexto(texto, ots = []) {
+  const t = String(texto || "").toUpperCase();
+  if (!t) return null;
+  const hallada = ots.filter((o) => {
+    const ot = String(o.ot || "").toUpperCase().trim();
+    return ot.length >= 3 && otEstaEn(t, ot);
+  });
+  // La más larga gana ("M-7408-033" antes que "M-7408")
+  return hallada.sort((a, b) => String(b.ot).length - String(a.ot).length)[0] || null;
 }
 
 const parecido = (a, b) => b > 0 && Math.abs(Math.abs(a) - b) <= Math.max(1, b * TOLERANCIA);
 
 /**
  * La OT de cada factura: la guardada; si no, la sugerida.
- *   como: "guardada" | "importe" (mismo cliente e importe) | "unica" (la única OT del cliente) | null
+ *   como: "guardada" | "texto" (la observación trae el número de la OT) |
+ *         "importe" (mismo cliente e importe) | "unica" (la única OT del cliente) | null
+ * Cada factura trae del_cliente: las OT de su cliente, para ponerlas primero.
+ * @param {{ ventas?: object[], ots?: object[], clientes?: object[], ligas?: object, aprendidos?: Map<string, Set<string>> }} ctx
+ *   ots: todas las OT para elegir (por defecto, solo las que tienen venta)
  */
-export function sugerirOts(facturas, { ventas = [], clientes = [], ligas = {} }) {
+export function sugerirOts(facturas, { ventas = [], ots, clientes = [], ligas = {}, aprendidos = new Map() }) {
+  const lista = ots || ventas;
   // Dos facturas iguales no se sugieren a la misma OT (una OT puede tener varias: se eligen a mano)
   const usadas = new Set();
   const indice = indiceClientes(clientes);
   const mismo = (a, b) => a != null && b != null && indice.destino(Number(a)) === indice.destino(Number(b));
   return facturas.map((f) => {
     const c = clienteDeFactura(f, clientes);
-    const base = { ...f, cliente_id: c ? Number(c.id) : null, cliente_nombre: c?.nombre || null };
+    const nombres = new Set([claveNombre(f.nombre), c && claveNombre(c.nombre), ...(c?.alias ? String(c.alias).split(/[,;]/).map(claveNombre) : []), ...(aprendidos.get(claveFactura(f)) || [])].filter(Boolean));
+    const delCliente = lista.filter((v) => (c && mismo(v.cliente_id, c.id)) || nombres.has(claveNombre(v.cliente)));
+    const base = { ...f, cliente_id: c ? Number(c.id) : null, cliente_nombre: c?.nombre || null, del_cliente: delCliente.slice(0, 200).map((v) => v.proyecto_id) };
     if (Object.prototype.hasOwnProperty.call(ligas, f.clave)) {
       const id = ligas[f.clave] ? Number(ligas[f.clave]) : null;
       return { ...base, proyecto_id: id, como: "guardada" };
     }
-    const delCliente = ventas.filter((v) => (c && mismo(v.cliente_id, c.id)) || (!c && claveNombre(v.cliente) && claveNombre(v.cliente) === claveNombre(f.nombre)));
+    const enTexto = otEnTexto(f.observaciones, lista);
+    if (enTexto) return { ...base, proyecto_id: enTexto.proyecto_id, como: "texto" };
     const exacta = delCliente
-      .filter((v) => !usadas.has(v.proyecto_id) && (parecido(f.neto, v.neto) || parecido(f.total, v.total)))
+      .filter((v) => v.neto != null && !usadas.has(v.proyecto_id) && (parecido(f.neto, v.neto) || parecido(f.total, v.total)))
       .sort((a, b) => dias(a.fecha, f.fecha) - dias(b.fecha, f.fecha))[0];
     if (exacta) { usadas.add(exacta.proyecto_id); return { ...base, proyecto_id: exacta.proyecto_id, como: "importe" }; }
     if (delCliente.length === 1) return { ...base, proyecto_id: delCliente[0].proyecto_id, como: "unica" };
@@ -119,8 +192,9 @@ export function juntarGuardadas(guardado, facturas, ligas) {
  * @param {object[]} facturas de sugerirOts (con proyecto_id)
  * @param {object[]} ventas de ventasDeOts
  * @param {{ desde?: string, hasta?: string }} [periodo] para las OT entregadas sin factura
+ * @param {object[]} [ots] todas las OT (las sin venta en Gypi salen con estado "sin_venta")
  */
-export function resumenFacturacion(facturas, ventas, { desde, hasta } = {}) {
+export function resumenFacturacion(facturas, ventas, { desde, hasta } = {}, ots = ventas) {
   const porOt = new Map();
   let neto = 0;
   let iva = 0;
@@ -135,15 +209,16 @@ export function resumenFacturacion(facturas, ventas, { desde, hasta } = {}) {
     x.facturas += 1;
     porOt.set(f.proyecto_id, x);
   }
-  const ots = ventas.filter((v) => porOt.has(v.proyecto_id)).map((v) => {
+  const lista = ots.filter((v) => porOt.has(v.proyecto_id)).map((v) => {
     const x = porOt.get(v.proyecto_id);
+    if (v.neto == null) return { ...v, facturado: x.facturado, facturas: x.facturas, falta: 0, estado: "sin_venta" };
     const falta = centavos(v.neto - x.facturado);
     return { ...v, facturado: x.facturado, facturas: x.facturas, falta, estado: Math.abs(falta) <= Math.max(1, v.neto * TOLERANCIA) ? "completa" : falta > 0 ? "falta" : "de_mas" };
-  }).sort((a, b) => Math.abs(b.falta) - Math.abs(a.falta));
+  }).sort((a, b) => Math.abs(b.falta) - Math.abs(a.falta) || b.facturado - a.facturado);
   const enRango = (f) => f && (!desde || f >= desde) && (!hasta || f <= hasta);
   const entregadasSinFactura = ventas.filter((v) => enRango(v.entregada) && !porOt.has(v.proyecto_id));
-  return { neto, iva, cantidad: facturas.length, sin_ot: sinOt, ots, entregadas_sin_factura: entregadasSinFactura };
+  return { neto, iva, cantidad: facturas.length, sin_ot: sinOt, ots: lista, entregadas_sin_factura: entregadasSinFactura };
 }
 
-/** "OT 1234 · Cliente" para elegir. */
-export const nombreVenta = (v) => `OT ${v.ot}${v.cliente ? ` · ${v.cliente}` : ""}`;
+/** "OT 1234 · Cliente · Obra" para elegir. */
+export const nombreVenta = (v) => `OT ${v.ot}${v.cliente ? ` · ${v.cliente}` : ""}${v.obra ? ` · ${v.obra}` : ""}`;
