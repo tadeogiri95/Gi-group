@@ -80,7 +80,11 @@ function Editor({ editando, cat, etapas, maquinas, empleados, empresa, onCerrar,
   const activoCampo = tipo === "area" ? "activa" : "activo";
   const guardar = async () => {
     setGuardando(true);
-    try { await postPuestos({ accion: "guardar", tipo, fila: f }); toast.success("Guardado"); onGuardado(); } catch (e) { toast.error(e.message); }
+    try {
+      const d = await postPuestos({ accion: "guardar", tipo, fila: f });
+      toast.success(d.recalculadas ? `Guardado; ${d.recalculadas === 1 ? "1 persona cambió" : `${d.recalculadas} personas cambiaron`} de etapa en la planta` : "Guardado");
+      onGuardado();
+    } catch (e) { toast.error(e.message); }
     setGuardando(false);
   };
   const borrar = async () => {
@@ -202,6 +206,7 @@ export default function PuestosScreen({ etapas = [], empresa = null }) {
   const [trabajando, setTrabajando] = useState(false);
   const [empleados, setEmpleados] = useState([]);
   const [maquinas, setMaquinas] = useState([]);
+  const [revision, setRevision] = useState(null); // pasar_planta: { cambios }
 
   const cargar = useCallback(async () => {
     try {
@@ -251,6 +256,20 @@ export default function PuestosScreen({ etapas = [], empresa = null }) {
     setTrabajando(false);
   };
 
+  // Puesto 1°, 2° y 3° del catálogo (migración 252): ver y aplicar el pase
+  const revisarPlanta = async (aplicar) => {
+    setTrabajando(true);
+    try {
+      const d = await postPuestos({ accion: "pasar_planta", aplicar });
+      if (aplicar) {
+        toast.success(d.cambios.length === 1 ? "1 persona actualizada" : `${d.cambios.length} personas actualizadas`);
+        setRevision(null);
+        cargarEmpleados();
+      } else setRevision(d);
+    } catch (e) { toast.error(e.message); }
+    setTrabajando(false);
+  };
+
   if (!cat) return <div role="status" className="p-4 text-[13px] text-gypi-dim">Cargando…</div>;
   const vacio = !cat.areas.length && !cat.niveles.length && !cat.puestos.length;
 
@@ -290,6 +309,7 @@ export default function PuestosScreen({ etapas = [], empresa = null }) {
             <div className="flex gap-2 flex-wrap mb-3">
               <Button size="sm" onClick={() => setEditando({ tipo: "puesto", fila: { orden: 0 } })}>＋ Puesto</Button>
               {cat.puestos.length > 0 && <Button size="sm" variant="secondary" onClick={() => imprimir(htmlManualPuestos(datosDoc), toast)}>🖨 Manual de puestos</Button>}
+              {cat.puestos.length > 0 && <Button size="sm" variant="secondary" onClick={() => revisarPlanta(false)} loading={trabajando} disabled={trabajando}>Revisar puestos de la planta</Button>}
               {faltanEtapas.length > 0 && (
                 <Button size="sm" variant="secondary" loading={trabajando} disabled={trabajando}
                   onClick={() => accion({ accion: "desde_etapas" }, (d) => (d.creados === 1 ? "1 puesto nuevo" : `${d.creados} puestos nuevos`))}>
@@ -337,6 +357,27 @@ export default function PuestosScreen({ etapas = [], empresa = null }) {
           </>)}
         </div>
       </>)}
+      {revision && (
+        <Modal open onClose={() => setRevision(null)} title="Puestos de la planta">
+          <p className="m-0 mb-2 text-[13px] text-gypi-dim">
+            La etapa de cada persona en la planta (lo que usan Planificación, Gantt y Balanceo) sale de sus puestos. A quien tenía una etapa y no el puesto, se le pone el puesto de esa etapa. Quien tiene un puesto sin etapa (por ejemplo Chofer) deja de contar en Armado.
+          </p>
+          {revision.cambios.length ? (
+            <ul className="list-none p-0 m-0 mb-3 flex flex-col gap-1.5 max-h-[50vh] overflow-y-auto">
+              {revision.cambios.map((c) => (
+                <li key={c.id} className="p-2 rounded-lg bg-gypi-surface border border-gypi-border text-[13px]">
+                  <b className="text-gypi-text">{c.nombre}</b>
+                  <span className="block text-[12px] text-gypi-dim">{c.detalle.join(" · ")}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p role="status" className="text-[13px] text-gypi-text">Está todo al día: nadie cambia.</p>}
+          <div className="flex gap-2 flex-wrap">
+            {revision.cambios.length > 0 && <Button onClick={() => revisarPlanta(true)} loading={trabajando} disabled={trabajando}>Aplicar a {revision.cambios.length === 1 ? "1 persona" : `${revision.cambios.length} personas`}</Button>}
+            <Button variant="ghost" onClick={() => setRevision(null)} disabled={trabajando}>Cerrar</Button>
+          </div>
+        </Modal>
+      )}
       {editando && (
         <Editor key={editando.fila?.id || `nuevo-${editando.tipo}`} editando={editando} cat={cat} etapas={etapasActivas} maquinas={maquinas} empleados={empleados} empresa={empresa}
           onCerrar={() => setEditando(null)} onGuardado={guardado} />

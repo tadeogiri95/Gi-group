@@ -28,7 +28,7 @@ export function matrizPolivalencia(empleados = [], puestos = []) {
   const sinPuesto = [];
   let otraLinea = 0;
   for (const e of operariosActivos(empleados)) {
-    if (e.puesto_planta === "otra_linea") { otraLinea += 1; continue; }
+    if (e.puesto_planta === "otra_linea" || e.puesto_planta === "sin_etapa") { otraLinea += 1; continue; }
     const niveles = {};
     for (const [campo, nivel] of CAMPOS) {
       const id = e[campo];

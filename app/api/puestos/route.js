@@ -6,6 +6,9 @@
 //        { accion: "guardar", tipo, fila }  → crea (sin id) o cambia (con id) un área, nivel o puesto
 //        { accion: "borrar", tipo, id }     → borra; un área o nivel con puestos no se borra (se desactiva)
 //        { accion: "pasar_areas" }          → pasa el área vieja de cada persona (produccion, diseño…) a la nueva
+//        { accion: "pasar_planta", aplicar } → puesto 1°/2°/3° de la planta ↔ puestos del catálogo (migración 252):
+//            completa los puestos del catálogo con lo que ya tenía en la planta y recalcula la etapa de cada
+//            uno desde sus puestos. Sin aplicar, solo muestra los cambios.
 // Lo ve la oficina (Dueño y Administración); cambiarlo, quien puede configurar.
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -14,7 +17,8 @@ import { isUUID, safeErrorMessage } from "../../lib/validate";
 import { sbGet, sbPost, sbPatch, sbDelete } from "../../lib/sbHelpers";
 import { logger } from "../../lib/logger";
 import { rechazarSiNoConfigura } from "../../lib/accesosServidor";
-import { armaCiclo, armarPlantilla, areaNuevaDe, destinoEtapas, limpiar, puestosDesdeEtapas } from "../../lib/puestosTrabajo";
+import { PUESTOS_PERSONA, armaCiclo, armarPlantilla, areaNuevaDe, destinoEtapas, limpiar, pasarPlantaACatalogo, puestosDesdeEtapas } from "../../lib/puestosTrabajo";
+import { contextoPlanta, plantaPara } from "../../lib/plantaServidor";
 
 const ROLES_OK = new Set(["gerencial", "administrativo"]);
 const TABLA = { area: "areas_trabajo", nivel: "niveles_puesto", puesto: "puestos_trabajo" };
@@ -125,10 +129,55 @@ async function guardar(sesion, cat, tipo, d) {
     fila.updated_at = new Date().toISOString();
   }
   const tabla = TABLA[tipo];
+  const antes = tipo === "puesto" && id ? cat.puestos.find((p) => p.id === id) : null;
   const [guardada] = id
     ? (await sbPatch(`${tabla}?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}`, fila, { sesion })) || []
     : (await sbPost(tabla, { ...fila, empresa_id: sesion.empresa_id }, { sesion })) || [];
-  return NextResponse.json({ ok: true, fila: guardada || null });
+  // Cambió la etapa del puesto: la etapa de la planta de su gente se recalcula
+  let recalculadas = 0;
+  if (antes && guardada && String(antes.etapa_codigo ?? "") !== String(guardada.etapa_codigo ?? "")) {
+    const puestos = cat.puestos.map((p) => (p.id === id ? guardada : p));
+    recalculadas = (await revisarPlanta(sesion, puestos, { aplicar: true, soloPuesto: id })).cambios.length;
+  }
+  return NextResponse.json({ ok: true, fila: guardada || null, recalculadas });
+}
+
+const nombreDe = (e) => String(e.nombre || e.apodo || "").trim() || `Legajo ${e.legajo ?? "?"}`;
+
+/**
+ * Puestos de la planta ↔ catálogo (migración 252). Para cada persona activa:
+ * 1. con un puesto de la planta y sin el puesto del catálogo, se le pone el
+ *    del catálogo de esa etapa (1°, 2° y 3°);
+ * 2. con puesto 1° del catálogo, la etapa de la planta sale de sus puestos.
+ * Devuelve los cambios ("antes → después") para que la gerencia los revise.
+ */
+async function revisarPlanta(sesion, puestos, { aplicar = false, soloPuesto = null } = {}) {
+  const e = sesion.empresa_id;
+  const campos = "id,nombre,apodo,legajo,rol,puesto_planta,puesto_planta_2,puesto_planta_3,puesto_id,puesto_2_id,puesto_3_id";
+  const filtro = soloPuesto ? `&or=(puesto_id.eq.${soloPuesto},puesto_2_id.eq.${soloPuesto},puesto_3_id.eq.${soloPuesto})` : "";
+  const empleados = await sbGet(`empleados?empresa_id=eq.${e}&activo=eq.true&select=${campos}${filtro}&order=nombre.asc&limit=1000`, { sesion, silent: true });
+  if (!empleados) return { falta252: true, cambios: [] };
+  const ctx = await contextoPlanta(sesion, puestos);
+  const nombre = (id) => ctx.lista.find((p) => p.id === id)?.nombre || (id === "sin_etapa" ? "sin etapa" : id || "—");
+  const nombrePuesto = (id) => puestos.find((p) => p.id === id)?.nombre || "—";
+  const cambios = [];
+  for (const emp of empleados) {
+    const catalogo = soloPuesto ? {} : pasarPlantaACatalogo(emp, puestos, ctx.procesos, ctx.lista);
+    const conPuestos = { ...emp, ...catalogo };
+    // La etapa de la planta solo importa en los operarios (la oficina no se planifica)
+    const planta = (emp.rol || "operativo") === "operativo" ? plantaPara(conPuestos, ctx) : null;
+    const cambia = planta ? Object.fromEntries(Object.entries(planta).filter(([k, v]) => (emp[k] ?? null) !== (v ?? null))) : {};
+    const fila = { ...catalogo, ...cambia };
+    if (!Object.keys(fila).length) continue;
+    const detalle = [
+      ...PUESTOS_PERSONA.filter(({ campo }) => catalogo[campo]).map(({ campo, nombre: n }) => `${n}: ${nombrePuesto(catalogo[campo])}`),
+      ...[["puesto_planta", "1°"], ["puesto_planta_2", "2°"], ["puesto_planta_3", "3°"]].filter(([k]) => k in cambia)
+        .map(([k, n]) => `Planta ${n}: ${nombre(emp[k])} → ${nombre(cambia[k])}`),
+    ];
+    cambios.push({ id: emp.id, nombre: nombreDe(emp), detalle, fila });
+    if (aplicar) await sbPatch(`empleados?id=eq.${emp.id}&empresa_id=eq.${e}`, fila, { sesion });
+  }
+  return { cambios: cambios.map(({ fila: _f, ...c }) => c) };
 }
 
 async function borrar(sesion, cat, tipo, id) {
@@ -158,6 +207,11 @@ export async function POST(req) {
       if (d.accion === "guardar") return await guardar(sesion, cat, d.tipo, d.fila);
       if (d.accion === "borrar") return await borrar(sesion, cat, d.tipo, d.id);
       if (d.accion === "pasar_areas") return NextResponse.json({ ok: true, pasadas: await pasarAreasViejas(sesion, cat.areas) });
+      if (d.accion === "pasar_planta") {
+        const r = await revisarPlanta(sesion, cat.puestos, { aplicar: d.aplicar === true });
+        if (r.falta252) return NextResponse.json({ error: "Para elegir el puesto 2° y 3° del catálogo falta correr la migración 252 en Supabase.", falta_migracion: 252 }, { status: 409 });
+        return NextResponse.json({ ok: true, aplicado: d.aplicar === true, cambios: r.cambios });
+      }
       return error("Acción desconocida");
     } catch (err) {
       if (falta249(err)) return faltaMigracion();

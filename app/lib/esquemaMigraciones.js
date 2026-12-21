@@ -158,6 +158,7 @@ export const MIGRACIONES = [
   { n: 249, archivo: "249_puestos_trabajo.sql", nombre: "Puestos de trabajo por área y nivel", tablas: { areas_trabajo: [], niveles_puesto: [], puestos_trabajo: ["etapa_codigo", "maquina_id"] } },
   { n: 250, archivo: "250_puesto_empleado.sql", nombre: "Puesto principal de cada persona", tablas: { empleados: ["puesto_id"] } },
   { n: 251, archivo: "251_polivalencia_grados.sql", nombre: "Polivalencia con grados de 0 a 3", tablas: { polivalencia: [], puestos_trabajo: ["meta_polivalencia"] } },
+  { n: 252, archivo: "252_puestos_secundarios_catalogo.sql", nombre: "Puesto secundario y terciario del catálogo", tablas: { empleados: ["puesto_2_id", "puesto_3_id"] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */

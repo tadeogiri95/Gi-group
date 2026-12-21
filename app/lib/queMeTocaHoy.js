@@ -11,11 +11,16 @@
 /** Las etapas de la persona: sus puestos 1°, 2° y 3° (sin "otra línea"). Vacío = sin puesto (ve todo). */
 export function misEtapas(usuario) {
   return new Set([usuario?.puesto_planta, usuario?.puesto_planta_2, usuario?.puesto_planta_3]
-    .filter((x) => x && x !== "otra_linea").map(String));
+    .filter((x) => x && x !== "otra_linea" && x !== "sin_etapa").map(String));
 }
 
-/** ¿Trabaja en otra línea (no se planifica)? Entonces el plan no le habla. */
-export const esOtraLinea = (usuario) => usuario?.puesto_planta === "otra_linea";
+/**
+ * ¿Trabaja en otra línea (no se planifica)? Entonces el plan no le habla.
+ * También si su puesto del catálogo no tiene etapa (Chofer…) y no tiene un
+ * 2° o 3° de la planta (Tadeo, 21/12).
+ */
+export const esOtraLinea = (usuario) => usuario?.puesto_planta === "otra_linea"
+  || (usuario?.puesto_planta === "sin_etapa" && !misEtapas(usuario).size);
 
 const nombreEtapa = (id, nombres) => nombres?.[id] || id;
 

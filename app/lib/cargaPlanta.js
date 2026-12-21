@@ -123,8 +123,16 @@ export const PUESTOS_PLANTA = [
   { id: "armado", nombre: "Armado" },
   { id: "otra_linea", nombre: "Otra línea (no se planifica)" },
 ];
-/** Uno de los de siempre o una etapa configurada ("e" + código, 09/12; la 231 acepta cualquier id). */
-export const esPuestoPlanta = (id) => PUESTOS_PLANTA.some((p) => p.id === id) || /^e\d{1,3}$/.test(String(id ?? ""));
+/**
+ * El puesto 1° de la persona es del catálogo (Puestos de trabajo) y no tiene
+ * etapa de la planta (Chofer, Vendedor, Operario de puertas sin etapa…):
+ * hace otra cosa. Cuenta en la línea solo con su 2° o 3° puesto si son de la
+ * línea; si no, no cuenta (antes, sin puesto, se lo contaba en Armado).
+ * Tadeo, 21/12 (migración 252).
+ */
+export const SIN_ETAPA = "sin_etapa";
+/** Uno de los de siempre, una etapa configurada ("e" + código, 09/12; la 231 acepta cualquier id) o "sin etapa". */
+export const esPuestoPlanta = (id) => id === SIN_ETAPA || PUESTOS_PLANTA.some((p) => p.id === id) || /^e\d{1,3}$/.test(String(id ?? ""));
 
 /**
  * Puestos que se pueden elegir en la ficha del operario: con etapas
@@ -169,7 +177,17 @@ export function operariosDePlanta(empleados, divisiones, division, params = null
   for (const e of empleados || []) {
     if (!(e?.rol === "operativo" && e?.activo !== false && e?.puesto_planta !== "otra_linea")) continue;
     if (division && buscarDivision(divisiones, e.division)?.id !== division.id) continue;
-    if (!linea) { if (!e.es_instalador) out.push(e); continue; }
+    if (!linea) {
+      if (e.es_instalador) continue;
+      // Puesto sin etapa: solo con un 2° o 3° de la planta
+      if (e.puesto_planta === SIN_ETAPA) {
+        const otros = [e.puesto_planta_2, e.puesto_planta_3].filter((id) => id && id !== SIN_ETAPA);
+        if (otros.length) out.push({ ...e, puesto_planta: otros[0], puesto_planta_2: otros[1] ?? null, puesto_planta_3: null });
+        continue;
+      }
+      out.push(e);
+      continue;
+    }
     if (e.puesto_planta && linea.has(e.puesto_planta)) { out.push(e); continue; }
     const enLinea = [e.puesto_planta_2, e.puesto_planta_3].filter((id) => id && linea.has(id));
     if (enLinea.length) {
@@ -177,8 +195,8 @@ export function operariosDePlanta(empleados, divisiones, division, params = null
       continue;
     }
     if (e.es_instalador) { if (inst) out.push({ ...e, puesto_planta: inst }); continue; }
-    // Una etapa de la empresa que no se planifica ("e" + código): hace otra cosa
-    if (/^e\d{1,3}$/.test(String(e.puesto_planta ?? ""))) continue;
+    // Una etapa de la empresa que no se planifica ("e" + código) o un puesto sin etapa: hace otra cosa
+    if (e.puesto_planta === SIN_ETAPA || /^e\d{1,3}$/.test(String(e.puesto_planta ?? ""))) continue;
     out.push(e);
   }
   return out;
@@ -220,6 +238,7 @@ export function fueraDelCalculo(empleados, divisiones, division, params = null, 
       add("es instalador y la etapa de Instalación no se planifica");
       continue;
     }
+    if (e.puesto_planta === SIN_ETAPA) { add("su puesto no tiene etapa de la planta (y su 2° o 3° tampoco es de esta línea)"); continue; }
     const puesto = etapasPuesto.get(e.puesto_planta) || e.puesto_planta;
     add(puesto ? `su puesto (${puesto}) es una etapa que no se planifica` : "no cuenta para esta línea");
   }
