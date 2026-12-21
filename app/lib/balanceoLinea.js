@@ -16,7 +16,7 @@
 // de botella); las demás esperan.
 import { MIN_PANEL } from "./planificacion";
 import { panelesOt, horasOt, personalPlanta, ventanasSemana, conPersonalDisponible, personasEtapaGente, cargaDeHoras } from "./cargaPlanta";
-import { procesosDe, aceleraConDos } from "./etapasProduccion";
+import { procesosDe, aceleraConDos, aplicaATipo } from "./etapasProduccion";
 
 /** Nombre del puesto de cada etapa de siempre (para los textos). */
 export const PUESTO_ETAPA = {
@@ -71,7 +71,9 @@ export function escenarioActual({ proyectos = [], params: paramsCfg = {}, operar
     for (const q of procesos) {
       const he = h.etapas[q.id];
       if (!he) continue;
-      acum[q.id].paneles += (pn[clavePaneles(q)] || 0) * he.pendiente;
+      // Puertas (21/12): cada puerta con su marco es un panel; una etapa de otro tipo de OT no suma
+      const pq = !aplicaATipo(q, h.tipo) ? 0 : q.paneles === "puertas" && !q.legacy ? h.gabinetes || 0 : pn[clavePaneles(q)] || 0;
+      acum[q.id].paneles += pq * he.pendiente;
       // Minutos de máquina (o de puesto en las etapas de gente) que la OT pide a la etapa,
       // con la canteadora pasados a 1 persona
       const min = (q.tipo_puesto === "gente" ? he.gente : he.maquina) * 60;

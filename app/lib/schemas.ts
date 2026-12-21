@@ -899,7 +899,7 @@ const columnaPieza = z.string().trim().max(300).nullable().optional().transform(
 const planEtapa = z.object({
   planifica: z.boolean(),
   calculo: z.enum(["paneles", "placas", "metros_canto", "mecanizados", "gabinetes", "ot"]),
-  paneles: z.enum(["todos", "con_canto", "con_mecanizado", "modulo"]),
+  paneles: z.enum(["todos", "con_canto", "con_mecanizado", "modulo", "puertas"]),
   min_unidad: z.number().min(0).max(1440).nullable(),
   tipo_puesto: z.enum(["maquina", "gente"]),
   puestos: z.number().int().min(1).max(30),
@@ -909,6 +909,9 @@ const planEtapa = z.object({
   id_plan: z.enum(["corte", "canteado", "mecanizado", "armado"]).nullable(),
   // 13/12: % del tiempo con una 2ª persona (la canteadora); null = no acelera
   pct_dos_personas: z.number().min(10).max(99).nullable().optional(),
+  // 21/12: en qué tipos de OT trabaja (garlopa solo en Puertas); sin tipos, en todas
+  tipos_ot: z.array(z.string().max(30)).max(20).optional(),
+  tipos_modo: z.enum(["solo", "menos"]).optional(),
 }).strict().nullable().optional();
 
 export const configPostBody = z.discriminatedUnion("action", [

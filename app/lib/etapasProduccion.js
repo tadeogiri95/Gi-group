@@ -24,6 +24,7 @@
 // Planificación, Gantt, Balanceo, Panel, Trello y OT lean de acá.
 import { ETAPAS_PLAN, divisionPlan, etapasPlanDe, normalizarParametros } from "./planificacion";
 import { rutaDe } from "./rutas";
+import { esTipoProyecto, nombreTipo } from "./tipoProyecto";
 
 /** Con qué se cuentan las horas de una etapa. */
 export const CALCULOS_ETAPA = [
@@ -41,7 +42,24 @@ export const PANELES_ETAPA = [
   { id: "con_canto", label: "Los que llevan canto" },
   { id: "con_mecanizado", label: "Los que llevan mecanizado" },
   { id: "modulo", label: "Los que van a un módulo" },
+  // Tadeo, 21/12: en Puertas cada puerta con su marco cuenta como un panel
+  // (los módulos de la OT: de las etiquetas o estimados por placa)
+  { id: "puertas", label: "Puertas (cada una con su marco = 1 panel)" },
 ];
+
+/** Para qué OT es la etapa: todas, solo las de unos tipos o todas menos esos (Tadeo, 21/12: garlopa solo en Puertas). */
+export const MODOS_TIPOS_OT = [
+  { id: "solo", label: "Solo estos tipos" },
+  { id: "menos", label: "Todos menos estos" },
+];
+
+/** ¿La etapa trabaja en una OT de ese tipo (tipoDeOt)? Sin tipos elegidos, en todas. */
+export function aplicaATipo(q, tipo) {
+  const tipos = Array.isArray(q?.tipos_ot) ? q.tipos_ot : [];
+  if (!tipos.length) return true;
+  const esta = tipo != null && tipos.includes(tipo);
+  return q.tipos_modo === "menos" ? !esta : esta;
+}
 
 /** Quién hace el trabajo de la etapa. */
 export const TIPOS_PUESTO = [
@@ -94,6 +112,12 @@ export function normalizarPlanEtapa(valor) {
     if (n != null) out[id] = n;
   }
   out.id_plan = IDS_PLAN.includes(v.id_plan) ? v.id_plan : null;
+  // Tipos de OT (solo si se eligió alguno, así lo de antes queda igual)
+  const tipos = Array.isArray(v.tipos_ot) ? [...new Set(v.tipos_ot.filter(esTipoProyecto))] : [];
+  if (tipos.length) {
+    out.tipos_ot = tipos;
+    out.tipos_modo = v.tipos_modo === "menos" ? "menos" : "solo";
+  }
   return out;
 }
 
@@ -145,7 +169,8 @@ export function resumenPlanEtapa(planValor) {
   const puesto = p.tipo_puesto === "maquina"
     ? `${p.puestos} ${p.puestos === 1 ? "máquina" : "máquinas"}${p.personas_maquina > 1 ? ` × ${p.personas_maquina} personas` : ""}${aceleraConDos(p) && p.personas_maquina === 1 ? ` (con 2 personas, ${p.pct_dos_personas} %)` : ""}`
     : `hasta ${p.max_por_ot} ${p.max_por_ot === 1 ? "persona" : "personas"} por OT`;
-  return `${que} · ${tiempo} · ${puesto}`;
+  const tipos = p.tipos_ot?.length ? ` · ${p.tipos_modo === "menos" ? "menos" : "solo"} ${p.tipos_ot.map(nombreTipo).join(", ")}` : "";
+  return `${que} · ${tiempo} · ${puesto}${tipos}`;
 }
 
 /** Orden de la línea: la ruta de la división que se planifica o, sin ruta, el orden de las etapas. */
