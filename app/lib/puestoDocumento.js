@@ -64,7 +64,7 @@ function coloresDeAreas(areas = []) {
 
 // Lo que entra del dibujo en la hoja apaisada (px a 96 ppp, menos márgenes,
 // cabecera, leyenda y pie)
-const LUGAR = { A4: { ancho: 1040, alto: 520 }, A3: { ancho: 1500, alto: 850 }, vertical: { ancho: 700, alto: 820 } };
+const LUGAR = { A4: { ancho: 1040, alto: 520 }, A3: { ancho: 1500, alto: 850 }, portada: { ancho: 1040, alto: 470 } };
 
 /** Lo que la ficha necesita saber del catálogo (nombres por id). */
 function contexto(cat = {}, { etapas = [], maquinas = [], empleados = [] } = {}) {
@@ -182,13 +182,15 @@ export function htmlManualPuestos({ cat = {}, empresa = null, etapas = [], maqui
   const enOrden = [];
   const recorrer = (ns) => ns.forEach((n) => { enOrden.push(n.puesto); recorrer(n.hijos); });
   recorrer(arbol);
-  const portada = `<div class="hoja">${cabeceraDocumento(emp, { titulo: "Manual de puestos", lineas: [`Fecha: ${fechaHoy(hoy)}`, `${enOrden.length} ${enOrden.length === 1 ? "puesto" : "puestos"}`] })}
-  <h2>Organigrama</h2>${organigramaHtml(cat, arbol, "vertical")}${pieDocumento(emp, "Manual de puestos")}</div>`;
+  const portada = `<div class="hoja" data-org="A4">${cabeceraDocumento(emp, { titulo: "Manual de puestos", lineas: [`Fecha: ${fechaHoy(hoy)}`, `${enOrden.length} ${enOrden.length === 1 ? "puesto" : "puestos"}`] })}
+  <h2>Organigrama</h2>${organigramaHtml(cat, arbol, "portada")}${pieDocumento(emp, "Manual de puestos")}</div>`;
   const fichas = enOrden.map((p) => `<div class="hoja">${cabeceraDocumento(emp, { titulo: "Descripción de puesto", numero: p.nombre })}
   ${cuerpoFicha(ctx.puestos.get(p.id) || p, ctx)}${pieDocumento(emp, `Puesto: ${p.nombre}`)}</div>`);
-  // El manual va vertical (Chrome no cambia el ancho de una sola hoja): el
-  // organigrama de la portada se achica a esa hoja
-  return documento(emp, "Manual de puestos", [portada, ...fichas], "@page { size: A4 portrait; margin: 12mm; }");
+  // La portada con el organigrama va apaisada (Tadeo, 21/12) y las fichas
+  // verticales: una hoja con nombre propio, con la base A4 vertical declarada
+  // (sin la base, Chrome arma el ancho como carta y achica todo)
+  return documento(emp, "Manual de puestos", [portada, ...fichas],
+    "@page { size: A4 portrait; margin: 12mm; } @page apaisada { size: A4 landscape; margin: 8mm; } .hoja[data-org] { page: apaisada; }");
 }
 
 /** Abre el documento en una ventana nueva y pide imprimir (o guardar en PDF). */

@@ -62,9 +62,11 @@ test("organigrama en PDF: cajas por nivel, hoja apaisada A4 o A3, colores por á
   assert.match(html, /class="nodo c1" style="[^"]+"><div class="cab"><span class="niv">Operativo<\/span>.*<b>Armador/);
   assert.match(html, /\.c1 \{ --c: #059669; \}/);
   assert.match(html, /<svg [^>]+><path d="M /, "las líneas van en un dibujo");
-  // El manual va vertical, con el organigrama achicado en la portada
+  // El manual: la portada con el organigrama apaisada, las fichas verticales
   const manual = htmlManualPuestos({ cat: CAT, empleados: GENTE });
-  assert.match(manual, /@page \{ size: A4 portrait/);
+  assert.match(manual, /@page \{ size: A4 portrait; margin: 12mm; \} @page apaisada \{ size: A4 landscape/);
+  assert.match(manual, /\.hoja\[data-org\] \{ page: apaisada; \}/);
+  assert.equal((manual.match(/class="hoja" data-org="A4"/g) || []).length, 1, "solo la portada");
   assert.match(manual, /class="lienzo"/);
   assert.match(manual, /Lo cubren si hace falta<\/span>Ciro \(2°\)/);
   assert.match(manual, /Lo ocupan<\/span>Tadeo, Zacarías \(2°\)/);
