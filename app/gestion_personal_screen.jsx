@@ -19,7 +19,7 @@ import { gradosEnPlanta } from "./lib/polivalencia";
 import { etapasDePlanta } from "./lib/etapasProduccion";
 import { normalizarParametros } from "./lib/planificacion";
 import CargarVacaciones from "./components/CargarVacaciones";
-import { AREAS_VIEJAS, catalogoPorArea, datosDelPuesto, nombreArea, textoNivel } from "./lib/puestosTrabajo";
+import { AREAS_VIEJAS, PUESTOS_PERSONA, catalogoPorArea, datosDelPuesto, nombreArea, pasarPlantaACatalogo, plantaDePuestos, textoNivel, textoPlanta } from "./lib/puestosTrabajo";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
 // responsable o suplente. Se asigna desde Mantenimiento.
@@ -97,13 +97,17 @@ function legajoProvisorio() {
 }
 
 /* ═══ MODAL EMPLEADO ═══ */
-function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [], puestos = puestosPlanta(), catalogo = null, procesos = [], conPuestoId = false, grados = null }) {
+function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [], puestos = puestosPlanta(), catalogo = null, procesos = [], conPuestoId = false, grados = null, gradosPuesto = null }) {
   useEscape(onClose);
   // Alta con catálogo: el área por defecto es Producción del catálogo (antes, "produccion")
+  // Con la 252, el 2° y 3° también son del catálogo; lo que ya tenía en la
+  // planta se propone como puesto del catálogo de esa etapa
+  const conTresPuestos = conPuestoId && (catalogo?.puestos?.length ?? 0) > 0 && initialData.puesto_2_id !== undefined;
   const [form, setForm] = useState(() => {
     const activas = (catalogo?.areas || []).filter((a) => a.activa !== false);
-    if (initialData.area || !activas.length) return initialData;
-    return { ...initialData, area: (activas.find((a) => /^producci/i.test(a.nombre)) || activas[0]).nombre };
+    const base = conTresPuestos ? { ...initialData, ...pasarPlantaACatalogo(initialData, catalogo.puestos, procesos, puestos) } : initialData;
+    if (base.area || !activas.length) return base;
+    return { ...base, area: (activas.find((a) => /^producci/i.test(a.nombre)) || activas[0]).nombre };
   });
   const set = (k, v) => setForm(p => ({ ...p, [k]: v }));
   // Puesto principal (puestos de trabajo, parte 2, migración 250): al elegirlo,
@@ -150,7 +154,42 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
           );
         })}
 
-        {conCatalogo && (
+        {conTresPuestos && (
+          <div className="mb-3 p-3 rounded-[10px] bg-gypi-surface border border-gypi-border">
+            {PUESTOS_PERSONA.map(({ campo, nombre }) => (campo === "puesto_id" || form.puesto_id) && (
+              <div key={campo} className="mb-2">
+                <label htmlFor={`emp-${campo}`} className="g-label block mb-1.5">{nombre}</label>
+                <select id={`emp-${campo}`} value={form[campo] || ""} onChange={e => (campo === "puesto_id" ? elegirPuesto(e.target.value) : set(campo, e.target.value || null))} className="g-input cursor-pointer text-[13px] w-full">
+                  <option value="">{campo === "puesto_id" ? "Sin puesto" : "Ninguno"}</option>
+                  {catalogoPorArea(catalogo).map((g) => {
+                    const otros = PUESTOS_PERSONA.filter((x) => x.campo !== campo).map((x) => form[x.campo]);
+                    const lista = g.puestos.filter((p) => (p.activo !== false || p.id === form[campo]) && !otros.includes(p.id));
+                    if (!lista.length) return null;
+                    return (
+                      <optgroup key={g.area?.id || "sin-area"} label={g.area?.nombre || "Sin área"}>
+                        {lista.map((p) => <option key={p.id} value={p.id}>{p.nombre}{gradosPuesto?.has(p.id) ? ` · grado ${gradosPuesto.get(p.id)}` : ""}</option>)}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+              </div>
+            ))}
+            <div className="text-xs text-gypi-dim mt-1">
+              {puestoElegido ? `${textoNivel(nivelElegido)}${jefeElegido ? ` · reporta a ${jefeElegido.nombre}` : ""}. El área sale del puesto principal.` : "Los puestos se arman en Más → Configuración → Puestos de trabajo."}
+              {" "}Puede tener puestos de cualquier área (por ejemplo, de 2° Chofer).
+            </div>
+            {(form.rol || "operativo") === "operativo" && (
+              <div role="status" className="text-xs text-gypi-text mt-1.5">
+                {form.puesto_id
+                  ? textoPlanta(plantaDePuestos(form, catalogo.puestos, procesos, puestos), puestos)
+                  : "Sin puesto: en Planificación y Balanceo hace de todo (cuenta en Armado)."}
+                {" "}Trabaja en su puesto principal; si ahí sobra gente pasa al secundario y después al terciario.
+              </div>
+            )}
+          </div>
+        )}
+
+        {conCatalogo && !conTresPuestos && (
           <div className="mb-3">
             <label htmlFor="emp-puesto" className="g-label block mb-1.5">Puesto</label>
             <select id="emp-puesto" value={form.puesto_id || ""} onChange={e => elegirPuesto(e.target.value)} className="g-input cursor-pointer text-[13px]">
@@ -241,7 +280,7 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
         {/* Puesto en la planta (migración 140): para planificar Armado con varios
             armadores. "Otra línea" (por ejemplo Puertas) no cuenta en la
             planificación. Sin la migración el dato no viene y no aparece. */}
-        {mode === "editar" && initialData.puesto_planta !== undefined && (form.rol || "operativo") === "operativo" && (
+        {mode === "editar" && !conTresPuestos && initialData.puesto_planta !== undefined && (form.rol || "operativo") === "operativo" && (
           <div className="mb-4 p-3 rounded-[10px] bg-gypi-surface border border-gypi-border">
             <label htmlFor="emp-puesto-planta" className="text-[13px] font-bold text-gypi-text block mb-1">Puesto en la planta{initialData.puesto_planta_2 !== undefined ? " (primario)" : ""}</label>
             <select id="emp-puesto-planta" className="g-input w-full" value={form.puesto_planta || ""} onChange={e => set("puesto_planta", e.target.value || null)}>
@@ -694,9 +733,15 @@ export default function GestionPersonalScreen({ empresaId }) {
           ...(form.puesto_id !== undefined ? { puesto_id: form.puesto_id || null } : {}),
           ...(form.es_instalador !== undefined ? { es_instalador: !!form.es_instalador } : {}),
           ...(form.es_mantenimiento !== undefined ? { es_mantenimiento: !!form.es_mantenimiento } : {}),
-          ...(form.puesto_planta !== undefined ? { puesto_planta: form.puesto_planta || null } : {}),
-          ...(form.puesto_planta_2 !== undefined ? { puesto_planta_2: form.puesto_planta_2 || null } : {}),
-          ...(form.puesto_planta_3 !== undefined ? { puesto_planta_3: form.puesto_planta_3 || null } : {}),
+          // Con la 252 la etapa de la planta la calcula el servidor desde los puestos; sin puesto, hace de todo
+          ...(form.puesto_2_id !== undefined
+            ? { puesto_2_id: (form.puesto_id && form.puesto_2_id) || null, puesto_3_id: (form.puesto_id && form.puesto_3_id) || null,
+                ...(form.puesto_id ? {} : { puesto_planta: null, puesto_planta_2: null, puesto_planta_3: null }) }
+            : {
+                ...(form.puesto_planta !== undefined ? { puesto_planta: form.puesto_planta || null } : {}),
+                ...(form.puesto_planta_2 !== undefined ? { puesto_planta_2: form.puesto_planta_2 || null } : {}),
+                ...(form.puesto_planta_3 !== undefined ? { puesto_planta_3: form.puesto_planta_3 || null } : {}),
+              }),
           ...(sesion?.rol === "gerencial" && form.solo_su_division !== undefined
             ? { solo_su_division: form.rol === "administrativo" && !!form.solo_su_division }
             : {}),
@@ -1089,6 +1134,7 @@ export default function GestionPersonalScreen({ empresaId }) {
           procesos={procesos}
           conPuestoId={conPuestoId}
           grados={grados && catalogo ? gradosEnPlanta(modalEditar.id, grados, catalogo, { procesos, puestosPlanta: puestos }) : null}
+          gradosPuesto={grados ? new Map(grados.filter((f) => f.empleado_id === modalEditar.id).map((f) => [f.puesto_id, f.grado])) : null}
           onClose={() => setModalEditar(null)}
           onSave={handleEditar}
           saving={saving}

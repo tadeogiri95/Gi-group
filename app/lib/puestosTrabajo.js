@@ -7,6 +7,7 @@
 // polivalencia con grados y el organigrama vienen en las partes 2 a 4.
 
 import { normalizarPlanEtapa } from "./etapasProduccion";
+import { SIN_ETAPA } from "./cargaPlanta";
 
 /** Roles de Gypi que un nivel puede sugerir (el permiso se sigue eligiendo aparte). */
 export const ROLES_SUGERIDOS = {
@@ -355,6 +356,82 @@ export function puestoPorNombre(nombre, puestos = []) {
   const n = sinTildes(nombre).trim();
   if (!n) return null;
   return puestos.find((p) => p.activo !== false && sinTildes(p.nombre).trim() === n) || null;
+}
+
+// ─── Puesto 1°, 2° y 3° del catálogo en la planta (migración 252) ──────────
+
+/** Los tres puestos de la persona y el campo de la planta que sale de cada uno. */
+export const PUESTOS_PERSONA = [
+  { campo: "puesto_id", planta: "puesto_planta", nombre: "Puesto principal" },
+  { campo: "puesto_2_id", planta: "puesto_planta_2", nombre: "Puesto secundario" },
+  { campo: "puesto_3_id", planta: "puesto_planta_3", nombre: "Puesto terciario" },
+];
+
+/**
+ * El puesto 1°, 2° y 3° de la planta (lo que leen Gantt, Trello,
+ * Planificación y Balanceo) sale de los puestos del catálogo de la persona
+ * (Tadeo, 21/12: "tomar el dato del mismo lugar"). El 1° sin etapa queda
+ * "sin_etapa" (hace otra cosa: no cuenta en Armado). Un 2° o 3° sin etapa, o
+ * con la misma etapa que otro, no cuenta para la planta. Sin puesto 1° del
+ * catálogo devuelve null: la planta queda como estaba.
+ * @param {{ puesto_id?: any, puesto_2_id?: any, puesto_3_id?: any }} emp
+ * @param {any[]} puestos  el catálogo
+ * @param {{ id: string, codigo?: any }[]} procesos  la línea (etapasDePlanta)
+ * @param {{ id: string }[]} lista  los puestos de la planta (puestosPlanta)
+ */
+export function plantaDePuestos(emp, puestos = [], procesos = [], lista = []) {
+  if (!emp?.puesto_id) return null;
+  const porId = new Map(puestos.map((p) => [p.id, p]));
+  const planta = (id) => (id && porId.has(id) ? puestoPlantaDeEtapa(porId.get(id).etapa_codigo, procesos, lista) : null);
+  const uno = planta(emp.puesto_id) || SIN_ETAPA;
+  const usados = new Set([uno]);
+  const otro = (id) => {
+    const x = planta(id);
+    if (!x || usados.has(x)) return null;
+    usados.add(x);
+    return x;
+  };
+  return { puesto_planta: uno, puesto_planta_2: otro(emp.puesto_2_id), puesto_planta_3: otro(emp.puesto_3_id) };
+}
+
+/** El puesto del catálogo que corresponde a un puesto de la planta (para pasar lo ya cargado). */
+export function puestoDePlanta(plantaId, puestos = [], procesos = [], lista = []) {
+  if (!plantaId || plantaId === "otra_linea" || plantaId === SIN_ETAPA) return null;
+  const candidatos = puestos.filter((p) => p.activo !== false && p.etapa_codigo != null && p.etapa_codigo !== ""
+    && puestoPlantaDeEtapa(p.etapa_codigo, procesos, lista) === plantaId);
+  // Primero el de la etapa en general (sin máquina), después por orden y nombre
+  candidatos.sort((a, b) => Number(!!a.maquina_id) - Number(!!b.maquina_id) || (a.orden ?? 0) - (b.orden ?? 0) || String(a.nombre).localeCompare(String(b.nombre), "es"));
+  return candidatos[0] || null;
+}
+
+/**
+ * Lo que se le completa a una persona con el puesto de la planta que ya tenía
+ * (1°, 2° y 3°): solo los puestos del catálogo que tiene vacíos y sin repetir.
+ * @returns {Record<string, string>} { puesto_id?, puesto_2_id?, puesto_3_id? }
+ */
+export function pasarPlantaACatalogo(emp, puestos = [], procesos = [], lista = []) {
+  const out = {};
+  const usados = new Set(PUESTOS_PERSONA.map(({ campo }) => emp?.[campo]).filter(Boolean));
+  for (const { campo, planta } of PUESTOS_PERSONA) {
+    if (emp?.[campo] || !(campo in (emp || {}))) continue;
+    const p = puestoDePlanta(emp[planta], puestos, procesos, lista);
+    if (!p || usados.has(p.id)) continue;
+    usados.add(p.id);
+    out[campo] = p.id;
+  }
+  return out;
+}
+
+/** El texto de la planta para la ficha: "Armado (1°) · Canteado (2°)". */
+export function textoPlanta(planta, lista = []) {
+  if (!planta) return "";
+  if (planta.puesto_planta === SIN_ETAPA && !planta.puesto_planta_2 && !planta.puesto_planta_3) {
+    return "Su puesto no tiene etapa de la planta: no cuenta en Planificación ni Balanceo.";
+  }
+  const nombre = (id) => lista.find((p) => p.id === id)?.nombre || id;
+  const partes = [["puesto_planta", "1°"], ["puesto_planta_2", "2°"], ["puesto_planta_3", "3°"]]
+    .filter(([k]) => planta[k] && planta[k] !== SIN_ETAPA).map(([k, n]) => `${nombre(planta[k])} (${n})`);
+  return `En la planta: ${partes.join(" · ")}.${planta.puesto_planta === SIN_ETAPA ? " Su puesto principal no tiene etapa: cuenta solo con los otros." : ""}`;
 }
 
 // ─── Organigrama (parte 4) ─────────────────────────────────────────────────

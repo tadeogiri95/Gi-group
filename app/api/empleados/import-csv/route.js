@@ -19,6 +19,7 @@ import { logger } from "../../../lib/logger";
 import { nuevaActivacion, linkActivacion, DIAS_VIGENCIA } from "../../../lib/activacion";
 import { validarDiagrama, horasSemanales } from "../../../lib/onboarding";
 import { puestoPorNombre } from "../../../lib/puestosTrabajo";
+import { contextoPlanta, plantaPara } from "../../../lib/plantaServidor";
 
 const APP_BASE = process.env.NEXT_PUBLIC_APP_URL || "https://gypi.app";
 
@@ -86,17 +87,29 @@ export async function POST(req) {
 
   // Columna "puesto" (puestos de trabajo, migraciones 249 y 250): se busca por
   // nombre en el catálogo; el área sale del puesto. Sin las migraciones, se ignora.
+  // Columnas "puesto 2" y "puesto 3" (migración 252): el secundario y el
+  // terciario; la etapa de la planta sale de los tres puestos.
+  const otroPuesto = (r, n) => String(r[`puesto_${n}`] ?? r[`puesto ${n}`] ?? r[`puesto${n}`] ?? "").trim();
   const conPuesto = rows.some((r) => r.puesto?.trim())
     && (await sbGet(`empleados?empresa_id=eq.${empresaId}&select=puesto_id&limit=1`, { sesion, silent: true })) !== null;
+  const con252 = conPuesto && rows.some((r) => otroPuesto(r, 2) || otroPuesto(r, 3))
+    && (await sbGet(`empleados?empresa_id=eq.${empresaId}&select=puesto_2_id&limit=1`, { sesion, silent: true })) !== null;
   const [catPuestos, catAreas] = conPuesto ? await Promise.all([
-    sbGet(`puestos_trabajo?empresa_id=eq.${empresaId}&select=id,nombre,area_id,activo`, { sesion, silent: true, fallback: [] }),
+    sbGet(`puestos_trabajo?empresa_id=eq.${empresaId}&select=id,nombre,area_id,activo,etapa_codigo,maquina_id,orden`, { sesion, silent: true, fallback: [] }),
     sbGet(`areas_trabajo?empresa_id=eq.${empresaId}&select=id,nombre`, { sesion, silent: true, fallback: [] }),
   ]) : [[], []];
+  const ctxPlanta = conPuesto ? await contextoPlanta(sesion, catPuestos || []) : null;
   const delPuesto = (row) => {
     const p = conPuesto ? puestoPorNombre(row.puesto, catPuestos || []) : null;
     if (!p) return {};
     const area = (catAreas || []).find((a) => a.id === p.area_id);
-    return { puesto_id: p.id, ...(area ? { area: area.nombre } : {}) };
+    const p2 = con252 ? puestoPorNombre(otroPuesto(row, 2), catPuestos || []) : null;
+    const p3 = con252 ? puestoPorNombre(otroPuesto(row, 3), catPuestos || []) : null;
+    const ids = { puesto_id: p.id, ...(con252 ? { puesto_2_id: p2 && p2.id !== p.id ? p2.id : null, puesto_3_id: p3 && ![p.id, p2?.id].includes(p3.id) ? p3.id : null } : {}) };
+    const planta = plantaPara(ids, ctxPlanta);
+    // Sin 2°/3° en el archivo, solo el 1° de la planta y solo si el puesto tiene etapa (como antes)
+    const deLaPlanta = !planta ? {} : con252 ? planta : planta.puesto_planta !== "sin_etapa" ? { puesto_planta: planta.puesto_planta } : {};
+    return { ...ids, ...(area ? { area: area.nombre } : {}), ...deLaPlanta };
   };
   let added = 0;
 
@@ -178,6 +191,10 @@ export async function POST(req) {
       ...(diagrama ? { diagrama, horas_semanales: horasSemanales(diagrama) } : {}),
       ...delPuesto(row),
     }));
+    // PostgREST pide las mismas columnas en todas las filas de un insert masivo:
+    // las de puesto que falten van vacías
+    const claves = new Set(payloads.flatMap((x) => Object.keys(x)));
+    for (const x of payloads) for (const k of claves) if (/^puesto_/.test(k) && !(k in x)) x[k] = null;
 
     try {
       const created = await sbPost("empleados", payloads, { sesion });

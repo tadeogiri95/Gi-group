@@ -16,7 +16,8 @@ import { logEvent, EVT } from "../../lib/analytics";
 import { nuevaActivacion, linkActivacion, DIAS_VIGENCIA } from "../../lib/activacion";
 
 import { ipCliente } from "../../lib/ip";
-import { esPuestoPlanta } from "../../lib/cargaPlanta";
+import { SIN_ETAPA, esPuestoPlanta } from "../../lib/cargaPlanta";
+import { contextoPlanta, plantaPara } from "../../lib/plantaServidor";
 const APP_BASE = process.env.NEXT_PUBLIC_APP_URL || "https://gypi.app";
 
 // Una planta indicada a mano tiene que ser de la empresa y estar activa (ítem 36).
@@ -35,6 +36,16 @@ async function puestoInvalido(sesion, puestoId) {
   if (!isUUID(puestoId)) return error;
   const filas = await sbGet(`puestos_trabajo?id=eq.${puestoId}&empresa_id=eq.${sesion.empresa_id}&select=id&limit=1`, { sesion, silent: true, fallback: [] });
   return filas?.length ? null : error;
+}
+
+// En el alta, el 1° de la planta sale del puesto. "Sin etapa" solo con la 252
+// corrida (sin ella todo sigue como antes: sin puesto en la planta).
+async function plantaAlta(sesion, puesto_id) {
+  const p = plantaPara({ puesto_id }, await contextoPlanta(sesion));
+  if (!p) return {};
+  if (p.puesto_planta !== SIN_ETAPA) return { puesto_planta: p.puesto_planta };
+  const con252 = await sbGet(`empleados?empresa_id=eq.${sesion.empresa_id}&select=puesto_2_id&limit=1`, { sesion, silent: true });
+  return con252 ? { puesto_planta: SIN_ETAPA } : {};
 }
 
 const CAMPOS_PUBLICOS =
@@ -146,6 +157,8 @@ export async function POST(request) {
       division: division?.trim() || null,
       ...(planta_id ? { planta_id } : {}),
       ...(puesto_id ? { puesto_id } : {}),
+      // La etapa de la planta sale del puesto (migración 252, Tadeo 21/12)
+      ...(puesto_id ? await plantaAlta(sesion, puesto_id) : {}),
       rol: rolFinal,
       activo: true,
       password: passwordHash,
@@ -230,7 +243,7 @@ export async function PATCH(request) {
   // Campos permitidos — rol y "Supervisor" (solo_su_division) solo el dueño.
   // Desde el 05/11 el supervisor gestiona a toda la empresa como el dueño.
   const CAMPOS_EDITABLES = ["nombre", "apodo", "email", "area", "diagrama", "activo",
-    "division", "planta_id", "es_instalador", "es_mantenimiento", "puesto_planta", "puesto_planta_2", "puesto_planta_3", "puesto_id"];
+    "division", "planta_id", "es_instalador", "es_mantenimiento", "puesto_planta", "puesto_planta_2", "puesto_planta_3", "puesto_id", "puesto_2_id", "puesto_3_id"];
   if (sesion.rol === "gerencial") CAMPOS_EDITABLES.push("rol", "solo_su_division");
   for (const campo of ["solo_su_division", "es_instalador", "es_mantenimiento"]) {
     if (body[campo] !== undefined && typeof body[campo] !== "boolean") {
@@ -251,9 +264,11 @@ export async function PATCH(request) {
   }
 
   // Puesto principal (migración 250): un puesto del catálogo de la empresa o vacío
-  if (body.puesto_id !== undefined && body.puesto_id !== null) {
-    const malo = await puestoInvalido(sesion, body.puesto_id);
-    if (malo) return malo;
+  for (const campo of ["puesto_id", "puesto_2_id", "puesto_3_id"]) {
+    if (body[campo] !== undefined && body[campo] !== null) {
+      const malo = await puestoInvalido(sesion, body[campo]);
+      if (malo) return malo;
+    }
   }
 
   const updates = {};
@@ -268,6 +283,18 @@ export async function PATCH(request) {
 
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: "Sin campos válidos para actualizar" }, { status: 400 });
+  }
+
+  // Puesto 1°, 2° y 3° del catálogo (migraciones 250 y 252, Tadeo 21/12): la
+  // etapa de la planta sale de los puestos, no se elige aparte
+  if (["puesto_id", "puesto_2_id", "puesto_3_id"].some((c) => updates[c] !== undefined)) {
+    const base = `empleados?id=eq.${id}&empresa_id=eq.${sesion.empresa_id}&limit=1&select=puesto_id`;
+    const [actual] = (await sbGet(`${base},puesto_2_id,puesto_3_id`, { sesion, silent: true })) || (await sbGet(base, { sesion, silent: true, fallback: [] })) || [];
+    const planta = plantaPara({ ...(actual || {}), ...updates }, await contextoPlanta(sesion));
+    // Sin la 252 (no hay 2° y 3° del catálogo) solo el 1°, y solo si el puesto tiene etapa (como antes)
+    const con252 = !!actual && "puesto_2_id" in actual;
+    if (planta && con252) Object.assign(updates, planta);
+    else if (planta && planta.puesto_planta !== SIN_ETAPA) updates.puesto_planta = planta.puesto_planta;
   }
 
   if (typeof updates.email === "string") {
