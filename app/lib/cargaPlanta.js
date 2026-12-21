@@ -25,7 +25,7 @@ import { buscarDivision } from "./rutas";
 import { ETAPAS_PLAN, MIN_PANEL, relacionesTipo } from "./planificacion";
 import { tipoDeOt } from "./tipoProyecto";
 import { materialProduccion } from "./materialMrp";
-import { procesosDe, personasProceso, factorDosPersonas, aceleraConDos } from "./etapasProduccion";
+import { procesosDe, personasProceso, factorDosPersonas, aceleraConDos, aplicaATipo } from "./etapasProduccion";
 
 const DIAS_KEY = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"];
 const DIA = 86400000;
@@ -669,6 +669,10 @@ export function horasOt(proyecto, params, { modulosEtiquetas = null, avance = []
     // Etapas configuradas (09/12): unidades × minutos por unidad de cada etapa
     const DE_PANELES = { todos: "corte", con_canto: "canteado", con_mecanizado: "mecanizado", modulo: "armado" };
     const unidades = (q) => {
+      // Una etapa solo de algunos tipos de OT (garlopa solo en Puertas, Tadeo 21/12)
+      if (!aplicaATipo(q, tipo)) return 0;
+      // Puertas: cada puerta con su marco es un panel (los módulos de la OT)
+      if (q.calculo === "paneles" && q.paneles === "puertas") return gabinetes;
       if (q.calculo === "paneles") return porPaneles?.[DE_PANELES[q.paneles] || "corte"] || 0;
       if (q.calculo === "placas") return placas;
       if (q.calculo === "metros_canto") return metros;

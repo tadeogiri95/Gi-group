@@ -9,6 +9,7 @@ import { sb, apiFetch } from "../lib/supabase";
 import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, organigrama, textoNivel, textoOcupacion, tieneAreaVieja } from "../lib/puestosTrabajo";
 import { htmlFichaPuesto, htmlManualPuestos, htmlOrganigrama, imprimirHtml } from "../lib/puestoDocumento";
 import { Button } from "./ui";
+import NuevaEtapaPuesto from "./NuevaEtapaPuesto";
 import Modal from "./ui/Modal";
 import Field from "./ui/Field";
 import Pestanas from "./ui/Pestanas";
@@ -67,7 +68,7 @@ function Renglon({ titulo, detalle, apagado, onClick }) {
   );
 }
 
-function Editor({ editando, cat, etapas, maquinas, empleados, empresa, onCerrar, onGuardado }) {
+function Editor({ editando, cat, etapas, maquinas, empleados, empresa, divisiones = [], onEtapaCreada, onCerrar, onGuardado }) {
   const toast = useToast();
   const { tipo } = editando;
   const [f, setF] = useState(() => {
@@ -76,6 +77,7 @@ function Editor({ editando, cat, etapas, maquinas, empleados, empresa, onCerrar,
     return base;
   });
   const [guardando, setGuardando] = useState(false);
+  const [creandoEtapa, setCreandoEtapa] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const activoCampo = tipo === "area" ? "activa" : "activo";
   const guardar = async () => {
@@ -154,6 +156,14 @@ function Editor({ editando, cat, etapas, maquinas, empleados, empresa, onCerrar,
                 {etapas.map((e) => <option key={e.codigo} value={e.codigo}>{e.nombre}</option>)}
               </select>
             </Field>
+            {/* Parte 2 (21/12): la etapa se crea desde acá, sin cargarla dos veces */}
+            {!f.etapa_codigo && !creandoEtapa && (
+              <div className="mb-3 -mt-1"><Button size="sm" variant="secondary" onClick={() => setCreandoEtapa(true)}>＋ Crear etapa nueva para este puesto</Button></div>
+            )}
+            {creandoEtapa && (
+              <NuevaEtapaPuesto puesto={f} etapas={etapas} divisiones={divisiones} onCancelar={() => setCreandoEtapa(false)}
+                onCreada={(etapa, rutas) => { setCreandoEtapa(false); onEtapaCreada?.(etapa, rutas); set("etapa_codigo", String(etapa.codigo)); toast.success(`Etapa "${etapa.nombre}" creada; guardá el puesto`); }} />
+            )}
             {maquinas.length > 0 && (
               <Field label="Máquina" help="Si la etapa tiene máquinas distintas que no maneja cualquiera.">
                 <select className="g-input" value={f.maquina_id || ""} onChange={(e) => set("maquina_id", e.target.value || null)}>
@@ -196,8 +206,15 @@ function Editor({ editando, cat, etapas, maquinas, empleados, empresa, onCerrar,
   );
 }
 
-export default function PuestosScreen({ etapas = [], empresa = null }) {
+export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, divisiones = [], onEtapas }) {
   const toast = useToast();
+  // Las etapas creadas desde un puesto se ven enseguida (y se recarga la empresa)
+  const [nuevasEtapas, setNuevasEtapas] = useState([]);
+  const etapas = useMemo(() => [...etapasCtx, ...nuevasEtapas.filter((n) => !etapasCtx.some((e) => String(e.codigo) === String(n.codigo)))], [etapasCtx, nuevasEtapas]);
+  // y las rutas cambiadas (para que una 2ª etapa no pise a la 1ª)
+  const [rutasNuevas, setRutasNuevas] = useState({});
+  const divisionesVivas = useMemo(() => divisiones.map((d) => (rutasNuevas[d.id] ? { ...d, ruta_etapas: rutasNuevas[d.id] } : d)), [divisiones, rutasNuevas]);
+  const etapaCreada = (etapa, rutas = {}) => { setNuevasEtapas((l) => [...l, etapa]); setRutasNuevas((r) => ({ ...r, ...rutas })); onEtapas?.(); };
   const [cat, setCat] = useState(null);
   const [aviso, setAviso] = useState(null);
   const [tab, setTab] = useState("puestos");
@@ -380,6 +397,7 @@ export default function PuestosScreen({ etapas = [], empresa = null }) {
       )}
       {editando && (
         <Editor key={editando.fila?.id || `nuevo-${editando.tipo}`} editando={editando} cat={cat} etapas={etapasActivas} maquinas={maquinas} empleados={empleados} empresa={empresa}
+          divisiones={divisionesVivas} onEtapaCreada={etapaCreada}
           onCerrar={() => setEditando(null)} onGuardado={guardado} />
       )}
     </section>

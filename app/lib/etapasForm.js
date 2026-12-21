@@ -20,7 +20,7 @@ export function formDePlan(valor) {
   const p = normalizarPlanEtapa(valor);
   return {
     planifica: p.planifica, calculo: p.calculo, paneles: p.paneles, tipo_puesto: p.tipo_puesto, id_plan: p.id_plan,
-    tiempo: texto(p.min_unidad), tiempo_en: "min",
+    tiempo: texto(p.min_unidad), tiempo_en: "min", tipos_ot: p.tipos_ot || [], tipos_modo: p.tipos_modo || "solo",
     puestos: texto(p.puestos), personas_maquina: texto(p.personas_maquina), max_por_ot: texto(p.max_por_ot), ot_a_la_vez: texto(p.ot_a_la_vez),
     pct_dos_personas: texto(p.pct_dos_personas),
   };
@@ -49,6 +49,7 @@ export function planDelForm(planForm) {
     puestos: leer(planForm.puestos), personas_maquina: leer(planForm.personas_maquina),
     max_por_ot: leer(planForm.max_por_ot), ot_a_la_vez: leer(planForm.ot_a_la_vez),
     pct_dos_personas: leer(planForm.pct_dos_personas),
+    ...(planForm.tipos_ot?.length ? { tipos_ot: planForm.tipos_ot, tipos_modo: planForm.tipos_modo } : {}),
   };
   if (Number.isNaN(min) || (planForm.tiempo_en === "hora" && tiempo === 0)) {
     if (crudo.planifica) return { error: "Tiempo por unidad: escribí un número (ej: 1,5)." };

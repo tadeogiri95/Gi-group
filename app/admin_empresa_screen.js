@@ -14,6 +14,7 @@ import { resumenPlanEtapa } from "./lib/etapasProduccion";
 import PlanEtapaCampos from "./components/PlanEtapaCampos";
 import LineaProduccion from "./components/LineaProduccion";
 import { useToast } from "./components/ui/Toast";
+import { confirmar } from "./components/ui/Confirmador";
 import { useAuth } from "./context/AuthContext";
 import { comoDueno } from "./lib/menuGestion";
 
@@ -312,6 +313,15 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
   };
 
   const handleDeleteEtapa = async (id) => {
+    // Puestos del catálogo con esa etapa (puestos en la planta, 21/12): avisar antes
+    const etapa = etapas.find((e) => e.id === id);
+    const usan = await apiFetch("/api/puestos").then((r) => r.json()).catch(() => ({}))
+      .then((d) => (d?.puestos || []).filter((p) => etapa && String(p.etapa_codigo) === String(etapa.codigo)))
+      .catch(() => []);
+    const aviso = usan.length
+      ? ` La usan ${usan.length === 1 ? "el puesto" : "los puestos"} ${usan.map((p) => `"${p.nombre}"`).join(", ")}: su gente queda sin etapa y deja de contar en la planificación hasta que le pongas otra.`
+      : "";
+    if (!(await confirmar(`¿Eliminar la etapa "${etapa?.nombre || ""}"?${aviso}`, { titulo: "Eliminar etapa", boton: "Eliminar", peligro: true }))) return;
     try {
       const r = await apiFetch(`/api/config-empresa?type=etapa&id=${id}`, {
         method: "DELETE",

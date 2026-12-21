@@ -3,7 +3,8 @@
 // se planifica y cómo (etapas configurables, 09/12; migración 231). Lo usan
 // Planificación, Gantt, Balanceo, Panel, Trello y OT (partes 2 a 5).
 import { Chip } from "./ui";
-import { CALCULOS_ETAPA, PANELES_ETAPA, TIPOS_PUESTO } from "../lib/etapasProduccion";
+import { CALCULOS_ETAPA, MODOS_TIPOS_OT, PANELES_ETAPA, TIPOS_PUESTO } from "../lib/etapasProduccion";
+import { TIPOS_PROYECTO } from "../lib/tipoProyecto";
 import { cambiarTiempoEn } from "../lib/etapasForm";
 
 const NUMERO = "g-input w-24";
@@ -48,6 +49,23 @@ export default function PlanEtapaCampos({ plan, onCambio }) {
             ))}
           </div>
         </>}
+        {/* Tadeo, 21/12: garlopa, cepilladora y prensa solo en las OT de Puertas */}
+        <div className="g-label mb-1.5">En qué OT trabaja</div>
+        <div className="flex flex-wrap gap-1.5 mb-1.5">
+          <Chip active={!plan.tipos_ot?.length} onClick={() => set("tipos_ot", [])}>Todas</Chip>
+          {MODOS_TIPOS_OT.map((m) => (
+            <Chip key={m.id} active={!!plan.tipos_ot?.length && plan.tipos_modo === m.id}
+              onClick={() => onCambio({ ...plan, tipos_modo: m.id, tipos_ot: plan.tipos_ot?.length ? plan.tipos_ot : ["puertas"] })}>{m.label}</Chip>
+          ))}
+        </div>
+        {!!plan.tipos_ot?.length && (
+          <div className="flex flex-wrap gap-1.5 mb-2.5">
+            {TIPOS_PROYECTO.map((t) => {
+              const esta = plan.tipos_ot.includes(t.id);
+              return <Chip key={t.id} active={esta} onClick={() => set("tipos_ot", esta ? plan.tipos_ot.filter((x) => x !== t.id) : [...plan.tipos_ot, t.id])}>{t.nombre}</Chip>;
+            })}
+          </div>
+        )}
         <label className="g-label mb-1 block" htmlFor="plan-etapa-tiempo">
           {plan.calculo === "ot" ? "Tiempo por OT" : "Tiempo"}
         </label>
