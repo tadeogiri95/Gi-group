@@ -162,3 +162,10 @@ test("pantallas y chequeo de la base", () => {
   assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /n: 252, archivo: "252_puestos_secundarios_catalogo\.sql"/);
   assert.match(readFileSync(new URL("../app/api/empleados/import-csv/route.js", import.meta.url), "utf8"), /puesto_\$\{n\}/);
 });
+
+test("migración 253: la app puede guardar puesto_id, puesto_2_id y puesto_3_id (la 219 solo dio permiso a las columnas de ese día)", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/253_grant_puestos_catalogo.sql", import.meta.url), "utf8");
+  assert.match(sql, /grant update \(%s\) on public\.empleados to authenticated/);
+  assert.match(sql, /'pin_hash'/, "las mismas excepciones que la 219");
+  assert.match(sql, /do \$mig\$/);
+});
