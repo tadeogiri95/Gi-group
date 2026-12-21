@@ -170,13 +170,42 @@ export function idInstalacion(params) {
  *   planifica; si no, no cuenta;
  * - los demás sin puesto hacen de todo (Armado), como siempre.
  */
+/** Los puestos 2° y 3° de la persona que son de la línea. */
+const deLaLinea = (e, linea) => [e.puesto_planta_2, e.puesto_planta_3].filter((id) => id && linea.has(id));
+
+/**
+ * Gente de otra división que puede venir a esta línea: operarios activos con
+ * su 2° o 3° puesto en una etapa de la línea (Tadeo, 21/12). Cuentan solo si
+ * en Parámetros → Personal está prendido "Contar gente de otras divisiones".
+ * @returns {{ id: any, nombre: string, division: string, puestos: string[] }[]}
+ */
+export function refuerzosOtraDivision(empleados, divisiones, division, params) {
+  if (!division || !params) return [];
+  const linea = new Set(procesosDe(params).filter((q) => q.activo !== false).map((q) => q.id));
+  const out = [];
+  for (const e of empleados || []) {
+    if (!(e?.rol === "operativo" && e?.activo !== false)) continue;
+    const div = buscarDivision(divisiones, e.division);
+    if (!div || div.id === division.id) continue;
+    const puestos = deLaLinea(e, linea);
+    if (puestos.length) out.push({ id: e.id, nombre: e.nombre || "Un operario", division: div.label || div.clave || "otra división", puestos });
+  }
+  return out.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
 export function operariosDePlanta(empleados, divisiones, division, params = null) {
   const linea = params ? new Set(procesosDe(params).filter((q) => q.activo !== false).map((q) => q.id)) : null;
   const inst = params ? idInstalacion(params) : null;
   const out = [];
   for (const e of empleados || []) {
     if (!(e?.rol === "operativo" && e?.activo !== false && e?.puesto_planta !== "otra_linea")) continue;
-    if (division && buscarDivision(divisiones, e.division)?.id !== division.id) continue;
+    if (division && buscarDivision(divisiones, e.division)?.id !== division.id) {
+      // De otra división (Aluminio con 2° en Armado de Muebles, Tadeo 21/12): solo con
+      // el interruptor de Parámetros y solo con su 2° o 3° puesto de esta línea
+      const r = linea && params.refuerzo_otras ? deLaLinea(e, linea) : [];
+      if (r.length) out.push({ ...e, puesto_planta: r[0], puesto_planta_2: r[1] ?? null, puesto_planta_3: null, refuerzo: true });
+      continue;
+    }
     if (!linea) {
       if (e.es_instalador) continue;
       // Puesto sin etapa: solo con un 2° o 3° de la planta
@@ -207,7 +236,7 @@ export function operariosDePlanta(empleados, divisiones, division, params = null
  * pero no suman horas, con el motivo (Tadeo, 13/12: "que avise quién no tiene
  * división cargada o queda fuera del cálculo"). Solo operarios activos. Los
  * de otra división no se listan (está bien que no cuenten): va la cantidad.
- * @returns {{ lista: { id: any, nombre: string, motivo: string, grave: boolean }[], otraDivision: number }}
+ * @returns {{ lista: { id: any, nombre: string, motivo: string, grave: boolean }[], otraDivision: number, refuerzos: { id: any, nombre: string, division: string, puestos: string[] }[], vienen: boolean }}
  *   grave: probablemente un dato que falta cargar en la ficha
  */
 export function fueraDelCalculo(empleados, divisiones, division, params = null, etapasEmpresa = null) {
@@ -243,7 +272,11 @@ export function fueraDelCalculo(empleados, divisiones, division, params = null, 
     add(puesto ? `su puesto (${puesto}) es una etapa que no se planifica` : "no cuenta para esta línea");
   }
   lista.sort((a, b) => Number(b.grave) - Number(a.grave) || a.nombre.localeCompare(b.nombre, "es"));
-  return { lista, otraDivision };
+  const refuerzos = refuerzosOtraDivision(empleados, divisiones, division, params)
+    .map((r) => ({ ...r, puestos: r.puestos.map((id) => etapasPuesto.get(id) || id) }));
+  const vienen = params?.refuerzo_otras === true;
+  // Con el interruptor prendido los refuerzos cuentan (no entran en otraDivision)
+  return { lista, otraDivision, refuerzos, vienen };
 }
 
 /** Personas que necesita cada máquina: 1 por seccionadora, las de la canteadora y 1 por CNC. */

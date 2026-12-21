@@ -64,6 +64,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
   const [modoCalc, setModoCalc] = useState(cfg.modo_calculo || "medidas");
   const [unidadPanel, setUnidadPanel] = useState(cfg.unidad_panel || "min");
   const [perforado, setPerforado] = useState(cfg.perforado_ensamble !== false);
+  const [refuerzo, setRefuerzo] = useState(cfg.refuerzo_otras === true);
   const [textos, setTextos] = useState(() => Object.fromEntries(PARAMETROS.map((p) => [p.id,
     p.panel ? textoPanel(cfg[p.id], cfg.unidad_panel || "min") : conComa(cfg[p.id])])));
   const cambiarUnidad = (u) => {
@@ -137,7 +138,7 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
     if (hayError) return;
     setGuardando(true);
     setEstado(null);
-    const valor = { ...valores, modo_calculo: modoCalc, unidad_panel: unidadPanel, perforado_ensamble: perforado, modo_mecanizado: modoMec, por_tipo: valoresTipo, division_id: division?.id || null, etapas: elegidas, sin_proceso: ETAPAS_PLAN.map((ep) => ep.id).filter((id) => sinProceso.has(id)), feriados: normalizarFeriados(feriados), instalacion: valoresInst, diseno_tecnica: valoresDt };
+    const valor = { ...valores, modo_calculo: modoCalc, unidad_panel: unidadPanel, perforado_ensamble: perforado, refuerzo_otras: refuerzo, modo_mecanizado: modoMec, por_tipo: valoresTipo, division_id: division?.id || null, etapas: elegidas, sin_proceso: ETAPAS_PLAN.map((ep) => ep.id).filter((id) => sinProceso.has(id)), feriados: normalizarFeriados(feriados), instalacion: valoresInst, diseno_tecnica: valoresDt };
     try {
       const rows = await sb.get(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}&select=clave&limit=1`);
       if (rows?.length) await sb.patch(`config_sistema?clave=eq.${CLAVE_PLANIFICACION}`, { valor });
@@ -246,7 +247,15 @@ export default function ParametrosPlan({ empresaId, cfg, divisiones, etapas, onG
             </label>
           )}
           {g.id === "relaciones" && <RelacionesPorTipo textos={textosTipo} errores={erroresTipo} onChange={setTextosTipo} />}
-          {g.id === "personal" && <PersonalPorPuesto empresaId={empresaId} divisiones={divisiones} division={division} valores={configuradas ? { ...valores, procesos: conf.procesos } : valores} />}
+          {g.id === "personal" && (
+            // Tadeo, 21/12: alguien de Aluminio con 2° puesto en Armado de Muebles
+            <label className="flex items-start gap-2 text-[13px] cursor-pointer min-h-[44px] mb-2">
+              <input type="checkbox" className="mt-0.5 w-5 h-5" checked={refuerzo} onChange={(e) => setRefuerzo(e.target.checked)} />
+              <span><b>Contar gente de otras divisiones</b> con puesto 2° o 3° en esta línea
+                <span className="block text-xs text-gypi-dim">Apagado, solo se muestran como refuerzo posible. Prendido, cuentan en Planificación, Gantt, Trello y Balanceo con ese puesto, su horario y sus vacaciones.</span></span>
+            </label>
+          )}
+          {g.id === "personal" && <PersonalPorPuesto empresaId={empresaId} divisiones={divisiones} division={division} valores={{ ...(configuradas ? { ...valores, procesos: conf.procesos } : valores), refuerzo_otras: refuerzo }} />}
         </div>
       ))}
 

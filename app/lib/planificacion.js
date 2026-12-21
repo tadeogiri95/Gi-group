@@ -189,6 +189,8 @@ export function normalizarParametros(valor) {
     return [r.id, n != null && !errorParametro(r, n) ? n : t[r.id]];
   }))]));
   out.division_id = typeof v.division_id === "string" ? v.division_id : null;
+  // Tadeo, 21/12: gente de otra división con 2° o 3° puesto en esta línea (apagado = no cuenta, como antes)
+  out.refuerzo_otras = v.refuerzo_otras === true;
   out.feriados = normalizarFeriados(v.feriados);
   out.instalacion = normalizarInstalacion(v.instalacion);
   out.diseno_tecnica = normalizarDisenoTecnica(v.diseno_tecnica);
