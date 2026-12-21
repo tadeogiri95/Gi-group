@@ -81,7 +81,7 @@ test("ficha del puesto — datos, jefe, a cargo, listas escapadas y firmas", () 
 test("manual y organigrama — una hoja por puesto activo en orden del organigrama", () => {
   const manual = htmlManualPuestos({ cat: CAT, empleados: GENTE });
   assert.equal((manual.match(/class="hoja"/g) || []).length, 5, "portada + 4 puestos activos");
-  assert.ok(manual.indexOf("Gerente general</div>") < manual.indexOf("Armador</div>"));
+  assert.ok(manual.indexOf("Puesto</span><b>Gerente general") < manual.indexOf("Puesto</span><b>Armador"));
   assert.ok(!manual.includes(">Viejo<"));
   const org = htmlOrganigrama({ cat: CAT, empleados: GENTE });
   assert.match(org, /faltan 2/);
@@ -132,4 +132,15 @@ test("pantalla — pestaña Organigrama muestra el árbol con personas y faltant
   assert.ok(await screen.findByText("Gerente general"));
   assert.ok(screen.getByText(/Organigrama en PDF/));
   assert.ok(await screen.findByText("Beto, Ciro"));
+});
+
+test("la ficha muestra el nombre del puesto grande arriba, no chico en la cabecera", () => {
+  const cat = { areas: [{ id: "a1", nombre: "Producción" }], niveles: [{ id: "n1", nombre: "Operativo", numero: 1 }], puestos: [{ id: "p1", nombre: "Operario de CNC", area_id: "a1", nivel_id: "n1", activo: true }] };
+  const html = htmlFichaPuesto(cat.puestos[0], { cat });
+  assert.match(html, /class="puesto-tit"><span>Puesto<\/span><b>Operario de CNC<\/b><em>Producción · Operativo<\/em>/);
+  assert.match(html, /\.puesto-tit b \{[^}]*font-size: 26px/);
+  assert.doesNotMatch(html, /class="doc-num"/);
+  const manual = htmlManualPuestos({ cat });
+  assert.equal((manual.match(/class="puesto-tit"/g) || []).length, 1);
+  assert.doesNotMatch(manual, /class="doc-num"/);
 });
