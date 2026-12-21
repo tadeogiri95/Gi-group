@@ -8,6 +8,8 @@
 // lo que haga falta y se guarda. Después muestra, por mes, lo facturado contra
 // lo vendido de cada OT, las facturas sin OT, las OT entregadas sin factura y
 // el IVA de ventas. No crea asientos.
+// 21/12: se elige cualquier OT del Plan (las del cliente primero), aunque no
+// tenga la venta anotada; se muestra la observación del S.O.S para ubicarla.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
@@ -18,7 +20,8 @@ import SelectBuscable from "./ui/SelectBuscable";
 import { textoDelArchivo } from "./FinanzasSos";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
-const COMO = { importe: "mismo importe", unica: "única OT del cliente", guardada: "elegida" };
+const COMO = { importe: "mismo importe", unica: "única OT del cliente", guardada: "elegida", texto: "la OT está en la observación" };
+const importeOt = (v) => (v.neto == null ? "sin venta en Gypi" : plata(v.neto, "ARS"));
 
 async function pedir(body) {
   const res = await apiFetch("/api/finanzas/sos-ventas", { method: "POST", body: JSON.stringify(body) });
@@ -27,18 +30,20 @@ async function pedir(body) {
   return x;
 }
 
-/** Elegir la OT de una factura: primero las del mismo cliente. */
+/** Elegir la OT de una factura: primero las del mismo cliente, después todas las del Plan. */
 function ElegirOt({ factura, ventas, valor, onCambio, disabled }) {
-  const opciones = useMemo(() => {
-    const delCliente = ventas.filter((v) => factura.cliente_id && v.cliente_id === factura.cliente_id);
-    const resto = ventas.filter((v) => !delCliente.includes(v));
-    return [...delCliente, ...resto];
-  }, [factura.cliente_id, ventas]);
+  const { delCliente, resto } = useMemo(() => {
+    const ids = new Set(factura.del_cliente || []);
+    if (!factura.del_cliente && factura.cliente_id) for (const v of ventas) if (v.cliente_id === factura.cliente_id) ids.add(v.proyecto_id);
+    return { delCliente: ventas.filter((v) => ids.has(v.proyecto_id)), resto: ventas.filter((v) => !ids.has(v.proyecto_id)) };
+  }, [factura.del_cliente, factura.cliente_id, ventas]);
+  const opcion = (v) => <option key={v.proyecto_id} value={String(v.proyecto_id)}>{nombreVenta(v)} · {importeOt(v)}</option>;
   return (
     <SelectBuscable className="g-input w-full" aria-label={`OT de la factura ${factura.comprobante}`} value={valor ? String(valor) : ""} disabled={disabled}
       onChange={(e) => onCambio(e.target.value ? Number(e.target.value) : null)}>
       <option value="">Sin OT</option>
-      {opciones.map((v) => <option key={v.proyecto_id} value={String(v.proyecto_id)}>{nombreVenta(v)} · {plata(v.neto, "ARS")}</option>)}
+      {delCliente.length > 0 && <optgroup label="Del cliente">{delCliente.map(opcion)}</optgroup>}
+      <optgroup label={delCliente.length ? "Otras OT del Plan" : "OT del Plan"}>{resto.map(opcion)}</optgroup>
     </SelectBuscable>
   );
 }
@@ -106,6 +111,7 @@ function Subir({ onListo, onCancelar }) {
               <span className="flex-1 min-w-0 truncate">{f.cliente_nombre || f.nombre}</span>
               <span className={f.signo < 0 ? "text-gypi-red" : ""}>{plata(f.signo * f.neto, "ARS")} + IVA {plata(f.signo * f.iva, "ARS")}</span>
             </div>
+            {f.observaciones && <div className="text-[12px] text-gypi-dim mt-0.5">📝 {f.observaciones}</div>}
             <div className="flex items-center gap-2 mt-1">
               <div className="flex-1"><ElegirOt factura={f} ventas={d.ventas} valor={ligas[f.clave]} disabled={ocupado} onCambio={(id) => setLigas((l) => ({ ...l, [f.clave]: id }))} /></div>
               {f.como && ligas[f.clave] === f.proyecto_id && <span className="text-[12px] text-gypi-dim">{f.guardada ? "ya guardada" : COMO[f.como]}</span>}
@@ -177,7 +183,7 @@ export default function FinanzasSosVentas({ onCerrar }) {
               <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
                 {r.sin_ot.map((f) => (
                   <li key={f.clave} className="flex flex-wrap items-center gap-2 text-[13px]">
-                    <span className="flex-1 min-w-0"><b>{f.comprobante}</b> · {f.cliente_nombre || f.nombre} · {plata(f.signo * f.neto, "ARS")}</span>
+                    <span className="flex-1 min-w-0"><b>{f.comprobante}</b> · {f.cliente_nombre || f.nombre} · {plata(f.signo * f.neto, "ARS")}{f.observaciones && <span className="block text-[12px] text-gypi-dim">📝 {f.observaciones}</span>}</span>
                     <div className="w-full sm:w-[280px]"><ElegirOt factura={f} ventas={d.ventas} valor={null} onCambio={(id) => id && ligar(f.clave, id)} /></div>
                   </li>
                 ))}
@@ -190,9 +196,9 @@ export default function FinanzasSosVentas({ onCerrar }) {
               <ul className="m-0 p-0 list-none flex flex-col gap-1 text-[13px]">
                 {r.ots.map((o) => (
                   <li key={o.proyecto_id} className="flex flex-wrap gap-x-2">
-                    <span className="flex-1 min-w-0 truncate">{o.estado === "completa" ? "✅" : o.estado === "falta" ? "🟡" : "🔴"} {nombreVenta(o)}</span>
-                    <span>vendido {plata(o.neto, "ARS")} · facturado {plata(o.facturado, "ARS")}</span>
-                    {o.estado !== "completa" && <b className={o.estado === "falta" ? "" : "text-gypi-red"}>{o.estado === "falta" ? `falta facturar ${plata(o.falta, "ARS")}` : `facturado de más ${plata(-o.falta, "ARS")}`}</b>}
+                    <span className="flex-1 min-w-0 truncate">{o.estado === "completa" ? "✅" : o.estado === "falta" ? "🟡" : o.estado === "sin_venta" ? "🔵" : "🔴"} {nombreVenta(o)}</span>
+                    {o.estado === "sin_venta" ? <span>facturado {plata(o.facturado, "ARS")} · la venta todavía no está en Gypi (anticipo o cuota)</span> : <span>vendido {plata(o.neto, "ARS")} · facturado {plata(o.facturado, "ARS")}</span>}
+                    {o.estado !== "completa" && o.estado !== "sin_venta" && <b className={o.estado === "falta" ? "" : "text-gypi-red"}>{o.estado === "falta" ? `falta facturar ${plata(o.falta, "ARS")}` : `facturado de más ${plata(-o.falta, "ARS")}`}</b>}
                   </li>
                 ))}
               </ul>
