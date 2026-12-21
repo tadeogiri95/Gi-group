@@ -6,6 +6,7 @@
 //        { accion: "guardar", tipo, fila }  → crea (sin id) o cambia (con id) un área, nivel o puesto
 //        { accion: "borrar", tipo, id }     → borra; un área o nivel con puestos no se borra (se desactiva)
 //        { accion: "ordenar", ids }         → orden 10, 20… de unos puestos hermanos del organigrama
+//        { accion: "completar_fichas", ids? } → completa con la ficha base del rubro solo lo vacío
 //        { accion: "pasar_areas" }          → pasa el área vieja de cada persona (produccion, diseño…) a la nueva
 //        { accion: "pasar_planta", aplicar } → puesto 1°/2°/3° de la planta ↔ puestos del catálogo (migración 252):
 //            completa los puestos del catálogo con lo que ya tenía en la planta y recalcula la etapa de cada
@@ -19,6 +20,7 @@ import { sbGet, sbPost, sbPatch, sbDelete } from "../../lib/sbHelpers";
 import { logger } from "../../lib/logger";
 import { rechazarSiNoConfigura } from "../../lib/accesosServidor";
 import { PUESTOS_PERSONA, armaCiclo, armarPlantilla, areaNuevaDe, destinoEtapas, limpiar, pasarPlantaACatalogo, puestosDesdeEtapas } from "../../lib/puestosTrabajo";
+import { fichasParaCompletar } from "../../lib/fichasGenericas";
 import { contextoPlanta, plantaPara } from "../../lib/plantaServidor";
 
 const ROLES_OK = new Set(["gerencial", "administrativo"]);
@@ -158,6 +160,20 @@ async function ordenar(sesion, cat, ids) {
   return NextResponse.json({ ok: true, ordenados: cambios.length, ...(await catalogo(sesion)) });
 }
 
+/**
+ * Completa las fichas con la base del rubro (Tadeo, 21/12): SOLO los campos
+ * vacíos de los puestos elegidos (o de todos los activos). Lo ya escrito no se toca.
+ */
+async function completarFichas(sesion, cat, ids) {
+  if (ids != null && (!Array.isArray(ids) || ids.some((id) => !isUUID(id)))) return error("Puestos inválidos");
+  const elegir = ids ? new Set(ids) : null;
+  const lista = fichasParaCompletar(cat).filter((x) => !elegir || elegir.has(x.puesto.id));
+  for (const { puesto, campos } of lista) {
+    await sbPatch(`puestos_trabajo?id=eq.${puesto.id}&empresa_id=eq.${sesion.empresa_id}`, { ...campos, updated_at: new Date().toISOString() }, { sesion });
+  }
+  return NextResponse.json({ ok: true, completadas: lista.length, ...(await catalogo(sesion)) });
+}
+
 const nombreDe = (e) => String(e.nombre || e.apodo || "").trim() || `Legajo ${e.legajo ?? "?"}`;
 
 /**
@@ -223,6 +239,7 @@ export async function POST(req) {
       if (d.accion === "guardar") return await guardar(sesion, cat, d.tipo, d.fila);
       if (d.accion === "borrar") return await borrar(sesion, cat, d.tipo, d.id);
       if (d.accion === "ordenar") return await ordenar(sesion, cat, d.ids);
+      if (d.accion === "completar_fichas") return await completarFichas(sesion, cat, d.ids);
       if (d.accion === "pasar_areas") return NextResponse.json({ ok: true, pasadas: await pasarAreasViejas(sesion, cat.areas) });
       if (d.accion === "pasar_planta") {
         const r = await revisarPlanta(sesion, cat.puestos, { aplicar: d.aplicar === true });

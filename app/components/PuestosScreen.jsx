@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, nombreEnPuesto, organigrama, textoNivel, textoOcupacion, tieneAreaVieja } from "../lib/puestosTrabajo";
 import { htmlFichaPuesto, htmlManualPuestos, htmlOrganigrama, imprimirHtml } from "../lib/puestoDocumento";
+import { NOMBRE_CAMPO_FICHA, completarFicha, fichasParaCompletar } from "../lib/fichasGenericas";
 import { Button } from "./ui";
 import NuevaEtapaPuesto from "./NuevaEtapaPuesto";
 import Modal from "./ui/Modal";
@@ -160,6 +161,17 @@ function Editor({ editando, cat, etapas, maquinas, empleados, empresa, divisione
                 {jefes.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
               </select>
             </Field>
+            {(() => {
+              const { base, campos } = completarFicha({ ...f, ...Object.fromEntries(LISTAS_PUESTO.map(({ campo }) => [campo, String(f[campo] || "").split("\n").filter((x) => x.trim())])) }, cat);
+              const nombres = Object.keys(campos);
+              if (!nombres.length) return null;
+              return (
+                <div className="mb-3 p-2.5 rounded-lg bg-gypi-surface border border-gypi-border">
+                  <p className="m-0 mb-1.5 text-[13px] text-gypi-text">Ficha base del rubro: <b>{base}</b>. Completa solo lo vacío ({nombres.map((c) => NOMBRE_CAMPO_FICHA[c]).join(", ")}); después la adecuás.</p>
+                  <Button size="sm" variant="secondary" onClick={() => setF((x) => ({ ...x, ...Object.fromEntries(nombres.map((c) => [c, Array.isArray(campos[c]) ? campos[c].join("\n") : campos[c]])) }))}>📝 Usar la ficha base</Button>
+                </div>
+              );
+            })()}
             <Field label="Misión" help="Para qué existe el puesto, en una línea.">
               <textarea className="g-input" rows={2} value={f.mision || ""} onChange={(e) => set("mision", e.target.value)} />
             </Field>
@@ -237,6 +249,7 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
   const [empleados, setEmpleados] = useState([]);
   const [maquinas, setMaquinas] = useState([]);
   const [revision, setRevision] = useState(null); // pasar_planta: { cambios }
+  const [completar, setCompletar] = useState(false); // vista previa de las fichas base
 
   const cargar = useCallback(async () => {
     try {
@@ -262,6 +275,7 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
   const nombreEtapa = (codigo) => etapas.find((e) => String(e.codigo) === String(codigo))?.nombre || codigo;
   const nombrePuesto = (id) => cat?.puestos.find((p) => p.id === id)?.nombre;
   const arbol = useMemo(() => (cat ? organigrama(cat, empleados) : []), [cat, empleados]);
+  const paraCompletar = useMemo(() => (cat ? fichasParaCompletar(cat) : []), [cat]);
   const datosDoc = { cat, empresa, etapas: etapasActivas, maquinas, empleados };
 
   // Sube o baja un puesto entre sus hermanos del organigrama
@@ -350,6 +364,7 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
               <Button size="sm" onClick={() => setEditando({ tipo: "puesto", fila: { orden: 0 } })}>＋ Puesto</Button>
               {cat.puestos.length > 0 && <Button size="sm" variant="secondary" onClick={() => imprimir(htmlManualPuestos(datosDoc), toast)}>🖨 Manual de puestos</Button>}
               {cat.puestos.length > 0 && <Button size="sm" variant="secondary" onClick={() => revisarPlanta(false)} loading={trabajando} disabled={trabajando}>Revisar puestos de la planta</Button>}
+              {paraCompletar.length > 0 && <Button size="sm" variant="secondary" onClick={() => setCompletar(true)} disabled={trabajando}>📝 Completar fichas con la base del rubro ({paraCompletar.length})</Button>}
               {faltanEtapas.length > 0 && (
                 <Button size="sm" variant="secondary" loading={trabajando} disabled={trabajando}
                   onClick={() => accion({ accion: "desde_etapas" }, (d) => (d.creados === 1 ? "1 puesto nuevo" : `${d.creados} puestos nuevos`))}>
@@ -408,6 +423,32 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
           </>)}
         </div>
       </>)}
+      {completar && (
+        <Modal open onClose={() => setCompletar(false)} title="Completar fichas con la base del rubro">
+          <p className="m-0 mb-2 text-[13px] text-gypi-dim">
+            Cada puesto toma una ficha base según su nombre (o su área y nivel): misión, tareas con cómo se mide, requisitos, competencias, seguridad y EPP, e inducción. Solo se completa lo que está vacío; lo que ya escribiste no cambia. Después adecuá cada ficha a tu empresa.
+          </p>
+          {paraCompletar.length ? (
+            <ul className="list-none p-0 m-0 mb-3 flex flex-col gap-1.5 max-h-[50vh] overflow-y-auto">
+              {paraCompletar.map((x) => (
+                <li key={x.puesto.id} className="p-2 rounded-lg bg-gypi-surface border border-gypi-border text-[13px]">
+                  <b className="text-gypi-text">{x.puesto.nombre}</b>
+                  <span className="block text-[12px] text-gypi-dim">Base: {x.base} · completa {Object.keys(x.campos).map((c) => NOMBRE_CAMPO_FICHA[c]).join(", ")}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p role="status" className="text-[13px] text-gypi-text">Todas las fichas ya están completas.</p>}
+          <div className="flex gap-2 flex-wrap">
+            {paraCompletar.length > 0 && (
+              <Button loading={trabajando} disabled={trabajando}
+                onClick={() => accion({ accion: "completar_fichas", ids: paraCompletar.map((x) => x.puesto.id) }, (d) => { setCompletar(false); return d.completadas === 1 ? "1 ficha completada" : `${d.completadas} fichas completadas`; })}>
+                Completar {paraCompletar.length === 1 ? "1 ficha" : `${paraCompletar.length} fichas`}
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => setCompletar(false)} disabled={trabajando}>Cerrar</Button>
+          </div>
+        </Modal>
+      )}
       {revision && (
         <Modal open onClose={() => setRevision(null)} title="Puestos de la planta">
           <p className="m-0 mb-2 text-[13px] text-gypi-dim">
