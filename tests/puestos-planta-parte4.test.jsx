@@ -49,21 +49,23 @@ test("organigrama: en un puesto de oficina el 2° lo ocupa; en uno de la planta 
   assert.deepEqual(viejo.personas.map((e) => e.nombre), ["Tadeo"]);
 });
 
-test("organigrama en PDF: árbol clásico, hoja apaisada, colores por área y leyenda", () => {
+test("organigrama en PDF: cajas por nivel, hoja apaisada A4 o A3, colores por área y leyenda", () => {
   const html = htmlOrganigrama({ cat: CAT, empleados: GENTE });
-  assert.match(html, /@page apaisada \{ size: A4 landscape/);
-  assert.match(html, /class="hoja" data-org/);
-  assert.match(html, /class="arbol"><ul><li><div class="nodo c0">/);
-  assert.match(html, /<span class="niv">Dirección<\/span><b>Asamblea de Socios<\/b><div class="gente">Tadeo, Zacarías \(2°\)<\/div>/);
+  assert.match(html, /@page \{ size: A4 landscape/);
+  assert.match(htmlOrganigrama({ cat: CAT, empleados: GENTE, hoja: "A3" }), /@page \{ size: A3 landscape/);
+  assert.match(html, /class="hoja" data-org="A4"/);
+  assert.match(html, /<span class="niv">Dirección<\/span><span class="pie"><span>2 de 3<\/span><span class="falta">falta 1<\/span><\/span><\/div><b>Asamblea de Socios<\/b><div class="gente">Tadeo, Zacarías \(2°\)<\/div>/);
+  assert.match(html, /class="nodo c0" style="left:\d+px;top:0px"/);
   assert.match(html, /Lo cubren: Ciro \(2°\)/);
   assert.match(html, /faltan 3/);
   assert.match(html, /class="leyenda">.*Dirección.*Producción.*Sin área/s);
-  assert.match(html, /class="nodo c1"><span class="niv">Operativo<\/span><b>Armador/);
+  assert.match(html, /class="nodo c1" style="[^"]+"><div class="cab"><span class="niv">Operativo<\/span>.*<b>Armador/);
   assert.match(html, /\.c1 \{ --c: #059669; \}/);
-  assert.match(html, /a\.style\.zoom=k/, "se achica para entrar en la hoja");
-  // El manual: la portada con el organigrama también apaisada; las fichas, no
+  assert.match(html, /<svg [^>]+><path d="M /, "las líneas van en un dibujo");
+  // El manual va vertical, con el organigrama achicado en la portada
   const manual = htmlManualPuestos({ cat: CAT, empleados: GENTE });
-  assert.equal((manual.match(/class="hoja" data-org/g) || []).length, 1);
+  assert.match(manual, /@page \{ size: A4 portrait/);
+  assert.match(manual, /class="lienzo"/);
   assert.match(manual, /Lo cubren si hace falta<\/span>Ciro \(2°\)/);
   assert.match(manual, /Lo ocupan<\/span>Tadeo, Zacarías \(2°\)/);
   assert.match(htmlOrganigrama({ cat: { areas: [], puestos: [] } }), /Todavía no hay puestos/);

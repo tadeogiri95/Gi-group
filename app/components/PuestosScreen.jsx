@@ -22,22 +22,34 @@ function imprimir(html, toast) {
   try { imprimirHtml(html); } catch (e) { toast.error(e.message); }
 }
 
-// Parte 4: el árbol de "Reporta a", con quién ocupa cada puesto y si faltan
-function Rama({ nodos, onElegir }) {
+// Parte 4: el árbol de "Reporta a", con quién ocupa cada puesto y si faltan.
+// ↑ ↓ cambian el orden entre hermanos (Tadeo, 21/12), que es el de izquierda a
+// derecha en el organigrama en PDF.
+function Rama({ nodos, onElegir, onMover, trabajando }) {
   return (
     <ul className="list-none p-0 m-0 flex flex-col gap-1.5">
-      {nodos.map((n) => (
+      {nodos.map((n, i) => (
         <li key={n.puesto.id}>
-          <button type="button" onClick={() => onElegir(n.puesto)}
-            className="w-full text-left min-h-[48px] px-3 py-2 rounded-lg bg-gypi-surface border border-gypi-border border-l-4 border-l-gypi-amber cursor-pointer">
-            <span className="block text-[14px] font-semibold text-gypi-text">
-              {n.puesto.nombre} <span className="font-normal text-[12px] text-gypi-dim">· {textoOcupacion(n)}{n.puesto.area ? ` · ${n.puesto.area.nombre}` : ""}</span>
-              {n.faltan > 0 && <span className="font-normal text-[12px] text-gypi-red"> · {n.faltan === 1 ? "falta 1" : `faltan ${n.faltan}`}</span>}
-            </span>
-            <span className="block text-[12px] text-gypi-dim">{n.personas.length ? n.personas.map((e) => nombreEnPuesto(e, n.puesto.id)).join(", ") : "Nadie con este puesto"}</span>
-            {n.cubren.length > 0 && <span className="block text-[12px] text-gypi-dim">Lo cubren si hace falta: {n.cubren.map((e) => nombreEnPuesto(e, n.puesto.id)).join(", ")}</span>}
-          </button>
-          {n.hijos.length > 0 && <div className="mt-1.5 ml-3 pl-3 border-l border-dashed border-gypi-border"><Rama nodos={n.hijos} onElegir={onElegir} /></div>}
+          <div className="flex items-stretch gap-1">
+            <button type="button" onClick={() => onElegir(n.puesto)}
+              className="flex-1 min-w-0 text-left min-h-[48px] px-3 py-2 rounded-lg bg-gypi-surface border border-gypi-border border-l-4 border-l-gypi-amber cursor-pointer">
+              <span className="block text-[14px] font-semibold text-gypi-text">
+                {n.puesto.nombre} <span className="font-normal text-[12px] text-gypi-dim">· {[n.puesto.nivel?.nombre, textoOcupacion(n), n.puesto.area?.nombre].filter(Boolean).join(" · ")}</span>
+                {n.faltan > 0 && <span className="font-normal text-[12px] text-gypi-red"> · {n.faltan === 1 ? "falta 1" : `faltan ${n.faltan}`}</span>}
+              </span>
+              <span className="block text-[12px] text-gypi-dim">{n.personas.length ? n.personas.map((e) => nombreEnPuesto(e, n.puesto.id)).join(", ") : "Nadie con este puesto"}</span>
+              {n.cubren.length > 0 && <span className="block text-[12px] text-gypi-dim">Lo cubren si hace falta: {n.cubren.map((e) => nombreEnPuesto(e, n.puesto.id)).join(", ")}</span>}
+            </button>
+            {nodos.length > 1 && (
+              <div className="flex gap-1 items-start">
+                <button type="button" aria-label={`Subir ${n.puesto.nombre} (más a la izquierda)`} disabled={trabajando || i === 0} onClick={() => onMover(nodos, i, -1)}
+                  className="min-w-[44px] min-h-[44px] rounded-md border border-gypi-border bg-gypi-surface text-gypi-text cursor-pointer disabled:opacity-30 disabled:cursor-default">↑</button>
+                <button type="button" aria-label={`Bajar ${n.puesto.nombre} (más a la derecha)`} disabled={trabajando || i === nodos.length - 1} onClick={() => onMover(nodos, i, 1)}
+                  className="min-w-[44px] min-h-[44px] rounded-md border border-gypi-border bg-gypi-surface text-gypi-text cursor-pointer disabled:opacity-30 disabled:cursor-default">↓</button>
+              </div>
+            )}
+          </div>
+          {n.hijos.length > 0 && <div className="mt-1.5 ml-3 pl-3 border-l border-dashed border-gypi-border"><Rama nodos={n.hijos} onElegir={onElegir} onMover={onMover} trabajando={trabajando} /></div>}
         </li>
       ))}
     </ul>
@@ -252,6 +264,15 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
   const arbol = useMemo(() => (cat ? organigrama(cat, empleados) : []), [cat, empleados]);
   const datosDoc = { cat, empresa, etapas: etapasActivas, maquinas, empleados };
 
+  // Sube o baja un puesto entre sus hermanos del organigrama
+  const mover = (nodos, i, dir) => {
+    const ids = nodos.map((n) => n.puesto.id);
+    const j = i + dir;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    accion({ accion: "ordenar", ids }, () => "Orden guardado");
+  };
+
   const accion = async (body, ok) => {
     setTrabajando(true);
     try {
@@ -350,9 +371,20 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
             ))}
           </>)}
           {tab === "organigrama" && (<>
-            <p className="text-[13px] text-gypi-dim m-0 mb-2">Sale de &quot;Reporta a&quot; de cada puesto. Al lado, cuántas personas lo tienen como puesto principal (en Equipo) y cuántos lugares tiene. Tocá un puesto para editarlo.</p>
-            {arbol.length > 0 && <div className="mb-3"><Button size="sm" variant="secondary" onClick={() => imprimir(htmlOrganigrama(datosDoc), toast)}>🖨 Organigrama en PDF</Button></div>}
-            {arbol.length ? <Rama nodos={arbol} onElegir={(p) => setEditando({ tipo: "puesto", fila: cat.puestos.find((x) => x.id === p.id) || p })} />
+            <p className="text-[13px] text-gypi-dim m-0 mb-2">Sale de &quot;Reporta a&quot; de cada puesto, y cada puesto va a la altura de su nivel. Al lado, cuántas personas lo ocupan y cuántos lugares tiene. Tocá un puesto para editarlo; con ↑ ↓ cambiás el orden de izquierda a derecha.</p>
+            {arbol.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => imprimir(htmlOrganigrama({ ...datosDoc, hoja: "A4" }), toast)}>🖨 Organigrama en PDF (A4)</Button>
+                <Button size="sm" variant="secondary" onClick={() => imprimir(htmlOrganigrama({ ...datosDoc, hoja: "A3" }), toast)}>🖨 En hoja grande (A3)</Button>
+              </div>
+            )}
+            {arbol.length > 0 && (
+              <details className="mb-3">
+                <summary className="cursor-pointer text-[13px] font-semibold text-gypi-text min-h-[44px] flex items-center">👁 Ver cómo queda el organigrama</summary>
+                <iframe title="Vista del organigrama" srcDoc={htmlOrganigrama({ ...datosDoc, hoja: "A4" })} className="w-full h-[460px] rounded-lg border border-gypi-border bg-white" />
+              </details>
+            )}
+            {arbol.length ? <Rama nodos={arbol} trabajando={trabajando} onMover={mover} onElegir={(p) => setEditando({ tipo: "puesto", fila: cat.puestos.find((x) => x.id === p.id) || p })} />
               : <p className="text-[13px] text-gypi-dim">Todavía no hay puestos activos.</p>}
           </>)}
           {tab === "areas" && (<>
