@@ -22,6 +22,7 @@ const AdminEmpresaScreen = perezosa(() => import("../../admin_empresa_screen"));
 const AsistenciaReglasScreen = perezosa(() => import("./AsistenciaReglasScreen"));
 const ModulosScreen = perezosa(() => import("./ModulosScreen"));
 const AccesosScreen = perezosa(() => import("./AccesosScreen"));
+const PuestosScreen = perezosa(() => import("../PuestosScreen"));
 const PlanillasConectadas = perezosa(() => import("../PlanillasConectadas"));
 const ParametrosPlanificacion = perezosa(() => import("../PlanificacionScreen").then((m) => m.ParametrosPlanificacion));
 import CerrarSesion from "../CerrarSesion";
@@ -156,6 +157,7 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
         {id === "proyectos"     && <ProyectosScreen empresaId={empresaId} />}
         {id === "ubicaciones"   && <GeolocalizacionScreen empresaId={empresaId} />}
         {id === "asistencia"    && <AsistenciaReglasScreen />}
+        {id === "puestos"       && <PuestosScreen etapas={etapas} />}
         {id === "reglas"        && <ReglasScreen ctx={ctx} reload={reload} usuario={usuario} />}
         {id === "admin"         && <AdminEmpresaScreen grupo="empresa" soloLectura={soloLectura} empresa={empresa} empresaId={usuario?.empresa_id} onUpdate={onUpdateEmpresa} divisiones={divisiones} etapas={etapas} />}
         {id === "produccion"    && <AdminEmpresaScreen grupo="produccion" soloLectura={soloLectura} empresa={empresa} empresaId={usuario?.empresa_id} onUpdate={onUpdateEmpresa} divisiones={divisiones} etapas={etapas} />}

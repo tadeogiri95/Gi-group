@@ -63,7 +63,7 @@ test("botones — Proyectos: Órdenes de trabajo y Reportes; Inventario: Stock y
 
 test("Más — agrupado por tema: Personas, Apoyo a la planta, Cómo trabaja la planta, Empresa y Tu cuenta", () => {
   const todo = ids({ empresa: PLANTA, usuario: DUENO });
-  assert.deepEqual(todo, ["equipo", "permisos", "mantenimiento", "minuta", "asistencia", "produccion", "planificacion", "planillas", "admin", "ubicaciones", "reglas", "modulos", "facturacion", "privacidad"]);
+  assert.deepEqual(todo, ["equipo", "permisos", "mantenimiento", "minuta", "puestos", "asistencia", "produccion", "planificacion", "planillas", "admin", "ubicaciones", "reglas", "modulos", "facturacion", "privacidad"]);
   for (const id of ["personal", "horarios", "calendario", "reportes", "documentacion"]) assert.ok(!todo.includes(id), id);
   const grupo = (id) => seccionesMas({ empresa: PLANTA, usuario: DUENO }).find((s) => s.id === id).grupo;
   assert.deepEqual(["produccion", "planificacion", "planillas"].map(grupo), ["planta", "planta", "planta"], "toda la configuración de la planta junta");
