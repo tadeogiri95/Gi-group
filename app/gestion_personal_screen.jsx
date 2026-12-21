@@ -14,6 +14,8 @@ import { tieneModulo } from "./lib/modulos";
 import { leToca } from "./lib/mantenimiento";
 import { puestosPlanta } from "./lib/cargaPlanta";
 import MatrizPolivalencia from "./components/MatrizPolivalencia";
+import MatrizGrados from "./components/MatrizGrados";
+import { gradosEnPlanta } from "./lib/polivalencia";
 import { etapasDePlanta } from "./lib/etapasProduccion";
 import { normalizarParametros } from "./lib/planificacion";
 import CargarVacaciones from "./components/CargarVacaciones";
@@ -95,7 +97,7 @@ function legajoProvisorio() {
 }
 
 /* ═══ MODAL EMPLEADO ═══ */
-function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [], puestos = puestosPlanta(), catalogo = null, procesos = [], conPuestoId = false }) {
+function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving, rolesPermitidos = ROLES, puedeMarcarSupervisor = false, plantas = [], puestos = puestosPlanta(), catalogo = null, procesos = [], conPuestoId = false, grados = null }) {
   useEscape(onClose);
   // Alta con catálogo: el área por defecto es Producción del catálogo (antes, "produccion")
   const [form, setForm] = useState(() => {
@@ -258,11 +260,18 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
                     <label htmlFor={`emp-${campo}`} className="text-xs font-bold text-gypi-text block mb-1">{label}</label>
                     <select id={`emp-${campo}`} className="g-input w-full" value={form[campo] || ""} onChange={e => set(campo, e.target.value || null)}>
                       <option value="">Ninguno</option>
-                      {puestos.filter((p) => p.id !== "otra_linea" && p.id !== form.puesto_planta).map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.fuera ? " (no se planifica)" : ""}</option>)}
+                      {puestos.filter((p) => p.id !== "otra_linea" && p.id !== form.puesto_planta).map((p) => <option key={p.id} value={p.id}>{p.nombre}{grados?.has(p.id) ? ` · grado ${grados.get(p.id)}` : ""}{p.fuera ? " (no se planifica)" : ""}</option>)}
                       {form[campo] && !puestos.some((p) => p.id === form[campo]) && <option value={form[campo]}>{form[campo]} (ya no está en la línea)</option>}
                     </select>
                   </div>
                 ))}
+                {grados && (
+                  <div className="text-xs text-gypi-text sm:col-span-2">
+                    {[...grados].filter(([id, g]) => g >= 2 && id !== form.puesto_planta).length
+                      ? `Según la matriz de polivalencia sabe hacer solo: ${[...grados].filter(([id, g]) => g >= 2 && id !== form.puesto_planta).map(([id, g]) => `${puestos.find((p) => p.id === id)?.nombre || id} (grado ${g})`).join(", ")}.`
+                      : "En la matriz de polivalencia no tiene otro puesto de la planta con grado 2 o más."}
+                  </div>
+                )}
                 <div className="text-xs text-gypi-dim sm:col-span-2">Trabaja en su puesto primario. Solo si ahí sobra gente (por ejemplo 2 CNC y 3 operarios de CNC, o más armadores de los que entran en Armado) pasa al secundario y, si ahí no hay lugar, al terciario.</div>
               </div>
             )}
@@ -552,6 +561,13 @@ export default function GestionPersonalScreen({ empresaId }) {
   }, [empresaId]);
 
   useEffect(() => { cargar(); }, [cargar]);
+  // Grados de polivalencia (migración 251); null = sin la migración (sigue la matriz de antes)
+  const [grados, setGrados] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch("/api/polivalencia").then((r) => r.json().catch(() => ({}))).then((d) => { if (vivo && d?.ok) setGrados(d.filas || []); }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
   // La columna empleados.puesto_id (migración 250) viene en select=* si se corrió
   const conPuestoId = empleados.some((e) => e && "puesto_id" in e);
   const nombrePuesto = (id) => (id && catalogo?.puestos.find((p) => p.id === id)?.nombre) || null;
@@ -843,7 +859,10 @@ export default function GestionPersonalScreen({ empresaId }) {
       </div>
 
       {/* H4 del manual (20/12): quién sabe hacer cada puesto */}
-      <MatrizPolivalencia empleados={empleados} puestos={puestos} />
+      {catalogo && conPuestoId && grados && catalogo.puestos.length > 0
+        ? <MatrizGrados empleados={empleados} catalogo={catalogo} filas={grados} onFilas={setGrados} procesos={procesos} puestosPlanta={puestos}
+            onMeta={(id, meta) => setCatalogo((c) => ({ ...c, puestos: c.puestos.map((p) => (p.id === id ? { ...p, meta_polivalencia: meta } : p)) }))} />
+        : <MatrizPolivalencia empleados={empleados} puestos={puestos} />}
 
       {/* Buscador y filtros plegados */}
       <div className="flex gap-2 mb-3">
@@ -1069,6 +1088,7 @@ export default function GestionPersonalScreen({ empresaId }) {
           catalogo={catalogo}
           procesos={procesos}
           conPuestoId={conPuestoId}
+          grados={grados && catalogo ? gradosEnPlanta(modalEditar.id, grados, catalogo, { procesos, puestosPlanta: puestos }) : null}
           onClose={() => setModalEditar(null)}
           onSave={handleEditar}
           saving={saving}
