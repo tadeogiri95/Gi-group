@@ -61,7 +61,8 @@ import { NextResponse } from "next/server";
 import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
-import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { accionContable } from "../../../lib/finanzasContable";
 import { FECHA, hoyAr } from "../../../lib/finanzasOperaciones";
 import { marcaBase, operacionesRepartidas, partesDeLista } from "../../../lib/finanzasReparto";
 import { idsAnuladosPorCarga, idsParaDeshacer, pendientesDelExtracto } from "../../../lib/finanzasExtractoPendientes";
@@ -425,7 +426,7 @@ async function deshacer(sesion, d) {
 }
 
 export async function GET(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const e = sesion.empresa_id;
   const q = new URL(request.url).searchParams;
@@ -471,7 +472,7 @@ async function aprender(sesion, d) {
 }
 
 export async function POST(request) {
-  const { sesion, response } = await sesionDueno(request);
+  const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
@@ -479,6 +480,8 @@ export async function POST(request) {
     if (String(request.headers.get("content-type") || "").includes("multipart/form-data")) return await leerExtracto(sesion, request);
     const d = await request.json().catch(() => null);
     if (!d || typeof d !== "object") return NextResponse.json({ error: "Pedido inválido" }, { status: 400 });
+    // P1 parte 2 (20/12): Administración contable sube y confirma extractos; deshacer una carga, el Dueño
+    if (!accionContable("banco", d.accion, sesion)) return soloElDueno(sesion, "Deshacer una carga del banco");
     if (d.accion === "confirmar") return await confirmar(sesion, d);
     if (d.accion === "aprender") return await aprender(sesion, d);
     if (d.accion === "deshacer") return await deshacer(sesion, d);

@@ -46,6 +46,8 @@ import {
   DESTINO_ANTICIPO, conceptoPropuesto, conceptosParaDevengar, erroresDevengar, gastoParaDevengar, notaAnticipo, sinDevengar,
 } from "../lib/finanzasSinDevengar";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { AvisoContable, useContable } from "./FinanzasContable";
+import { ACCIONES_CONTABLE } from "../lib/finanzasContable";
 
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
@@ -437,7 +439,9 @@ function Detalle({ orden, datos, url, onCerrar, onCambio, corregirAlAbrir = fals
   const [elegir, setElegir] = useState(null);
   const [unir, setUnir] = useState({});
   const est = ESTADOS_ORDEN[orden.estado] || { nombre: orden.estado, icono: "" };
-  const acciones = accionesOrden(orden.estado, orden);
+  // P1 parte 2 (20/12): Administración contable arma y manda; pagar, anular y corregir, el Dueño
+  const contable = useContable();
+  const acciones = accionesOrden(orden.estado, orden).filter((a) => !contable || ACCIONES_CONTABLE.pagos.includes(a));
   const marcada = sinRegistrar(orden);
   // ✏ Corregir (06/12): si estaba pagada, al guardar se vuelve a pagar con la misma fecha
   const [corrigiendo, setCorrigiendo] = useState(corregirAlAbrir);
@@ -957,6 +961,7 @@ const FILTROS = {
 };
 
 export default function FinanzasPagos() {
+  const contable = useContable();
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [filtro, setFiltro] = useState("pendientes");
@@ -996,10 +1001,11 @@ export default function FinanzasPagos() {
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
+      <AvisoContable />
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <p className="m-0 text-[13px] text-gypi-dim flex-1 min-w-[200px]">
           CFO (solo le avisamos): <b className="text-gypi-text">{datos.cfo?.nombre || "sin cargar"}</b>{datos.cfo?.telefono ? ` · ${datos.cfo.telefono}` : ""}{" "}
-          <button type="button" className="bg-transparent border-none p-0 text-gypi-amber-ink font-semibold cursor-pointer" onClick={() => setCfo(true)}>Cambiar</button>
+          {!contable && <button type="button" className="bg-transparent border-none p-0 text-gypi-amber-ink font-semibold cursor-pointer" onClick={() => setCfo(true)}>Cambiar</button>}
         </p>
         {!datos.falta_186 && <button type="button" className="g-btn g-btn-secondary" onClick={() => setNuevoResumen(true)}>📋 Resumen para el CFO</button>}
         <button type="button" className="g-btn g-btn-primary" onClick={() => setNueva(true)}>+ Orden de pago</button>

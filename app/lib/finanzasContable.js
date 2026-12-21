@@ -11,13 +11,20 @@
 // Este archivo no habla con la base (lo usan las rutas y la app).
 
 /** Las pantallas de Finanzas que ve (las demás no le aparecen). */
-export const PANTALLAS_CONTABLE = ["fin-cuentas"];
+// Parte 2 (20/12): también las órdenes de pago (las arma y las manda, no las
+// paga) y Cajas y bancos (sube los extractos)
+export const PANTALLAS_CONTABLE = ["fin-pagos", "fin-tesoreria", "fin-cuentas"];
 
 /** Las acciones que le abre cada ruta (las demás: "lo hace el Dueño"). */
 export const ACCIONES_CONTABLE = {
   operaciones: ["crear", "gasto", "comprobantes", "leer_gasto", "proveedor_nuevo", "reimputar_ver"],
   proveedores: ["compra"],
   clientes: ["crear", "editar", "cobrar", "ver_cobro"],
+  // Parte 2: arma, manda al CFO y adjunta; pagar, marcar pagada, anular y corregir, el Dueño
+  pagos: ["crear", "mandar", "adjuntos", "comprobante", "resumen_crear", "resumen_mandar"],
+  // El extracto se lee (multipart) y se confirma: es lo que el banco ya hizo. Deshacer una carga, el Dueño
+  banco: ["leer", "confirmar", "aprender"],
+  tesoreria: [],
 };
 
 /** ¿La puede hacer? (el Dueño, todo) */

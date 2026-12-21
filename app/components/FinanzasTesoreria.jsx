@@ -40,6 +40,7 @@ import FinanzasMovimientos, { Detalle } from "./FinanzasMovimientos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { AvisoContable, useContable } from "./FinanzasContable";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -350,6 +351,8 @@ export function alternarCaja(elegidas = [], cuenta) {
 }
 
 export default function FinanzasTesoreria({ onIr = null } = {}) {
+  // P1 parte 2 (20/12): Administración contable sube extractos y mira; lo demás, el Dueño
+  const contable = useContable();
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [elegidas, setElegidas] = useState([]);
@@ -406,20 +409,23 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
         <p className="m-0 text-[15px] text-gypi-text flex-1 min-w-[200px]">
           En pesos <b className="font-mono">{plata(totales.ARS, "ARS")}</b>{Math.abs(totales.USD) >= 0.01 && <> · En dólares <b className="font-mono">{plata(totales.USD, "USD")}</b></>}
         </p>
-        {onIr && <button type="button" className="g-btn g-btn-secondary" onClick={() => onIr("fin-cheques")}>🏦 Cheques</button>}
-        <button type="button" className={`g-btn ${nRepetidos ? "g-btn-primary" : "g-btn-secondary"}`} onClick={() => setVerRepetidos(true)}>
-          🔎 Posibles repetidos{nRepetidos ? ` (${nRepetidos})` : ""}
-        </button>
-        <button type="button" className="g-btn g-btn-secondary" onClick={() => setNuevaCaja(true)}>➕ Nueva caja</button>
-        <button type="button" className="g-btn g-btn-secondary" aria-expanded={masOpciones} onClick={() => setMasOpciones((v) => !v)}>⋯ Más</button>
+        {onIr && !contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => onIr("fin-cheques")}>🏦 Cheques</button>}
+        {!contable && (
+          <button type="button" className={`g-btn ${nRepetidos ? "g-btn-primary" : "g-btn-secondary"}`} onClick={() => setVerRepetidos(true)}>
+            🔎 Posibles repetidos{nRepetidos ? ` (${nRepetidos})` : ""}
+          </button>
+        )}
+        {!contable && <button type="button" className="g-btn g-btn-secondary" onClick={() => setNuevaCaja(true)}>➕ Nueva caja</button>}
+        {!contable && <button type="button" className="g-btn g-btn-secondary" aria-expanded={masOpciones} onClick={() => setMasOpciones((v) => !v)}>⋯ Más</button>}
       </div>
-      {masOpciones && (
+      <AvisoContable />
+      {masOpciones && !contable && (
         <div className="flex flex-wrap gap-2 mb-3">
           <button type="button" className="g-btn g-btn-secondary" onClick={() => setIniciales(true)}>📥 Cargar saldos iniciales</button>
           <button type="button" className="g-btn g-btn-secondary" onClick={() => setVerConfig(true)}>⚙ Mi caja</button>
         </div>
       )}
-      {pendientes.length > 0 && (
+      {pendientes.length > 0 && !contable && (
         <button type="button" onClick={() => setVerRevisar(true)}
           className="w-full mb-3 p-3 rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 text-left text-[14px] font-semibold text-gypi-amber-ink cursor-pointer">
           📱 {pendientes.length === 1 ? "1 movimiento" : `${pendientes.length} movimientos`} de Mi caja para revisar
@@ -478,7 +484,7 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
             <>
               {una.tipo === "banco" && una.moneda !== "USD" && <button type="button" className="g-btn g-btn-secondary" onClick={() => setExtracto(una.cuenta)}>📥 Subir extracto</button>}
               {["caja", "otro"].includes(una.tipo) && una.moneda !== "USD" && <button type="button" className="g-btn g-btn-secondary" onClick={() => setExtracto(una.cuenta)}>📥 Subir planilla</button>}
-              {una.activa !== false
+              {contable ? null : una.activa !== false
                 ? <button type="button" className="g-btn g-btn-secondary" onClick={() => setEliminar(una)}>🗑 Eliminar caja</button>
                 : <button type="button" className="g-btn g-btn-secondary" onClick={() => reactivarCaja(una).then(() => { toast.success(`✅ ${una.nombre} activa de nuevo`); cambioAca(); }).catch((e) => toast.error(e.message))}>↩ Volver a activar</button>}
             </>
@@ -486,7 +492,7 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
       </section>
 
       {/* 14/11 (etapa 4): los plazos fijos, el FCI y los títulos tienen su lugar en Tesorería → 📈 Inversiones */}
-      {onIr && (datos.tesoreria.some((t) => ["plazo_fijo", "fci"].includes(t.tipo) && t.activa !== false)) && (
+      {onIr && !contable && (datos.tesoreria.some((t) => ["plazo_fijo", "fci"].includes(t.tipo) && t.activa !== false)) && (
         <button type="button" className="g-btn g-btn-secondary mb-3" onClick={() => onIr("fin-inversiones")}>📈 Ver plazos fijos e inversiones</button>
       )}
 

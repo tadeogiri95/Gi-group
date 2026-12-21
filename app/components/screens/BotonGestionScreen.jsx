@@ -152,6 +152,8 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   if (!primera) return null;
   const actual = OPCIONES.find((o) => o.id === opcion) || primera;
   const bloqueado = !tieneModulo(empresa, actual.modulo);
+  // P1 (20/12): Administración contable ve las pantallas de carga de Finanzas sin lo que hace el Dueño
+  const contable = esContable(empresa, usuario);
   const pestanas = pestanasCelular(boton, OPCIONES, actual.id);
   const juntas = pestanasJuntas(OPCIONES, actual.id);
   const empresaId = usuario?.empresa_id || empresa?.id;
@@ -206,8 +208,8 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "reportes" && <ReportesGerencia empresa={empresa} usuario={usuario} />}
         {!bloqueado && actual.id === "fin-inicio" && <FinanzasInicio opciones={OPCIONES} conCompras={Boolean(onIr) && tieneModulo(empresa, "compras")} onIr={(id) => (onIr ? onIr(id.includes(":") ? id : `${boton}:${id}`) : setOpcion(id))} />}
         {!bloqueado && actual.id === "fin-cheques" && <FinanzasCheques />}
-        {!bloqueado && actual.id === "fin-tesoreria" && <FinanzasTesoreria onIr={setOpcion} />}
-        {!bloqueado && actual.id === "fin-cuentas" && <ContableContext.Provider value={esContable(empresa, usuario)}><FinanzasCuentasCorrientes seccion={seccion} /></ContableContext.Provider>}
+        {!bloqueado && actual.id === "fin-tesoreria" && <ContableContext.Provider value={contable}><FinanzasTesoreria onIr={contable ? null : setOpcion} /></ContableContext.Provider>}
+        {!bloqueado && actual.id === "fin-cuentas" && <ContableContext.Provider value={contable}><FinanzasCuentasCorrientes seccion={seccion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-sueldos" && <FinanzasSueldos />}
         {!bloqueado && actual.id === "fin-resultados" && <FinanzasResultados />}
         {!bloqueado && actual.id === "fin-patrimonio" && <FinanzasPatrimonio />}
@@ -219,7 +221,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "fin-libro" && <FinanzasLibroManual />}
         {!bloqueado && actual.id === "fin-mayor" && <FinanzasMayor />}
         {!bloqueado && actual.id === "fin-devengamiento" && <FinanzasDevengamiento onIr={setOpcion} />}
-        {!bloqueado && actual.id === "fin-pagos" && <FinanzasPagos />}
+        {!bloqueado && actual.id === "fin-pagos" && <ContableContext.Provider value={contable}><FinanzasPagos /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-personas" && <FinanzasPersonas />}
         {!bloqueado && actual.id === "fin-config" && <FinanzasConfig />}
         {!bloqueado && actual.id === "fin-inversiones" && <InversionesPagina />}
