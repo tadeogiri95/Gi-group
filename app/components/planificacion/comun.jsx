@@ -24,11 +24,26 @@ export function textoPeriodo(p) {
  * fueraDelCalculo (cargaPlanta.js). Primero lo que seguro falta cargar en la
  * ficha (en rojo); después los que no cuentan por su puesto o su línea.
  */
+/** Gente de otra división con 2° o 3° puesto en esta línea (Tadeo, 21/12). */
+function Refuerzos({ fuera }) {
+  if (!fuera?.refuerzos?.length) return null;
+  const texto = fuera.refuerzos.map((r) => `${r.nombre} (${r.division} → ${r.puestos.join(", ")})`).join(", ");
+  return (
+    <div aria-label="Pueden venir de otra división" className="rounded-lg border border-gypi-border p-2 mb-2 text-[13px]">
+      {fuera.vienen
+        ? <>🤝 <b>Vienen de otra división</b> con su 2° o 3° puesto: {texto}.</>
+        : <>🤝 <b>Pueden venir de otra división</b> si hace falta: {texto}. No cuentan; para contarlos, prendé &quot;Contar gente de otras divisiones&quot; en Planificación → ⚙ Parámetros → Personal.</>}
+    </div>
+  );
+}
+
 export function FueraDelCalculo({ fuera }) {
-  if (!fuera || (!fuera.lista.length && !fuera.otraDivision)) return null;
+  if (!fuera) return null;
+  if (!fuera.lista.length && !fuera.otraDivision) return <Refuerzos fuera={fuera} />;
   const graves = fuera.lista.filter((x) => x.grave);
   const otros = fuera.lista.filter((x) => !x.grave);
   return (
+    <>
     <details open={graves.length > 0} aria-label="Quedan fuera del cálculo" className="rounded-lg border border-gypi-border p-2 mb-2 text-[13px]">
       <summary className="cursor-pointer font-semibold">
         {graves.length > 0 ? `⚠ ${graves.length === 1 ? "1 operario" : `${graves.length} operarios`} con datos que faltan en la ficha` : "👤 Quiénes no cuentan en el cálculo"}
@@ -51,5 +66,7 @@ export function FueraDelCalculo({ fuera }) {
         </div>
       )}
     </details>
+    <Refuerzos fuera={fuera} />
+    </>
   );
 }
