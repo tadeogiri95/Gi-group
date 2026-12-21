@@ -34,6 +34,7 @@ import { TIPOS_FUERA, ausenciasDe, avisosCapacidad, maquinasParadas, conDiasFuer
 import NombreOt from "../NombreOt";
 import SeleccionarTodos from "../ui/SeleccionarTodos";
 import { Cargando, textoPeriodo, FueraDelCalculo } from "./comun";
+import { usePuestosCatalogo } from "../../lib/usePuestosCatalogo";
 import PrioridadTildadas from "./PrioridadTildadas";
 import {
   Valorizacion, AvisosOt, TipoOt, CartelHorasExtra, FrenoDelPlan, TableroCarga, BarrasProcesos, ResumenHorizonte, FinDeCadaOt, EstadoGuardado, GuardarPlan, Dato,
@@ -219,7 +220,8 @@ export default function CargaPlan({ empresaId, divisiones, etapas, division, par
   })])), [ots, params, datos, piezas, paneles]);
   const operarios = useMemo(() => operariosDePlanta(datos?.empleados, divisiones, division, paramsCfg), [datos, divisiones, division, paramsCfg]);
   // Quiénes no cuentan o no suman horas (Tadeo, 13/12)
-  const fuera = useMemo(() => fueraDelCalculo(datos?.empleados, divisiones, division, paramsCfg, etapas), [datos, divisiones, division, paramsCfg, etapas]);
+  const catalogoPuestos = usePuestosCatalogo();
+  const fuera = useMemo(() => fueraDelCalculo(datos?.empleados, divisiones, division, paramsCfg, etapas, catalogoPuestos), [datos, divisiones, division, paramsCfg, etapas, catalogoPuestos]);
   // Plan día por día de las OT elegidas, en el orden de prioridad, desde hoy
   // hasta que terminan (se calcula un año de grilla)
   // Sin los feriados ni las vacaciones o ausencias aprobadas (12/11, parte 7)

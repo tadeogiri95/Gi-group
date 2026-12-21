@@ -14,6 +14,7 @@ import { Chip } from "../ui";
 import { errorInstalacion } from "../../lib/instalacionPlan";
 import { CLASES_DT, errorDisenoTecnica } from "../../lib/disenoTecnicaPlan";
 import { conComa, Cargando, FueraDelCalculo } from "./comun";
+import { usePuestosCatalogo } from "../../lib/usePuestosCatalogo";
 import { conProcesos, resumenPlanEtapa } from "../../lib/etapasProduccion";
 
 /** Con etapas configuradas (09/12) esto se carga en cada etapa de Configuración → Etapas. */
@@ -479,6 +480,7 @@ function FeriadosPlan({ feriados, onChange }) {
 // las máquinas. Los de "Otra línea" no cuentan para la planificación.
 function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
   const [empleados, setEmpleados] = useState(null);
+  const catalogoPuestos = usePuestosCatalogo();
   useEffect(() => {
     if (!empresaId) return;
     let vivo = true;
@@ -536,7 +538,7 @@ function PersonalPorPuesto({ empresaId, divisiones, division, valores }) {
       )}
       {p.avisos.map((a) => <div key={a} role="alert" className="text-xs text-gypi-red mt-1">⚠ {a}</div>)}
       {/* Quiénes no cuentan o no suman horas (Tadeo, 13/12) */}
-      <div className="mt-2"><FueraDelCalculo fuera={fueraDelCalculo(empleados, divisiones, division, valores)} /></div>
+      <div className="mt-2"><FueraDelCalculo fuera={fueraDelCalculo(empleados, divisiones, division, valores, null, catalogoPuestos)} /></div>
     </div>
   );
 }

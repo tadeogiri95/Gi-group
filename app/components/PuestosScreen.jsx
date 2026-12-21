@@ -6,7 +6,7 @@
 // Arranca con una plantilla sugerida; en Producción, un puesto por etapa.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
-import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, organigrama, textoNivel, textoOcupacion, tieneAreaVieja } from "../lib/puestosTrabajo";
+import { LISTAS_PUESTO, ROLES_SUGERIDOS, catalogoPorArea, dotacionDeEtapa, etapasSinPuesto, nombreEnPuesto, organigrama, textoNivel, textoOcupacion, tieneAreaVieja } from "../lib/puestosTrabajo";
 import { htmlFichaPuesto, htmlManualPuestos, htmlOrganigrama, imprimirHtml } from "../lib/puestoDocumento";
 import { Button } from "./ui";
 import NuevaEtapaPuesto from "./NuevaEtapaPuesto";
@@ -34,7 +34,8 @@ function Rama({ nodos, onElegir }) {
               {n.puesto.nombre} <span className="font-normal text-[12px] text-gypi-dim">· {textoOcupacion(n)}{n.puesto.area ? ` · ${n.puesto.area.nombre}` : ""}</span>
               {n.faltan > 0 && <span className="font-normal text-[12px] text-gypi-red"> · {n.faltan === 1 ? "falta 1" : `faltan ${n.faltan}`}</span>}
             </span>
-            <span className="block text-[12px] text-gypi-dim">{n.personas.length ? n.personas.map((e) => e.nombre).join(", ") : "Nadie con este puesto"}</span>
+            <span className="block text-[12px] text-gypi-dim">{n.personas.length ? n.personas.map((e) => nombreEnPuesto(e, n.puesto.id)).join(", ") : "Nadie con este puesto"}</span>
+            {n.cubren.length > 0 && <span className="block text-[12px] text-gypi-dim">Lo cubren si hace falta: {n.cubren.map((e) => nombreEnPuesto(e, n.puesto.id)).join(", ")}</span>}
           </button>
           {n.hijos.length > 0 && <div className="mt-1.5 ml-3 pl-3 border-l border-dashed border-gypi-border"><Rama nodos={n.hijos} onElegir={onElegir} /></div>}
         </li>
@@ -234,7 +235,8 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
   // puesto_id es de la migración 250: sin ella, sin personas en el organigrama
-  const cargarEmpleados = useCallback(() => sb.get("empleados?activo=eq.true&select=id,nombre,area,puesto_id&order=nombre.asc")
+  const cargarEmpleados = useCallback(() => sb.get("empleados?activo=eq.true&select=id,nombre,area,puesto_id,puesto_2_id,puesto_3_id&order=nombre.asc")
+    .catch(() => sb.get("empleados?activo=eq.true&select=id,nombre,area,puesto_id&order=nombre.asc"))
     .catch(() => sb.get("empleados?activo=eq.true&select=id,nombre,area&order=nombre.asc"))
     .then((r) => setEmpleados(Array.isArray(r) ? r : [])).catch(() => {}), []);
   useEffect(() => {

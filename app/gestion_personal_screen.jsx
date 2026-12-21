@@ -19,7 +19,7 @@ import { gradosEnPlanta } from "./lib/polivalencia";
 import { etapasDePlanta } from "./lib/etapasProduccion";
 import { normalizarParametros } from "./lib/planificacion";
 import CargarVacaciones from "./components/CargarVacaciones";
-import { AREAS_VIEJAS, PUESTOS_PERSONA, catalogoPorArea, datosDelPuesto, nombreArea, pasarPlantaACatalogo, plantaDePuestos, textoNivel, textoPlanta } from "./lib/puestosTrabajo";
+import { AREAS_VIEJAS, PUESTOS_PERSONA, catalogoPorArea, datosDelPuesto, lugarLibre, nombreArea, pasarPlantaACatalogo, plantaDePuestos, sugeridosPorMatriz, textoNivel, textoPlanta, textoPuestos } from "./lib/puestosTrabajo";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
 // responsable o suplente. Se asigna desde Mantenimiento.
@@ -115,6 +115,8 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
   const conCatalogo = conPuestoId && (catalogo?.puestos?.length ?? 0) > 0;
   const areasCatalogo = (catalogo?.areas || []).filter((a) => a.activa !== false);
   const puestoElegido = conCatalogo ? catalogo.puestos.find((p) => p.id === form.puesto_id) || null : null;
+  const sugeridos = conTresPuestos ? sugeridosPorMatriz(form, gradosPuesto, catalogo.puestos) : [];
+  const libre = lugarLibre(form);
   const nivelElegido = puestoElegido ? (catalogo.niveles || []).find((n) => n.id === puestoElegido.nivel_id) : null;
   const jefeElegido = puestoElegido?.reporta_a ? catalogo.puestos.find((p) => p.id === puestoElegido.reporta_a) : null;
   const elegirPuesto = (id) => {
@@ -174,9 +176,23 @@ function ModalEmpleado({ mode, initialData, divisiones, onClose, onSave, saving,
                 </select>
               </div>
             ))}
+            {/* Puestos en planta, parte 4: la matriz sugiere el 2° y el 3° (grado 2 o 3) */}
+            {form.puesto_id && sugeridos.length > 0 && (
+              <div className="mb-2">
+                <div className="text-xs text-gypi-text mb-1">Según la matriz de polivalencia también sabe hacer:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {sugeridos.slice(0, 6).map(({ puesto, grado }) => (
+                    <Chip key={puesto.id} disabled={!libre} onClick={() => libre && set(libre, puesto.id)} aria-label={`Poner ${puesto.nombre} de ${libre === "puesto_2_id" ? "2°" : "3°"}`}>
+                      {libre ? "＋ " : ""}{puesto.nombre} · grado {grado}
+                    </Chip>
+                  ))}
+                </div>
+                {!libre && <div className="text-xs text-gypi-dim mt-1">El 2° y el 3° ya están elegidos: cambialos arriba si querés usar uno de estos.</div>}
+              </div>
+            )}
             <div className="text-xs text-gypi-dim mt-1">
               {puestoElegido ? `${textoNivel(nivelElegido)}${jefeElegido ? ` · reporta a ${jefeElegido.nombre}` : ""}. El área sale del puesto principal.` : "Los puestos se arman en Más → Configuración → Puestos de trabajo."}
-              {" "}Puede tener puestos de cualquier área (por ejemplo, de 2° Chofer).
+              {" "}Puede tener puestos de cualquier área a la vez (por ejemplo, Gerente de Operaciones y de 2° Asamblea de Socios, o de 2° Chofer).
             </div>
             {(form.rol || "operativo") === "operativo" && (
               <div role="status" className="text-xs text-gypi-text mt-1.5">
@@ -609,7 +625,6 @@ export default function GestionPersonalScreen({ empresaId }) {
   }, []);
   // La columna empleados.puesto_id (migración 250) viene en select=* si se corrió
   const conPuestoId = empleados.some((e) => e && "puesto_id" in e);
-  const nombrePuesto = (id) => (id && catalogo?.puestos.find((p) => p.id === id)?.nombre) || null;
 
   /* ── Filtrado ── */
   // Cuántos filtros cambiaron del valor de siempre: se ve en el botón Filtrar
@@ -1041,7 +1056,7 @@ export default function GestionPersonalScreen({ empresaId }) {
                   <div className="flex-1 min-w-0">
                     <div className="text-[13px] font-bold text-gypi-text truncate">{emp.nombre}</div>
                     <div className="text-xs text-gypi-dim mt-px truncate">
-                      {divInfo?.label || "Sin división"} · {nombrePuesto(emp.puesto_id) ? `${nombrePuesto(emp.puesto_id)} · ` : ""}{nombreArea(emp.area || "produccion")} · {nombreRol(emp.rol, { soloSuDivision: emp.solo_su_division })}{emp.es_instalador ? " · instalador" : ""}{emp.es_mantenimiento ? " · mantenimiento" : ""}
+                      {divInfo?.label || "Sin división"} · {textoPuestos(emp, catalogo?.puestos || []) ? `${textoPuestos(emp, catalogo?.puestos || [])} · ` : ""}{nombreArea(emp.area || "produccion")} · {nombreRol(emp.rol, { soloSuDivision: emp.solo_su_division })}{emp.es_instalador ? " · instalador" : ""}{emp.es_mantenimiento ? " · mantenimiento" : ""}
                       {plantas.length > 1 && nombrePlanta(plantas, emp.planta_id) ? ` · 🏭 ${nombrePlanta(plantas, emp.planta_id)}` : ""}
                     </div>
                   </div>
