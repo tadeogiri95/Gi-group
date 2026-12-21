@@ -10,7 +10,7 @@ import { validarToken, respuestaNoAutorizado } from "../../lib/auth";
 import { isUUID, safeErrorMessage } from "../../lib/validate";
 import { sbGet, sbHeaders } from "../../lib/sbHelpers";
 import { logger } from "../../lib/logger";
-import { ID_PLANTILLAS, avance, pasosDe, plantillaPropuesta } from "../../lib/induccion";
+import { ID_PLANTILLAS, avance, pasosDe, pasosDePuesto, plantillaPropuesta } from "../../lib/induccion";
 import { nombreEmpleado } from "../../lib/comprasRecepcion";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -51,8 +51,14 @@ export async function POST(req) {
     if (!isUUID(d?.empleado_id)) return NextResponse.json({ error: "empleado_id inválido" }, { status: 400 });
     if (d.plantilla !== undefined && !ID_PLANTILLAS.includes(d.plantilla)) return NextResponse.json({ error: "Ese puesto no tiene inducción" }, { status: 400 });
     const e = sesion.empresa_id;
-    const [emp] = (await sbGet(`empleados?id=eq.${d.empleado_id}&empresa_id=eq.${e}&select=id,rol,es_instalador,es_mantenimiento&limit=1`, { sesion })) || [];
+    const base = `empleados?id=eq.${d.empleado_id}&empresa_id=eq.${e}&limit=1&select=id,rol,area,es_instalador,es_mantenimiento`;
+    // Con el puesto del catálogo (migraciones 249/250), su inducción se suma a la plantilla
+    const [emp] = (await sbGet(`${base},puesto_id`, { sesion, silent: true })) || (await sbGet(base, { sesion })) || [];
     if (!emp) return NextResponse.json({ error: "No encontré a esa persona" }, { status: 404 });
+    const [puesto] = emp.puesto_id
+      ? (await sbGet(`puestos_trabajo?id=eq.${emp.puesto_id}&empresa_id=eq.${e}&select=nombre,induccion,area_id&limit=1`, { sesion, silent: true, fallback: [] })) || []
+      : [];
+    const extra = pasosDePuesto(puesto);
     let actual;
     try {
       [actual] = (await sbGet(`induccion_empleado?empresa_id=eq.${e}&empleado_id=eq.${emp.id}&select=*&limit=1`, { sesion })) || [];
@@ -60,19 +66,19 @@ export async function POST(req) {
       if (falta247(err)) return faltaMigracion();
       throw err;
     }
-    const plantilla = d.plantilla || actual?.plantilla || plantillaPropuesta(emp);
+    const plantilla = d.plantilla || actual?.plantilla || plantillaPropuesta(emp, { puesto: puesto?.nombre });
     const pasos = { ...(actual?.pasos || {}) };
     let firma = { firmada_por_nombre: actual?.firmada_por_nombre ?? null, firmada_at: actual?.firmada_at ?? null };
     const quien = await nombreEmpleado(sesion);
     if (d.paso !== undefined) {
-      if (!pasosDe(plantilla).some((p) => p.id === d.paso)) return NextResponse.json({ error: "Ese paso no es de esta inducción" }, { status: 400 });
+      if (!pasosDe(plantilla, extra).some((p) => p.id === d.paso)) return NextResponse.json({ error: "Ese paso no es de esta inducción" }, { status: 400 });
       if (d.hecho) pasos[d.paso] = { at: new Date().toISOString(), por: quien };
       else delete pasos[d.paso];
       firma = { firmada_por_nombre: null, firmada_at: null };
     }
     if (d.plantilla !== undefined && d.plantilla !== actual?.plantilla) firma = { firmada_por_nombre: null, firmada_at: null };
     if (d.firmar) {
-      if (!avance({ pasos }, plantilla).completa) return NextResponse.json({ error: "Faltan pasos: tildá todo lo que ya sabe antes de firmar" }, { status: 409 });
+      if (!avance({ pasos }, plantilla, extra).completa) return NextResponse.json({ error: "Faltan pasos: tildá todo lo que ya sabe antes de firmar" }, { status: 409 });
       firma = { firmada_por_nombre: quien || "Gerencia", firmada_at: new Date().toISOString() };
     }
     const fila = { empresa_id: e, empleado_id: emp.id, plantilla, pasos, ...firma, updated_at: new Date().toISOString() };

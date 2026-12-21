@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import { hoyArg } from "../lib/dates";
-import { ID_PLANTILLAS, PLANTILLAS, avance, esNuevo, pasosDe, plantillaPropuesta } from "../lib/induccion";
+import { ID_PLANTILLAS, PLANTILLAS, avance, esNuevo, pasosDe, pasosDePuesto, plantillaPropuesta } from "../lib/induccion";
 import { Chip } from "./ui";
 import { useToast } from "./ui/Toast";
 
@@ -19,11 +19,13 @@ async function postInduccion(body) {
   return d.fila;
 }
 
-function Persona({ emp, fila, onCambio, abierta, onAbrir }) {
+function Persona({ emp, fila, onCambio, abierta, onAbrir, puesto = null }) {
   const toast = useToast();
   const [guardando, setGuardando] = useState(false);
-  const plantilla = fila?.plantilla || plantillaPropuesta(emp);
-  const a = avance(fila, plantilla);
+  // Lo de su puesto del catálogo (puestos de trabajo, parte 4) se suma a la plantilla
+  const extra = pasosDePuesto(puesto);
+  const plantilla = fila?.plantilla || plantillaPropuesta(emp, { puesto: puesto?.nombre });
+  const a = avance(fila, plantilla, extra);
   const hacer = async (body) => {
     setGuardando(true);
     try { onCambio(emp.id, await postInduccion({ empleado_id: emp.id, ...body })); } catch (e) { toast.error(e.message); }
@@ -34,7 +36,7 @@ function Persona({ emp, fila, onCambio, abierta, onAbrir }) {
       <button type="button" onClick={onAbrir} aria-expanded={abierta} className="w-full min-h-[48px] p-3 flex items-center gap-2 text-left bg-transparent border-none cursor-pointer">
         <span className="flex-1 min-w-0">
           <span className="block text-[14px] font-bold text-gypi-text truncate">{emp.nombre}</span>
-          <span className="block text-[12px] text-gypi-dim">{PLANTILLAS[plantilla].nombre}{emp.created_at ? ` · entró el ${fechaCorta(emp.created_at)}` : ""}</span>
+          <span className="block text-[12px] text-gypi-dim">{puesto ? `${puesto.nombre} · ` : ""}{PLANTILLAS[plantilla].nombre}{emp.created_at ? ` · entró el ${fechaCorta(emp.created_at)}` : ""}</span>
         </span>
         <span className={`text-[12px] font-bold ${a.firmada ? "text-gypi-green" : a.completa ? "text-gypi-amber-ink" : "text-gypi-dim"}`}>
           {a.firmada ? "✅ Firmada" : `${a.hechos}/${a.total}`}
@@ -49,7 +51,7 @@ function Persona({ emp, fila, onCambio, abierta, onAbrir }) {
             </select>
           </label>
           <ul className="list-none p-0 m-0 flex flex-col gap-1">
-            {pasosDe(plantilla).map((p) => {
+            {pasosDe(plantilla, extra).map((p) => {
               const hecho = fila?.pasos?.[p.id];
               return (
                 <li key={p.id}>
@@ -83,7 +85,9 @@ export default function InduccionScreen() {
   const cargar = useCallback(async () => {
     try {
       const [emps, res] = await Promise.all([
-        sb.get("empleados?activo=eq.true&select=id,nombre,rol,es_instalador,es_mantenimiento,created_at&order=nombre.asc"),
+        // Con puesto_id (migración 250) se suma la inducción del puesto; sin ella, como antes
+        sb.get("empleados?activo=eq.true&select=id,nombre,rol,area,es_instalador,es_mantenimiento,created_at,puesto_id&order=nombre.asc")
+          .catch(() => sb.get("empleados?activo=eq.true&select=id,nombre,rol,es_instalador,es_mantenimiento,created_at&order=nombre.asc")),
         apiFetch("/api/induccion").then((r) => r.json().catch(() => ({}))),
       ]);
       setEmpleados(emps || []);
@@ -93,6 +97,13 @@ export default function InduccionScreen() {
     } catch (e) { setAviso(e.message); setEmpleados([]); }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
+  // Los puestos del catálogo (migración 249), para sumar su inducción
+  const [puestos, setPuestos] = useState(new Map());
+  useEffect(() => {
+    apiFetch("/api/puestos").then((r) => r.json().catch(() => ({}))).then((d) => {
+      if (d?.ok) setPuestos(new Map((d.puestos || []).map((p) => [p.id, p])));
+    }).catch(() => {});
+  }, []);
   const hoy = hoyArg();
   const lista = useMemo(() => {
     const todos = empleados || [];
@@ -115,7 +126,7 @@ export default function InduccionScreen() {
       ) : (
         <ul className="list-none p-0 m-0 flex flex-col gap-2">
           {lista.map((e) => (
-            <Persona key={e.id} emp={e} fila={filas.get(e.id)} abierta={abierta === e.id} onAbrir={() => setAbierta(abierta === e.id ? null : e.id)}
+            <Persona key={e.id} emp={e} fila={filas.get(e.id)} puesto={e.puesto_id ? puestos.get(e.puesto_id) || null : null} abierta={abierta === e.id} onAbrir={() => setAbierta(abierta === e.id ? null : e.id)}
               onCambio={(id, fila) => setFilas((m) => new Map(m).set(id, fila))} />
           ))}
         </ul>
