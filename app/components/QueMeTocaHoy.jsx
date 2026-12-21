@@ -15,6 +15,7 @@ import { mapaOts, otCompleta } from "../lib/nombreOt";
 import { trabajoDelDia, materialOt, textoEtapa, textoMaterial } from "../lib/queMeTocaHoy";
 import { leerMaterial } from "./PlanSemana";
 import NombreOt from "./NombreOt";
+import { textoPuestos } from "../lib/puestosTrabajo";
 
 const lista = (xs) => xs.map((x) => `%22${encodeURIComponent(x)}%22`).join(",");
 
@@ -41,6 +42,26 @@ export default function QueMeTocaHoy({ usuario, etapas = [], empresaId, conPlan 
   const [plan, setPlan] = useState(null);
   const [proyectos, setProyectos] = useState([]);
   const [material, setMaterial] = useState(null);
+  // Puestos en planta, parte 4: el nombre de su puesto del catálogo (y 2°/3°)
+  const [misPuestos, setMisPuestos] = useState("");
+  const idEmp = usuario?.id;
+
+  useEffect(() => {
+    if (!idEmp) return undefined;
+    let vivo = true;
+    (async () => {
+      const propios = "puesto_id" in (usuario || {}) ? [usuario]
+        : await sb.get(`empleados?id=eq.${encodeURIComponent(idEmp)}&select=puesto_id,puesto_2_id,puesto_3_id&limit=1`)
+          .catch(() => sb.get(`empleados?id=eq.${encodeURIComponent(idEmp)}&select=puesto_id&limit=1`)).catch(() => null);
+      const yo = Array.isArray(propios) ? propios[0] : null;
+      const ids = [yo?.puesto_id, yo?.puesto_2_id, yo?.puesto_3_id].filter(Boolean);
+      if (!ids.length) return;
+      const ps = await sb.get(`puestos_trabajo?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,nombre`).catch(() => null);
+      if (vivo && Array.isArray(ps)) setMisPuestos(textoPuestos(yo, ps));
+    })();
+    return () => { vivo = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambia la persona
+  }, [idEmp]);
 
   useEffect(() => {
     if (!conPlan) return undefined;
@@ -75,6 +96,7 @@ export default function QueMeTocaHoy({ usuario, etapas = [], empresaId, conPlan 
   return (
     <section aria-label="Qué me toca hoy" className="mb-[18px]">
       <h3 className="m-0 mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-gypi-amber-ink font-heading">🎯 Qué me toca hoy</h3>
+      {misPuestos && <div className="px-1 mb-2 text-[14px] text-gypi-dim">Tu puesto: <b className="text-gypi-text">{misPuestos}</b></div>}
       {trabajo && (
         <div className="mb-2.5">
           {!trabajo.esHoy && <div className="px-1 mb-1.5 text-[14px] text-gypi-dim">Hoy no tenés nada en el plan. Lo próximo, el {fechaCorta(trabajo.fecha)}:</div>}

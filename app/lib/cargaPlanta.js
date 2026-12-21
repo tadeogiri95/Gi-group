@@ -236,10 +236,15 @@ export function operariosDePlanta(empleados, divisiones, division, params = null
  * pero no suman horas, con el motivo (Tadeo, 13/12: "que avise quién no tiene
  * división cargada o queda fuera del cálculo"). Solo operarios activos. Los
  * de otra división no se listan (está bien que no cuenten): va la cantidad.
+ * catalogo: los puestos de trabajo (opcional), para nombrar el puesto en el aviso.
  * @returns {{ lista: { id: any, nombre: string, motivo: string, grave: boolean }[], otraDivision: number, refuerzos: { id: any, nombre: string, division: string, puestos: string[] }[], vienen: boolean }}
  *   grave: probablemente un dato que falta cargar en la ficha
  */
-export function fueraDelCalculo(empleados, divisiones, division, params = null, etapasEmpresa = null) {
+export function fueraDelCalculo(empleados, divisiones, division, params = null, etapasEmpresa = null, catalogo = null) {
+  // Con el catálogo de puestos (puestos en planta, parte 4) el aviso dice el
+  // nombre del puesto ("Operario de garlopa"), no el de la etapa
+  const delCatalogo = new Map((Array.isArray(catalogo) ? catalogo : []).map((p) => [p.id, p]));
+  const nombreCat = (id) => (id && delCatalogo.get(id)?.nombre) || null;
   const cuentan = new Set(operariosDePlanta(empleados, divisiones, division, params).map((e) => e.id));
   const procesos = params ? procesosDe(params) : [];
   const etapasPuesto = new Map(puestosPlanta(params?.procesos, etapasEmpresa).map((p) => [p.id, p.nombre]));
@@ -267,13 +272,20 @@ export function fueraDelCalculo(empleados, divisiones, division, params = null, 
       add("es instalador y la etapa de Instalación no se planifica");
       continue;
     }
-    if (e.puesto_planta === SIN_ETAPA) { add("su puesto no tiene etapa de la planta (y su 2° o 3° tampoco es de esta línea)"); continue; }
-    const puesto = etapasPuesto.get(e.puesto_planta) || e.puesto_planta;
-    add(puesto ? `su puesto (${puesto}) es una etapa que no se planifica` : "no cuenta para esta línea");
+    const suPuesto = nombreCat(e.puesto_id);
+    if (e.puesto_planta === SIN_ETAPA) { add(`su puesto${suPuesto ? ` (${suPuesto})` : ""} no tiene etapa de la planta (y su 2° o 3° tampoco es de esta línea)`); continue; }
+    const etapa = etapasPuesto.get(e.puesto_planta) || e.puesto_planta;
+    if (suPuesto && etapa) { add(`su puesto (${suPuesto}) es de una etapa que no se planifica (${etapa})`); continue; }
+    add(etapa ? `su puesto (${etapa}) es una etapa que no se planifica` : "no cuenta para esta línea");
   }
   lista.sort((a, b) => Number(b.grave) - Number(a.grave) || a.nombre.localeCompare(b.nombre, "es"));
   const refuerzos = refuerzosOtraDivision(empleados, divisiones, division, params)
-    .map((r) => ({ ...r, puestos: r.puestos.map((id) => etapasPuesto.get(id) || id) }));
+    .map((r) => {
+      const e = (empleados || []).find((x) => x?.id === r.id);
+      // Del catálogo: sus puestos 2° y 3° que tienen etapa en la planta
+      const cat = [e?.puesto_2_id, e?.puesto_3_id].map((id) => delCatalogo.get(id)).filter((p) => p && p.etapa_codigo != null && p.etapa_codigo !== "").map((p) => p.nombre);
+      return { ...r, puestos: cat.length ? cat : r.puestos.map((id) => etapasPuesto.get(id) || id) };
+    });
   const vienen = params?.refuerzo_otras === true;
   // Con el interruptor prendido los refuerzos cuentan (no entran en otraDivision)
   return { lista, otraDivision, refuerzos, vienen };

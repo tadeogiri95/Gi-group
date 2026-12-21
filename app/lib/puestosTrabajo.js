@@ -434,6 +434,40 @@ export function textoPlanta(planta, lista = []) {
   return `En la planta: ${partes.join(" · ")}.${planta.puesto_planta === SIN_ETAPA ? " Su puesto principal no tiene etapa: cuenta solo con los otros." : ""}`;
 }
 
+/**
+ * Lo que la matriz de polivalencia sugiere para el 2° y 3° puesto (puestos en
+ * planta, parte 4): los puestos donde la persona tiene grado 2 o 3 y que
+ * todavía no son su 1°, 2° ni 3°. Primero el grado más alto.
+ * @param {Record<string, any>} emp  con puesto_id, puesto_2_id, puesto_3_id
+ * @param {Map<string, number> | null} grados  puesto_id → grado de la persona
+ * @param {any[]} puestos  el catálogo
+ * @returns {{ puesto: any, grado: number }[]}
+ */
+export function sugeridosPorMatriz(emp, grados, puestos = []) {
+  if (!grados?.size) return [];
+  const tiene = new Set(PUESTOS_PERSONA.map(({ campo }) => emp?.[campo]).filter(Boolean));
+  return puestos
+    .filter((p) => p.activo !== false && !tiene.has(p.id) && (Number(grados.get(p.id)) || 0) >= 2)
+    .map((p) => ({ puesto: p, grado: Number(grados.get(p.id)) }))
+    .sort((a, b) => b.grado - a.grado || String(a.puesto.nombre).localeCompare(String(b.puesto.nombre), "es"));
+}
+
+/** El primer lugar libre (2° o 3°) para un puesto sugerido; null si los dos están ocupados. */
+export function lugarLibre(emp) {
+  if (!emp?.puesto_id) return null;
+  if (!emp.puesto_2_id) return "puesto_2_id";
+  if (!emp.puesto_3_id) return "puesto_3_id";
+  return null;
+}
+
+/** "Armador · 2° Chofer · 3° Garlopa": los puestos del catálogo de una persona, para listas. */
+export function textoPuestos(emp, puestos = []) {
+  const nombre = (id) => (id ? puestos.find((p) => p.id === id)?.nombre || null : null);
+  const uno = nombre(emp?.puesto_id);
+  if (!uno) return "";
+  return [uno, ...[["puesto_2_id", "2°"], ["puesto_3_id", "3°"]].map(([k, n]) => (nombre(emp[k]) ? `${n} ${nombre(emp[k])}` : null)).filter(Boolean)].join(" · ");
+}
+
 // ─── Organigrama (parte 4) ─────────────────────────────────────────────────
 
 /**
@@ -444,7 +478,10 @@ export function textoPlanta(planta, lista = []) {
  * pasa, el puesto aparece una sola vez.
  * @param {{ areas?: any[], niveles?: any[], puestos?: any[] }} cat
  * @param {any[]} empleados  con puesto_id
- * @returns {{ puesto: any, personas: any[], faltan: number, hijos: any[] }[]}
+ * Los que lo tienen de 2° o 3°: en un puesto sin etapa lo ocupan (van en
+ * personas); en uno de la planta lo cubren si hace falta (cubren, no suman a
+ * la dotación).
+ * @returns {{ puesto: any, personas: any[], cubren: any[], faltan: number, hijos: any[] }[]}
  */
 export function organigrama({ areas = [], niveles = [], puestos = [] } = {}, empleados = []) {
   const activos = puestos.filter((p) => p.activo !== false);
@@ -452,10 +489,16 @@ export function organigrama({ areas = [], niveles = [], puestos = [] } = {}, emp
   const area = new Map(areas.map((a) => [a.id, a]));
   const nivel = new Map(niveles.map((n) => [n.id, n]));
   const personas = new Map();
+  // Los que lo tienen de 2° o 3° (puestos en planta, parte 4): "lo cubren"
+  const cubren = new Map();
+  const sumar = (m, id, e) => {
+    if (!m.has(id)) m.set(id, []);
+    m.get(id).push(e);
+  };
   for (const e of empleados) {
     if (!e?.puesto_id || e.activo === false) continue;
-    if (!personas.has(e.puesto_id)) personas.set(e.puesto_id, []);
-    personas.get(e.puesto_id).push(e);
+    sumar(personas, e.puesto_id, e);
+    for (const k of ["puesto_2_id", "puesto_3_id"]) if (e[k] && e[k] !== e.puesto_id) sumar(cubren, e[k], e);
   }
   const hijosDe = new Map();
   for (const p of activos) {
@@ -469,11 +512,17 @@ export function organigrama({ areas = [], niveles = [], puestos = [] } = {}, emp
   const vistos = new Set();
   const nodo = (p) => {
     vistos.add(p.id);
-    const gente = (personas.get(p.id) || []).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), "es"));
+    // Un puesto sin etapa (Gerente, Asamblea de Socios) se ocupa también de 2°
+    // o 3° (Tadeo, 21/12: una persona en varios puestos a la vez); en uno de la
+    // planta, el 2° y el 3° lo cubren si hace falta y van aparte
+    const deOficina = p.etapa_codigo == null || p.etapa_codigo === "";
+    const otros = cubren.get(p.id) || [];
+    const gente = [...(personas.get(p.id) || []), ...(deOficina ? otros : [])].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), "es"));
     const dot = Number(p.dotacion) || 0;
     return {
       puesto: { ...p, area: area.get(p.area_id) || null, nivel: nivel.get(p.nivel_id) || null },
       personas: gente,
+      cubren: (deOficina ? [] : otros).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), "es")),
       faltan: Math.max(0, dot - gente.length),
       hijos: (hijosDe.get(p.id) || []).filter((h) => !vistos.has(h.id)).sort(orden).map(nodo),
     };
@@ -489,4 +538,16 @@ export function textoOcupacion(nodo) {
   const dot = Number(nodo?.puesto?.dotacion) || 0;
   const hay = nodo?.personas?.length || 0;
   return dot ? `${hay} de ${dot}` : String(hay);
+}
+
+/** "Zacarías" o "Zacarías (2°)" si lo tiene de 2° o 3° (en el organigrama). */
+export function nombreEnPuesto(e, puestoId) {
+  const n = e?.puesto_id === puestoId ? "" : e?.puesto_2_id === puestoId ? " (2°)" : e?.puesto_3_id === puestoId ? " (3°)" : "";
+  return `${e?.nombre || ""}${n}`;
+}
+
+/** "lo cubren 2" / "lo cubre 1" / "" (los que lo tienen de 2° o 3°). */
+export function textoCubren(nodo) {
+  const n = nodo?.cubren?.length || 0;
+  return n ? `lo ${n === 1 ? "cubre" : "cubren"} ${n}` : "";
 }

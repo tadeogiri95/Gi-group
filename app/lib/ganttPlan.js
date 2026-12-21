@@ -568,7 +568,9 @@ export function etapasDelPlan(cfgValor, etapas, divisiones) {
 export function leerOperariosPlanta(filtro = "", campos = "id,rol,division,diagrama,activo") {
   const leer = (extra) => sbGetAll(`empleados?${filtro}activo=eq.true&rol=eq.operativo&select=${campos}${extra}`, { maxFilas: 5000 });
   // Sin la 236 no hay 2° y 3° puesto
-  return leer(",es_instalador,puesto_planta,puesto_planta_2,puesto_planta_3").catch(() => leer(",es_instalador,puesto_planta"))
+  // Con la 252 también los puestos del catálogo (para nombrarlos en los avisos)
+  return leer(",es_instalador,puesto_planta,puesto_planta_2,puesto_planta_3,puesto_id,puesto_2_id,puesto_3_id")
+    .catch(() => leer(",es_instalador,puesto_planta,puesto_planta_2,puesto_planta_3")).catch(() => leer(",es_instalador,puesto_planta"))
     .catch(() => leer(",es_instalador")).catch(() => leer(""));
 }
 
