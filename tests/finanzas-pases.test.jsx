@@ -6,7 +6,7 @@ import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, waitFor, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { destinosPase, validarPase, operacionDePase, pasesDe, guardarPases, leerPases, ORIGEN_PASE } from "../app/lib/finanzasPases.js";
+import { cajasQueConfirma, destinosPase, origenesPase, validarPase, validarRecibido, operacionDePase, pasesDe, guardarPases, leerPases, ORIGEN_PASE } from "../app/lib/finanzasPases.js";
 
 before(() => {
   if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
@@ -179,4 +179,148 @@ test("Mi caja — confirmar un pase y pasarle plata a otro", async () => {
   await waitFor(() => assert.equal(enviados.length, 2));
   assert.deepEqual([enviados[1].accion, enviados[1].cuenta, enviados[1].hacia, enviados[1].importe], ["pasar", CAJA_MAYCO.cuenta, CAJA_EZE.cuenta, 15000]);
   await waitFor(() => assert.ok(screen.getByText(/cuando Ezequiel confirme/)));
+});
+
+// ─── K1 (22/12): Recibí de otra caja ───
+
+const FUERTE = { cuenta: "01.01.01.001.001.09", nombre: "Caja Fuerte", tipo: "caja", moneda: "ARS", activa: true, responsable_id: null };
+const BANCO = { cuenta: "01.01.01.003.002", nombre: "Banco", tipo: "banco", moneda: "ARS", activa: true, responsable_id: EZE };
+const TITULAR = MAYCO;
+
+test("recibí — de qué cajas: las de otros las confirman ellos, la Caja Fuerte el titular; sin bancos ni otra moneda", () => {
+  const todas = [CAJA_EZE, CAJA_MAYCO, CAJA_USD, FUERTE, BANCO, { ...CAJA_EZE, cuenta: "z", activa: false }];
+  assert.deepEqual(origenesPase(CAJA_EZE, todas, PERSONAL, TITULAR).map((o) => [o.nombre, o.persona, o.directo]), [["Caja Fuerte", "Mayco", false], ["Caja Mayco", "Mayco", false]]);
+  assert.deepEqual(origenesPase(CAJA_MAYCO, todas, PERSONAL, TITULAR).map((o) => [o.nombre, o.directo]), [["Caja Ezequiel", false], ["Caja Fuerte", true]], "el titular recibe de la Caja Fuerte sin esperar a nadie");
+  assert.deepEqual(origenesPase(CAJA_EZE, todas, PERSONAL, null).map((o) => o.nombre), ["Caja Mayco"], "sin titular conocido, la Caja Fuerte no se ofrece");
+  assert.deepEqual(cajasQueConfirma([{ ...CAJA_MAYCO, propia: true }, { ...CAJA_EZE, propia: false }, { ...FUERTE, propia: false }, { ...BANCO, responsable_id: null, propia: false }]), [CAJA_MAYCO.cuenta, FUERTE.cuenta]);
+});
+
+test("recibí — el que lo anotó espera y el de la otra caja confirma", () => {
+  const { pase, errores } = validarRecibido({ desde: FUERTE.cuenta, importe: 100000, fecha: "2026-11-10" }, { caja: CAJA_EZE, origenes: origenesPase(CAJA_EZE, [FUERTE], PERSONAL, TITULAR), quien: "Ezequiel", hoy: "2026-11-10", id: "p", ahora: "x" });
+  assert.deepEqual(errores, []);
+  assert.deepEqual([pase.pedido, pase.desde, pase.hacia, pase.de_id, pase.de_nombre, pase.para_nombre], [true, FUERTE.cuenta, CAJA_EZE.cuenta, MAYCO, "Mayco", "Ezequiel"]);
+  const eze = pasesDe([pase], [CAJA_EZE.cuenta]);
+  assert.deepEqual([eze.para_confirmar.length, eze.esperando.length], [0, 1], "no se confirma a sí mismo");
+  const titular = pasesDe([pase], [CAJA_MAYCO.cuenta], [CAJA_MAYCO.cuenta, FUERTE.cuenta]);
+  assert.deepEqual([titular.para_confirmar.length, titular.esperando.length], [1, 0]);
+  assert.ok(validarRecibido({ desde: "nada", importe: 1, fecha: "2026-11-10" }, { caja: CAJA_EZE, origenes: [] }).errores.includes("Elegí de qué caja vino la plata"));
+});
+
+/** Mayco es el titular (gerencial); Ezequiel, otro Dueño que no lo es. */
+function mockFuerte({ pases = [], anotada = null } = {}) {
+  const estado = { pases: [...pases] };
+  const ops = [];
+  const cajas = [CAJA_EZE, CAJA_MAYCO, FUERTE];
+  global.fetch = createFetchMock([
+    { match: (u) => u.includes("/rest/v1/accesos_personas"), respond: () => ({ status: 200, body: [{ empleado_id: TITULAR, es_titular: true, modulos_ocultos: [] }, { empleado_id: EZE, es_titular: false, modulos_ocultos: [] }] }) },
+    ...authPassHandlers(),
+    { match: (u) => u.includes("/rest/v1/empresa?id=eq."), respond: () => ({ status: 200, body: [{ plan_activo: "pro", plan_vence: "2099-01-01" }] }) },
+    { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
+    { match: (u) => u.includes("/rest/v1/empleados?"), respond: (u) => ({ status: 200, body: PERSONAL.filter((p) => !/[?&]id=eq\./.test(u) || new RegExp(`[?&]id=eq.${p.id}`).test(u)) }) },
+    { match: (u) => u.includes("/rest/v1/fin_tesoreria"), respond: (u) => ({ status: 200, body: cajas.filter((c) => !u.includes("responsable_id=eq.") || u.includes(`responsable_id=eq.${c.responsable_id}`)) }) },
+    {
+      match: (u) => u.includes("/rest/v1/config_sistema"),
+      respond: (u, o) => {
+        if (o?.method === "POST" || o?.method === "PATCH") { estado.pases = JSON.parse(o.body).valor.pases; return { status: 201, body: [] }; }
+        return { status: 200, body: u.includes("finanzas_pases_caja") ? [{ valor: { pases: estado.pases } }] : [] };
+      },
+    },
+    {
+      match: (u) => u.includes("/rest/v1/fin_operaciones"),
+      respond: (u, o) => {
+        if (o?.method === "POST") { const b = JSON.parse(o.body); ops.push(...[b].flat()); return { status: 201, body: [{ id: 90, ...[b].flat()[0] }] }; }
+        return { status: 200, body: anotada && u.includes("cuenta_debe=eq.") && u.includes("cuenta_haber=eq.") ? [anotada] : [] };
+      },
+    },
+    { match: (u) => u.includes("/rest/v1/"), respond: () => ({ status: 200, body: [] }) },
+  ]);
+  return { estado, ops };
+}
+// Otra empresa: los accesos quedan en memoria un rato, y arriba se leyeron sin titular
+const E2 = "44444444-4444-4444-4444-444444444444";
+const pedirDueno = async (empleadoId, metodo, body) => {
+  const { token: t } = await signAccessToken({ empleadoId, empresaId: E2, legajo: 7, rol: "gerencial" });
+  return api[metodo](new Request("http://localhost/api/mi-caja", { method: metodo, headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, ...(body ? { body: JSON.stringify(body) } : {}) }));
+};
+const RECIBI = { accion: "recibi", cuenta: CAJA_EZE.cuenta, desde: FUERTE.cuenta, importe: 100000, fecha: "2026-11-10" };
+
+test("/api/mi-caja recibi — de la Caja Fuerte confirma solo el titular, y recién ahí se anota", async () => {
+  const m = mockFuerte();
+  assert.equal((await pedirDueno(EZE, "POST", RECIBI)).status, 200);
+  assert.equal(m.ops.length, 0);
+  const { id } = m.estado.pases[0];
+  assert.equal((await pedirDueno(EZE, "POST", { accion: "recibir", id })).status, 404, "ni el que la recibió ni otro Dueño");
+  const d = await (await pedirDueno(MAYCO, "GET")).json();
+  assert.deepEqual(d.para_confirmar.map((p) => [p.id, p.pedido, p.desde_nombre, p.para_nombre]), [[id, true, "Caja Fuerte", "Ezequiel"]]);
+  // Uno igual mientras espera: pregunta
+  const igual = await pedirDueno(EZE, "POST", RECIBI);
+  assert.equal(igual.status, 409);
+  assert.equal((await igual.json()).parecido, true);
+  assert.equal((await pedirDueno(MAYCO, "POST", { accion: "recibir", id })).status, 200);
+  assert.equal(m.ops.length, 1);
+  assert.deepEqual([m.ops[0].tipo, m.ops[0].cuenta_debe, m.ops[0].cuenta_haber, m.ops[0].total], ["TRANSFERENCIA ENTRE CAJAS", CAJA_EZE.cuenta, FUERTE.cuenta, 100000]);
+});
+
+test("/api/mi-caja recibi — el titular de la Caja Fuerte: se anota en el momento", async () => {
+  const m = mockFuerte();
+  const r = await pedirDueno(MAYCO, "POST", { ...RECIBI, cuenta: CAJA_MAYCO.cuenta });
+  assert.equal((await r.json()).directo, true);
+  assert.deepEqual([m.ops.length, m.estado.pases.length], [1, 0]);
+});
+
+test("/api/mi-caja recibi — el mismo doble toque no pide dos veces; el otro lado no lo carga de nuevo", async () => {
+  const m = mockFuerte();
+  await pedirDueno(EZE, "POST", { ...RECIBI, desde: CAJA_MAYCO.cuenta, op_id: "op-1" });
+  const r = await pedirDueno(EZE, "POST", { ...RECIBI, desde: CAJA_MAYCO.cuenta, op_id: "op-1" });
+  assert.equal((await r.json()).ya, true);
+  assert.equal(m.estado.pases.length, 1);
+  const pasar = await pedirDueno(MAYCO, "POST", { accion: "pasar", cuenta: CAJA_MAYCO.cuenta, hacia: CAJA_EZE.cuenta, importe: 100000, fecha: "2026-11-10" });
+  assert.equal(pasar.status, 409);
+  assert.match((await pasar.json()).error, /Ezequiel ya anotó/);
+});
+
+test("/api/mi-caja — si ya estaba cargado a mano, pregunta antes de anotarlo dos veces", async () => {
+  const pase = { id: "p1", estado: "pendiente", pedido: true, desde: FUERTE.cuenta, desde_nombre: "Caja Fuerte", hacia: CAJA_EZE.cuenta, importe: 100000, moneda: "ARS", fecha: "2026-11-10", de_id: MAYCO, de_nombre: "Mayco", para_id: EZE, para_nombre: "Ezequiel" };
+  const anotada = { id: 55, fecha: "2026-11-09", total: 100000, descripcion: "De Caja Fuerte a Caja Ezequiel" };
+  let m = mockFuerte({ pases: [pase], anotada });
+  const r = await pedirDueno(MAYCO, "POST", { accion: "recibir", id: "p1" });
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).op_id, 55);
+  assert.equal(m.estado.pases[0].estado, "pendiente");
+  assert.equal((await pedirDueno(MAYCO, "POST", { accion: "recibir", id: "p1", misma_op: 55 })).status, 200);
+  assert.deepEqual([m.ops.length, m.estado.pases[0].estado, m.estado.pases[0].op_id], [0, "recibido", 55]);
+  m = mockFuerte({ pases: [pase], anotada });
+  assert.equal((await pedirDueno(MAYCO, "POST", { accion: "recibir", id: "p1", igual_confirmado: true })).status, 200);
+  assert.equal(m.ops.length, 1);
+});
+
+test("Mi caja — recibí de la Caja Fuerte y, del otro lado, confirmar", async () => {
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    const b = JSON.parse(o.body);
+    enviados.push(b);
+    if (b.accion === "recibir" && !b.misma_op) return new Response(JSON.stringify({ error: "Ya hay uno igual anotado.", parecido: true, op_id: 55 }), { status: 409 });
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  const datos = {
+    hoy: "2026-11-10", conceptos: { gastos: [], ingresos: [{ codigo: "otros_ingresos", nombre: "Otros ingresos", grupo: "Otros" }] },
+    cajas: [{ cuenta: CAJA_EZE.cuenta, nombre: "Caja Ezequiel", moneda: "ARS", saldo: 0, para_revisar: 0, movimientos: [], destinos: [], origenes: [{ cuenta: FUERTE.cuenta, nombre: "Caja Fuerte", persona: "Mayco", directo: false }] }],
+    para_confirmar: [{ id: "p9", pedido: true, fecha: "2026-11-10", importe: 5000, moneda: "ARS", para_nombre: "Lautaro", desde_nombre: "Caja Ezequiel", desde: CAJA_EZE.cuenta, hacia: "x", nota: "" }],
+    esperando: [{ id: "p8", pedido: true, fecha: "2026-11-09", importe: 70, moneda: "ARS", de_nombre: "Mayco", desde_nombre: "Caja Fuerte", desde: FUERTE.cuenta, hacia: CAJA_EZE.cuenta, nota: "" }],
+  };
+  render(<MiCaja datos={datos} onClose={() => {}} onCambio={() => {}} />);
+  assert.ok(screen.getByText(/Esperando que Mayco confirme \$ 70,00 de Caja Fuerte/));
+  fireEvent.click(screen.getByRole("button", { name: "✓ Sí, se la pasé" }));
+  await waitFor(() => assert.ok(screen.getByRole("button", { name: "Sí, es la misma" })));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, es la misma" }));
+  await waitFor(() => assert.deepEqual(enviados[1], { accion: "recibir", id: "p9", misma_op: 55 }));
+  // Desde "Recibí plata" se llega al mismo lugar
+  fireEvent.click(screen.getByRole("button", { name: "➕ Recibí plata" }));
+  fireEvent.click(screen.getByRole("button", { name: /Vino de la Caja Fuerte/ }));
+  assert.ok(screen.getByText(/A Mayco le llega un aviso/));
+  fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "100.000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => assert.equal(enviados.length, 3));
+  assert.deepEqual([enviados[2].accion, enviados[2].desde, enviados[2].importe], ["recibi", FUERTE.cuenta, 100000]);
+  await waitFor(() => assert.ok(screen.getByText(/cuando Mayco confirme que te la pasó/)));
 });

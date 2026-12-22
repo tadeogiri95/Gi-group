@@ -114,6 +114,108 @@ function Pasar({ caja, hoy, onCerrar, onHecho }) {
   );
 }
 
+/** K1 (22/12): plata que vino de otra caja (la Caja Fuerte, la de otra persona). No es un ingreso: es un pase. */
+function RecibiDeCaja({ caja, hoy, onCerrar, onHecho }) {
+  const [f, setF] = useState({ desde: caja.origenes.length === 1 ? caja.origenes[0].cuenta : "", importe: "", fecha: hoy, descripcion: "", tipo_cambio: "" });
+  const [error, setError] = useState(null);
+  const [parecido, setParecido] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const set = (k) => (e) => { setParecido(null); setF((x) => ({ ...x, [k]: e.target.value })); };
+  const usd = caja.moneda === "USD";
+  const origen = caja.origenes.find((o) => o.cuenta === f.desde);
+
+  async function guardar(igualConfirmado = false) {
+    setError(null);
+    setParecido(null);
+    setGuardando(true);
+    try {
+      const pedido = conOpId("mi-caja-recibi", { accion: "recibi", cuenta: caja.cuenta, ...f, importe: numero(f.importe), tipo_cambio: usd ? numero(f.tipo_cambio) : null });
+      const res = await apiFetch("/api/mi-caja", { method: "POST", body: JSON.stringify({ ...pedido, igual_confirmado: igualConfirmado || undefined }) });
+      const d = await res.json().catch(() => ({}));
+      if (res.status === 409 && d.parecido) { setParecido(d.error); setGuardando(false); return; }
+      if (!res.ok) throw new Error(d.error || "No se pudo guardar");
+      olvidarOp("mi-caja-recibi");
+      onHecho(origen);
+    } catch (e) {
+      setError(e.message);
+      setGuardando(false);
+    }
+  }
+
+  const campo = (label, input) => <label className="flex flex-col gap-1 text-[14px] font-semibold text-gypi-text">{label}{input}</label>;
+  return (
+    <Modal open onClose={onCerrar} title="Recibí de otra caja" maxWidth={480}>
+      <div className="flex flex-col gap-3">
+        {campo("¿De qué caja vino?", (
+          <SelectBuscable className="g-input w-full" aria-label="De qué caja" value={f.desde} onChange={set("desde")}>
+            <option value="">Elegí…</option>
+            {caja.origenes.map((o) => <option key={o.cuenta} value={o.cuenta}>{o.nombre}</option>)}
+          </SelectBuscable>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          {campo(usd ? "Importe (USD)" : "Importe", <input className="g-input w-[160px] text-right font-mono" inputMode="decimal" aria-label="Importe" value={f.importe} onChange={set("importe")} />)}
+          {campo("Fecha", <input type="date" className="g-input" aria-label="Fecha" max={hoy} value={f.fecha} onChange={set("fecha")} />)}
+          {usd && campo("Tipo de cambio", <input className="g-input w-[120px]" inputMode="decimal" aria-label="Tipo de cambio" value={f.tipo_cambio} onChange={set("tipo_cambio")} />)}
+        </div>
+        {campo("Detalle (opcional)", <input className="g-input w-full" aria-label="Detalle" maxLength={200} placeholder="Ej.: reposición de caja chica" value={f.descripcion} onChange={set("descripcion")} />)}
+        <p className="m-0 text-[13px] text-gypi-dim">
+          {!origen ? "No cuenta como ingreso: sale de una caja y entra en la tuya."
+            : origen.directo ? `Se anota en el momento: sale de ${origen.nombre} y entra en ${caja.nombre}.`
+              : `A ${origen.persona} le llega un aviso. La plata entra en tu caja cuando confirme que te la pasó.`}
+        </p>
+        {parecido && (
+          <div role="alert" className="p-2.5 rounded-lg bg-gypi-amber/10 border border-gypi-amber/30 flex flex-col gap-2 text-[14px]">
+            <span>{parecido}</span>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>No, es la misma</button>
+              <button type="button" className="g-btn g-btn-primary" onClick={() => guardar(true)}>Sí, es otra</button>
+            </div>
+          </div>
+        )}
+        {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
+        {!parecido && (
+          <div className="flex justify-end gap-2">
+            <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
+            <button type="button" className="g-btn g-btn-primary" disabled={guardando || !f.desde || !f.importe} onClick={() => guardar()}>{guardando ? "Guardando…" : "Guardar"}</button>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** Un pase que espera su sí: el que le hicieron o el que otro dice que recibió de su caja. */
+function PaseParaConfirmar({ p, cajas, ocupado, anotado, onResolver }) {
+  const de = cajas.length > 1 ? ` · a ${cajas.find((c) => c.cuenta === p.hacia)?.nombre || "tu caja"}` : "";
+  return (
+    <section aria-label="Pase para confirmar" className="p-3 rounded-[14px] bg-gypi-amber/10 border border-gypi-amber/30 flex flex-col gap-2">
+      <p className="m-0 text-[15px] font-bold">{p.pedido ? `📥 ${p.para_nombre} anotó que recibió ${plata(p.importe, p.moneda)} de ${p.desde_nombre}` : `💸 ${p.de_nombre} te pasó ${plata(p.importe, p.moneda)}`}</p>
+      <p className="m-0 text-[13px] text-gypi-dim">El {fechaCorta(p.fecha)}{p.pedido ? "" : de}{p.nota ? ` · ${p.nota}` : ""}. {p.pedido ? "¿Se la pasaste?" : "¿La recibiste?"}</p>
+      {anotado ? (
+        <div role="alert" className="flex flex-col gap-2 text-[14px]">
+          <span>⚠ {anotado.texto} ¿Es la misma plata?</span>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="g-btn g-btn-primary min-h-[48px]" disabled={ocupado} onClick={() => onResolver(p, "recibir", { misma_op: anotado.op_id })}>Sí, es la misma</button>
+            <button type="button" className="g-btn g-btn-secondary min-h-[48px]" disabled={ocupado} onClick={() => onResolver(p, "recibir", { igual_confirmado: true })}>No, es otra: anotarla</button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="g-btn g-btn-primary min-h-[48px]" disabled={ocupado} onClick={() => onResolver(p, "recibir")}>{p.pedido ? "✓ Sí, se la pasé" : "✓ Sí, la recibí"}</button>
+          <button type="button" className="g-btn g-btn-secondary min-h-[48px]" disabled={ocupado} onClick={() => onResolver(p, "rechazar")}>{p.pedido ? "No se la pasé" : "No la recibí"}</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function avisoResuelto(p, accion, extra) {
+  if (accion === "cancelar") return "Cancelaste el pase";
+  if (accion === "rechazar") return p.pedido ? "Avisamos que no se la pasaste: no se anotó nada" : "Avisamos que no la recibiste: no se anotó nada";
+  if (extra?.misma_op) return "Listo: queda el que ya estaba anotado";
+  return p.pedido ? `Listo: salió de ${p.desde_nombre} y entró en la caja de ${p.para_nombre}` : "Listo: la plata ya está en tu caja";
+}
+
 const MAX_CHIPS = 8;
 const LETRAS_TICKET = ["A", "B", "C", "M", "E", "X"];
 
@@ -203,7 +305,7 @@ export function AnticiposSueldo({ resumen }) {
 /** Gasté / Recibí plata (parte 10 del 11/11: muy fácil). Primero la foto del
  *  ticket (Gypi lee importe, fecha y concepto), los conceptos en botones con
  *  los más usados primero y la fecha en Hoy / Ayer / Otro día. */
-function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clientesLista = [], proyectos = [], onCerrar, onHecho }) {
+function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clientesLista = [], proyectos = [], onOtraCaja = null, onCerrar, onHecho }) {
   const gasto = clase === "gasto";
   // 19/11: el cliente nuevo se da de alta acá mismo y queda elegido
   const [clientesNuevos, setClientesNuevos] = useState([]);
@@ -340,6 +442,7 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
             )}
             <div role="group" aria-label="Concepto">
               {titulo(gasto ? "¿En qué?" : "¿De dónde vino?")}
+              {onOtraCaja && <button type="button" className="g-btn g-btn-secondary w-full mb-1.5" onClick={onOtraCaja}>📥 Vino de la Caja Fuerte o de otra caja</button>}
               <div className="flex flex-wrap gap-1.5">
                 {chips.map((c) => (
                   <Chip key={c.codigo} type="button" active={f.concepto === c.codigo} onClick={() => setF((x) => ({ ...x, concepto: c.codigo }))}>{c.nombre}</Chip>
@@ -447,6 +550,8 @@ export default function MiCaja({ datos, onClose, onCambio }) {
   const [elegida, setElegida] = useState(datos.cajas[0]?.cuenta || "");
   const [cargar, setCargar] = useState(null);
   const [pasar, setPasar] = useState(false);
+  const [recibi, setRecibi] = useState(false);
+  const [anotado, setAnotado] = useState(null);
   const [resolviendo, setResolviendo] = useState(null);
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
@@ -466,15 +571,18 @@ export default function MiCaja({ datos, onClose, onCambio }) {
     }
   }
 
-  async function resolver(id, accion) {
+  async function resolver(p, accion, extra = {}) {
+    const { id } = p;
     setError(null);
     setAviso(null);
     setResolviendo(id);
     try {
-      const res = await apiFetch("/api/mi-caja", { method: "POST", body: JSON.stringify({ accion, id }) });
+      const res = await apiFetch("/api/mi-caja", { method: "POST", body: JSON.stringify({ accion, id, ...extra }) });
       const d = await res.json().catch(() => ({}));
+      if (res.status === 409 && d.parecido) { setAnotado({ id, texto: d.error, op_id: d.op_id }); return; }
       if (!res.ok) throw new Error(d.error || "No se pudo guardar");
-      setAviso(accion === "recibir" ? "Listo: la plata ya está en tu caja" : accion === "rechazar" ? "Avisamos que no la recibiste: no se anotó nada" : "Cancelaste el pase");
+      setAnotado(null);
+      setAviso(avisoResuelto(p, accion, extra));
       onCambio();
     } catch (e) {
       setError(e.message);
@@ -484,21 +592,15 @@ export default function MiCaja({ datos, onClose, onCambio }) {
   }
 
   const paraConfirmar = datos.para_confirmar || [];
-  const esperando = (datos.esperando || []).filter((p) => p.desde === caja.cuenta);
+  const esperando = (datos.esperando || []).filter((p) => (p.pedido ? p.hacia : p.desde) === caja.cuenta);
   const destinos = caja.destinos || [];
+  const origenes = caja.origenes || [];
 
   return (
     <Modal open onClose={onClose} title="📱 Mi caja" maxWidth={520}>
       <div className="flex flex-col gap-3 text-gypi-text">
         {paraConfirmar.map((p) => (
-          <section key={p.id} aria-label="Pase para confirmar" className="p-3 rounded-[14px] bg-gypi-amber/10 border border-gypi-amber/30 flex flex-col gap-2">
-            <p className="m-0 text-[15px] font-bold">💸 {p.de_nombre} te pasó {plata(p.importe, p.moneda)}</p>
-            <p className="m-0 text-[13px] text-gypi-dim">El {fechaCorta(p.fecha)}{datos.cajas.length > 1 ? ` · a ${datos.cajas.find((c) => c.cuenta === p.hacia)?.nombre || "tu caja"}` : ""}{p.nota ? ` · ${p.nota}` : ""}. ¿La recibiste?</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" className="g-btn g-btn-primary min-h-[48px]" disabled={resolviendo === p.id} onClick={() => resolver(p.id, "recibir")}>✓ Sí, la recibí</button>
-              <button type="button" className="g-btn g-btn-secondary min-h-[48px]" disabled={resolviendo === p.id} onClick={() => resolver(p.id, "rechazar")}>No la recibí</button>
-            </div>
-          </section>
+          <PaseParaConfirmar key={p.id} p={p} cajas={datos.cajas} ocupado={resolviendo === p.id} anotado={anotado?.id === p.id ? anotado : null} onResolver={resolver} />
         ))}
         {datos.cajas.length > 1 && (
           <div className="flex flex-col gap-1">
@@ -527,14 +629,17 @@ export default function MiCaja({ datos, onClose, onCambio }) {
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className="g-btn g-btn-primary min-h-[56px] text-[16px]" onClick={() => { setAviso(null); setCargar("gasto"); }}>➖ Gasté</button>
           <button type="button" className="g-btn g-btn-secondary min-h-[56px] text-[16px]" onClick={() => { setAviso(null); setCargar("ingreso"); }}>➕ Recibí plata</button>
+          {origenes.length > 0 && (
+            <button type="button" className="g-btn g-btn-secondary min-h-[48px] text-[15px] col-span-2" onClick={() => { setAviso(null); setRecibi(true); }}>📥 Recibí de otra caja</button>
+          )}
           {destinos.length > 0 && (
             <button type="button" className="g-btn g-btn-secondary min-h-[48px] text-[15px] col-span-2" onClick={() => { setAviso(null); setPasar(true); }}>⇄ Le pasé plata a…</button>
           )}
         </div>
         {esperando.map((p) => (
           <p key={p.id} className="m-0 text-[13px] text-gypi-amber-ink font-semibold">
-            ⏳ Esperando que {p.para_nombre} confirme {plata(p.importe, p.moneda)} ({fechaCorta(p.fecha)}){" "}
-            <button type="button" className="ml-1 text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" disabled={resolviendo === p.id} onClick={() => resolver(p.id, "cancelar")}>Cancelar</button>
+            ⏳ Esperando que {p.pedido ? p.de_nombre : p.para_nombre} confirme {plata(p.importe, p.moneda)}{p.pedido ? ` de ${p.desde_nombre}` : ""} ({fechaCorta(p.fecha)}){" "}
+            <button type="button" className="ml-1 text-[12px] text-gypi-red underline bg-transparent border-none p-0 cursor-pointer" disabled={resolviendo === p.id} onClick={() => resolver(p, "cancelar")}>Cancelar</button>
           </p>
         ))}
         {aviso && <p role="status" className="m-0 text-[14px] text-gypi-green-ink font-semibold">✓ {aviso}</p>}
@@ -565,8 +670,14 @@ export default function MiCaja({ datos, onClose, onCambio }) {
           onCerrar={() => setPasar(false)}
           onHecho={(persona) => { setPasar(false); setAviso(`Listo: cuando ${persona || "la otra persona"} confirme que la recibió, sale de tu caja`); onCambio(); }} />
       )}
+      {recibi && (
+        <RecibiDeCaja caja={{ ...caja, origenes }} hoy={datos.hoy}
+          onCerrar={() => setRecibi(false)}
+          onHecho={(o) => { setRecibi(false); setAviso(o?.directo ? `Listo: salió de ${o.nombre} y ya está en ${caja.nombre}` : `Listo: cuando ${o?.persona || "la otra persona"} confirme que te la pasó, entra en tu caja`); onCambio(); }} />
+      )}
       {cargar && (
         <Cargar caja={caja} clase={cargar} conceptos={datos.conceptos || { gastos: [], ingresos: [] }} hoy={datos.hoy} conStock={Boolean(datos.con_stock)} clientes={datos.clientes || []} proyectos={datos.proyectos || []}
+          onOtraCaja={cargar === "ingreso" && origenes.length ? () => { setCargar(null); setRecibi(true); } : null}
           onCerrar={() => setCargar(null)}
           onHecho={() => { setCargar(null); setAviso(`${cargar === "gasto" ? "Gasto cargado" : "Plata recibida cargada"}${caja.propia === false ? ` en ${caja.nombre}: ya está confirmado` : ": ya cuenta en tu saldo y el dueño lo va a revisar"}`); onCambio(); }} />
       )}
