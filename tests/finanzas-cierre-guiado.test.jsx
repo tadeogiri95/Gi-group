@@ -56,7 +56,7 @@ test("pasos: lo que falta, con su texto y a dónde ir", () => {
   });
   const por = Object.fromEntries(pasos.map((p) => [p.id, p]));
   assert.match(por.extractos.texto, /Credicoop \(llega al 20\/11\), Comafi \(nunca se subió\)/);
-  assert.equal(por.extractos.ir, "fin-tesoreria");
+  assert.equal(por.extractos.ir, "fin-banco");
   assert.match(por.revisar.texto, /Quedan 3 movimientos/);
   assert.match(por.falta.texto, /Falta 1 cosa/);
   assert.equal(por.falta.ir, null, "se arregla en la misma pantalla");
@@ -147,7 +147,7 @@ test("pantalla: los pasos con ✅/⚠, Ir a arreglarlo y Cerrar igual", async ()
   assert.ok(screen.getByText("✅ 3. 🧾 Lo de todos los meses, cargado"));
   assert.ok(screen.getByText(/Faltan 1 de 4 pasos/));
   fireEvent.click(screen.getByRole("button", { name: "Ir a arreglarlo" }));
-  assert.deepEqual([idas, cerrado], [["fin-tesoreria"], 1]);
+  assert.deepEqual([idas, cerrado], [["fin-banco"], 1]);
   fireEvent.click(screen.getByRole("button", { name: "🔒 Cerrar igual (faltan 1)" }));
   await waitFor(() => assert.equal(listo, 1));
   assert.deepEqual([posts[0].url, posts[0].body], ["/api/finanzas/meses", { accion: "cerrar", mes: "2026-11" }]);

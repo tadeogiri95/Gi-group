@@ -81,6 +81,7 @@ const BalanceoLinea = dynamic(() => import("../BalanceoLinea"), { ssr: false, lo
 const MinutaPestana = dynamic(() => import("../MinutaPestana"), { ssr: false, loading: Cargando });
 const FinanzasConfig = dynamic(() => import("../FinanzasConfig"), { ssr: false, loading: Cargando });
 const FinanzasCheques = dynamic(() => import("../FinanzasCheques"), { ssr: false, loading: Cargando });
+const FinanzasBanco = dynamic(() => import("../FinanzasBanco"), { ssr: false, loading: Cargando });
 const FinanzasTesoreria = dynamic(() => import("../FinanzasTesoreria"), { ssr: false, loading: Cargando });
 const FinanzasCuentasCorrientes = dynamic(() => import("../FinanzasCuentasCorrientes"), { ssr: false, loading: Cargando });
 const FinanzasCuentasPagarCobrar = dynamic(() => import("../FinanzasCuentasPagarCobrar"), { ssr: false, loading: Cargando });
@@ -208,6 +209,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "reportes" && <ReportesGerencia empresa={empresa} usuario={usuario} />}
         {!bloqueado && actual.id === "fin-inicio" && <FinanzasInicio opciones={OPCIONES} conCompras={Boolean(onIr) && tieneModulo(empresa, "compras")} onIr={(id) => (onIr ? onIr(id.includes(":") ? id : `${boton}:${id}`) : setOpcion(id))} />}
         {!bloqueado && actual.id === "fin-cheques" && <FinanzasCheques />}
+        {!bloqueado && actual.id === "fin-banco" && <FinanzasBanco onIr={setOpcion} />}
         {!bloqueado && actual.id === "fin-tesoreria" && <ContableContext.Provider value={contable}><FinanzasTesoreria onIr={contable ? null : setOpcion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-cuentas" && <ContableContext.Provider value={contable}><FinanzasCuentasCorrientes seccion={seccion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-sueldos" && <FinanzasSueldos />}

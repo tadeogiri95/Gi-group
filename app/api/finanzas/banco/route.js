@@ -51,6 +51,8 @@
 //       Los saldos del banco quedan guardados al leer (si el extracto es de
 //       esta cuenta: la mitad de los renglones ya está en Gypi) o al confirmar.
 //   GET ?saldos=X → los saldos guardados del banco contra lo que hoy dice Gypi.
+//   GET ?resumen=1 → 22/12 (T7): cada banco en uso con su saldo, hasta qué día
+//       está subido el extracto y si coincide (finanzasBancoResumen.js).
 //   GET ?cuenta=X → las últimas cargas de esa cuenta. GET ?carga=id → la
 //       carga con sus operaciones.
 //   POST { accion: "deshacer", id, ops?: [id] } → anula las operaciones de
@@ -84,6 +86,7 @@ import { cotizacionValida, cotizacionVigente } from "../../../lib/cotizacion";
 import { repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
 import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import { CLAVE_SALDOS_BANCO, controlDiario, juntarSaldos, revisarGuardados, saldosParaGuardar } from "../../../lib/finanzasSaldoDiario";
+import { resumenBancos } from "../../../lib/finanzasBancoResumen";
 
 export const runtime = "nodejs";
 
@@ -473,6 +476,20 @@ async function deshacer(sesion, d) {
   return NextResponse.json({ ok: true, anuladas, devueltas: devolver.length, vivas, deshecha: !vivas });
 }
 
+/** 22/12 (T7): los bancos en uso, para la pantalla Banco. */
+async function resumen(sesion) {
+  const e = sesion.empresa_id;
+  const tesoreria = await leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&tipo=eq.banco&select=cuenta,nombre,tipo,moneda,activa&order=nombre.asc`);
+  if (!tesoreria.length) return [];
+  const lista = encodeURIComponent(tesoreria.map((t) => `"${String(t.cuenta).replace(/"/g, "")}"`).join(","));
+  const [operaciones, cargas, saldos] = await Promise.all([
+    leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=id,fecha,total,total_ars,cuenta_debe,cuenta_haber&order=fecha.asc,id.asc`, 60000),
+    leer(sesion, `fin_cargas_banco?empresa_id=eq.${e}&cuenta=in.(${lista})&deshecha_at=is.null&select=cuenta,hasta&order=id.asc`).catch((err) => { if (falta188(err)) return []; throw err; }),
+    leerSaldosBanco(sesion),
+  ]);
+  return resumenBancos({ tesoreria, operaciones, cargas, saldos, hoy: hoyAr() });
+}
+
 export async function GET(request) {
   const { sesion, response } = await sesionFinanzas(request);
   if (response) return response;
@@ -490,6 +507,7 @@ export async function GET(request) {
       }
       return NextResponse.json({ carga, operaciones });
     }
+    if (q.get("resumen")) return NextResponse.json({ bancos: await resumen(sesion) });
     const deSaldos = txt(q.get("saldos"), 40);
     if (deSaldos) {
       const [banco, valor] = await Promise.all([bancoDe(sesion, deSaldos), leerSaldosBanco(sesion)]);

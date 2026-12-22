@@ -112,6 +112,8 @@ export const BOTONES_GESTION = {
       { id: "fin-sueldos", label: "Sueldos", modulo: "finanzas", soloDueno: true },
       // Saldos: 13/11 (parte 3 del plan de Tesorería) Movimientos y Cajas y bancos en una sola
       { id: "fin-tesoreria", label: "Cajas y bancos", modulo: "finanzas", soloDueno: true },
+      // 22/12 (T7): extracto, cheques, plazos fijos y sus avisos en una sola pantalla
+      { id: "fin-banco", label: "Banco", modulo: "finanzas", soloDueno: true },
       { id: "fin-cuentas", label: "Cuentas corrientes", modulo: "finanzas", soloDueno: true },
       { id: "fin-inversiones", label: "Inversiones", modulo: "finanzas", soloDueno: true },
       { id: "fin-personas", label: "Agenda", modulo: "finanzas", soloDueno: true },
@@ -149,7 +151,7 @@ export const RENGLONES_JUNTOS = [
   // N6 (auditoría 17/12): Finanzas en 6 renglones (Inicio y estos 5), los
   // mismos grupos de su Inicio (GRUPOS_FINANZAS); cada pantalla, una pestaña
   { id: "fin-pagar", label: "Pagar y cobrar", icono: "💸", hijos: ["fin-pagos", "fin-cheques", "fin-sueldos"] },
-  { id: "fin-plata", label: "Tesorería", icono: "💰", hijos: ["fin-tesoreria", "fin-inversiones"] },
+  { id: "fin-plata", label: "Tesorería", icono: "💰", hijos: ["fin-tesoreria", "fin-banco", "fin-inversiones"] },
   { id: "fin-cc", label: "Cuentas corrientes", icono: "📒", hijos: ["fin-cuentas", "fin-personas"] },
   { id: "fin-informes", label: "Informes", icono: "📊", hijos: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },
   // Antes "Cierre de mes" y "Libro de Google y S.O.S" iban separados (N1, 28/11)
@@ -171,7 +173,7 @@ export function renglonDe(id) {
 /** El ícono de cada opción (menú de la izquierda y tarjetas del Inicio de Finanzas). */
 export const ICONO_GESTION = {
   vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", balanceo: "⚖️", minuta: "📝",
-  presupuestar: "🧮", "com-clientes": "🤝", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "stock-a-revisar": "🧯", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
+  presupuestar: "🧮", "com-clientes": "🤝", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "stock-a-revisar": "🧯", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-banco": "🏛", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
 };
 
 /** Pestañas de un botón para esta empresa: sin lo apagado, lo que pide el
