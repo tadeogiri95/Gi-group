@@ -72,7 +72,8 @@ export const CONCEPTOS_INGRESO = [
   C("aporte_socio", "Aporte de un socio", "Socios", "Un socio pone plata de su bolsillo en la empresa. Ej.: un socio deposita para cubrir sueldos.", "01.01.03.111.001", "Cuenta Particular Titular O Socio", "APORTE DE SOCIOS"),
   C("venta_bien", "Venta de una máquina o vehículo", "Otros", "Venta de algo que la empresa usaba para trabajar. Escribir cuál. Ej.: venta de la camioneta vieja.", "04.01.02.003.001", "Resultado Venta Bienes de Uso", "VENTA BS USO"),
   C("retazos", "Venta de retazos o chatarra", "Otros", "Venta de sobrantes, recortes o chatarra. Ej.: venta de retazos de placa.", "04.01.02.004.001", "Otros Ingresos", "OTROS INGRESOS"),
-  C("otros_ingresos", "Otros ingresos", "Otros", "Plata que entra y no es ninguna de las anteriores. Escribir el detalle. Si vino de otra caja, no va acá. Ej.: el seguro te paga un siniestro.", "04.01.02.004.001", "Otros Ingresos", "OTROS INGRESOS"),
+  // 22/12 (K5): lo suelto dice qué es; así no se esconde un pase entre cajas
+  { ...C("otros_ingresos", "Otros ingresos", "Otros", "Plata que entra y no es ninguna de las anteriores. Escribir el detalle. Si vino de otra caja, no va acá. Ej.: el municipio devuelve una tasa pagada de más.", "04.01.02.004.001", "Otros Ingresos", "OTROS INGRESOS"), pide_detalle: true },
 ];
 
 /** Los conceptos que son un anticipo de sueldo (para el resumen de los dueños). */
@@ -114,6 +115,7 @@ export function conceptosCajaDisponibles(tipos = [], cuentas = []) {
       codigo: c.id, nombre: c.nombre, grupo: c.grupo, leyenda: c.leyenda, cuenta,
       tipo: tipoPor.get(claveTipo(c.tipo)) || c.tipo, grupo_tipo: GRUPO_TIPO[c.tipo] || "GASTOS",
       ...(c.pide_proveedor ? { pide_proveedor: true } : {}),
+      ...(c.pide_detalle ? { pide_detalle: true } : {}),
     }];
   });
   return { gastos: armar(CONCEPTOS_GASTO), ingresos: armar(CONCEPTOS_INGRESO) };
