@@ -578,6 +578,50 @@ function ChequesSinPago({ lista, proveedores, onCerrar, onHecho }) {
   );
 }
 
+/* ─── La cuenta E-cheq a pagar contra los cheques (22/12) ────────────── */
+
+function AjustarCuentaEcheq({ cuenta, onCerrar, onHecho }) {
+  const toast = useToast();
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState(null);
+  async function ajustar() {
+    setOcupado(true);
+    setError(null);
+    try {
+      await postCheques(conOpId("cheques-cuenta-echeq", { accion: "ajustar_cuenta_echeq", diferencia: cuenta.diferencia }));
+      olvidarOp("cheques-cuenta-echeq");
+      toast.success("✅ La cuenta quedó igual a tus e-cheq por debitar");
+      onHecho();
+    } catch (e) {
+      setError(e.message);
+      setOcupado(false);
+    }
+  }
+  const renglon = (t, n) => <div className="flex justify-between gap-3"><dt>{t}</dt><dd className="m-0 font-mono font-semibold">{plata(n, "ARS")}</dd></div>;
+  return (
+    <Modal open onClose={ocupado ? () => {} : onCerrar} title="Ajustar E-cheq a pagar" maxWidth={520}>
+      <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
+        <dl className="m-0 flex flex-col gap-1">
+          {renglon("Tus e-cheq por debitar", cuenta.deberia)}
+          {renglon("Lo que dice la cuenta", cuenta.saldo)}
+          {renglon("Ajuste", cuenta.diferencia)}
+        </dl>
+        <p className="m-0 text-[13px] text-gypi-dim">
+          Se carga un solo ajuste con fecha de hoy. No cambia los bancos, la deuda con los proveedores ni el resultado del mes. Se puede anular desde Movimientos.
+        </p>
+        <p className="m-0 text-[13px] text-gypi-amber-ink">
+          Si subiste el extracto y todavía no el listado de e-cheq, subí primero el listado: la diferencia puede ser un cheque que ya se debitó.
+        </p>
+        {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={onCerrar}>Cerrar</button>
+          <button type="button" className="g-btn g-btn-primary" disabled={ocupado} onClick={ajustar}>{ocupado ? "Ajustando…" : "Ajustar la cuenta"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /* ─── Débitos o depósitos dos veces (16/11) ──────────────────────────── */
 
 /** Los cheques con el movimiento dos veces: queda el del banco y se anula el de Gypi. */
@@ -671,6 +715,7 @@ export default function FinanzasCheques() {
   const [verRepetidos, setVerRepetidos] = useState(false);
   const [verDuplicados, setVerDuplicados] = useState(false);
   const [verSinPago, setVerSinPago] = useState(false);
+  const [verCuenta, setVerCuenta] = useState(false);
   const hoy = hoyAr();
 
   const cargar = useCallback(async () => {
@@ -726,6 +771,12 @@ export default function FinanzasCheques() {
         <button type="button" onClick={() => setVerSinPago(true)}
           className="w-full mb-2 p-3 rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 text-left text-[14px] font-semibold text-gypi-amber-ink cursor-pointer">
           ⚠ {datos.sin_pago.length === 1 ? "1 e-cheq no tiene" : `${datos.sin_pago.length} e-cheq no tienen`} cargado el pago al proveedor: revisar y registrar
+        </button>
+      )}
+      {Math.abs(datos.cuenta_echeq?.diferencia || 0) >= 0.01 && (
+        <button type="button" onClick={() => setVerCuenta(true)}
+          className="w-full mb-2 p-3 rounded-lg border border-gypi-border bg-gypi-surface text-left text-[13px] text-gypi-text cursor-pointer">
+          La cuenta E-cheq a pagar no coincide con tus e-cheq por debitar (diferencia {plata(Math.abs(datos.cuenta_echeq.diferencia), "ARS")}): revisar
         </button>
       )}
       {datos.repetidos?.length > 0 && (
@@ -800,6 +851,7 @@ export default function FinanzasCheques() {
       {detalle && <Detalle ch={detalle} datos={datos} onCerrar={() => setDetalle(null)} onCambiado={() => { setDetalle(null); cargar(); }} />}
       {verDuplicados && <ChequesDuplicados duplicados={datos.duplicados} onCerrar={() => setVerDuplicados(false)} onHecho={() => { setVerDuplicados(false); cargar(); }} />}
       {verSinPago && <ChequesSinPago lista={datos.sin_pago} proveedores={datos.proveedores} onCerrar={() => setVerSinPago(false)} onHecho={() => { setVerSinPago(false); cargar(); }} />}
+      {verCuenta && <AjustarCuentaEcheq cuenta={datos.cuenta_echeq} onCerrar={() => setVerCuenta(false)} onHecho={() => { setVerCuenta(false); cargar(); }} />}
       {verRepetidos && <ChequesRepetidos repetidos={datos.repetidos} onCerrar={() => setVerRepetidos(false)} onHecho={() => { setVerRepetidos(false); cargar(); }} />}
       {listado && <ListadoEcheq onCerrar={() => setListado(false)} onAplicado={() => { setListado(false); cargar(); }} />}
       {copiar && <CopiarLibro datos={datos} onCerrar={() => setCopiar(false)} onCopiados={() => { setCopiar(false); cargar(); }} />}
