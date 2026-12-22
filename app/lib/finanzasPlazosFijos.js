@@ -524,7 +524,7 @@ export function repetidosConElBanco(guardados = [], ops = [], cuentasPf = []) {
 const INTERES_MAXIMO = 0.25;
 
 /** El certificado de una operación: por su marca o por el "Operacion: N" del texto. */
-function certificadoDeOp(o) {
+export function certificadoDeOp(o) {
   const m = String(o.hecho || (o.origen === ORIGEN_PLAZO_FIJO ? o.origen_id : "") || "").match(/^pf(\d+):/);
   if (m) return m[1];
   const t = String(o.descripcion || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/operacion\s*(?:n[°º.]?\s*)?:?\s*(\d{6,})/i);

@@ -9,6 +9,8 @@
 // volvió al banco y el interés (en el mes en que vence).
 // 12/11: si un plazo quedó dos veces (lo cargó Gypi y también está en el
 // libro), un aviso deja anular las de Gypi de un toque.
+// 22/12 (T6): arriba, si la cuenta de plazo fijo cuadra con la planilla del
+// banco y, si no, qué certificados explican la diferencia.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
@@ -386,6 +388,50 @@ function InteresesDentro({ dentro, onCerrar, onHecho }) {
   );
 }
 
+const MOTIVO = {
+  falta: "está en la planilla y no en Gypi. Importá la planilla y se carga solo.",
+  no_planilla: "Gypi lo tiene invertido y no está en la planilla. Si es nuevo, importá la última planilla; si ya volvió, falta registrar la devolución.",
+  otro_importe: "en Gypi tiene otro importe que en la planilla.",
+  no_cero: "ya volvió al banco y en Gypi no quedó en cero.",
+  sin_numero: "no dice de qué plazo fijo es.",
+};
+const deMas = (dif) => `${plata(Math.abs(dif))} de ${dif > 0 ? "más" : "menos"} en Gypi`;
+
+/** 22/12 (T6): si la cuenta de plazo fijo de Gypi es igual a la planilla del banco, y si no, por qué. */
+export function CuadrePlazos({ cuadre, avisos = false }) {
+  return (cuadre || []).map((c) => (
+    <div key={c.cuenta} role="group" aria-label={`Control de ${c.nombre}`}
+      className={`mb-2 p-2 rounded-lg border text-[13px] text-gypi-text ${c.cuadra ? "border-gypi-border" : "border-gypi-red/40 bg-gypi-red/5"}`}>
+      {c.cuadra
+        ? <p className="m-0"><b className="text-gypi-green">✓ {c.nombre} cuadra con la planilla del banco</b>: {plata(c.planilla)} en {c.invertidos} {c.invertidos === 1 ? "plazo" : "plazos"}{c.dif ? ` (${plata(Math.abs(c.dif))} de redondeo)` : ""}.</p>
+        : c.importado
+          ? <p className="m-0"><b className="text-gypi-red">⚠ {c.nombre} no cuadra con la planilla del banco</b>: Gypi dice {plata(c.saldo)} y la planilla {plata(c.planilla)} ({deMas(c.dif)}).</p>
+          : <p className="m-0"><b>{c.nombre}</b>: Gypi dice {plata(c.saldo)} y todavía no importaste la planilla de ese banco para comparar.</p>}
+      {c.importado && <p className="m-0 text-gypi-dim">Última planilla importada: {fechaPf(c.importado)}.</p>}
+      {!c.cuadra && avisos && <p className="m-0 mt-1"><b>Primero tocá los avisos de acá abajo</b>: pueden arreglar la diferencia solos.</p>}
+      {c.importado && c.partidas.length > 0 && (
+        <ul className="list-none m-0 mt-1 p-0 flex flex-col gap-1" aria-label="Qué explica la diferencia">
+          {c.partidas.slice(0, 50).map((x) => (
+            <li key={x.certificado || `op${x.op.id}`}>
+              <b>{x.certificado ? `N° ${x.certificado}` : `Movimiento del ${fechaPf(x.op.fecha)}`}</b> ({deMas(x.dif)}): {MOTIVO[x.motivo]}
+              {x.op?.descripcion && <span className="text-gypi-dim"> {x.op.descripcion}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {c.importado && c.cruzadas.length > 0 && (
+        <details className="mt-1 text-gypi-dim">
+          <summary className="cursor-pointer">{c.cruzadas.length} movimientos con el número cruzado, que se compensan entre sí</summary>
+          <p className="m-0 mt-1">Uno quedó de más y otro de menos por el mismo importe. No cambia el total y no hay que hacer nada.</p>
+          <ul className="list-none m-0 mt-1 p-0">
+            {c.cruzadas.map((x) => <li key={x.certificado || `op${x.op.id}`}>{x.certificado ? `N° ${x.certificado}` : `Movimiento del ${fechaPf(x.op.fecha)}`}: {deMas(x.dif)}</li>)}
+          </ul>
+        </details>
+      )}
+    </div>
+  ));
+}
+
 /** A5 (17/12): ➕ Registrar → Moví plata → 🏦 Plazos fijos del banco: el mismo Importar. */
 export function RegistrarPlazoFijo({ onCerrar, onHecho }) {
   const [datos, setDatos] = useState(null);
@@ -450,6 +496,7 @@ export default function FinanzasPlazosFijos({ onCambio }) {
       </div>
       {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
       {!datos && !error && <Spinner size={18} />}
+      <CuadrePlazos cuadre={datos?.cuadre} avisos={Boolean(datos?.repetidos?.length || dentro.length || datos?.pendientes?.length)} />
       {datos?.repetidos?.length > 0 && (
         <button type="button" onClick={() => setVerRepetidos(true)}
           className="w-full mb-2 p-3 rounded-lg border border-gypi-red/40 bg-gypi-red/10 text-left text-[14px] font-semibold text-gypi-red cursor-pointer">

@@ -5,6 +5,8 @@
 //   GET → los plazos guardados con su situación (vigente, vencido sin
 //       registrar, terminado), los vencidos que faltan registrar, los bancos y
 //       las cuentas de plazo fijo para elegir.
+//       22/12 (T6): cuadre[] = cada cuenta de plazo fijo contra la planilla y
+//       los certificados que explican la diferencia (finanzasPlazosCuadre.js).
 //   POST { accion: "ver", plazos, banco, cuenta_pf, exportado? } → qué se
 //       cargaría de la planilla del banco (sin cargar nada).
 //   POST { accion: "cargar", plazos, banco, cuenta_pf, exportado?, fechas?: { cert: fecha }, omitir?: [cert], forzar?: [cert] }
@@ -35,7 +37,7 @@ import {
 import { plazosRepetidos } from "../../../lib/finanzasCorregir";
 import { textoRepetido } from "../../../lib/finanzasRepetidos";
 import { repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
-import { aplicarCambiosPlazos, dentroDe, insertarOpsPlazos, leerTodoPlazos, registrarInteresesDelBanco } from "../../../lib/finanzasPlazosFijosServidor";
+import { aplicarCambiosPlazos, cuadreDe, dentroDe, insertarOpsPlazos, leerTodoPlazos, registrarInteresesDelBanco } from "../../../lib/finanzasPlazosFijosServidor";
 
 const CUENTA_ORIGEN = { libro: "copiada del libro", manual: "cargada a mano", banco: "del extracto del banco" };
 /** Lo que se muestra de cada par repetido. */
@@ -90,6 +92,8 @@ export async function GET(request) {
       repetidos: todosLosRepetidos({ ops, cuentasPf, cuentasInteres, guardados }).map(parRepetido),
       // 22/12 (T2): el interés que quedó dentro de la cuenta del plazo fijo
       dentro: dentroDe(base),
+      // 22/12 (T6): la cuenta de plazo fijo contra la planilla. Es un control: si falla, la pantalla sigue
+      cuadre: await cuadreDe(sesion, base).catch(() => []),
       bancos: vivas.filter((t) => t.tipo === "banco").map((t) => ({ cuenta: t.cuenta, nombre: t.nombre })),
       cuentas_pf: vivas.filter((t) => t.tipo === "plazo_fijo").map((t) => ({ cuenta: t.cuenta, nombre: t.nombre })),
       por_defecto: cuentasPorDefecto(tesoreria, guardados[0] ? tesoreria.find((t) => t.cuenta === guardados[0].cuenta_pf)?.nombre || "" : ""),
