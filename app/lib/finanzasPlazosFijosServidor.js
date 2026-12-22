@@ -17,6 +17,7 @@ import {
   CLAVE_PLAZOS_FIJOS, arreglosDelBanco, contextoPlazos, interesesDentroDelPlazo, interesesSinRegistrar, leerGuardados, leerOpsPlazos, operacionPlazo,
   vencidosPendientes,
 } from "./finanzasPlazosFijos";
+import { cuadrePlazos } from "./finanzasPlazosCuadre";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 
@@ -113,6 +114,20 @@ function opsDeDentro(dentro, { tipos, cuentas, tesoreria }, errores = []) {
     ops.push(operacionPlazo({ certificado: x.certificado, vencimiento: x.fecha, depositado: x.capital, interes: x.interes }, "ij", ctx, null, x.interes));
   }
   return ops;
+}
+
+/**
+ * 22/12 (T6): cada cuenta de plazo fijo contra la planilla del banco. Los
+ * plazos se leen de los últimos 2 años: lo anterior se suma acá, así el saldo
+ * es el mismo que muestra Tesorería.
+ */
+export async function cuadreDe(sesion, b) {
+  const cuentas = cuentasPfPesos(b);
+  if (!cuentas.length) return [];
+  const lista = encodeURIComponent(cuentas.map((c) => `"${c.replace(/"/g, "")}"`).join(","));
+  const desde = `${Number(b.hoy.slice(0, 4)) - 2}${b.hoy.slice(4)}`;
+  const viejas = await leer(sesion, `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&anulada_at=is.null&fecha=lt.${desde}&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=id,fecha,tipo,total,cuenta_debe,cuenta_haber,descripcion,origen,origen_id,anulada_at&order=fecha.asc,id.asc`, 20000);
+  return cuadrePlazos({ ...b, ops: [...viejas.filter((o) => o.fecha < desde), ...b.ops] });
 }
 
 /** El aviso: los plazos vencidos que todavía no tienen el interés registrado. */
