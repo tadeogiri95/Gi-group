@@ -98,6 +98,67 @@ export function plazosEnUnRenglon(filas = [], deCuenta = [], cuenta, usadas = ne
   return out;
 }
 
+/**
+ * 22/12 (T1, auditoría: un plazo fijo entraba por el libro, el extracto, la
+ * planilla y la orden de pago, y Gypi los unía solo por importe y fecha): cada
+ * paso de un plazo fijo tiene una marca única, "pf<certificado>:<paso>"
+ * (c = constitución, r = vencimiento, i = interés, ij = interés que vino con el
+ * capital). Es la misma que ya usaba el registro de plazos fijos en origen_id;
+ * desde la migración 254 va también en la columna hecho, y la base no deja
+ * guardar dos veces la misma marca viva.
+ */
+export const claveHecho = (certificado, paso) => `pf${certificado}:${paso}`;
+
+/**
+ * El plazo fijo que nombra un renglón del banco ("Constitucion de Plazo Fijo
+ * (Exento) Operacion: 17633910 - Circular: 037"), o null. El paso sale del
+ * texto (constitución, vencimiento, interés) y, si no lo dice, del sentido:
+ * sale plata = constitución, entra = vencimiento.
+ * @returns {{ certificado: string, paso: "c"|"r"|"i" } | null}
+ */
+export function plazoDelBanco(descripcion, importe = 0) {
+  const s = sinAcentos(txt(descripcion)).toLowerCase();
+  if (!/plazo\s*fijo|\bp\.?\s?f\.?\s/.test(s)) return null;
+  const m = s.match(/operacion\s*(?:n[°º.]?\s*)?:?\s*(\d{6,})/) || s.match(/certificado\s*(?:n[°º.]?\s*)?:?\s*(\d{6,})/);
+  if (!m) return null;
+  const n = Number(importe) || 0;
+  let paso = null;
+  if (/constituc|\balta\b/.test(s)) paso = "c";
+  else if (/vencim|rescat|cancelac|acreditac|devoluc/.test(s)) paso = "r";
+  else if (/interes|rendim/.test(s)) paso = "i";
+  else if (n < 0) paso = "c";
+  else if (n > 0) paso = "r";
+  if (!paso) return null;
+  // Una constitución saca plata del banco y un vencimiento o un interés la trae
+  if ((paso === "c" && n > 0) || (paso !== "c" && n < 0)) return null;
+  return { certificado: m[1], paso };
+}
+
+/** ¿El texto nombra ese número (sin ser parte de otro número)? */
+function nombraNumero(descripcion, numero) {
+  const d = String(descripcion || "");
+  for (let i = d.indexOf(numero); i >= 0; i = d.indexOf(numero, i + 1)) {
+    if (!/\d/.test(d.charAt(i - 1)) && !/\d/.test(d.charAt(i + numero.length))) return true;
+  }
+  return false;
+}
+
+/**
+ * ¿Esta operación de Gypi es ese paso de ese plazo fijo? Por la marca (hecho u
+ * origen_id del registro de plazos fijos) o, si vino del libro, de una carga a
+ * mano o de otro extracto, porque su texto nombra el certificado y mueve la
+ * cuenta del banco en el mismo sentido que el renglón.
+ */
+function esPasoDelPlazo(o, pf, cuenta, signo, usd) {
+  const clave = claveHecho(pf.certificado, pf.paso);
+  if (o.hecho) return o.hecho === clave;
+  if (o.origen === "plazo_fijo" && /^pf.+:[a-z]+$/.test(String(o.origen_id || ""))) return o.origen_id === clave;
+  if (Math.sign(movimientoEnCuenta(o, cuenta, usd)) !== signo || !nombraNumero(o.descripcion, pf.certificado)) return false;
+  // El interés solo, si el texto lo dice; constitución y vencimiento, si no es un interés
+  const esInteres = /RENDIMIENTOS FINANCIEROS/i.test(String(o.tipo || "")) || /inter[eé]s/i.test(String(o.descripcion || ""));
+  return pf.paso === "i" ? esInteres : !esInteres;
+}
+
 /** El CUIT que trae el texto del banco ("30717953866-FAC-…"), o null. */
 export function cuitDe(descripcion) {
   const m = txt(descripcion).match(/(?:^|\D)((?:20|23|24|27|30|33|34)\d{9})(?:\D|$)/);
@@ -323,7 +384,7 @@ export function sospechaDeRenglon(f, operaciones = [], cuenta, usd = false) {
  * @param {string} cuenta código de la cuenta del banco
  * @returns {{ filas: object[], sin_banco: object[] }} cada fila = movimiento + { marca, op?: operación de Gypi, junto?: [la otra operación de Gypi que suma con op: el interés del plazo fijo], repartida?: [las partes 2, 3… de un ingreso repartido entre clientes (07/12)], ajuste_interes?: { id, de, a } si el banco pagó otro interés, ya: true si vino de un extracto anterior, reemplaza?: la de un extracto anterior que este renglón corrige, sospecha?: sospechaDeRenglon }. En sin_banco, del_banco: true si vino de un extracto anterior y el banco ya no la muestra (sobra).
  */
-export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { usd = false } = {}) {
+export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { usd = false, todas = null } = {}) {
   const marcas = marcasExtracto(movimientos, cuenta);
   const deCuenta = operaciones.filter((o) => !o.anulada_at && (o.cuenta_debe === cuenta || o.cuenta_haber === cuenta));
   const usadas = new Set();
@@ -347,11 +408,43 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
     const ps = partesDe(o);
     if (ps.length) { f.repartida = ps; ps.forEach((p) => usadas.add(p.id)); }
   };
-  const filas = movimientos.map((m, i) => ({ ...m, marca: marcas[i], op: null, junto: null, repartida: null, ajuste_interes: null, ya: false, reemplaza: null, sospecha: null }));
+  const filas = movimientos.map((m, i) => ({ ...m, marca: marcas[i], op: null, junto: null, repartida: null, ajuste_interes: null, ya: false, reemplaza: null, sospecha: null, plazo_ya: null }));
   // Primero lo que ya se cargó desde un extracto
   for (const f of filas) {
     const o = porMarca.get(f.marca);
     if (o) { usar(f, o); f.ya = true; }
+  }
+  // 22/12 (T1): el renglón que nombra un plazo fijo ("Operacion: 17633910")
+  // va con ese paso de ese plazo, venga de donde venga (libro, planilla,
+  // orden de pago, otro extracto) y aunque la fecha no sea la misma. Si el
+  // importe no da, no se carga: queda marcado para revisar (motivo "plazo").
+  const deCuentaTodas = todas
+    ? todas.filter((o) => !o.anulada_at && (o.cuenta_debe === cuenta || o.cuenta_haber === cuenta) && !esParteDeOtra(o))
+    : candidatas;
+  for (const f of filas) {
+    if (f.op) continue;
+    const pf = plazoDelBanco(f.descripcion, f.importe);
+    if (!pf) continue;
+    const signo = Math.sign(f.importe);
+    const o = deCuentaTodas.find((x) => !usadas.has(x.id) && esPasoDelPlazo(x, pf, cuenta, signo, usd));
+    if (!o) continue;
+    const dif = centavos(f.importe - enGrupo(o));
+    if (Math.abs(dif) < 0.01) { usar(f, o); continue; }
+    // El banco devolvió capital e interés juntos y Gypi los tiene por separado
+    if (pf.paso === "r" && dif > 0) {
+      const i = deCuentaTodas.find((x) => !usadas.has(x.id) && x.id !== o.id && esPasoDelPlazo(x, { ...pf, paso: "i" }, cuenta, 1, usd));
+      const interes = i ? movimientoEnCuenta(i, cuenta, usd) : 0;
+      if (i && interes > 0 && dif <= interes * 2 + 1) {
+        usar(f, o);
+        f.junto = [i];
+        usadas.add(i.id);
+        f.ajuste_interes = Math.abs(dif - interes) >= 0.01 ? { id: i.id, de: interes, a: dif } : null;
+        continue;
+      }
+    }
+    // El mismo renglón de un extracto anterior que el banco corrigió: lo reemplaza
+    if (o.origen === ORIGEN_BANCO && o.fecha === f.fecha && !partesDe(o).length) { f.reemplaza = o; usadas.add(o.id); continue; }
+    f.plazo_ya = o;
   }
   // Después por importe y fecha, las parejas más cercanas primero, sin repetir
   // operación. 13/11: también contra lo cargado de otro extracto (el mismo mes
@@ -359,7 +452,7 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
   // solo hasta 3 días: son del banco y deberían tener la misma fecha
   const parejas = [];
   for (const [fi, f] of filas.entries()) {
-    if (f.op) continue;
+    if (f.op || f.reemplaza || f.plazo_ya) continue;
     for (const o of candidatas) {
       if (usadas.has(o.id)) continue;
       if (Math.abs(enGrupo(o) - f.importe) >= 0.01) continue;
@@ -374,7 +467,7 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
     usar(f, o);
   }
   // 30/11: el plazo fijo que el banco devolvió en un renglón (capital e interés)
-  for (const [fi, p] of plazosEnUnRenglon(filas, candidatas, cuenta, usadas, usd)) {
+  for (const [fi, p] of plazosEnUnRenglon(filas.map((f) => (f.reemplaza || f.plazo_ya ? { ...f, op: f.reemplaza || f.plazo_ya } : f)), candidatas, cuenta, usadas, usd)) {
     filas[fi].op = p.r;
     filas[fi].junto = [p.i];
     filas[fi].ajuste_interes = p.ajuste;
@@ -387,7 +480,7 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
   // en el día): el renglón nuevo lo reemplaza, uno por uno y en orden (si el
   // banco muestra dos, quedan dos).
   for (const f of filas) {
-    if (f.op) continue;
+    if (f.op || f.reemplaza || f.plazo_ya) continue;
     const clave = claveTexto(f.descripcion);
     const viejo = candidatas.find((o) => !usadas.has(o.id) && o.origen === ORIGEN_BANCO && !partesDe(o).length && o.fecha === f.fecha
       && Math.sign(movimientoEnCuenta(o, cuenta, usd)) === Math.sign(f.importe) && claveTexto(o.descripcion) === clave);
@@ -402,7 +495,8 @@ export function emparejarExtracto(movimientos = [], operaciones = [], cuenta, { 
   const libres = deCuenta.filter((o) => !usadas.has(o.id) && !sobraDelBanco(o));
   for (const f of filas) {
     if (f.op || f.reemplaza) continue;
-    f.sospecha = sospechaDeRenglon(f, libres, cuenta, usd);
+    // 22/12 (T1): ese paso de ese plazo fijo ya está en Gypi con otro importe
+    f.sospecha = f.plazo_ya ? { nivel: "rojo", motivo: "plazo", parecida: f.plazo_ya } : sospechaDeRenglon(f, libres, cuenta, usd);
   }
   // Lo de Gypi del mismo período que no apareció en el banco
   const fechas = movimientos.map((m) => m.fecha).sort();
@@ -424,6 +518,7 @@ export function operacionDeMovimiento(f, cuenta, dolares = null) {
   const total = centavos(Math.abs(f.importe));
   const entra = f.importe > 0;
   const tc = dolares && Number(dolares.tipo_cambio) > 0 ? Number(dolares.tipo_cambio) : null;
+  const pf = plazoDelBanco(f.descripcion, f.importe);
   return {
     fecha: f.fecha, tipo: txt(f.tipo, 80),
     proveedor_id: f.proveedor_id ? Number(f.proveedor_id) : null,
@@ -435,6 +530,8 @@ export function operacionDeMovimiento(f, cuenta, dolares = null) {
     descripcion: txt(f.descripcion, 500) || null,
     referencia: f.comprobante ? txt(f.comprobante, 120) : null,
     origen: ORIGEN_BANCO, origen_id: f.marca, estado: "confirmada",
+    // 22/12 (T1): el paso del plazo fijo que nombra el renglón (migración 254)
+    ...(pf ? { hecho: claveHecho(pf.certificado, pf.paso) } : {}),
   };
 }
 

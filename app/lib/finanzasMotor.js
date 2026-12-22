@@ -63,6 +63,10 @@ const mensaje = (err) => String(err?.message ?? err ?? "");
 export const faltaOpId = (err) => /op_id/.test(mensaje(err)) && /42703|does not exist|PGRST204|schema cache/.test(mensaje(err));
 /** Otro pedido igual ganó la carrera (índice único de la 230). */
 export const esOpRepetida = (err) => /23505|duplicate key/.test(mensaje(err)) && /op_id/.test(mensaje(err));
+/** Sin la 254 no está la columna hecho (la marca única de cada paso de un plazo fijo, 22/12). */
+export const faltaHecho = (err) => /hecho/.test(mensaje(err)) && /42703|does not exist|PGRST204|schema cache/.test(mensaje(err));
+/** Ese paso de ese plazo fijo ya está guardado (índice único de la 254). */
+export const esHechoRepetido = (err) => /23505|duplicate key/.test(mensaje(err)) && /hecho/.test(mensaje(err));
 const faltaClienteId = (err) => /cliente_id/.test(mensaje(err)) && /42703|does not exist|PGRST204|schema cache|column/.test(mensaje(err));
 
 const enLista = (vals) => `in.(${[...new Set(vals)].map((v) => `"${String(v).replace(/["\\]/g, "")}"`).join(",")})`;
@@ -72,6 +76,27 @@ async function yaGrabadas(sesion, opIds, opts) {
   if (!opIds.length) return [];
   const url = `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&op_id=${encodeURIComponent(enLista(opIds))}&select=*&order=id.asc`;
   return (await sbGet(url, { ...opts, silent: true, fallback: [] })) || [];
+}
+
+/** Lo vivo que ya tiene alguna de esas marcas de plazo fijo (sin la 254, nada). */
+async function yaConHecho(sesion, hechos, opts) {
+  if (!hechos.length) return [];
+  const url = `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&anulada_at=is.null&hecho=${encodeURIComponent(enLista(hechos))}&select=id,fecha,total,hecho,origen&order=id.asc`;
+  const r = (await sbGet(url, { ...opts, silent: true, fallback: [] })) || [];
+  const buscadas = new Set(hechos);
+  return (Array.isArray(r) ? r : []).filter((o) => o?.hecho && buscadas.has(o.hecho) && !o.anulada_at);
+}
+
+const NOMBRE_PASO = { c: "la constitución", r: "el vencimiento", i: "el interés", ij: "el interés" };
+
+/** El aviso cuando ese paso de ese plazo fijo ya está en Gypi. */
+export function textoHechoRepetido(ya = []) {
+  const partes = [...new Set(ya.map((o) => {
+    const m = String(o.hecho || "").match(/^pf(.+):([a-z]+)$/);
+    return m ? `${NOMBRE_PASO[m[2]] || "un paso"} del plazo fijo ${m[1]}` : null;
+  }).filter(Boolean))];
+  const que = partes.length ? partes.join(", ") : "ese paso del plazo fijo";
+  return `Ya está en Gypi ${que}: no se carga dos veces. Si el importe o la fecha están mal, corregí el que ya está (Finanzas → Plazos fijos o Movimientos).`;
 }
 
 /**
@@ -97,9 +122,10 @@ async function insertar(filas, opts, suelta) {
       const r = await sbPost("fin_operaciones", suelta && lista.length === 1 ? lista[0] : lista, opts);
       return { filas: Array.isArray(r) ? r : r ? [r] : [], aviso };
     } catch (err) {
-      if (intento >= 3 || esOpRepetida(err)) throw err;
+      if (intento >= 4 || esOpRepetida(err) || esHechoRepetido(err)) throw err;
       let quitar = null;
       if (faltaOpId(err) && lista.some((f) => "op_id" in f)) quitar = ["op_id"];
+      else if (faltaHecho(err) && lista.some((f) => "hecho" in f)) quitar = ["hecho"];
       else if (faltaClienteId(err) && lista.some((f) => "cliente_id" in f)) quitar = ["cliente_id"];
       else if (falta187(err) && lista.some((f) => "comprobantes" in f)) {
         quitar = ["comprobantes", "comprobante_url"];
@@ -161,6 +187,18 @@ export async function registrarOperaciones(sesion, ops, opciones = {}) {
     if (ya.length) return { filas: ya, ya: true };
   }
 
+  // 2b. 22/12 (T1): el mismo paso del mismo plazo fijo no se guarda dos veces,
+  // venga de la planilla, del extracto o de una carga a mano
+  const hechos = [...new Set(lista.map((op) => op.hecho).filter(Boolean))];
+  const freno = (ya) => {
+    const error = textoHechoRepetido(ya);
+    return { filas: [], error, respuesta: NextResponse.json({ error, hechos_repetidos: ya.map((o) => ({ id: o.id, hecho: o.hecho, fecha: o.fecha, total: o.total })) }, { status: 409 }) };
+  };
+  if (hechos.length) {
+    const ya = await yaConHecho(sesion, hechos, opts);
+    if (ya.length) return freno(ya);
+  }
+
   // 3. Mismo importe en la misma caja, fecha cerca: se avisa antes de guardar
   if (repetidos && !confirmarRepetido) {
     const freno = frenoRepetidos(await repetidosEnBase(sesion, lista, { tesoreria, excluir }));
@@ -191,6 +229,10 @@ export async function registrarOperaciones(sesion, ops, opciones = {}) {
     if (opIds.length && esOpRepetida(err)) {
       const ya = await yaGrabadas(sesion, opIds, opts);
       if (ya.length) return { filas: ya, ya: true };
+    }
+    if (hechos.length && esHechoRepetido(err)) {
+      const ya = await yaConHecho(sesion, hechos, opts);
+      return freno(ya.length ? ya : hechos.map((hecho) => ({ hecho })));
     }
     throw err;
   }
