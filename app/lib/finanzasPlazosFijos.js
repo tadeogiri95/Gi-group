@@ -519,3 +519,65 @@ export function repetidosConElBanco(guardados = [], ops = [], cuentasPf = []) {
   }
   return out;
 }
+
+/** El interés no puede ser más que esta parte del capital (lo que pasa de eso es otro error del libro). */
+const INTERES_MAXIMO = 0.25;
+
+/** El certificado de una operación: por su marca o por el "Operacion: N" del texto. */
+function certificadoDeOp(o) {
+  const m = String(o.hecho || (o.origen === ORIGEN_PLAZO_FIJO ? o.origen_id : "") || "").match(/^pf(\d+):/);
+  if (m) return m[1];
+  const t = String(o.descripcion || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/operacion\s*(?:n[°º.]?\s*)?:?\s*(\d{6,})/i);
+  return t ? t[1] : null;
+}
+
+/**
+ * 22/12 (T2, auditoría: $497.925 de intereses quedaron dentro del plazo fijo):
+ * el banco devolvió capital e interés en un renglón y todo fue a la cuenta del
+ * plazo fijo, de un plazo que no está en la planilla (por eso nadie separó el
+ * interés). Se reconoce por el número: la constitución y el vencimiento del
+ * mismo certificado, en la misma cuenta, con más plata en el vencimiento y sin
+ * ningún interés registrado de ese certificado. El interés = lo que volvió −
+ * lo depositado (manda el banco).
+ * No se toca lo que el registro de plazos fijos ya maneja (los de la
+ * planilla), ni una pareja que vino entera del libro (el libro a veces cruza
+ * los números de certificado y ahí la diferencia no es interés), ni una
+ * diferencia de más del 25 % del capital.
+ * @param {object[]} ops las operaciones de los plazos fijos (leerOpsPlazos)
+ * @param {string[]} cuentasPf las cuentas de plazo fijo en pesos
+ * @returns {{ certificado: string, capital: number, devuelto: number, interes: number, fecha: string, cuenta_pf: string, banco: string, vencimiento_id: number }[]}
+ */
+export function interesesDentroDelPlazo(ops = [], cuentasPf = [], { guardados = [], cuentasInteres = [] } = {}) {
+  const pfs = new Set(cuentasPf);
+  const deInteres = new Set(cuentasInteres.filter(Boolean));
+  const deLaPlanilla = new Set(guardados.map((p) => String(p.certificado)));
+  const porCert = new Map();
+  const conInteres = new Set();
+  for (const o of ops) {
+    if (o.anulada_at) continue;
+    const cert = certificadoDeOp(o);
+    if (!cert) continue;
+    const marca = String(o.hecho || o.origen_id || "");
+    if (/^pf\d+:(i|ij)$/.test(marca) || /RENDIMIENTOS FINANCIEROS/i.test(String(o.tipo || "")) || deInteres.has(o.cuenta_haber)) {
+      conInteres.add(cert);
+      continue;
+    }
+    const g = porCert.get(cert) || { c: [], r: [] };
+    if (pfs.has(o.cuenta_debe) && !pfs.has(o.cuenta_haber)) g.c.push(o);
+    else if (pfs.has(o.cuenta_haber) && !pfs.has(o.cuenta_debe)) g.r.push(o);
+    porCert.set(cert, g);
+  }
+  const out = [];
+  for (const [cert, g] of porCert) {
+    if (deLaPlanilla.has(cert) || conInteres.has(cert) || g.c.length !== 1 || g.r.length !== 1) continue;
+    const [c] = g.c;
+    const [r] = g.r;
+    if (c.cuenta_debe !== r.cuenta_haber || (c.origen === "libro" && r.origen === "libro")) continue;
+    const capital = centavos(c.total);
+    const devuelto = centavos(r.total);
+    const interes = centavos(devuelto - capital);
+    if (!(interes > 0.01) || interes > capital * INTERES_MAXIMO) continue;
+    out.push({ certificado: cert, capital, devuelto, interes, fecha: r.fecha, cuenta_pf: r.cuenta_haber, banco: r.cuenta_debe, vencimiento_id: r.id });
+  }
+  return out.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0) || a.certificado.localeCompare(b.certificado));
+}
