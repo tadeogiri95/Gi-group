@@ -92,7 +92,8 @@ const grupoDe = (t) => {
 export function conceptosMiCajaTodos(tipos = [], cuentas = []) {
   const deCliente = cuentasDeCliente(cuentas);
   const fijos = conceptosCajaDisponibles(tipos, cuentas);
-  if (fijos.gastos.length || fijos.ingresos.length) {
+  // La cuenta Proveedores la tiene cualquier plan: sola no alcanza para decir que es el del libro
+  if (fijos.gastos.length || fijos.ingresos.some((c) => !c.pide_proveedor)) {
     const marcar = (c) => (deCliente.has(c.cuenta) ? { ...c, pide_cliente: true } : c);
     return { gastos: fijos.gastos.map(marcar), ingresos: fijos.ingresos.map(marcar), fijos: true };
   }
@@ -177,13 +178,15 @@ export function validarMovimientoMiCaja(f = {}, { caja, conceptos, confirmada = 
       errores.push(`La OT ${proyecto.ot} es de ${nombre}: elegí ese cliente o sacá la OT`);
     }
   }
+  const elegido = f.proveedor_id ? proveedores.find((p) => Number(p.id) === Number(f.proveedor_id)) : null;
+  // 22/12 (K3): la devolución de un proveedor dice de cuál es, así queda en su cuenta
+  if (concepto?.pide_proveedor && !elegido) errores.push(f.proveedor_id ? "Ese proveedor no está en la lista" : "Elegí qué proveedor devolvió la plata");
   const cuit = soloDigitos(f.cuit);
   if (cuit && cuit.length !== 11) errores.push("El CUIT tiene que tener 11 números");
   if (errores.length) return { errores };
   const nota = txt(f.descripcion, 300);
   const comercio = txt(f.comercio, 120);
   // El proveedor: el que se eligió (si es de la empresa), o el de la lista con ese CUIT o nombre
-  const elegido = f.proveedor_id ? proveedores.find((p) => Number(p.id) === Number(f.proveedor_id)) : null;
   const proveedor = elegido || (comercio || cuit ? proveedorDeFactura({ emisor: comercio, cuit }, proveedores) : null);
   // 11/11: en sueldos, impuestos o pagos no se separa el IVA
   const imp = separaIva({ grupo: concepto.grupo_tipo || concepto.grupo }) ? importesTicket(f, importe) : { neto: importe, iva: 0, otros: 0, letra: importesTicket(f, importe).letra };

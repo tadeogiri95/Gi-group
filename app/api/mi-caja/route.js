@@ -204,6 +204,7 @@ export async function GET(request) {
       con_stock: !(await requireModuloSesion(sesion, "stock").catch(() => true)),
       conceptos: lista, hoy: hoyAr(), ...deCadaUno,
       ...(anticipos ? { anticipos_sueldo: anticipos } : {}),
+      ...(lista.ingresos.some((c) => c.pide_proveedor) ? { proveedores: (await proveedoresDe(e)).map((p) => ({ id: p.id, nombre: p.nombre })).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), "es")) } : {}),
       ...(lista.ingresos.some((c) => c.pide_cliente) ? listasParaPantalla(await clientesYOt(e)) : {}),
     });
   } catch (err) {

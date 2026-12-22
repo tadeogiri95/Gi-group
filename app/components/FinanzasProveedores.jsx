@@ -185,11 +185,11 @@ function opcionesCuenta(datos, cuentasProv) {
   return (datos.cuentas || []).filter((c) => !cuentasProv.has(c.codigo) && c.activa !== false);
 }
 
-/** Lo que aprendió de las compras (sin saldos iniciales ni Ajuste De Capital). */
+/** Lo que aprendió de las compras (sin saldos iniciales, Ajuste De Capital ni cajas: una devolución en plata no es una compra). */
 export function aprendidasDe(datos, cuentasProv) {
   const ajuste = new Set((datos.cuentas || []).filter((c) => CUENTA_AJUSTE_CAPITAL.test(String(c.nombre || "").trim())).map((c) => c.codigo));
   const ops = (datos.operaciones || []).filter((op) => op.origen !== ORIGEN_SALDO_INICIAL);
-  return cuentasAprendidas(ops, cuentasProv, { excluir: ajuste });
+  return cuentasAprendidas(ops, cuentasProv, { excluir: new Set([...ajuste, ...(datos.tesoreria || []).map((t) => t.cuenta)]) });
 }
 
 function SelectCuenta({ value, onChange, opciones, label }) {
