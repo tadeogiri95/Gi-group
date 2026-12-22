@@ -221,7 +221,8 @@ async function leerExtracto(sesion, request) {
   // 30/11: el débito de un cheque llega hasta 35 días después de lo que dice Gypi
   const desdeCheque = mover(fechas[0], -CHEQUE_DESPUES);
   const operaciones = todas.filter((o) => o.fecha >= (o.origen === "cheque" ? desdeCheque : desde));
-  const { filas, sin_banco } = emparejarExtracto(ext.movimientos, operaciones, cuenta, { usd });
+  // 22/12 (T1): el renglón de un plazo fijo se busca por su número en toda la cuenta
+  const { filas, sin_banco } = emparejarExtracto(ext.movimientos, operaciones, cuenta, { usd, todas });
   const parecidos = parecidosEnGypi(filas, sin_banco, cuenta, usd);
   const pendientes = pendientesDelExtracto(filas, { ...espera, cuenta });
   const finExtracto = ext.hasta || fechas[fechas.length - 1];
@@ -283,6 +284,7 @@ async function confirmar(sesion, d) {
   const conReparto = filas.some((f) => Array.isArray(f?.reparto) && f.reparto.length > 1);
   const clientes = conReparto ? await leer(sesion, `fin_clientes?empresa_id=eq.${e}&unido_a=is.null&select=id,nombre&order=id.asc`, 5000) : [];
   const ops = [];
+  const conHechoDespues = new Map();
   for (const [i, f] of filas.entries()) {
     const imp = Number(f?.importe);
     if (!FECHA.test(String(f?.fecha || "")) || !Number.isFinite(imp) || Math.abs(imp) < 0.01 || Math.abs(imp) >= 1e13) {
@@ -292,6 +294,9 @@ async function confirmar(sesion, d) {
     if (!hayTipo.has(f?.tipo)) return NextResponse.json({ error: `Renglón ${i + 1}: elegí el tipo de operación` }, { status: 400 });
     if (!hayCuenta.has(f?.contra) || f.contra === cuenta) return NextResponse.json({ error: `Renglón ${i + 1}: elegí la cuenta de enfrente` }, { status: 400 });
     const op = operacionDeMovimiento({ ...f, importe: imp }, cuenta, dolares);
+    // 22/12 (T1): el renglón que reemplaza a uno anterior toma su marca de plazo
+    // fijo recién cuando el anterior se anula (si no, la base lo vería repetido)
+    if (op.hecho && f?.reemplaza) { conHechoDespues.set(op.origen_id, op.hecho); delete op.hecho; }
     if (Array.isArray(f?.reparto) && f.reparto.length > 1) {
       if (imp < 0) return NextResponse.json({ error: `Renglón ${i + 1}: solo un ingreso se reparte entre clientes` }, { status: 400 });
       const { partes, error } = partesDeLista(f.reparto, clientes);
@@ -338,10 +343,12 @@ async function confirmar(sesion, d) {
   const quien = await nombreEmpleado(sesion);
   // 07/12 (H2f): por el motor único (los repetidos ya se miraron arriba, renglón por renglón)
   const ids = [];
+  const idPorMarca = new Map();
   if (nuevas.length) {
     const r = await registrarOperaciones(sesion, nuevas.map((o) => ({ ...o, created_at: ahora })), { quien, avisar: false });
     if (r.respuesta) return r.respuesta;
     ids.push(...r.filas.map((o) => Number(o.id)).filter(Boolean));
+    r.filas.forEach((o) => { if (o?.origen_id && o?.id) idPorMarca.set(o.origen_id, Number(o.id)); });
   }
   // Lo nuevo ya entró: recién ahora se anula lo que el banco corrigió o ya no muestra
   let anuladas = 0;
@@ -349,6 +356,14 @@ async function confirmar(sesion, d) {
     const r = await sbPatch(`fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_BANCO}&anulada_at=is.null&id=in.(${anular.slice(i, i + 200).join(",")})`,
       { anulada_at: ahora, anulada_por_nombre: quien ? `${quien} (como dice el banco)`.slice(0, 120) : "Gypi (como dice el banco)", updated_at: ahora }, { sesion });
     anuladas += Array.isArray(r) ? r.length : 0;
+  }
+  // 22/12 (T1): la marca del plazo fijo pasa al renglón nuevo. Sin la 254 no hay columna: no pasa nada
+  if (conHechoDespues.size && idPorMarca.size) {
+    for (const [marca, hecho] of conHechoDespues) {
+      const id = idPorMarca.get(marca);
+      if (!id) continue;
+      await sbPatch(`fin_operaciones?empresa_id=eq.${e}&id=eq.${id}`, { hecho }, { sesion }).catch(() => null);
+    }
   }
   // 13/11 (parte 5, migración 188): la carga queda registrada para poder deshacerla.
   // 20/11: lo anulado va en op_ids con signo menos, así deshacer la carga entera lo devuelve

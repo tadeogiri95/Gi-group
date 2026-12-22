@@ -324,13 +324,15 @@ export function operacionPlazo(p, paso, ctx, fechaAlta = null, importe = null) {
   const base = {
     proveedor_id: null, entidad: txt(ctx.nombre_banco, 120) || null, iva: 0, otros_impuestos: 0, moneda: "ARS", tipo_cambio: null,
     referencia: p.certificado, origen: ORIGEN_PLAZO_FIJO, origen_id: `pf${p.certificado}:${paso}`, estado: "confirmada",
+    // 22/12 (T1, migración 254): la marca única del paso; la base no deja guardarlo dos veces
+    hecho: `pf${p.certificado}:${paso}`,
   };
   const op = (fecha, tipo, debe, haber, importe, descripcion) => ({ ...base, fecha, tipo, cuenta_debe: debe, cuenta_haber: haber, neto: importe, total: importe, total_ars: importe, descripcion });
   if (paso === "c") return op(fechaAlta, ctx.tipo_c, ctx.cuenta_pf, ctx.banco, p.depositado, `Constitución de plazo fijo · Operacion: ${p.certificado} · ${vence}`);
   if (paso === "r") return op(p.vencimiento, ctx.tipo_r, ctx.banco, ctx.cuenta_pf, p.depositado, `Vencimiento de plazo fijo · Operacion: ${p.certificado}`);
   if (paso === "ij") {
     // El banco lo devolvió junto con el capital (19/11): sale de la cuenta del plazo fijo
-    return { ...op(p.vencimiento, ctx.tipo_i, ctx.cuenta_pf, ctx.cuenta_interes, centavos(importe), `Intereses del plazo fijo (venían con el capital en el banco) · Operacion: ${p.certificado}`), origen_id: `pf${p.certificado}:ij` };
+    return { ...op(p.vencimiento, ctx.tipo_i, ctx.cuenta_pf, ctx.cuenta_interes, centavos(importe), `Intereses del plazo fijo (venían con el capital en el banco) · Operacion: ${p.certificado}`), origen_id: `pf${p.certificado}:ij`, hecho: `pf${p.certificado}:ij` };
   }
   return op(p.vencimiento, ctx.tipo_i, ctx.banco, ctx.cuenta_interes, p.interes, `Intereses del plazo fijo · Operacion: ${p.certificado}`);
 }

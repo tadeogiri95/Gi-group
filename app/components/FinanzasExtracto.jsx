@@ -170,12 +170,14 @@ function AvisoSospecha({ f, caja, onVer }) {
   return (
     <span role="note" className={`block mt-1 p-1.5 rounded text-[12px] text-gypi-text ${rojo ? "bg-gypi-red/10 border border-gypi-red/40" : "bg-gypi-amber/10 border border-gypi-amber/40"}`}>
       <b>{rojo ? "🔴 Muy sospechoso" : "🟡 Posible repetido"}:</b>{" "}
-      {f.sospecha.motivo === "extracto"
+      {f.sospecha.motivo === "plazo" && p
+        ? <>este plazo fijo ya está en Gypi por {plata(movimientoEnCuenta(p, caja.cuenta, caja.moneda === "USD"), caja.moneda === "USD" ? "USD" : "ARS")} el {fechaCorta(p.fecha)} ({origenCorto(p)}), con otro importe. No se carga dos veces: si el de Gypi está mal, corregilo en Plazos fijos.</>
+        : f.sospecha.motivo === "extracto"
         ? "hay otro renglón igual (misma fecha e importe) en este mismo extracto."
         : p
           ? <>en Gypi ya hay {plata(movimientoEnCuenta(p, caja.cuenta, caja.moneda === "USD"), caja.moneda === "USD" ? "USD" : "ARS")} el {fechaCorta(p.fecha)} · {p.tipo} ({origenCorto(p)}).</>
           : "en Gypi ya hay un movimiento por el mismo importe en esos días."}
-      {" "}No se carga salvo que tildes la casilla: <b>es otro distinto</b>.
+      {f.sospecha.motivo !== "plazo" && <>{" "}No se carga salvo que tildes la casilla: <b>es otro distinto</b>.</>}
       {p && <button type="button" className="g-btn g-btn-secondary !py-0.5 !px-2 text-[12px] ml-1" onClick={() => onVer(p)}>Ver</button>}
     </span>
   );
@@ -624,7 +626,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
               <tbody>
                 {pendientes.slice(0, MAX_FILAS).map((f) => (
                   <tr key={f.i} className="border-t border-gypi-border align-top">
-                    <td className="py-1"><input type="checkbox" aria-label={f.sospecha ? `Es otro distinto: cargar renglón ${f.i + 1} igual` : `Cargar renglón ${f.i + 1}`} checked={f.elegida} onChange={(e) => cambiar(f.i, { elegida: e.target.checked })} /></td>
+                    <td className="py-1"><input type="checkbox" aria-label={f.sospecha ? `Es otro distinto: cargar renglón ${f.i + 1} igual` : `Cargar renglón ${f.i + 1}`} checked={f.elegida} disabled={f.sospecha?.motivo === "plazo"} onChange={(e) => cambiar(f.i, { elegida: e.target.checked })} /></td>
                     <td className="py-1 min-w-[220px]">
                       <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(f.fecha)}</span> {f.descripcion}
                       {f.sospecha && <AvisoSospecha f={f} caja={caja} onVer={setDetalle} />}
