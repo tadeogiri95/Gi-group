@@ -509,7 +509,7 @@ test("/api/mi-caja — la devolución de un proveedor queda en su cuenta; sin pr
   const { escrito } = mockApi({ proveedores: FERRE_K3, cuentas: PLAN_K3 });
   const d = await (await pedir(api, JUAN, "operativo", "GET")).json();
   assert.deepEqual(d.proveedores, [{ id: 7, nombre: "Ferretería Centro SRL" }], "sin el CUIT");
-  assert.deepEqual(d.conceptos.ingresos.map((c) => c.codigo), ["devolucion_proveedor", "cobro_seguro", "venta_bien", "retazos", "otros_ingresos"]);
+  assert.deepEqual(d.conceptos.ingresos.map((c) => c.codigo), ["devolucion_proveedor", "venta_bien", "retazos", "otros_ingresos"]);
   const base = { accion: "cargar", cuenta: CAJA_JUAN.cuenta, clase: "ingreso", concepto: "devolucion_proveedor", importe: 80000, fecha: "2026-11-09" };
   let r = await pedir(api, JUAN, "operativo", "POST", base);
   assert.equal(r.status, 400);

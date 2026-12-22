@@ -66,14 +66,13 @@ test("Mi caja — con el plan usa la lista fija; sin el plan, los tipos como ant
   assert.equal(nombreNormal("IVA"), "IVA");
 });
 
-test("plata que entra — seguro, venta de una máquina y lo suelto cada uno en lo suyo (K3, 22/12)", () => {
+test("plata que entra — venta de una máquina, retazos y lo suelto cada uno en lo suyo (K3, 22/12)", () => {
   const conceptos = conceptosMiCaja(null, TIPOS, PLAN);
   const cargar = (concepto) => validarMovimientoMiCaja({ clase: "ingreso", concepto, importe: 1000, fecha: "2026-11-10" }, { ...CTX, conceptos }).op;
-  assert.deepEqual([cargar("cobro_seguro").tipo, cargar("cobro_seguro").cuenta_haber], ["OTROS INGRESOS", "04.01.02.004.001"]);
   assert.deepEqual([cargar("venta_bien").tipo, cargar("venta_bien").cuenta_haber], ["VENTA BS USO", "04.01.02.003.001"]);
   const d = conceptosCajaDisponibles(TIPOS, PLAN);
-  assert.equal(conceptoDeOperacion(cargar("cobro_seguro"), CAJA.cuenta, d).codigo, "cobro_seguro");
-  assert.equal(conceptoDeOperacion({ ...cargar("cobro_seguro"), descripcion: "sin detalle" }, CAJA.cuenta, d).codigo, "otros_ingresos");
+  assert.equal(conceptoDeOperacion(cargar("retazos"), CAJA.cuenta, d).codigo, "retazos");
+  assert.equal(conceptoDeOperacion({ ...cargar("retazos"), descripcion: "sin detalle" }, CAJA.cuenta, d).codigo, "otros_ingresos");
   // Un plan que solo tiene Proveedores sigue con los tipos de siempre
   assert.equal(conceptosMiCajaTodos(TIPOS, [{ codigo: "2.1", nombre: "Proveedores" }]).fijos, false);
 });
