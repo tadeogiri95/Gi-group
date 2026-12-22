@@ -5,6 +5,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { resumenPresupuestos, resumenMateriales, resumenCobrar, resumenEntregas, plataCorta, pasosCadena, dondeSeFrena } from "../app/lib/cadenaGerencia.js";
 
 afterEach(() => cleanup());
@@ -102,7 +103,7 @@ test("tarjeta — un operario no la ve (ni consulta)", () => {
   assert.equal(consultas, 0);
 });
 
-test("ruta — solo la oficina, todo con el pase del usuario y A cobrar solo el Dueño", () => {
+test("ruta — solo la oficina, con el pase del usuario y A cobrar solo el Dueño", () => {
   const r = readFileSync(new URL("../app/api/gerencia/cadena/route.js", import.meta.url), "utf8");
   assert.match(r, /\["gerencial", "administrativo"\]\.includes\(sesion\.rol\)/);
   assert.match(r, /esDuenoFinanzas\(sesion\)/);
@@ -111,4 +112,39 @@ test("ruta — solo la oficina, todo con el pase del usuario y A cobrar solo el 
   const d = readFileSync(new URL("../app/dashboard_gerencia.jsx", import.meta.url), "utf8");
   assert.match(d, /<TarjetaCadena usuario=\{usuario\} proyectos=\{proyectosAbiertos\}/);
   assert.ok(d.indexOf("<TarjetaCadena") < d.indexOf("<ParaDecidirHoy"), "la cadena va arriba de Para decidir hoy");
+});
+
+test("ruta — con la separación por empresa prendida, Presupuestos se lee con la llave del servidor (22/12)", async () => {
+  const previo = { ...process.env };
+  Object.assign(process.env, {
+    JWT_SECRET: process.env.JWT_SECRET || "test_secret_de_al_menos_32_caracteres_ok",
+    NEXT_PUBLIC_SUPABASE_URL: "https://test.supabase.co", SUPABASE_SERVICE_KEY: "test-service-key",
+    SUPABASE_JWT_SECRET: "secreto_jwt_de_supabase_para_tests_123456", NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key", RLS_RUTAS: "on",
+  });
+  try {
+    const { signAccessToken } = await import("../app/lib/jwt.ts");
+    const { GET } = await import("../app/api/gerencia/cadena/route.js");
+    const E = "11111111-1111-1111-1111-111111111111";
+    const urls = [];
+    global.fetch = createFetchMock([
+      // Como la base real: con el pase del usuario, esta tabla responde "permiso denegado"
+      { match: (u) => u.includes("/rest/v1/presupuestos?"), respond: (u, o) => {
+        urls.push(u);
+        return o.headers.Authorization === "Bearer test-service-key"
+          ? { status: 200, body: [{ id: 1, estado: "enviado", fecha: "2020-01-01", updated_at: "2020-01-01T10:00:00Z" }] }
+          : { status: 403, body: { message: "permission denied for table presupuestos" } };
+      } },
+      { match: (u) => /\/rest\/v1\/empresa\?id=eq\./.test(u) && !/email_verificado/.test(u), respond: () => ({ status: 200, body: [{ id: E, plan_activo: "pro", plan_vence: "2099-01-01" }] }) },
+      { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
+      ...authPassHandlers(),
+    ]);
+    const { token } = await signAccessToken({ empleadoId: "22222222-2222-2222-2222-222222222222", empresaId: E, legajo: 7, rol: "gerencial" });
+    const r = await GET(new Request("http://localhost/api/gerencia/cadena", { headers: { Authorization: `Bearer ${token}` } }));
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).presupuestos, { esperando: 1, viejos: 1 });
+    assert.ok(urls.length && urls.every((u) => u.includes(`empresa_id=eq.${E}`)));
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in previo)) delete process.env[k];
+    Object.assign(process.env, previo);
+  }
 });

@@ -6,7 +6,7 @@
 //   materiales   { por_llegar, atrasadas, pedidos } → si tiene Compras
 //   cobrar       { total, clientes, viejos }  → solo el Dueño, con Finanzas
 // Lo que no se puede ver o falla queda en null (ese paso no aparece). Solo la
-// oficina; todo con el pase del usuario ({ sesion }).
+// oficina; con el pase del usuario ({ sesion }), salvo presupuestos.
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { safeErrorMessage } from "../../../lib/validate";
@@ -26,7 +26,9 @@ const oNull = (p) => p.catch((err) => { logger.warn("[gerencia/cadena] un paso q
 
 async function presupuestos(sesion, hoy) {
   if (!(await puede(sesion, "presupuestos"))) return null;
-  const lista = await leer(sesion, `presupuestos?empresa_id=eq.${sesion.empresa_id}&estado=eq.enviado&select=id,estado,fecha,updated_at`, 20000);
+  // La base solo deja leer esta tabla al servidor (migración 233): va sin el pase
+  // del usuario, como en /api/presupuestos, ya controlado quién pregunta y por empresa.
+  const { data: lista } = await sbGetAll(`presupuestos?empresa_id=eq.${sesion.empresa_id}&estado=eq.enviado&select=id,estado,fecha,updated_at&order=id.asc`, { maxFilas: 20000 });
   return resumenPresupuestos(lista, hoy);
 }
 
