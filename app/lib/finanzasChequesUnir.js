@@ -122,7 +122,7 @@ export function compensarAjustes(anular = [], ajustes = []) {
   const proveedores = new Set();
   for (const o of anular) {
     if (!o.proveedor_id) continue;
-    const aj = vivos.filter((a) => Number(a.proveedor_id) === Number(o.proveedor_id) && !/:dup/.test(String(a.origen_id))
+    const aj = vivos.filter((a) => Number(a.proveedor_id) === Number(o.proveedor_id) && !/:(dup|alta)\d+$/.test(String(a.origen_id))
       && a.fecha >= o.fecha && String(a.created_at) > String(o.created_at))
       .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     if (!aj) continue;

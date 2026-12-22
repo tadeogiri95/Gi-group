@@ -510,6 +510,74 @@ function ChequesDuplicados({ duplicados, onCerrar, onHecho }) {
   );
 }
 
+/* ─── E-cheq sin su pago al proveedor (22/12) ────────────────────────── */
+
+/** Los e-cheq que entraron sin el pago: se registra el de los tildados. */
+function ChequesSinPago({ lista, proveedores, onCerrar, onHecho }) {
+  const toast = useToast();
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState(null);
+  const [no, setNo] = useState(() => new Set());
+  const [elegido, setElegido] = useState({});
+  const nombres = new Map(proveedores.map((p) => [Number(p.id), p.nombre]));
+  const provDe = (c) => c.proveedor_id || Number(elegido[c.id]) || null;
+  const van = lista.filter((c) => !no.has(c.id) && provDe(c));
+  const tildar = (id) => setNo((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
+  async function registrar() {
+    setOcupado(true);
+    setError(null);
+    try {
+      const d = await postCheques({ accion: "registrar_pagos", items: van.map((c) => ({ id: c.id, proveedor_id: provDe(c) })) });
+      toast.success(`✅ ${d.registrados === 1 ? "Se registró 1 pago" : `Se registraron ${d.registrados} pagos`}`);
+      if (d.errores?.length) toast.info(d.errores[0]);
+      onHecho();
+    } catch (e) {
+      setError(e.message);
+      setOcupado(false);
+    }
+  }
+  return (
+    <Modal open onClose={ocupado ? () => {} : onCerrar} title="E-cheq sin su pago al proveedor" maxWidth={680}>
+      <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
+        <p className="m-0 text-[13px] text-gypi-dim">
+          Estos e-cheq están en el banco, pero en Gypi no está el pago al proveedor. Al registrarlo pasan a contar como e-cheq a pagar. Destildá los que no quieras registrar.
+        </p>
+        <ul className="list-none m-0 p-0 flex flex-col gap-2" aria-label="E-cheq sin pago">
+          {lista.map((c) => {
+            const quien = nombres.get(Number(provDe(c))) || c.beneficiario || "Sin nombre";
+            return (
+              <li key={c.id} className="text-[13px] border-b border-gypi-border pb-2">
+                <label className="flex items-start gap-2 min-h-[44px] cursor-pointer">
+                  <input type="checkbox" className="mt-1" checked={!no.has(c.id) && Boolean(provDe(c))} disabled={ocupado || !provDe(c)} onChange={() => tildar(c.id)} aria-label={`Registrar el pago del cheque ${c.numero || c.id}`} />
+                  <span className="flex-1 min-w-0">
+                    <span className="flex flex-wrap gap-x-2">
+                      <b className="font-mono">{plata(c.importe, "ARS")}</b>
+                      <span className="font-semibold">{quien}</span>
+                      <span className="text-gypi-dim">N° {c.numero || "—"} · {c.estado === "debitado" ? "ya debitado, vencía" : "vence"} el {fechaCorta(c.fecha_pago)}</span>
+                    </span>
+                    {provDe(c) && (c.saldo_ajustado
+                      ? <span className="block text-gypi-dim">La deuda con el proveedor no cambia: ya ajustaste su saldo después</span>
+                      : <span className="block text-gypi-amber-ink">Baja la deuda con el proveedor, salvo que ya hayas ajustado su saldo</span>)}
+                  </span>
+                </label>
+                {!c.proveedor_id && (
+                  <ElegirProveedor value={elegido[c.id] || ""} onChange={(e) => setElegido((x) => ({ ...x, [c.id]: e.target.value }))} proveedores={proveedores} vacio="Elegí el proveedor" disabled={ocupado} aria-label={`Proveedor del cheque ${c.numero || c.id}`} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="mr-auto text-[13px]">Total: <b className="font-mono">{plata(van.reduce((s, c) => s + (Number(c.importe) || 0), 0), "ARS")}</b></span>
+          <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={onCerrar}>Cerrar</button>
+          <button type="button" className="g-btn g-btn-primary" disabled={ocupado || !van.length} onClick={registrar}>{ocupado ? "Registrando…" : van.length === 1 ? "Registrar 1 pago" : `Registrar ${van.length} pagos`}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /* ─── Débitos o depósitos dos veces (16/11) ──────────────────────────── */
 
 /** Los cheques con el movimiento dos veces: queda el del banco y se anula el de Gypi. */
@@ -602,6 +670,7 @@ export default function FinanzasCheques() {
   const [listado, setListado] = useState(false);
   const [verRepetidos, setVerRepetidos] = useState(false);
   const [verDuplicados, setVerDuplicados] = useState(false);
+  const [verSinPago, setVerSinPago] = useState(false);
   const hoy = hoyAr();
 
   const cargar = useCallback(async () => {
@@ -651,6 +720,12 @@ export default function FinanzasCheques() {
         <button type="button" onClick={() => setVerDuplicados(true)}
           className="w-full mb-2 p-3 rounded-lg border border-gypi-red/40 bg-gypi-red/10 text-left text-[14px] font-semibold text-gypi-red cursor-pointer">
           ⚠ {datos.duplicados.length === 1 ? "1 cheque está cargado" : `${datos.duplicados.length} cheques están cargados`} dos veces: revisar y unir
+        </button>
+      )}
+      {datos.sin_pago?.length > 0 && (
+        <button type="button" onClick={() => setVerSinPago(true)}
+          className="w-full mb-2 p-3 rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 text-left text-[14px] font-semibold text-gypi-amber-ink cursor-pointer">
+          ⚠ {datos.sin_pago.length === 1 ? "1 e-cheq no tiene" : `${datos.sin_pago.length} e-cheq no tienen`} cargado el pago al proveedor: revisar y registrar
         </button>
       )}
       {datos.repetidos?.length > 0 && (
@@ -724,6 +799,7 @@ export default function FinanzasCheques() {
 
       {detalle && <Detalle ch={detalle} datos={datos} onCerrar={() => setDetalle(null)} onCambiado={() => { setDetalle(null); cargar(); }} />}
       {verDuplicados && <ChequesDuplicados duplicados={datos.duplicados} onCerrar={() => setVerDuplicados(false)} onHecho={() => { setVerDuplicados(false); cargar(); }} />}
+      {verSinPago && <ChequesSinPago lista={datos.sin_pago} proveedores={datos.proveedores} onCerrar={() => setVerSinPago(false)} onHecho={() => { setVerSinPago(false); cargar(); }} />}
       {verRepetidos && <ChequesRepetidos repetidos={datos.repetidos} onCerrar={() => setVerRepetidos(false)} onHecho={() => { setVerRepetidos(false); cargar(); }} />}
       {listado && <ListadoEcheq onCerrar={() => setListado(false)} onAplicado={() => { setListado(false); cargar(); }} />}
       {copiar && <CopiarLibro datos={datos} onCerrar={() => setCopiar(false)} onCopiados={() => { setCopiar(false); cargar(); }} />}

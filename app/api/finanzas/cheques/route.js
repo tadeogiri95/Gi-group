@@ -30,6 +30,9 @@
 //       carga otro igual; usar_cheque = id registra el pago en el que ya
 //       entró por el listado del banco sin pago). GET "duplicados": los que
 //       ya están dos veces. POST { accion: "unir_duplicados" } los une.
+//   22/12: GET "sin_pago" = los e-cheq propios sin su pago al proveedor.
+//       POST { accion: "registrar_pagos", items: [{ id, proveedor_id? }] } lo
+//       registra; si el saldo ya se ajustó después, la deuda no cambia.
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -47,6 +50,8 @@ import { clienteDeLista, faltaColumna192 } from "../../../lib/elegirDeLista";
 import { chequesRepetidos } from "../../../lib/finanzasCorregir";
 import { chequeYaCargado, faltaElPago } from "../../../lib/finanzasChequesUnir";
 import { leerUniones, unirCheques, verUnion } from "../../../lib/finanzasChequesUnirServidor";
+import { ajustesDe, leerSinPago, moverCompensacion, registrarPagos, verSinPago } from "../../../lib/finanzasChequesPagoServidor";
+import { compensarPago } from "../../../lib/finanzasChequesPago";
 import { CHEQUE_DESPUES } from "../../../lib/finanzasBanco";
 
 const MAX_COPIAR = 2000;
@@ -139,9 +144,9 @@ export async function GET(request) {
       sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => r?.[0]?.valor || null).catch(() => null),
     ]);
     const repetidos = await repetidosDeCheques(sesion, ctx.tesoreria).catch(() => []);
-    const duplicados = await leerUniones(sesion, cheques).catch(() => []);
+    const [duplicados, sinPago] = await Promise.all([leerUniones(sesion, cheques).catch(() => []), leerSinPago(sesion, ctx).catch(() => [])]);
     // Los días sin bancos, para saber cuándo se debita o acredita cada cheque
-    return NextResponse.json({ ...ctx, cheques, feriados: [...feriadosFinanzas(planificacion)].sort(), repetidos: repetidos.map(parCheque), duplicados: duplicados.map(verUnion) });
+    return NextResponse.json({ ...ctx, cheques, feriados: [...feriadosFinanzas(planificacion)].sort(), repetidos: repetidos.map(parCheque), duplicados: duplicados.map(verUnion), sin_pago: sinPago.map(verSinPago) });
   } catch (err) {
     return error(err, "cheques GET");
   }
@@ -159,7 +164,9 @@ async function pagarConElDelListado(sesion, ch, cheque, ctx, opId) {
   const datos = { proveedor_id: cheque.proveedor_id, beneficiario: ch.beneficiario || cheque.beneficiario, fecha_emision: ch.fecha_emision || cheque.fecha_emision, cuenta_banco: ch.cuenta_banco || cheque.cuenta_banco };
   const { op, error: sinCuentas } = operacionAlta({ ...ch, ...datos }, ctx.cuentas, datos.fecha_emision || hoyAr());
   if (sinCuentas) return NextResponse.json({ error: sinCuentas }, { status: 400 });
-  const r = await registrarOperaciones(sesion, [op], { quien: await nombreEmpleado(sesion), opId, avisar: false, suelta: true });
+  // Si el saldo ya se ajustó con este cheque en Gypi, el pago no lo corre
+  const ajuste = compensarPago(op, { chequeId: ch.id, desde: ch.created_at }, await ajustesDe(sesion, [op.proveedor_id]));
+  const r = await registrarOperaciones(sesion, [op, ajuste], { quien: await nombreEmpleado(sesion), opId, avisar: false, suelta: true });
   if (r.respuesta) return r.respuesta;
   const [final] = (await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}&op_alta_id=is.null`, { ...datos, op_alta_id: r.filas[0]?.id || null, updated_at: new Date().toISOString() }, { sesion })) || [];
   broadcastRefresh(e, "fin_cheques");
@@ -176,6 +183,17 @@ async function unirDuplicados(sesion) {
   return NextResponse.json({ ok: true, ...r });
 }
 
+/** 22/12: registra el pago al proveedor de los e-cheq que no lo tienen. */
+async function registrarSinPago(sesion, d) {
+  const items = (Array.isArray(d.items) ? d.items : []).filter((i) => Number(i?.id) > 0).slice(0, 500);
+  if (!items.length) return NextResponse.json({ error: "Elegí al menos un cheque" }, { status: 400 });
+  const r = await registrarPagos(sesion, await contexto(sesion), items, { quien: await nombreEmpleado(sesion) });
+  broadcastRefresh(sesion.empresa_id, "fin_cheques");
+  broadcastRefresh(sesion.empresa_id, "fin_operaciones");
+  if (!r.registrados) return NextResponse.json({ error: r.errores[0] || "Esos cheques ya tienen su pago. Actualizá la pantalla." }, { status: 409 });
+  return NextResponse.json({ ok: true, ...r });
+}
+
 async function crear(sesion, d) {
   const e = sesion.empresa_id;
   const ctx = await contexto(sesion);
@@ -184,7 +202,7 @@ async function crear(sesion, d) {
   // H2e (07/12): con número de operación, un cheque que llega dos veces (doble toque) no se carga otra vez
   const opId = d.op_id ? String(d.op_id).slice(0, 80) : null;
   if (opId) {
-    const [ya] = await yaRegistradas(sesion, [opId]);
+    const [ya] = await yaRegistradas(sesion, [opId, `${opId}-1`]);
     if (ya) {
       const [ch] = (await sbGet(`fin_cheques?empresa_id=eq.${e}&op_alta_id=eq.${Number(ya.id)}&select=*&limit=1`, { sesion, silent: true, fallback: [] })) || [];
       return NextResponse.json({ ok: true, ya: true, cheque: ch || null });
@@ -295,6 +313,7 @@ async function cambiar(sesion, d) {
   } else if (ch.op_alta_id) {
     // Anular: la operación del alta queda anulada (no se borra)
     await sbPatch(`fin_operaciones?id=eq.${ch.op_alta_id}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: quien || "Gypi (cheque anulado)", updated_at: ahora }, { sesion });
+    await moverCompensacion(sesion, ch, { quien });
   }
   broadcastRefresh(e, "fin_cheques");
   broadcastRefresh(e, "fin_operaciones");
@@ -328,6 +347,7 @@ async function deshacer(sesion, d) {
   for (const opId of r.revivir) {
     await sbPatch(`fin_operaciones?id=eq.${opId}&empresa_id=eq.${e}`, { anulada_at: null, anulada_por_nombre: null, updated_at: ahora }, { sesion });
   }
+  if (r.revivir.length) await moverCompensacion(sesion, ch, { anular: false });
   broadcastRefresh(e, "fin_cheques");
   broadcastRefresh(e, "fin_operaciones");
   return NextResponse.json({ ok: true, cheque: hecho, texto: r.texto });
@@ -351,6 +371,7 @@ async function aTerceros(sesion, d) {
   for (const opId of r.anular) {
     await sbPatch(`fin_operaciones?id=eq.${opId}&empresa_id=eq.${e}&anulada_at=is.null`, { anulada_at: ahora, anulada_por_nombre: `${quien || "Dueño"} (no era cheque propio)`.slice(0, 120), updated_at: ahora }, { sesion });
   }
+  if (r.anular.length) await moverCompensacion(sesion, ch, { quien });
   broadcastRefresh(e, "fin_cheques");
   broadcastRefresh(e, "fin_operaciones");
   return NextResponse.json({ ok: true, cheque: hecho });
@@ -445,6 +466,7 @@ export async function POST(request) {
     if (d?.accion === "cliente") return await asignarCliente(sesion, d);
     if (d?.accion === "copiar_libro") return await copiarLibro(sesion, d);
     if (d?.accion === "unir_duplicados") return await unirDuplicados(sesion);
+    if (d?.accion === "registrar_pagos") return await registrarSinPago(sesion, d);
     if (d?.accion === "anular_repetidos") return await anularRepetidos(sesion);
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   } catch (err) {
