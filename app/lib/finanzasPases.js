@@ -11,13 +11,15 @@
 //   - Si Mayco dice que no la recibió no se anota nada y se avisa a
 //     Ezequiel y a los dueños. Ezequiel puede cancelar el suyo mientras
 //     está pendiente.
-//   - Solo entre cajas de la misma moneda, activas y con responsable.
+//   - Solo entre cajas de la misma moneda y activas.
 //
 // K1 (22/12): también al revés, "Recibí de otra caja" (pedido: true). Lo anota
 // el que recibe y confirma el responsable de la caja de donde salió. Una caja
 // sin responsable (la Caja Fuerte) la confirma solo el titular de la cuenta.
 // Si el que recibe es el mismo que tendría que confirmar, se anota directo.
 // Los bancos quedan afuera: el retiro ya entra con el extracto.
+// K2 (22/12): "Le pasé plata a…" también a la Caja Fuerte (confirma el titular)
+// y entre dos cajas suyas (en el momento).
 import { validarTransferencia } from "./finanzasTesoreria";
 
 export const CLAVE_PASES = "finanzas_pases_caja";
@@ -44,36 +46,49 @@ export function guardarPases(pases = []) {
   return { pases: [...pendientes, ...resueltos] };
 }
 
-/** A qué cajas le puede pasar plata: las de otras personas, activas y de la misma moneda. */
-export function destinosPase(caja, tesoreria = [], personal = []) {
-  if (!caja) return [];
-  const nombre = new Map(personal.map((p) => [p.id, p.nombre]));
-  return tesoreria
-    .filter((t) => t.activa !== false && t.responsable_id && t.cuenta !== caja.cuenta && t.responsable_id !== caja.responsable_id)
-    .filter((t) => (t.moneda === "USD") === (caja.moneda === "USD"))
-    .map((t) => ({ cuenta: t.cuenta, nombre: t.nombre, moneda: t.moneda === "USD" ? "USD" : "ARS", responsable_id: t.responsable_id, persona: nombre.get(t.responsable_id) || t.nombre }))
-    .sort((a, b) => a.persona.localeCompare(b.persona, "es"));
+/** Quién dice que sí en una caja: su responsable o, si no tiene, el titular. */
+const confirmaEn = (t, titularId) => t.responsable_id || (t.tipo === "caja" ? titularId : null);
+
+/** La otra caja de un pase. directo: confirmaría él mismo, así que se anota en el momento. */
+function otraCaja(t, { caja, nombre, titularId }) {
+  const confirma = confirmaEn(t, titularId);
+  return {
+    cuenta: t.cuenta, nombre: t.nombre, confirma_id: confirma, persona: nombre.get(confirma) || t.nombre,
+    directo: confirma === caja.responsable_id, sin_responsable: !t.responsable_id,
+  };
 }
 
+const otrasCajas = (caja, tesoreria, titularId) => tesoreria.filter((t) => t.activa !== false && t.cuenta !== caja.cuenta
+  && confirmaEn(t, titularId) && (t.moneda === "USD") === (caja.moneda === "USD"));
+
 /**
- * De qué cajas puede haber recibido plata y quién lo confirma.
- * directo: la confirmaría él mismo, así que se anota en el momento.
+ * A qué cajas le puede pasar plata, activas y de la misma moneda: las de otras
+ * personas, las otras suyas y (K2, 22/12) las que no tienen responsable, como
+ * la Caja Fuerte, que confirma el titular.
  * @param {string|null} titularId confirma lo de las cajas sin responsable (null: esas no se ofrecen)
  */
+export function destinosPase(caja, tesoreria = [], personal = [], titularId = null) {
+  if (!caja?.responsable_id) return [];
+  const nombre = new Map(personal.map((p) => [p.id, p.nombre]));
+  return otrasCajas(caja, tesoreria, titularId)
+    .map((t) => {
+      const o = otraCaja(t, { caja, nombre, titularId });
+      return { ...o, etiqueta: o.sin_responsable ? t.nombre : o.directo ? `${t.nombre} (tuya)` : `${o.persona} (${t.nombre})` };
+    })
+    .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
+}
+
+/** De qué cajas puede haber recibido plata y quién lo confirma. Sin bancos: el retiro ya entra con el extracto. */
 export function origenesPase(caja, tesoreria = [], personal = [], titularId = null) {
   if (!caja?.responsable_id) return [];
   const nombre = new Map(personal.map((p) => [p.id, p.nombre]));
-  return tesoreria
-    .filter((t) => t.activa !== false && t.tipo === "caja" && t.cuenta !== caja.cuenta && (t.responsable_id || titularId))
-    .filter((t) => (t.moneda === "USD") === (caja.moneda === "USD"))
-    .map((t) => {
-      const confirma = t.responsable_id || titularId;
-      return { cuenta: t.cuenta, nombre: t.nombre, confirma_id: confirma, persona: nombre.get(confirma) || t.nombre, directo: confirma === caja.responsable_id };
-    })
+  return otrasCajas(caja, tesoreria, titularId)
+    .filter((t) => t.tipo === "caja")
+    .map((t) => ({ ...otraCaja(t, { caja, nombre, titularId }), etiqueta: t.nombre }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
 
-/** Las cajas de las que confirma lo que sale: las suyas y, si es el titular, las que no tienen responsable. */
+/** Las cajas de las que confirma lo que entra o sale: las suyas y, si es el titular, las que no tienen responsable. */
 export function cajasQueConfirma(cajas = []) {
   return cajas.filter((c) => c.propia !== false || (c.tipo === "caja" && !c.responsable_id)).map((c) => c.cuenta);
 }
@@ -97,8 +112,8 @@ function datosDelPase(f, caja, hoy) {
 }
 
 /**
- * Un pase nuevo, pendiente de que el otro confirme.
- * @returns {{ pase?: object, errores: string[] }}
+ * Un pase nuevo, pendiente de que el otro confirme (directo: no hay otro).
+ * @returns {{ pase?: object, directo?: boolean, errores: string[] }}
  */
 export function validarPase(f = {}, { caja, destinos = [], quien = null, hoy, id, ahora } = {}) {
   const errores = [];
@@ -110,10 +125,11 @@ export function validarPase(f = {}, { caja, destinos = [], quien = null, hoy, id
   if (errores.length) return { errores };
   return {
     errores,
+    directo: hacia.directo,
     pase: {
-      id, estado: "pendiente", ...r.datos,
+      id, estado: "pendiente", ...(hacia.sin_responsable ? { sin_responsable: true } : {}), ...r.datos,
       desde: caja.cuenta, desde_nombre: caja.nombre, de_id: caja.responsable_id || null, de_nombre: quien,
-      hacia: hacia.cuenta, hacia_nombre: hacia.nombre, para_id: hacia.responsable_id, para_nombre: hacia.persona,
+      hacia: hacia.cuenta, hacia_nombre: hacia.nombre, para_id: hacia.confirma_id, para_nombre: hacia.persona,
       creado_at: ahora,
     },
   };
@@ -156,15 +172,15 @@ export function operacionDePase(pase, tesoreria = []) {
 /**
  * Lo que ve cada uno: lo que espera su sí y lo que anotó él y espera al otro.
  * @param {string[]} cuentas las cajas a su cargo
- * @param {string[]} confirma las cajas de las que confirma lo que sale (cajasQueConfirma)
+ * @param {string[]} confirma las cajas de las que confirma lo que entra o sale (cajasQueConfirma)
  */
 export function pasesDe(pases = [], cuentas = [], confirma = cuentas) {
   const mias = new Set(cuentas);
   const suyas = new Set(confirma);
   const pend = pases.filter((p) => p.estado === "pendiente");
-  const vista = (p) => ({ id: p.id, fecha: p.fecha, importe: p.importe, moneda: p.moneda, nota: p.nota || "", de_nombre: p.de_nombre || p.desde_nombre, para_nombre: p.para_nombre || p.hacia_nombre, desde: p.desde, hacia: p.hacia, ...(p.pedido ? { pedido: true, desde_nombre: p.desde_nombre } : {}) });
+  const vista = (p) => ({ id: p.id, fecha: p.fecha, importe: p.importe, moneda: p.moneda, nota: p.nota || "", de_nombre: p.de_nombre || p.desde_nombre, para_nombre: p.para_nombre || p.hacia_nombre, desde: p.desde, hacia: p.hacia, ...(p.pedido ? { pedido: true, desde_nombre: p.desde_nombre } : {}), ...(p.sin_responsable ? { sin_responsable: true, hacia_nombre: p.hacia_nombre } : {}) });
   return {
-    para_confirmar: pend.filter((p) => (p.pedido ? suyas.has(p.desde) : mias.has(p.hacia))).map(vista),
-    esperando: pend.filter((p) => (p.pedido ? mias.has(p.hacia) && !suyas.has(p.desde) : mias.has(p.desde) && !mias.has(p.hacia))).map(vista),
+    para_confirmar: pend.filter((p) => suyas.has(p.pedido ? p.desde : p.hacia)).map(vista),
+    esperando: pend.filter((p) => (p.pedido ? mias.has(p.hacia) && !suyas.has(p.desde) : mias.has(p.desde) && !suyas.has(p.hacia))).map(vista),
   };
 }
