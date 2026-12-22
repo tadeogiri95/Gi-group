@@ -65,11 +65,15 @@ export const CONCEPTOS_INGRESO = [
   C("cobro_cliente", "Cobro a un cliente", "Clientes", "Un cliente paga una OT o una factura. Baja lo que debe. Ej.: el cliente paga el saldo de la cocina en efectivo.", "01.01.02.001.001", "Deudores Por Ventas", "COBRO A CLIENTES"),
   C("anticipo_cliente", "Seña o anticipo de un cliente", "Clientes", "Un cliente paga antes de la entrega. Queda como anticipo hasta que se entrega. Ej.: 50 % al firmar el presupuesto.", "02.01.02.002.001", "Anticipo de Clientes", "ANTICIPO DE CLIENTES"),
   C("devolucion_adelanto", "Devolución de un adelanto de sueldo", "Personal", "Un empleado devuelve en plata un adelanto. Ej.: devuelve el adelanto que no usó.", "01.01.03.014.001", "Anticipo De Sueldos", "OTROS INGRESOS"),
+  // 22/12 (K3): lo que antes caía en "Otros ingresos". El reembolso dice de qué proveedor es y queda en su cuenta
+  { ...C("devolucion_proveedor", "Devolución de un proveedor", "Proveedores", "Un proveedor devuelve plata que se le había pagado. Queda en su cuenta. Ej.: devuelve la seña de un pedido que no entregó.", "02.01.02.001.001", "Proveedores", "OTROS INGRESOS"), pide_proveedor: true },
+  C("cobro_seguro", "Pago de un seguro", "Seguros y ventas de bienes", "El seguro paga un siniestro. Ej.: la aseguradora paga el choque de la camioneta.", "04.01.02.004.001", "Otros Ingresos", "OTROS INGRESOS"),
+  C("venta_bien", "Venta de una máquina o vehículo", "Seguros y ventas de bienes", "Venta de algo que la empresa usaba para trabajar. Escribir cuál. Ej.: venta de la camioneta vieja.", "04.01.02.003.001", "Resultado Venta Bienes de Uso", "VENTA BS USO"),
   C("intereses", "Intereses ganados", "Inversiones y alquileres", "Intereses que paga el banco u otra inversión. Ej.: intereses de un plazo fijo.", "04.01.02.002.001", "Intereses Ganados", "RENDIMIENTOS FINANCIEROS"),
   C("alquiler_cobrado", "Alquiler cobrado", "Inversiones y alquileres", "Alquiler que paga un inquilino a la empresa. Ej.: alquiler del local.", "01.01.02.004.001", "Alquileres a cobrar", "RENDIMIENTOS INMOBILIARIOS"),
   C("aporte_socio", "Aporte de un socio", "Socios", "Un socio pone plata de su bolsillo en la empresa. Ej.: un socio deposita para cubrir sueldos.", "01.01.03.111.001", "Cuenta Particular Titular O Socio", "APORTE DE SOCIOS"),
   C("retazos", "Venta de retazos o chatarra", "Otros", "Venta de sobrantes, recortes o chatarra. Ej.: venta de retazos de placa.", "04.01.02.004.001", "Otros Ingresos", "OTROS INGRESOS"),
-  C("otros_ingresos", "Otros ingresos", "Otros", "Plata que entra y no es ninguna de las anteriores. Escribir el detalle. Ej.: el seguro paga un siniestro.", "04.01.02.004.001", "Otros Ingresos", "OTROS INGRESOS"),
+  C("otros_ingresos", "Otros ingresos", "Otros", "Plata que entra y no es ninguna de las anteriores. Escribir el detalle. Si vino de otra caja, no va acá. Ej.: un premio.", "04.01.02.004.001", "Otros Ingresos", "OTROS INGRESOS"),
 ];
 
 /** Los conceptos que son un anticipo de sueldo (para el resumen de los dueños). */
@@ -82,7 +86,7 @@ const GRUPO_TIPO = {
   "COMPRAS": "COMPRAS", "TRABAJOS TERCERIZADOS": "COMPRAS", "MAQUINARIA Y HERRAMIENTAS": "INVERSIÓN",
   "SUELDOS": "SUELDOS", "IMPUESTOS": "IMPUESTOS",
   "COBRO A CLIENTES": "COBROS", "ANTICIPO DE CLIENTES": "COBROS", "OTROS INGRESOS": "COBROS",
-  "RENDIMIENTOS FINANCIEROS": "INVERSIÓN", "RENDIMIENTOS INMOBILIARIOS": "INVERSIÓN", "APORTE DE SOCIOS": "FINANCIACIÓN",
+  "RENDIMIENTOS FINANCIEROS": "INVERSIÓN", "RENDIMIENTOS INMOBILIARIOS": "INVERSIÓN", "VENTA BS USO": "INVERSIÓN", "APORTE DE SOCIOS": "FINANCIACIÓN",
 };
 
 /** La cuenta del concepto en el plan de la empresa: por código y, si no, por nombre. null si no está. */
@@ -110,6 +114,7 @@ export function conceptosCajaDisponibles(tipos = [], cuentas = []) {
     return [{
       codigo: c.id, nombre: c.nombre, grupo: c.grupo, leyenda: c.leyenda, cuenta,
       tipo: tipoPor.get(claveTipo(c.tipo)) || c.tipo, grupo_tipo: GRUPO_TIPO[c.tipo] || "GASTOS",
+      ...(c.pide_proveedor ? { pide_proveedor: true } : {}),
     }];
   });
   return { gastos: armar(CONCEPTOS_GASTO), ingresos: armar(CONCEPTOS_INGRESO) };
@@ -128,5 +133,6 @@ export function conceptoDeOperacion(op, cajaCuenta, disponibles) {
   // Dos con la misma cuenta y tipo (adelanto de sueldo y anticipo por
   // combustible): manda el nombre con el que empieza el detalle
   const desc = String(op.descripcion || "");
-  return candidatos.find((c) => desc.startsWith(c.nombre)) || candidatos[0] || null;
+  // Sin nombre conocido, un ingreso suelto es "Otros ingresos", no un seguro ni retazos
+  return candidatos.find((c) => desc.startsWith(c.nombre)) || candidatos.find((c) => c.codigo === "otros_ingresos") || candidatos[0] || null;
 }

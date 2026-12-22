@@ -272,7 +272,7 @@ export function AnticiposSueldo({ resumen }) {
 /** Gasté / Recibí plata (parte 10 del 11/11: muy fácil). Primero la foto del
  *  ticket (Gypi lee importe, fecha y concepto), los conceptos en botones con
  *  los más usados primero y la fecha en Hoy / Ayer / Otro día. */
-function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clientesLista = [], proyectos = [], onOtraCaja = null, onCerrar, onHecho }) {
+function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clientesLista = [], proyectos = [], proveedores = [], onOtraCaja = null, onCerrar, onHecho }) {
   const gasto = clase === "gasto";
   // 19/11: el cliente nuevo se da de alta acá mismo y queda elegido
   const [clientesNuevos, setClientesNuevos] = useState([]);
@@ -305,6 +305,8 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
   const elegido = lista.find((c) => c.codigo === f.concepto);
   // 13/11: el cobro a un cliente dice de qué cliente es (y, si se quiere, la OT)
   const pideCliente = !gasto && !!elegido?.pide_cliente;
+  // 22/12 (K3): la devolución dice de qué proveedor es
+  const pideProveedor = !gasto && !!elegido?.pide_proveedor;
   const otsDelCliente = f.cliente_id ? proyectos.filter((p) => String(p.cliente_id) === String(f.cliente_id)) : [];
   const otrasOt = proyectos.filter((p) => !otsDelCliente.includes(p));
   const otDeOtro = (id, cliente) => { const p = id ? proyectos.find((x) => String(x.id) === String(id)) : null; return !!p?.cliente_id && String(p.cliente_id) !== String(cliente); };
@@ -352,7 +354,8 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
       // H2c (07/12): con número de operación, si se corta la señal y se toca de nuevo no se carga dos veces
       const pedido = conOpId("mi-caja", {
         accion: "cargar", cuenta: caja.cuenta, clase, ...f,
-        cliente_id: pideCliente && f.cliente_id ? Number(f.cliente_id) : null, proyecto_id: pideCliente && f.proyecto_id ? Number(f.proyecto_id) : null, importe: numero(f.importe), tipo_cambio: usd ? numero(f.tipo_cambio) : null,
+        cliente_id: pideCliente && f.cliente_id ? Number(f.cliente_id) : null, proyecto_id: pideCliente && f.proyecto_id ? Number(f.proyecto_id) : null,
+        ...(gasto ? {} : { proveedor_id: pideProveedor && f.proveedor_id ? Number(f.proveedor_id) : null }), importe: numero(f.importe), tipo_cambio: usd ? numero(f.tipo_cambio) : null,
         neto: numero(f.neto), iva: numero(f.iva), otros_impuestos: numero(f.otros_impuestos),
       });
       const res = await apiFetch("/api/mi-caja", {
@@ -452,6 +455,17 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
                   </SelectBuscable>
                 ))}
                 <span className="text-[12px] text-gypi-dim">Así el cobro queda en la cuenta del cliente en el momento.</span>
+              </div>
+            )}
+            {pideProveedor && (
+              <div className="flex flex-col gap-2">
+                {campo("¿Qué proveedor la devolvió?", (
+                  <SelectBuscable className="g-input w-full" aria-label="Proveedor" value={f.proveedor_id} onChange={set("proveedor_id")}>
+                    <option value="">Elegí el proveedor…</option>
+                    {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                  </SelectBuscable>
+                ))}
+                <span className="text-[12px] text-gypi-dim">Así la devolución queda en la cuenta del proveedor en el momento.</span>
               </div>
             )}
             <div className="flex flex-wrap gap-2">
@@ -637,7 +651,7 @@ export default function MiCaja({ datos, onClose, onCambio }) {
           onHecho={(otra) => { setPase(null); setAviso(avisoPase(pase, caja, otra)); onCambio(); }} />
       )}
       {cargar && (
-        <Cargar caja={caja} clase={cargar} conceptos={datos.conceptos || { gastos: [], ingresos: [] }} hoy={datos.hoy} conStock={Boolean(datos.con_stock)} clientes={datos.clientes || []} proyectos={datos.proyectos || []}
+        <Cargar caja={caja} clase={cargar} conceptos={datos.conceptos || { gastos: [], ingresos: [] }} hoy={datos.hoy} conStock={Boolean(datos.con_stock)} clientes={datos.clientes || []} proyectos={datos.proyectos || []} proveedores={datos.proveedores || []}
           onOtraCaja={cargar === "ingreso" && origenes.length ? () => { setCargar(null); setPase("recibi"); } : null}
           onCerrar={() => setCargar(null)}
           onHecho={() => { setCargar(null); setAviso(`${cargar === "gasto" ? "Gasto cargado" : "Plata recibida cargada"}${caja.propia === false ? ` en ${caja.nombre}: ya está confirmado` : ": ya cuenta en tu saldo y el dueño lo va a revisar"}`); onCambio(); }} />

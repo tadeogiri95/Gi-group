@@ -500,6 +500,46 @@ test("Mi caja — Recibí plata de un cliente: elegir el cliente y la OT", async
   assert.deepEqual([enviados[0].clase, enviados[0].concepto, enviados[0].cliente_id, enviados[0].proyecto_id, enviados[0].importe], ["ingreso", "cobro_cliente", 5, 40, 50000]);
 });
 
+// ─── 22/12 (K3): la devolución de un proveedor dice de cuál es ───
+
+const FERRE_K3 = [{ id: 7, nombre: "Ferretería Centro SRL", cuit: "30711222339", activo: true }];
+const PLAN_K3 = [{ codigo: "02.01.02.001.001", nombre: "Proveedores" }, { codigo: "04.01.02.004.001", nombre: "Otros Ingresos" }, { codigo: "04.01.02.003.001", nombre: "Resultado Venta Bienes de Uso" }];
+
+test("/api/mi-caja — la devolución de un proveedor queda en su cuenta; sin proveedor no se guarda (K3)", async () => {
+  const { escrito } = mockApi({ proveedores: FERRE_K3, cuentas: PLAN_K3 });
+  const d = await (await pedir(api, JUAN, "operativo", "GET")).json();
+  assert.deepEqual(d.proveedores, [{ id: 7, nombre: "Ferretería Centro SRL" }], "sin el CUIT");
+  assert.deepEqual(d.conceptos.ingresos.map((c) => c.codigo), ["devolucion_proveedor", "cobro_seguro", "venta_bien", "retazos", "otros_ingresos"]);
+  const base = { accion: "cargar", cuenta: CAJA_JUAN.cuenta, clase: "ingreso", concepto: "devolucion_proveedor", importe: 80000, fecha: "2026-11-09" };
+  let r = await pedir(api, JUAN, "operativo", "POST", base);
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /qué proveedor devolvió/);
+  assert.match((await (await pedir(api, JUAN, "operativo", "POST", { ...base, proveedor_id: 99 })).json()).error, /no está en la lista/);
+  r = await pedir(api, JUAN, "operativo", "POST", { ...base, proveedor_id: 7 });
+  assert.equal(r.status, 200);
+  const op = [escrito.find((x) => x.tabla === "fin_operaciones").body].flat()[0];
+  assert.deepEqual([op.cuenta_debe, op.cuenta_haber, op.proveedor_id, op.tipo, op.total], [CAJA_JUAN.cuenta, "02.01.02.001.001", 7, "OTROS INGRESOS", 80000]);
+});
+
+test("Mi caja — Devolución de un proveedor: aparece la lista y viaja el elegido (K3)", async () => {
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    if (o.method === "POST") enviados.push(JSON.parse(o.body));
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  const ingresos = conceptosMiCaja(null, TIPOS, PLAN_K3).ingresos;
+  const datos = { hoy: "2026-11-10", conceptos: { gastos: [], ingresos }, proveedores: [{ id: 7, nombre: "Ferretería Centro SRL" }], cajas: [{ ...CAJA_JUAN, saldo: 0, movimientos: [] }] };
+  render(<MiCaja datos={datos} onClose={() => {}} onCambio={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Recibí plata/ }));
+  assert.equal(screen.queryByLabelText("Proveedor"), null);
+  fireEvent.click(screen.getByRole("button", { name: "Devolución de un proveedor" }));
+  fireEvent.change(screen.getByLabelText("Proveedor"), { target: { value: "7" } });
+  fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "80000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => assert.equal(enviados.length, 1));
+  assert.deepEqual([enviados[0].concepto, enviados[0].proveedor_id, enviados[0].importe], ["devolucion_proveedor", 7, 80000]);
+});
+
 // ─── 19/11 (punto 14): el gasto de un proveedor pasa por su cuenta corriente ───
 
 const FERRE = [{ id: 7, nombre: "Ferretería Centro SRL", cuit: "30711222339", activo: true }];

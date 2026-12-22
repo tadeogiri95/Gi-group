@@ -64,7 +64,7 @@ function plan(texto, datos) {
     cajas: new Set(datos.tesoreria.map((t) => t.cuenta)),
   });
   const ajuste = new Set(datos.cuentas.filter((c) => CUENTA_AJUSTE_CAPITAL.test(String(c.nombre || "").trim())).map((c) => c.codigo));
-  const aprendidas = cuentasAprendidas(datos.operaciones.filter((o) => o.origen !== ORIGEN_SALDO_INICIAL && !o.anulada_at), cuentasProv, { excluir: ajuste });
+  const aprendidas = cuentasAprendidas(datos.operaciones.filter((o) => o.origen !== ORIGEN_SALDO_INICIAL && !o.anulada_at), cuentasProv, { excluir: new Set([...ajuste, ...datos.tesoreria.map((t) => t.cuenta)]) });
   const activas = datos.cuentas.filter((c) => c.activa !== false && !cuentasProv.has(c.codigo));
   const porNombre = new Map(activas.map((c) => [sinAcentos(c.nombre), c.codigo]));
   const nombreDe = new Map(datos.cuentas.map((c) => [c.codigo, c.nombre]));
