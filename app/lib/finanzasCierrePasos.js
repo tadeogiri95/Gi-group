@@ -61,7 +61,7 @@ export function pasosCierre({ mes, hoy, bancos = [], paraRevisar = 0, falta = nu
   const usados = bancos.filter((b) => b.movimientos > 0);
   const atrasados = usados.filter((b) => !b.hasta || b.hasta < limite);
   pasos.push({
-    id: "extractos", icono: "🏦", titulo: "Extractos del banco subidos", ok: !atrasados.length, ir: "fin-tesoreria",
+    id: "extractos", icono: "🏦", titulo: "Extractos del banco subidos", ok: !atrasados.length, ir: "fin-banco",
     texto: !usados.length
       ? "Ningún banco tuvo movimientos en el mes."
       : atrasados.length
