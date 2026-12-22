@@ -141,6 +141,9 @@ export function comprobanteValido(url, { supabaseUrl, empresaId }) {
   return url.startsWith(base) && /^[0-9a-f-]{36}\.(png|jpe?g|webp|gif|pdf)$/i.test(url.slice(base.length));
 }
 
+/** ¿El detalle dice algo? Al menos 4 letras: ni vacío ni "x" ni solo números. */
+export const detalleAlcanza = (v) => (String(v ?? "").match(/\p{L}/gu) || []).length >= 4;
+
 /**
  * Un gasto o plata recibida en Mi caja.
  * @param {{ clase: "gasto"|"ingreso", concepto: string, importe: any, fecha: string, descripcion?: string, comprobante_url?: string, tipo_cambio?: any,
@@ -181,6 +184,7 @@ export function validarMovimientoMiCaja(f = {}, { caja, conceptos, confirmada = 
   const elegido = f.proveedor_id ? proveedores.find((p) => Number(p.id) === Number(f.proveedor_id)) : null;
   // 22/12 (K3): la devolución de un proveedor dice de cuál es, así queda en su cuenta
   if (concepto?.pide_proveedor && !elegido) errores.push(f.proveedor_id ? "Ese proveedor no está en la lista" : "Elegí qué proveedor devolvió la plata");
+  if (concepto?.pide_detalle && !detalleAlcanza(f.descripcion)) errores.push("Escribí en el detalle de dónde vino la plata");
   const cuit = soloDigitos(f.cuit);
   if (cuit && cuit.length !== 11) errores.push("El CUIT tiene que tener 11 números");
   if (errores.length) return { errores };

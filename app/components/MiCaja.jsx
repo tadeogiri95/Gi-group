@@ -15,7 +15,7 @@ import BotonFoto from "./BotonFoto";
 import ExplicacionConcepto, { leyendaCorta } from "./ExplicacionConcepto";
 import BotonNuevaPersona, { VentanaAltaPersona } from "./AltaPersona";
 import { Chip } from "./ui";
-import { ayerDe, conceptosPorUso } from "../lib/finanzasMiCaja";
+import { ayerDe, conceptosPorUso, detalleAlcanza } from "../lib/finanzasMiCaja";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
 
@@ -286,6 +286,7 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
     // 19/11 (punto 14): con proveedor, el gasto y el pago quedan en su cuenta; sin tildar, solo la deuda
     pagado: true,
   });
+  const [noEsDeOtraCaja, setNoEsDeOtraCaja] = useState(false);
   const [verDatos, setVerDatos] = useState(false);
   const [repetido, setRepetido] = useState(null);
   const [parecido, setParecido] = useState(null);
@@ -307,6 +308,10 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
   const pideCliente = !gasto && !!elegido?.pide_cliente;
   // 22/12 (K3): la devolución dice de qué proveedor es
   const pideProveedor = !gasto && !!elegido?.pide_proveedor;
+  // 22/12 (K5): antes de "Otros ingresos" se pregunta si vino de otra caja, y el detalle es obligatorio
+  const pideDetalle = !gasto && !!elegido?.pide_detalle;
+  const preguntaCaja = pideDetalle && !!onOtraCaja && !noEsDeOtraCaja;
+  const faltaDetalle = pideDetalle && !detalleAlcanza(f.descripcion);
   const otsDelCliente = f.cliente_id ? proyectos.filter((p) => String(p.cliente_id) === String(f.cliente_id)) : [];
   const otrasOt = proyectos.filter((p) => !otsDelCliente.includes(p));
   const otDeOtro = (id, cliente) => { const p = id ? proyectos.find((x) => String(x.id) === String(id)) : null; return !!p?.cliente_id && String(p.cliente_id) !== String(cliente); };
@@ -430,6 +435,16 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
               )}
               {elegido?.leyenda && <div className="mt-2"><ExplicacionConcepto texto={elegido.leyenda} nombre={elegido.nombre} /></div>}
             </div>
+            {preguntaCaja && (
+              <div role="group" aria-label="¿Vino de otra caja?" className="flex flex-col gap-2 p-2.5 rounded-lg border border-gypi-border">
+                <p className="m-0 text-[14px] font-semibold text-gypi-text">¿Esta plata vino de la Caja Fuerte o de otra caja de la empresa?</p>
+                <span className="text-[12px] text-gypi-dim">Si vino de otra caja no es un ingreso: es plata que ya era de la empresa y cambió de lugar.</span>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="g-btn g-btn-primary" onClick={onOtraCaja}>Sí, de otra caja</button>
+                  <button type="button" className="g-btn g-btn-secondary" onClick={() => setNoEsDeOtraCaja(true)}>No, vino de afuera</button>
+                </div>
+              </div>
+            )}
             {pideCliente && (
               <div className="flex flex-col gap-2">
                 {campo("¿De qué cliente?", (
@@ -481,7 +496,7 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
                 {otroDia && <input type="date" className="g-input" aria-label="Fecha del movimiento" max={hoy} value={f.fecha} onChange={set("fecha")} />}
               </div>
             </div>
-            {campo(gasto ? "Qué compraste (opcional)" : "Detalle (opcional)", <input className="g-input w-full" aria-label="Detalle" maxLength={300} placeholder={gasto ? "Ej.: nafta camioneta" : "Ej.: me la dio Tadeo"} value={f.descripcion} onChange={set("descripcion")} />)}
+            {campo(gasto ? "Qué compraste (opcional)" : pideDetalle ? "Detalle (obligatorio)" : "Detalle (opcional)", <input className="g-input w-full" aria-label="Detalle" maxLength={300} placeholder={gasto ? "Ej.: nafta camioneta" : pideDetalle ? "Ej.: el municipio devolvió una tasa" : "Ej.: pagó la mitad en efectivo"} value={f.descripcion} onChange={set("descripcion")} />)}
             {gasto && <DatosTicket f={f} setF={setF} abierto={verDatos} onAbrir={setVerDatos} separa={separaIva(elegido ? { grupo: elegido.grupo_tipo || elegido.grupo } : null)} />}
           </>
         )}
@@ -518,7 +533,7 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
             <button type="button" className="g-btn g-btn-primary" disabled={guardando} onClick={onHecho}>{guardando ? "Mandando al stock…" : "Listo"}</button>
           ) : (<>
             <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
-            {lista.length > 0 && <button type="button" className="g-btn g-btn-primary" disabled={guardando || leyendo || !f.concepto || !f.importe} onClick={() => guardar()}>{guardando ? (alStock ? "Guardando y mandando al stock…" : "Guardando…") : "Guardar"}</button>}
+            {lista.length > 0 && <button type="button" className="g-btn g-btn-primary" disabled={guardando || leyendo || !f.concepto || !f.importe || preguntaCaja || faltaDetalle} onClick={() => guardar()}>{guardando ? (alStock ? "Guardando y mandando al stock…" : "Guardando…") : "Guardar"}</button>}
           </>)}
         </div>
       </div>

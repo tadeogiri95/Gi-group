@@ -77,6 +77,14 @@ test("plata que entra — venta de una máquina, retazos y lo suelto cada uno en
   assert.equal(conceptosMiCajaTodos(TIPOS, [{ codigo: "2.1", nombre: "Proveedores" }]).fijos, false);
 });
 
+test("Otros ingresos — sin un detalle que diga algo no se guarda, tampoco por el servidor (K5, 22/12)", () => {
+  const conceptos = conceptosMiCaja(null, TIPOS, PLAN);
+  const cargar = (concepto, descripcion) => validarMovimientoMiCaja({ clase: "ingreso", concepto, importe: 1000, fecha: "2026-11-10", descripcion }, { ...CTX, conceptos });
+  for (const d of [undefined, "", "  ", "x", "123456"]) assert.deepEqual(cargar("otros_ingresos", d).errores, ["Escribí en el detalle de dónde vino la plata"]);
+  assert.match(cargar("otros_ingresos", "premio de la cámara").op.descripcion, /premio de la cámara$/);
+  assert.deepEqual(cargar("retazos", "").errores, []);
+});
+
 test("el asiento — la cuenta del concepto y su tipo; sueldos sin IVA", () => {
   const conceptos = conceptosMiCaja(null, TIPOS, PLAN);
   let r = validarMovimientoMiCaja({ clase: "gasto", concepto: "combustible", importe: 30000, fecha: "2026-11-10", letra: "A", neto: 24793.39, iva: 5206.61 }, { ...CTX, conceptos });

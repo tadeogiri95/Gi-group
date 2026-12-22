@@ -325,6 +325,40 @@ test("Mi caja — recibí de la Caja Fuerte y, del otro lado, confirmar", async 
   await waitFor(() => assert.ok(screen.getByText(/cuando Mayco confirme que te la pasó/)));
 });
 
+test("Mi caja — Otros ingresos: pregunta si vino de otra caja y el detalle es obligatorio (K5)", async () => {
+  const enviados = [];
+  global.fetch = async (url, o = {}) => { enviados.push(JSON.parse(o.body)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
+  const datos = {
+    hoy: "2026-11-10",
+    conceptos: { gastos: [], ingresos: [{ codigo: "retazos", nombre: "Venta de retazos o chatarra", grupo: "Otros" }, { codigo: "otros_ingresos", nombre: "Otros ingresos", grupo: "Otros", pide_detalle: true }] },
+    cajas: [{ cuenta: CAJA_EZE.cuenta, nombre: "Caja Ezequiel", moneda: "ARS", saldo: 0, para_revisar: 0, movimientos: [], destinos: [], origenes: [{ cuenta: FUERTE.cuenta, nombre: "Caja Fuerte", persona: "Mayco", directo: false }] }],
+  };
+  render(<MiCaja datos={datos} onClose={() => {}} onCambio={() => {}} />);
+  const guardar = () => screen.getByRole("button", { name: "Guardar" });
+  fireEvent.click(screen.getByRole("button", { name: "➕ Recibí plata" }));
+  fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "5000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Venta de retazos o chatarra" }));
+  assert.equal(guardar().disabled, false, "las demás opciones siguen igual");
+  fireEvent.click(screen.getByRole("button", { name: "Otros ingresos" }));
+  fireEvent.change(screen.getByLabelText("Detalle"), { target: { value: "premio de la cámara" } });
+  assert.equal(guardar().disabled, true, "falta contestar si vino de otra caja");
+  fireEvent.click(screen.getByRole("button", { name: "No, vino de afuera" }));
+  assert.equal(guardar().disabled, false);
+  fireEvent.change(screen.getByLabelText("Detalle"), { target: { value: "x 12" } });
+  assert.equal(guardar().disabled, true, "un detalle que no dice nada no alcanza");
+  fireEvent.change(screen.getByLabelText("Detalle"), { target: { value: "premio de la cámara" } });
+  fireEvent.click(guardar());
+  await waitFor(() => assert.equal(enviados.length, 1));
+  assert.deepEqual([enviados[0].concepto, enviados[0].descripcion], ["otros_ingresos", "premio de la cámara"]);
+  // "Sí" lleva a Recibí de otra caja
+  cleanup();
+  render(<MiCaja datos={datos} onClose={() => {}} onCambio={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "➕ Recibí plata" }));
+  fireEvent.click(screen.getByRole("button", { name: "Otros ingresos" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sí, de otra caja" }));
+  assert.ok(screen.getByText(/A Mayco le llega un aviso/));
+});
+
 // ─── K2 (22/12): pasar plata a la Caja Fuerte y entre cajas propias ───
 
 const CAJA_EZE_2 = { ...CAJA_EZE, cuenta: "01.01.01.001.001.14", nombre: "Caja Obras" };
