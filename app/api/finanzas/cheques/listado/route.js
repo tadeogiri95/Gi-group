@@ -148,8 +148,10 @@ async function aplicar(sesion, d) {
   // 2. Los que cambian
   for (const f of elegidas.filter((x) => x.que === "cambia")) {
     const ch = f.cheque;
+    // 22/12 (T4): el que se cargó sin número (orden de pago) toma el del banco
+    const delBancoEs = { id_banco: f.c.id_banco, ...(!ch.numero && f.c.numero ? { numero: f.c.numero } : {}) };
     if (!f.accion) {
-      await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}`, { id_banco: f.c.id_banco, updated_at: ahora }, { sesion });
+      await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}`, { ...delBancoEs, updated_at: ahora }, { sesion });
       r.solo_id++;
       continue;
     }
@@ -166,7 +168,7 @@ async function aplicar(sesion, d) {
         continue;
       }
     }
-    const [hecho] = (await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}&estado=eq.${ch.estado}`, { ...cambio.cambios, id_banco: f.c.id_banco, updated_at: ahora }, { sesion })) || [];
+    const [hecho] = (await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}&estado=eq.${ch.estado}`, { ...cambio.cambios, ...delBancoEs, updated_at: ahora }, { sesion })) || [];
     if (!hecho) { r.errores.push(`Cheque ${f.c.numero}: cambió mientras tanto`); continue; }
     if (yaEnBanco) {
       usadas.add(Number(yaEnBanco.id));
