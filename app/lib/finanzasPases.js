@@ -12,6 +12,12 @@
 //     Ezequiel y a los dueños. Ezequiel puede cancelar el suyo mientras
 //     está pendiente.
 //   - Solo entre cajas de la misma moneda, activas y con responsable.
+//
+// K1 (22/12): también al revés, "Recibí de otra caja" (pedido: true). Lo anota
+// el que recibe y confirma el responsable de la caja de donde salió. Una caja
+// sin responsable (la Caja Fuerte) la confirma solo el titular de la cuenta.
+// Si el que recibe es el mismo que tendría que confirmar, se anota directo.
+// Los bancos quedan afuera: el retiro ya entra con el extracto.
 import { validarTransferencia } from "./finanzasTesoreria";
 
 export const CLAVE_PASES = "finanzas_pases_caja";
@@ -50,6 +56,47 @@ export function destinosPase(caja, tesoreria = [], personal = []) {
 }
 
 /**
+ * De qué cajas puede haber recibido plata y quién lo confirma.
+ * directo: la confirmaría él mismo, así que se anota en el momento.
+ * @param {string|null} titularId confirma lo de las cajas sin responsable (null: esas no se ofrecen)
+ */
+export function origenesPase(caja, tesoreria = [], personal = [], titularId = null) {
+  if (!caja?.responsable_id) return [];
+  const nombre = new Map(personal.map((p) => [p.id, p.nombre]));
+  return tesoreria
+    .filter((t) => t.activa !== false && t.tipo === "caja" && t.cuenta !== caja.cuenta && (t.responsable_id || titularId))
+    .filter((t) => (t.moneda === "USD") === (caja.moneda === "USD"))
+    .map((t) => {
+      const confirma = t.responsable_id || titularId;
+      return { cuenta: t.cuenta, nombre: t.nombre, confirma_id: confirma, persona: nombre.get(confirma) || t.nombre, directo: confirma === caja.responsable_id };
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/** Las cajas de las que confirma lo que sale: las suyas y, si es el titular, las que no tienen responsable. */
+export function cajasQueConfirma(cajas = []) {
+  return cajas.filter((c) => c.propia !== false || (c.tipo === "caja" && !c.responsable_id)).map((c) => c.cuenta);
+}
+
+/** Uno igual que todavía espera (las mismas cajas y el mismo importe). */
+export function paseIgualPendiente(pases = [], pase) {
+  return pases.find((p) => p.estado === "pendiente" && p.desde === pase.desde && p.hacia === pase.hacia && centavos(p.importe) === centavos(pase.importe)) || null;
+}
+
+/** Importe, fecha y tipo de cambio de un pase, con lo que esté mal. */
+function datosDelPase(f, caja, hoy) {
+  const errores = [];
+  const importe = centavos(f.importe);
+  if (!(importe > 0) || importe >= 1e11) errores.push("El importe tiene que ser mayor a cero");
+  if (!FECHA.test(String(f.fecha || ""))) errores.push("Falta la fecha");
+  else if (hoy && f.fecha > hoy) errores.push("La fecha no puede ser más adelante que hoy");
+  const usd = caja?.moneda === "USD";
+  const tc = usd ? Number(f.tipo_cambio) : null;
+  if (usd && !(tc > 0)) errores.push("En dólares falta el tipo de cambio");
+  return { errores, datos: { fecha: f.fecha, importe, moneda: usd ? "USD" : "ARS", tipo_cambio: tc, nota: txt(f.descripcion, 200) } };
+}
+
+/**
  * Un pase nuevo, pendiente de que el otro confirme.
  * @returns {{ pase?: object, errores: string[] }}
  */
@@ -58,21 +105,40 @@ export function validarPase(f = {}, { caja, destinos = [], quien = null, hoy, id
   if (!caja) errores.push("Esa caja no está a tu cargo");
   const hacia = destinos.find((d) => d.cuenta === f.hacia);
   if (!hacia) errores.push("Elegí a quién le pasaste la plata");
-  const importe = centavos(f.importe);
-  if (!(importe > 0) || importe >= 1e11) errores.push("El importe tiene que ser mayor a cero");
-  if (!FECHA.test(String(f.fecha || ""))) errores.push("Falta la fecha");
-  else if (hoy && f.fecha > hoy) errores.push("La fecha no puede ser más adelante que hoy");
-  const usd = caja?.moneda === "USD";
-  const tc = usd ? Number(f.tipo_cambio) : null;
-  if (usd && !(tc > 0)) errores.push("En dólares falta el tipo de cambio");
+  const r = datosDelPase(f, caja, hoy);
+  errores.push(...r.errores);
   if (errores.length) return { errores };
   return {
     errores,
     pase: {
-      id, estado: "pendiente", fecha: f.fecha, importe, moneda: usd ? "USD" : "ARS", tipo_cambio: tc,
+      id, estado: "pendiente", ...r.datos,
       desde: caja.cuenta, desde_nombre: caja.nombre, de_id: caja.responsable_id || null, de_nombre: quien,
       hacia: hacia.cuenta, hacia_nombre: hacia.nombre, para_id: hacia.responsable_id, para_nombre: hacia.persona,
-      nota: txt(f.descripcion, 200), creado_at: ahora,
+      creado_at: ahora,
+    },
+  };
+}
+
+/**
+ * "Recibí de otra caja": lo anota el que recibe; confirma el de la otra caja.
+ * @returns {{ pase?: object, directo?: boolean, errores: string[] }}
+ */
+export function validarRecibido(f = {}, { caja, origenes = [], quien = null, hoy, id, ahora } = {}) {
+  const errores = [];
+  if (!caja) errores.push("Esa caja no está a tu cargo");
+  const desde = origenes.find((o) => o.cuenta === f.desde);
+  if (!desde) errores.push("Elegí de qué caja vino la plata");
+  const r = datosDelPase(f, caja, hoy);
+  errores.push(...r.errores);
+  if (errores.length) return { errores };
+  return {
+    errores,
+    directo: desde.directo,
+    pase: {
+      id, estado: "pendiente", pedido: true, ...r.datos,
+      desde: desde.cuenta, desde_nombre: desde.nombre, de_id: desde.confirma_id, de_nombre: desde.persona,
+      hacia: caja.cuenta, hacia_nombre: caja.nombre, para_id: caja.responsable_id, para_nombre: quien || caja.nombre,
+      creado_at: ahora,
     },
   };
 }
@@ -87,13 +153,18 @@ export function operacionDePase(pase, tesoreria = []) {
   return { errores, op: { ...op, origen: ORIGEN_PASE, origen_id: String(pase.id).slice(0, 60), estado: "confirmada" } };
 }
 
-/** Lo que ve cada uno: lo que le pasaron y espera su sí, y lo que pasó él y espera al otro. */
-export function pasesDe(pases = [], cuentas = []) {
+/**
+ * Lo que ve cada uno: lo que espera su sí y lo que anotó él y espera al otro.
+ * @param {string[]} cuentas las cajas a su cargo
+ * @param {string[]} confirma las cajas de las que confirma lo que sale (cajasQueConfirma)
+ */
+export function pasesDe(pases = [], cuentas = [], confirma = cuentas) {
   const mias = new Set(cuentas);
+  const suyas = new Set(confirma);
   const pend = pases.filter((p) => p.estado === "pendiente");
-  const vista = (p) => ({ id: p.id, fecha: p.fecha, importe: p.importe, moneda: p.moneda, nota: p.nota || "", de_nombre: p.de_nombre || p.desde_nombre, para_nombre: p.para_nombre || p.hacia_nombre, desde: p.desde, hacia: p.hacia });
+  const vista = (p) => ({ id: p.id, fecha: p.fecha, importe: p.importe, moneda: p.moneda, nota: p.nota || "", de_nombre: p.de_nombre || p.desde_nombre, para_nombre: p.para_nombre || p.hacia_nombre, desde: p.desde, hacia: p.hacia, ...(p.pedido ? { pedido: true, desde_nombre: p.desde_nombre } : {}) });
   return {
-    para_confirmar: pend.filter((p) => mias.has(p.hacia)).map(vista),
-    esperando: pend.filter((p) => mias.has(p.desde) && !mias.has(p.hacia)).map(vista),
+    para_confirmar: pend.filter((p) => (p.pedido ? suyas.has(p.desde) : mias.has(p.hacia))).map(vista),
+    esperando: pend.filter((p) => (p.pedido ? mias.has(p.hacia) && !suyas.has(p.desde) : mias.has(p.desde) && !mias.has(p.hacia))).map(vista),
   };
 }
