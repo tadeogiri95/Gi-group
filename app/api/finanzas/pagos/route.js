@@ -57,6 +57,7 @@ import { MARCA_ARMADA, accionContable } from "../../../lib/finanzasContable";
 import { cambioDeEstado, operacionAlta } from "../../../lib/finanzasCheques";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { CLAVE_CFO, DIAS_UNIR, accionesOrden, formasRepetidas, sinRegistrar, cambioAlUnir, generarPago, textoFormasRepetidas, movimientosParaUnir, ponerComprobantesFacturas, textoTercero, validarOrden } from "../../../lib/finanzasPagos";
+import { chequeDelListadoPara } from "../../../lib/finanzasChequesUnir";
 import { validarResumen } from "../../../lib/finanzasResumenPago";
 import { comprobanteValido } from "../../../lib/finanzasMiCaja";
 import { validarComprobantes } from "../../../lib/finanzasAdjuntos";
@@ -334,8 +335,15 @@ async function pagar(sesion, d) {
       if (!hecho) throw new Error("un movimiento del banco cambió mientras tanto");
       generado.unidas.push({ id: Number(id), antes });
     }
+    // 22/12 (T4): si el e-cheq ya entró por el listado del banco, el pago va en ese
+    const delListado = plan.emitir.length ? await leer(sesion, `fin_cheques?empresa_id=eq.${e}&clase=eq.propio&origen=eq.listado&op_alta_id=is.null&select=*&order=id.asc`, 20000) : [];
+    const tomados = new Set();
     for (const ch of plan.emitir) {
-      const [fila] = (await sbPost("fin_cheques", { ...ch, empresa_id: e, cargado_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion })) || [];
+      const ya = chequeDelListadoPara(ch, delListado, tomados);
+      if (ya) tomados.add(Number(ya.id));
+      const [fila] = ya ? (await sbPatch(`fin_cheques?id=eq.${ya.id}&empresa_id=eq.${e}&op_alta_id=is.null`, {
+        proveedor_id: ch.proveedor_id, beneficiario: ya.beneficiario || ch.beneficiario || null, updated_at: ahora,
+      }, { sesion })) || [] : (await sbPost("fin_cheques", { ...ch, empresa_id: e, cargado_por_nombre: quien, created_at: ahora, updated_at: ahora }, { sesion })) || [];
       if (!fila?.id) throw new Error("No se pudo guardar el e-cheq");
       generado.cheques_emitidos.push(fila.id);
       const { op, error: sinCuentas } = operacionAlta(fila, ctx.cuentas, fecha);
@@ -432,7 +440,11 @@ async function deshacerOrden(sesion, o, cambios) {
     await sbPatch(`fin_operaciones?id=eq.${Number(u.id)}&empresa_id=eq.${e}`, { tipo, cuenta_debe, proveedor_id, entidad, referencia, descripcion, updated_at: ahora }, { sesion });
   }
   for (const ch of cheques) {
-    if (emitidos.includes(ch.id) && ch.estado === "pendiente") {
+    if (emitidos.includes(ch.id) && ch.estado === "pendiente" && ch.origen === "listado") {
+      // El e-cheq existe en el banco: solo se le saca el pago de esta orden
+      await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}&estado=eq.pendiente`, { op_alta_id: null, updated_at: ahora }, { sesion });
+      if (ch.op_alta_id) await anularOp(ch.op_alta_id);
+    } else if (emitidos.includes(ch.id) && ch.estado === "pendiente") {
       await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}&estado=eq.pendiente`, { estado: "anulado", estado_fecha: hoyAr(), updated_at: ahora }, { sesion });
       if (ch.op_alta_id) await anularOp(ch.op_alta_id);
     }

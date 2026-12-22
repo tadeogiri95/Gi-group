@@ -25,6 +25,11 @@
 //       está dos veces (el de Gypi y el del extracto; chequesRepetidos en
 //       finanzasCorregir.js). POST { accion: "anular_repetidos" } une cada
 //       cheque al movimiento del banco y anula el que cargó Gypi.
+//   22/12 (T4): el mismo cheque no entra dos veces. crear con un número e
+//       importe que ya están → 409 con cheque_repetido (confirmar_cheque
+//       carga otro igual; usar_cheque = id registra el pago en el que ya
+//       entró por el listado del banco sin pago). GET "duplicados": los que
+//       ya están dos veces. POST { accion: "unir_duplicados" } los une.
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -40,6 +45,8 @@ import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { frenoRepetidos, repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
 import { clienteDeLista, faltaColumna192 } from "../../../lib/elegirDeLista";
 import { chequesRepetidos } from "../../../lib/finanzasCorregir";
+import { chequeYaCargado, faltaElPago } from "../../../lib/finanzasChequesUnir";
+import { leerUniones, unirCheques, verUnion } from "../../../lib/finanzasChequesUnirServidor";
 import { CHEQUE_DESPUES } from "../../../lib/finanzasBanco";
 
 const MAX_COPIAR = 2000;
@@ -132,11 +139,41 @@ export async function GET(request) {
       sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_PLANIFICACION}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }).then((r) => r?.[0]?.valor || null).catch(() => null),
     ]);
     const repetidos = await repetidosDeCheques(sesion, ctx.tesoreria).catch(() => []);
+    const duplicados = await leerUniones(sesion, cheques).catch(() => []);
     // Los días sin bancos, para saber cuándo se debita o acredita cada cheque
-    return NextResponse.json({ ...ctx, cheques, feriados: [...feriadosFinanzas(planificacion)].sort(), repetidos: repetidos.map(parCheque) });
+    return NextResponse.json({ ...ctx, cheques, feriados: [...feriadosFinanzas(planificacion)].sort(), repetidos: repetidos.map(parCheque), duplicados: duplicados.map(verUnion) });
   } catch (err) {
     return error(err, "cheques GET");
   }
+}
+
+const COMO_ENTRO = { listado: "entró por el listado del banco", libro: "copiado del libro", manual: "cargado a mano", pago: "salió de una orden de pago" };
+const chequesVivos = (sesion) => leer(sesion, `fin_cheques?empresa_id=eq.${sesion.empresa_id}&estado=neq.anulado&select=*&order=id.asc`, 20000);
+
+/**
+ * 22/12 (T4): el e-cheq ya entró por el listado del banco, sin el pago al
+ * proveedor. En vez de cargar otro cheque, el pago va en ese.
+ */
+async function pagarConElDelListado(sesion, ch, cheque, ctx, opId) {
+  const e = sesion.empresa_id;
+  const datos = { proveedor_id: cheque.proveedor_id, beneficiario: ch.beneficiario || cheque.beneficiario, fecha_emision: ch.fecha_emision || cheque.fecha_emision, cuenta_banco: ch.cuenta_banco || cheque.cuenta_banco };
+  const { op, error: sinCuentas } = operacionAlta({ ...ch, ...datos }, ctx.cuentas, datos.fecha_emision || hoyAr());
+  if (sinCuentas) return NextResponse.json({ error: sinCuentas }, { status: 400 });
+  const r = await registrarOperaciones(sesion, [op], { quien: await nombreEmpleado(sesion), opId, avisar: false, suelta: true });
+  if (r.respuesta) return r.respuesta;
+  const [final] = (await sbPatch(`fin_cheques?id=eq.${ch.id}&empresa_id=eq.${e}&op_alta_id=is.null`, { ...datos, op_alta_id: r.filas[0]?.id || null, updated_at: new Date().toISOString() }, { sesion })) || [];
+  broadcastRefresh(e, "fin_cheques");
+  broadcastRefresh(e, "fin_operaciones");
+  return NextResponse.json({ ok: true, usado: true, cheque: final || ch });
+}
+
+/** 22/12 (T4): une los cheques que están cargados dos veces. */
+async function unirDuplicados(sesion) {
+  const r = await unirCheques(sesion, await chequesVivos(sesion), { quien: await nombreEmpleado(sesion) });
+  broadcastRefresh(sesion.empresa_id, "fin_cheques");
+  broadcastRefresh(sesion.empresa_id, "fin_operaciones");
+  if (!r.unidos && r.errores.length) return NextResponse.json({ error: r.errores[0] }, { status: 409 });
+  return NextResponse.json({ ok: true, ...r });
 }
 
 async function crear(sesion, d) {
@@ -152,6 +189,19 @@ async function crear(sesion, d) {
       const [ch] = (await sbGet(`fin_cheques?empresa_id=eq.${e}&op_alta_id=eq.${Number(ya.id)}&select=*&limit=1`, { sesion, silent: true, fallback: [] })) || [];
       return NextResponse.json({ ok: true, ya: true, cheque: ch || null });
     }
+  }
+  // 22/12 (T4): el mismo cheque ya entró por otro camino (listado, libro, a mano)
+  const mismo = cheque.numero ? chequeYaCargado(cheque, await chequesVivos(sesion)) : null;
+  const completar = mismo && faltaElPago(mismo, cheque.proveedor_id);
+  if (d.usar_cheque != null) {
+    if (!completar || Number(d.usar_cheque) !== Number(mismo.id)) return NextResponse.json({ error: "Ese cheque ya no está como antes. Actualizá la pantalla." }, { status: 409 });
+    return await pagarConElDelListado(sesion, mismo, cheque, ctx, opId);
+  }
+  if (mismo && d.confirmar_cheque !== true) {
+    return NextResponse.json({
+      error: `El cheque N° ${mismo.numero} por ese importe ya está cargado (${COMO_ENTRO[mismo.origen] || "en Gypi"}).`,
+      cheque_repetido: { id: mismo.id, numero: mismo.numero, estado: ESTADOS_CHEQUE[mismo.estado]?.nombre || mismo.estado, fecha_pago: mismo.fecha_pago, como: COMO_ENTRO[mismo.origen] || "en Gypi", falta_pago: completar },
+    }, { status: 409 });
   }
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
@@ -340,6 +390,8 @@ async function copiarLibro(sesion, d) {
   const ctx = await contexto(sesion);
   const ids = new Set(ctx.proveedores.map((p) => Number(p.id)));
   const ya = new Set(((await leer(sesion, `fin_cheques?empresa_id=eq.${e}&origen=eq.libro&select=referencia`, 20000)) || []).map((c) => c.referencia));
+  // 22/12 (T4): el que ya entró a mano, por el listado o por una orden de pago tampoco
+  const deOtros = (await chequesVivos(sesion)).filter((c) => c.origen !== "libro");
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
   const nuevas = [];
@@ -352,6 +404,7 @@ async function copiarLibro(sesion, d) {
     if (!vivos.includes(f.estado) || !ESTADOS_CHEQUE[f.estado]) return NextResponse.json({ error: `Fila ${i + 1}: revisá el estado` }, { status: 400 });
     const importe = Math.round(Number(f.importe) * 100) / 100;
     if (!(importe > 0) || importe >= 1e13 || !FECHA.test(String(f.fecha_pago || ""))) return NextResponse.json({ error: `Fila ${i + 1}: revisá el importe y la fecha de pago` }, { status: 400 });
+    if (chequeYaCargado({ clase: f.clase, numero: f.numero, importe }, deOtros)) continue;
     const proveedorId = f.proveedor_id && ids.has(Number(f.proveedor_id)) ? Number(f.proveedor_id) : null;
     const t = (v, n) => (v ? String(v).replace(/\s+/g, " ").trim().slice(0, n) || null : null);
     const cliente = f.clase === "tercero" ? clienteDeLista({ nombre: f.librador }, ctx.clientes) : null;
@@ -391,6 +444,7 @@ export async function POST(request) {
     if (d?.accion === "a_terceros") return await aTerceros(sesion, d);
     if (d?.accion === "cliente") return await asignarCliente(sesion, d);
     if (d?.accion === "copiar_libro") return await copiarLibro(sesion, d);
+    if (d?.accion === "unir_duplicados") return await unirDuplicados(sesion);
     if (d?.accion === "anular_repetidos") return await anularRepetidos(sesion);
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   } catch (err) {

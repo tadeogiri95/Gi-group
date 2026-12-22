@@ -101,21 +101,26 @@ export function NuevoCheque({ clase, datos, inicial = {}, onCerrar, onGuardado }
   });
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const set = (k) => (e) => { setYa(null); setF((x) => ({ ...x, [k]: e.target.value })); };
 
-  async function guardar() {
+  // 22/12 (T4): el mismo cheque ya entró por otro camino
+  const [ya, setYa] = useState(null);
+
+  async function guardar(extra = {}) {
     setError(null);
+    setYa(null);
     const importe = numero(f.importe);
     if (!(importe > 0)) { setError("Revisá el importe"); return; }
     setGuardando(true);
     try {
       // H2e (07/12): con número de operación, un doble toque no carga el cheque dos veces
-      await postCheques(conOpId("fin-cheque", { accion: "crear", cheque: { ...f, clase, importe, proveedor_id: f.proveedor_id ? Number(f.proveedor_id) : null, cliente_id: f.cliente_id ? Number(f.cliente_id) : null } }));
+      await postCheques(conOpId("fin-cheque", { accion: "crear", ...extra, cheque: { ...f, clase, importe, proveedor_id: f.proveedor_id ? Number(f.proveedor_id) : null, cliente_id: f.cliente_id ? Number(f.cliente_id) : null } }));
       olvidarOp("fin-cheque");
       toast.success(clase === "propio" ? "Cheque guardado: la deuda del proveedor bajó" : "Cheque recibido guardado");
       onGuardado();
     } catch (e) {
-      setError(e.message);
+      if (e.datos?.cheque_repetido) setYa(e.datos.cheque_repetido);
+      else setError(e.message);
       setGuardando(false);
     }
   }
@@ -154,10 +159,20 @@ export function NuevoCheque({ clase, datos, inicial = {}, onCerrar, onGuardado }
           {campo("Fecha de emisión", <input type="date" className="g-input w-full" aria-label="Fecha de emisión" value={f.fecha_emision} onChange={set("fecha_emision")} />)}
         </div>
         {campo("Notas", <input className="g-input w-full" aria-label="Notas" value={f.notas} maxLength={300} onChange={set("notas")} />)}
+        {ya && (
+          <div role="alert" className="p-3 rounded-lg border border-gypi-red/40 bg-gypi-red/10 text-[13px] text-gypi-text flex flex-col gap-2">
+            <p className="m-0 font-semibold text-gypi-red">⚠ El cheque N° {ya.numero} por ese importe ya está cargado</p>
+            <p className="m-0">{ya.como[0].toUpperCase() + ya.como.slice(1)}, vence el {fechaCorta(ya.fecha_pago)}, está {ya.estado.toLowerCase()}. {ya.falta_pago ? "Le falta el pago al proveedor: registralo en ese y no se repite." : "No hace falta cargarlo de nuevo."}</p>
+            <div className="flex flex-wrap gap-2">
+              {ya.falta_pago && <button type="button" className="g-btn g-btn-primary" disabled={guardando} onClick={() => guardar({ usar_cheque: ya.id })}>Es el mismo: registrar el pago</button>}
+              <button type="button" className="g-btn g-btn-secondary" disabled={guardando} onClick={() => guardar({ confirmar_cheque: true })}>Es otro distinto, cargarlo igual</button>
+            </div>
+          </div>
+        )}
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
-          <button type="button" className="g-btn g-btn-primary" disabled={guardando} onClick={guardar}>{guardando ? "Guardando…" : "Guardar cheque"}</button>
+          <button type="button" className="g-btn g-btn-primary" disabled={guardando || Boolean(ya)} onClick={() => guardar()}>{guardando ? "Guardando…" : "Guardar cheque"}</button>
         </div>
       </div>
     </Modal>
@@ -430,6 +445,71 @@ function CopiarLibro({ datos, onCerrar, onCopiados }) {
 }
 
 /* ─── Pantalla ───────────────────────────────────────────────────────── */
+/* ─── El mismo cheque cargado dos veces (22/12, T4) ──────────────────── */
+
+const ENTRO = { listado: "listado del banco", libro: "libro", manual: "a mano", pago: "orden de pago" };
+
+/** Los cheques que entraron por dos caminos: queda uno con los datos de los dos. */
+function ChequesDuplicados({ duplicados, onCerrar, onHecho }) {
+  const toast = useToast();
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState(null);
+  const seguros = duplicados.filter((r) => !r.motivo);
+  const aMano = duplicados.filter((r) => r.motivo);
+  async function unir() {
+    setOcupado(true);
+    setError(null);
+    try {
+      const d = await postCheques({ accion: "unir_duplicados" });
+      toast.success(`✅ ${d.unidos === 1 ? "Se unió 1 cheque" : `Se unieron ${d.unidos} cheques`}`);
+      if (d.errores?.length) toast.info(d.errores[0]);
+      onHecho();
+    } catch (e) {
+      setError(e.message);
+      setOcupado(false);
+    }
+  }
+  const datos = (r) => (
+    <span className="flex flex-wrap gap-x-2">
+      <b className="font-mono">{plata(r.importe, "ARS")}</b>
+      <span>Cheque N° {r.numero}</span>
+      {r.quien && <span className="text-gypi-dim">{r.quien}</span>}
+      <span className="text-gypi-dim">({r.origenes.map((o) => ENTRO[o] || o).join(" y ")})</span>
+    </span>
+  );
+  return (
+    <Modal open onClose={ocupado ? () => {} : onCerrar} title="Cheques cargados dos veces" maxWidth={680}>
+      <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
+        <p className="m-0 text-[13px] text-gypi-dim">
+          Es el mismo cheque que entró por dos caminos. Queda uno solo, con los datos de los dos. La copia y su movimiento se anulan (no se borran).
+        </p>
+        {seguros.length > 0 && (
+          <ul className="list-none m-0 p-0 flex flex-col gap-2" aria-label="Cheques para unir">
+            {seguros.map((r) => (
+              <li key={r.id} className="text-[13px] border-b border-gypi-border pb-2">
+                {datos(r)}
+                {r.anula.map((o) => <span key={o.id} className="block text-gypi-red">Se anula el movimiento repetido del {fechaCorta(o.fecha)}</span>)}
+                {!r.anula.length && <span className="block text-gypi-dim">Solo se une: no cambia ningún movimiento</span>}
+                {r.saldo_ajustado && <span className="block text-gypi-dim">El saldo del proveedor no cambia, porque ya lo ajustaste después: se suma un ajuste por el mismo importe</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {aMano.length > 0 && (
+          <ul className="list-none m-0 p-0 flex flex-col gap-2" aria-label="Cheques para revisar a mano">
+            {aMano.map((r) => <li key={r.id} className="text-[13px] border-b border-gypi-border pb-2">{datos(r)}<span className="block text-gypi-amber-ink">Revisalo a mano: {r.motivo}</span></li>)}
+          </ul>
+        )}
+        {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={onCerrar}>Cerrar</button>
+          {seguros.length > 0 && <button type="button" className="g-btn g-btn-primary" disabled={ocupado} onClick={unir}>{ocupado ? "Uniendo…" : seguros.length === 1 ? "Unir el repetido" : `Unir los ${seguros.length} repetidos`}</button>}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /* ─── Débitos o depósitos dos veces (16/11) ──────────────────────────── */
 
 /** Los cheques con el movimiento dos veces: queda el del banco y se anula el de Gypi. */
@@ -521,6 +601,7 @@ export default function FinanzasCheques() {
   const [copiar, setCopiar] = useState(false);
   const [listado, setListado] = useState(false);
   const [verRepetidos, setVerRepetidos] = useState(false);
+  const [verDuplicados, setVerDuplicados] = useState(false);
   const hoy = hoyAr();
 
   const cargar = useCallback(async () => {
@@ -566,6 +647,12 @@ export default function FinanzasCheques() {
         <button type="button" className="g-btn g-btn-secondary ml-auto" onClick={() => setListado(true)}>📥 Subir listado del banco</button>
         <button type="button" className="g-btn g-btn-secondary" onClick={() => setCopiar(true)}>📥 Copiar del libro</button>
       </div>
+      {datos.duplicados?.length > 0 && (
+        <button type="button" onClick={() => setVerDuplicados(true)}
+          className="w-full mb-2 p-3 rounded-lg border border-gypi-red/40 bg-gypi-red/10 text-left text-[14px] font-semibold text-gypi-red cursor-pointer">
+          ⚠ {datos.duplicados.length === 1 ? "1 cheque está cargado" : `${datos.duplicados.length} cheques están cargados`} dos veces: revisar y unir
+        </button>
+      )}
       {datos.repetidos?.length > 0 && (
         <button type="button" onClick={() => setVerRepetidos(true)}
           className="w-full mb-2 p-3 rounded-lg border border-gypi-red/40 bg-gypi-red/10 text-left text-[14px] font-semibold text-gypi-red cursor-pointer">
@@ -636,6 +723,7 @@ export default function FinanzasCheques() {
       )}
 
       {detalle && <Detalle ch={detalle} datos={datos} onCerrar={() => setDetalle(null)} onCambiado={() => { setDetalle(null); cargar(); }} />}
+      {verDuplicados && <ChequesDuplicados duplicados={datos.duplicados} onCerrar={() => setVerDuplicados(false)} onHecho={() => { setVerDuplicados(false); cargar(); }} />}
       {verRepetidos && <ChequesRepetidos repetidos={datos.repetidos} onCerrar={() => setVerRepetidos(false)} onHecho={() => { setVerRepetidos(false); cargar(); }} />}
       {listado && <ListadoEcheq onCerrar={() => setListado(false)} onAplicado={() => { setListado(false); cargar(); }} />}
       {copiar && <CopiarLibro datos={datos} onCerrar={() => setCopiar(false)} onCopiados={() => { setCopiar(false); cargar(); }} />}

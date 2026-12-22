@@ -153,9 +153,13 @@ export function planListado(listado = [], gypi = [], { cuentaPropia = "", cuitEm
     const estado = estadoDelBanco(c, clase, cuitEmpresa);
     let cheque = porId.get(c.id_banco) || null;
     if (!cheque) {
-      cheque = gypi.find((g) => !g.id_banco && !usados.has(g.id) && g.clase === clase
-        && numeroLimpio(g.numero) && numeroLimpio(g.numero) === numeroLimpio(c.numero)
-        && Math.abs(centavos(g.importe) - c.monto) < 0.01) || null;
+      const libres = gypi.filter((g) => !g.id_banco && !usados.has(g.id) && g.clase === clase && Math.abs(centavos(g.importe) - c.monto) < 0.01);
+      const delNumero = libres.filter((g) => numeroLimpio(g.numero) && numeroLimpio(g.numero) === numeroLimpio(c.numero));
+      // 22/12 (T4): el e-cheq de una orden de pago se carga sin número (todavía
+      // no lo dio el banco): es el del mismo importe y fecha de pago
+      const benef = clase === "propio" ? proveedorDe(c.cuit_beneficiario, c.beneficiario, proveedores) : null;
+      cheque = delNumero.find((g) => g.estado !== "anulado") || (clase === "propio" && libres.find((g) => !numeroLimpio(g.numero) && g.estado !== "anulado"
+        && g.fecha_pago === c.fecha_pago && !(benef && g.proveedor_id && Number(benef.id) !== Number(g.proveedor_id)))) || delNumero[0] || null;
     }
     if (cheque) usados.add(cheque.id);
     const proveedor = estado === "entregado" ? proveedorDe(c.cuit_endosatario, c.endosado_a, proveedores)
