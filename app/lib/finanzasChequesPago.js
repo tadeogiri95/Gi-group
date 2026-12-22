@@ -29,24 +29,26 @@ function ordenDe(ch, ordenes) {
 /**
  * Los cheques propios a los que les falta el pago al proveedor.
  *   - por debitar, sin pago;
- *   - ya debitado, solo si el pago estaba en otro cheque igual que se anuló
- *     (el de la orden de pago): lo viejo ya debitado viene del libro.
+ *   - ya debitado, si entró por el listado después de la primera vez que se
+ *     subió (esa primera trae la historia, que viene del libro). No va si su
+ *     débito se imputó directo al proveedor.
  * No van los que están cargados dos veces (primero se unen) ni los que ya
  * tienen ese pago en el libro.
  * @param {object[]} cheques todos, también los anulados
- * @param {{ pagosLibro?: object[], ordenes?: object[], proveedores?: object[] }} ctx
+ * @param {{ pagosLibro?: object[], pagadosDirecto?: Set<number>, ordenes?: object[], proveedores?: object[] }} ctx
+ *   pagadosDirecto = débitos del banco que no pasan por E-cheq diferidos
  *   pagosLibro = operaciones vivas Proveedores → E-cheq diferidos que no son de un cheque de Gypi
  * @returns {{ cheque: object, proveedor_id: number|null, fecha: string, desde: string }[]}
  *   desde = desde cuándo se sabía de ese pago
  */
-export function chequesSinPago(cheques = [], { pagosLibro = [], ordenes = [], proveedores = [] } = {}) {
+export function chequesSinPago(cheques = [], { pagosLibro = [], pagadosDirecto = new Set(), ordenes = [], proveedores = [] } = {}) {
   const repetidos = new Set(gruposRepetidos(cheques).flat().map((c) => c.id));
+  const primeraVez = cheques.filter((c) => c.origen === "listado" && c.created_at).map((c) => diaAr(c.created_at)).sort()[0] || "";
   const libres = [...pagosLibro];
   const out = [];
   for (const ch of cheques) {
     if (ch.clase !== "propio" || !["listado", "libro"].includes(ch.origen) || ch.op_alta_id || repetidos.has(ch.id)) continue;
-    const debitado = ch.estado === "debitado" && cheques.some((x) => x.estado === "anulado" && x.origen === "pago" && x.clase === "propio" && x.op_alta_id
-      && x.fecha_pago === ch.fecha_pago && mismoImporte(x.importe, ch.importe));
+    const debitado = ch.estado === "debitado" && ch.origen === "listado" && diaAr(ch.created_at) > primeraVez && !pagadosDirecto.has(Number(ch.op_cierre_id));
     if (ch.estado !== "pendiente" && !debitado) continue;
     const enLibro = libres.findIndex((o) => mismoImporte(o.total_ars ?? o.total, ch.importe));
     if (enLibro >= 0) { libres.splice(enLibro, 1); continue; }

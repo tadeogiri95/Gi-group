@@ -21,11 +21,13 @@ export async function leerSinPago(sesion, ctx, { elegidos = null } = {}) {
   if (!c.proveedores || !c.diferidos) return [];
   const cheques = await leer(sesion, `fin_cheques?empresa_id=eq.${e}&clase=eq.propio&select=*&order=id.asc`);
   if (!cheques.some((x) => !x.op_alta_id && ["pendiente", "debitado"].includes(x.estado))) return [];
-  const [pagosLibro, ordenes] = await Promise.all([
+  const cierres = [...new Set(cheques.filter((x) => x.estado === "debitado" && !x.op_alta_id).map((x) => Number(x.op_cierre_id)).filter(Boolean))];
+  const [pagosLibro, ordenes, directos] = await Promise.all([
     leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&cuenta_debe=eq.${c.proveedores}&cuenta_haber=eq.${c.diferidos}&origen=neq.cheque&select=id,total,total_ars&order=id.asc`),
     leer(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=eq.pagada&select=id,estado,proveedor_id,formas,pagada_at,pagada_fecha&order=id.asc`),
+    cierres.length ? leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&id=in.(${cierres.join(",")})&cuenta_debe=neq.${c.diferidos}&select=id&order=id.asc`) : [],
   ]);
-  let filas = chequesSinPago(cheques, { pagosLibro, ordenes, proveedores: ctx.proveedores });
+  let filas = chequesSinPago(cheques, { pagosLibro, pagadosDirecto: new Set(directos.map((o) => Number(o.id))), ordenes, proveedores: ctx.proveedores });
   if (elegidos) {
     filas = filas.filter((f) => elegidos.has(Number(f.cheque.id)))
       .map((f) => ({ ...f, proveedor_id: f.cheque.proveedor_id ? f.proveedor_id : elegidos.get(Number(f.cheque.id)) || f.proveedor_id }));

@@ -100,8 +100,11 @@ test("sin pago — cuáles sí y cuáles no", () => {
   assert.deepEqual(ids([{ ...CH, op_alta_id: 1 }]), []);
   assert.deepEqual(ids([{ ...CH, clase: "tercero" }]), []);
   assert.deepEqual(ids([{ ...CH, estado: "anulado" }]), []);
-  assert.deepEqual(ids([{ ...CH, estado: "debitado" }]), [], "lo viejo ya debitado viene del libro");
-  assert.deepEqual(ids([{ ...CH, estado: "debitado" }, { ...CH, id: 201, origen: "pago", estado: "anulado", numero: null, op_alta_id: 5, id_banco: null }]), [207], "se anuló el de la orden, que tenía el pago");
+  const viejo = { ...CH, id: 65, numero: "1", id_banco: "A0", estado: "debitado", op_cierre_id: 7, created_at: "2026-11-16T02:00:00Z" };
+  const debitado = { ...CH, estado: "debitado", op_cierre_id: 8 };
+  assert.deepEqual(ids([viejo]), [], "lo de la primera subida viene del libro");
+  assert.deepEqual(ids([viejo, debitado]), [207], "se debitó antes de registrar el pago: se sigue avisando");
+  assert.deepEqual(ids([viejo, debitado], { pagadosDirecto: new Set([8]) }), [], "el débito se imputó directo al proveedor");
   assert.deepEqual(ids([CH, { ...CH, id: 227, origen: "manual", op_alta_id: 9, id_banco: null }]), [], "cargado dos veces: primero se une");
   assert.deepEqual(ids([CH, { ...CH, id: 208, numero: "2", id_banco: "A2" }], { pagosLibro: [{ total: 900 }] }), [208], "un pago del libro cubre un solo cheque");
 });
@@ -170,6 +173,17 @@ test("/api/finanzas/cheques — sin proveedor pide elegirlo; si el pago ya estab
   assert.equal((await pedir(apiCheques, "POST", { accion: "registrar_pagos", items: [{ id: 207 }] })).status, 200);
   assert.equal(db.fin_operaciones.length, 1);
   assert.ok(db.fin_cheques[0].op_alta_id);
+});
+
+test("/api/finanzas/cheques — uno que se debitó sin su pago se registra y la cuenta e-cheq a pagar queda en cero", async () => {
+  const viejo = { ...CH, id: 65, numero: "1", id_banco: "A0", op_alta_id: 1, created_at: "2026-11-16T02:00:00Z" };
+  const debito = { id: 8, fecha: "2026-12-17", total: 900, cuenta_debe: DIFERIDOS, cuenta_haber: BANCO, origen: "banco", origen_id: "x" };
+  const db = mockBase({ cheques: [viejo, { ...CH, estado: "debitado", op_cierre_id: 8 }], ops: [debito] });
+  assert.equal((await pedir(apiCheques, "POST", { accion: "registrar_pagos", items: [{ id: 207 }] })).status, 200);
+  assert.deepEqual([saldo(db, DIFERIDOS), saldo(db, PROV)], [0, 900]);
+  const directo = mockBase({ cheques: [viejo, { ...CH, estado: "debitado", op_cierre_id: 8 }], ops: [{ ...debito, cuenta_debe: PROV }] });
+  assert.equal((await pedir(apiCheques, "POST", { accion: "registrar_pagos", items: [{ id: 207 }] })).status, 409);
+  assert.equal(directo.fin_operaciones.length, 1);
 });
 
 test("/api/finanzas/cheques — anular el cheque anula también la compensación", async () => {
