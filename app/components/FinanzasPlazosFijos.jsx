@@ -334,6 +334,58 @@ function Repetidos({ repetidos, onCerrar, onHecho }) {
   );
 }
 
+/**
+ * 22/12 (T2): el banco devolvió capital e interés en un renglón y todo quedó en
+ * la cuenta del plazo fijo (de plazos que no estaban en la planilla). Un toque
+ * pasa cada interés a Intereses Ganados: el banco no cambia y el plazo fijo
+ * queda en cero.
+ */
+function InteresesDentro({ dentro, onCerrar, onHecho }) {
+  const toast = useToast();
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState(null);
+  const total = dentro.reduce((s, x) => s + x.interes, 0);
+  async function separar() {
+    setOcupado(true);
+    setError(null);
+    try {
+      const d = await postPf({ accion: "separar_intereses" });
+      toast.success(`✅ ${d.intereses === 1 ? "Se registró 1 interés" : `Se registraron ${d.intereses} intereses`} en Intereses Ganados (${plata(d.interes || 0)})`);
+      onHecho();
+    } catch (e) {
+      setError(e.message);
+      setOcupado(false);
+    }
+  }
+  return (
+    <Modal open onClose={ocupado ? () => {} : onCerrar} title="Intereses dentro del plazo fijo" maxWidth={680}>
+      <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
+        <p className="m-0 text-[13px] text-gypi-dim">
+          El banco devolvió el capital y el interés juntos, y todo quedó en la cuenta del plazo fijo. Por eso esa cuenta
+          queda por debajo de lo que tenés invertido y el interés no aparece en el Estado de Resultados.
+          Se registra cada interés aparte, de la cuenta del plazo fijo a Intereses Ganados. El saldo del banco no cambia.
+        </p>
+        <ul className="list-none m-0 p-0 flex flex-col gap-2" aria-label="Intereses para separar">
+          {dentro.map((x) => (
+            <li key={x.certificado} className="text-[13px] border-b border-gypi-border pb-2">
+              <span className="flex flex-wrap gap-x-2">
+                <b className="font-mono">{x.certificado}</b>
+                <span className="text-gypi-dim">volvió el {fechaPf(x.fecha)}</span>
+              </span>
+              <span className="block">Depositado {plata(x.capital)} · volvió {plata(x.devuelto)} · interés <b className="font-mono">{plata(x.interes)}</b></span>
+            </li>
+          ))}
+        </ul>
+        {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={onCerrar}>Cerrar</button>
+          <button type="button" className="g-btn g-btn-primary" disabled={ocupado} onClick={separar}>{ocupado ? "Registrando…" : `Pasar ${plata(total)} a Intereses Ganados`}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /** A5 (17/12): ➕ Registrar → Moví plata → 🏦 Plazos fijos del banco: el mismo Importar. */
 export function RegistrarPlazoFijo({ onCerrar, onHecho }) {
   const [datos, setDatos] = useState(null);
@@ -363,6 +415,7 @@ export default function FinanzasPlazosFijos({ onCambio }) {
   const [verVencidos, setVerVencidos] = useState(false);
   const [terminados, setTerminados] = useState(false);
   const [verRepetidos, setVerRepetidos] = useState(false);
+  const [verDentro, setVerDentro] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -379,7 +432,8 @@ export default function FinanzasPlazosFijos({ onCambio }) {
 
   const vigentes = useMemo(() => (datos?.plazos || []).filter((p) => p.situacion !== "terminado"), [datos]);
   const viejos = useMemo(() => (datos?.plazos || []).filter((p) => p.situacion === "terminado"), [datos]);
-  const hecho = () => { setVerVencidos(false); setVerRepetidos(false); cargar(); onCambio?.(); };
+  const hecho = () => { setVerVencidos(false); setVerRepetidos(false); setVerDentro(false); cargar(); onCambio?.(); };
+  const dentro = datos?.dentro || [];
   const visibles = terminados ? [...vigentes, ...viejos] : vigentes;
   const depositado = vigentes.filter((p) => p.situacion !== "sin_cargar" && p.moneda !== "USD").reduce((s, p) => s + p.depositado, 0);
   const intereses = vigentes.filter((p) => p.situacion !== "sin_cargar" && p.moneda !== "USD").reduce((s, p) => s + p.interes, 0);
@@ -400,6 +454,12 @@ export default function FinanzasPlazosFijos({ onCambio }) {
         <button type="button" onClick={() => setVerRepetidos(true)}
           className="w-full mb-2 p-3 rounded-lg border border-gypi-red/40 bg-gypi-red/10 text-left text-[14px] font-semibold text-gypi-red cursor-pointer">
           ⚠ {datos.repetidos.length === 1 ? "1 operación de plazo fijo está" : `${datos.repetidos.length} operaciones de plazos fijos están`} dos veces (en Gypi y en el libro o el extracto): revisar y anular las repetidas
+        </button>
+      )}
+      {dentro.length > 0 && (
+        <button type="button" onClick={() => setVerDentro(true)}
+          className="w-full mb-2 p-3 rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 text-left text-[14px] font-semibold text-gypi-amber-ink cursor-pointer">
+          💰 {dentro.length === 1 ? "1 interés quedó" : `${dentro.length} intereses quedaron`} dentro de la cuenta del plazo fijo ({plata(dentro.reduce((s, x) => s + x.interes, 0))}): pasarlos a Intereses Ganados
         </button>
       )}
       {datos?.pendientes.length > 0 && (
@@ -446,6 +506,7 @@ export default function FinanzasPlazosFijos({ onCambio }) {
         </label>
       )}
       {verRepetidos && <Repetidos repetidos={datos.repetidos} onCerrar={() => setVerRepetidos(false)} onHecho={hecho} />}
+      {verDentro && <InteresesDentro dentro={dentro} onCerrar={() => setVerDentro(false)} onHecho={hecho} />}
       {verVencidos && <Vencidos pendientes={datos.pendientes} onCerrar={() => setVerVencidos(false)} onHecho={hecho} />}
     </section>
   );

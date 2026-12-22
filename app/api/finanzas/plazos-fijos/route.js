@@ -15,6 +15,8 @@
 //   POST { accion: "vencidos", confirmar_repetido? } → registra el vencimiento
 //       y el interés de los plazos guardados que ya vencieron (siempre vuelven
 //       a la cuenta). Con algo igual en el banco, 409 hasta confirmar.
+//   POST { accion: "separar_intereses" } → 22/12 (T2): el interés que quedó
+//       dentro de la cuenta del plazo fijo (GET dentro[]) pasa a Intereses Ganados.
 //   POST { accion: "anular_repetidos" } → anula las operaciones que cargó Gypi
 //       y que también están en el libro o el extracto (12/11 y 16/11; plazosRepetidos en
 //       finanzasCorregir.js). El libro borra el renglón de Gypi y queda el suyo.
@@ -33,7 +35,7 @@ import {
 import { plazosRepetidos } from "../../../lib/finanzasCorregir";
 import { textoRepetido } from "../../../lib/finanzasRepetidos";
 import { repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
-import { aplicarCambiosPlazos, insertarOpsPlazos, leerTodoPlazos, registrarInteresesDelBanco } from "../../../lib/finanzasPlazosFijosServidor";
+import { aplicarCambiosPlazos, dentroDe, insertarOpsPlazos, leerTodoPlazos, registrarInteresesDelBanco } from "../../../lib/finanzasPlazosFijosServidor";
 
 const CUENTA_ORIGEN = { libro: "copiada del libro", manual: "cargada a mano", banco: "del extracto del banco" };
 /** Lo que se muestra de cada par repetido. */
@@ -78,13 +80,16 @@ export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
   if (response) return response;
   try {
-    const { hoy, tesoreria, cuentasPf, cuentasInteres, ops, guardados } = await leerTodo(sesion);
+    const base = await leerTodo(sesion);
+    const { hoy, tesoreria, cuentasPf, cuentasInteres, ops, guardados } = base;
     const vivas = tesoreria.filter((t) => t.activa !== false && t.moneda !== "USD");
     return NextResponse.json({
       hoy,
       plazos: listaPlazos(guardados, ops, cuentasPf, hoy, { cuentasInteres }),
       pendientes: vencidosPendientes(guardados, ops, cuentasPf, hoy, { cuentasInteres }),
       repetidos: todosLosRepetidos({ ops, cuentasPf, cuentasInteres, guardados }).map(parRepetido),
+      // 22/12 (T2): el interés que quedó dentro de la cuenta del plazo fijo
+      dentro: dentroDe(base),
       bancos: vivas.filter((t) => t.tipo === "banco").map((t) => ({ cuenta: t.cuenta, nombre: t.nombre })),
       cuentas_pf: vivas.filter((t) => t.tipo === "plazo_fijo").map((t) => ({ cuenta: t.cuenta, nombre: t.nombre })),
       por_defecto: cuentasPorDefecto(tesoreria, guardados[0] ? tesoreria.find((t) => t.cuenta === guardados[0].cuenta_pf)?.nombre || "" : ""),
@@ -228,6 +233,20 @@ async function anularRepetidos(sesion) {
   return NextResponse.json({ ok: true, anuladas, corregidas: extra.corregidas || 0, intereses: extra.cargadas || 0 });
 }
 
+/**
+ * 22/12 (T2): el interés que el banco devolvió con el capital y quedó dentro
+ * de la cuenta del plazo fijo pasa a Intereses Ganados (uno por certificado,
+ * sin tocar el banco).
+ */
+async function separarIntereses(sesion) {
+  const base = await leerTodo(sesion);
+  const dentro = dentroDe(base);
+  if (!dentro.length) return NextResponse.json({ ok: true, intereses: 0, interes: 0 });
+  const r = await registrarInteresesDelBanco(sesion, { base, quien: await nombreEmpleado(sesion) });
+  if (r.errores?.length && !r.cargadas) return NextResponse.json({ error: r.errores[0] }, { status: 400 });
+  return NextResponse.json({ ok: true, intereses: r.cargadas, corregidas: r.corregidas, interes: r.interes, errores: r.errores || [] });
+}
+
 export async function POST(request) {
   const { sesion, response } = await sesionDueno(request);
   if (response) return response;
@@ -239,6 +258,7 @@ export async function POST(request) {
     if (d?.accion === "cargar") return await cargar(sesion, d);
     if (d?.accion === "vencidos") return await vencidos(sesion, d.confirmar_repetido === true);
     if (d?.accion === "anular_repetidos") return await anularRepetidos(sesion);
+    if (d?.accion === "separar_intereses") return await separarIntereses(sesion);
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   } catch (err) {
     if (/23505|duplicate/i.test(String(err?.message))) return NextResponse.json({ error: "Alguno de esos plazos fijos ya se cargó recién: actualizá y probá de nuevo." }, { status: 409 });
