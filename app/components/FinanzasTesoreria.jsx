@@ -10,6 +10,8 @@
 // F3b (176): lo que cargan los responsables desde 📱 Mi caja espera acá
 // ("Para revisar") y "⚙ Mi caja" esconde los tipos que no se les ofrecen.
 // F5a: en la ficha de un banco, "📥 Subir extracto" (FinanzasExtracto.jsx).
+// 22/12 (T5): con un banco elegido, si el saldo sigue igual al de los extractos
+// que se subieron (FinanzasSaldoDiario.jsx).
 // 13/11 (parte 7): en una caja, "📥 Subir planilla" (la misma pantalla).
 // Parte 8 del 11/11: 🏦 Plazos fijos (FinanzasPlazosFijos.jsx).
 // 12/11: tocando un movimiento de la ficha se ve su detalle, y se corrige o se
@@ -40,6 +42,7 @@ import FinanzasMovimientos, { Detalle } from "./FinanzasMovimientos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
+import { ControlSaldoBanco } from "./FinanzasSaldoDiario";
 import { AvisoContable, useContable } from "./FinanzasContable";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -479,6 +482,7 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
             : elegidasVivas.length > 1 ? <>Movimientos de {elegidasVivas.length} cajas{sumaElegidas && <> · {Object.entries(sumaElegidas).map(([m, v]) => <span key={m} className="font-mono"> {plata(v, m)}</span>)}</>}</>
               : "Todos los movimientos"}
         </h2>
+        {una?.tipo === "banco" && <ControlSaldoBanco key={una.cuenta} cuenta={una.cuenta} moneda={una.moneda} version={datos} />}
         <FinanzasMovimientos cajas={elegidasVivas} saldos={saldoRenglon} cajaNueva={una?.activa !== false ? una?.cuenta || "" : ""} onCambio={cargar} recargar={version}
           acciones={una ? (
             <>

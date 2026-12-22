@@ -46,6 +46,11 @@
 //       entre varios clientes: la fila trae reparto: [{ cliente_id, pct }]
 //       (suman 100) y se guarda una operación por cliente; la 1ª lleva la
 //       marca y las demás marca:p2, marca:p3… (finanzasReparto.js).
+//   22/12 (T5): la lectura trae diario: el saldo de Gypi contra el del banco
+//       día por día y los movimientos que lo separan (finanzasSaldoDiario.js).
+//       Los saldos del banco quedan guardados al leer (si el extracto es de
+//       esta cuenta: la mitad de los renglones ya está en Gypi) o al confirmar.
+//   GET ?saldos=X → los saldos guardados del banco contra lo que hoy dice Gypi.
 //   GET ?cuenta=X → las últimas cargas de esa cuenta. GET ?carga=id → la
 //       carga con sus operaciones.
 //   POST { accion: "deshacer", id, ops?: [id] } → anula las operaciones de
@@ -78,6 +83,7 @@ import { respuestaRepetidos } from "../../../lib/finanzasRepetidos";
 import { cotizacionValida, cotizacionVigente } from "../../../lib/cotizacion";
 import { repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
 import { registrarOperaciones } from "../../../lib/finanzasMotor";
+import { CLAVE_SALDOS_BANCO, controlDiario, juntarSaldos, revisarGuardados, saldosParaGuardar } from "../../../lib/finanzasSaldoDiario";
 
 export const runtime = "nodejs";
 
@@ -105,6 +111,26 @@ async function guardarReglas(sesion, cuenta, nuevas, actual) {
   if (actual) await sbPatch(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_REGLAS_BANCO}`, { valor }, { sesion });
   else await sbPost("config_sistema", { empresa_id: sesion.empresa_id, clave: CLAVE_REGLAS_BANCO, valor }, { sesion });
   return Object.keys(valor[cuenta]).length;
+}
+
+async function leerSaldosBanco(sesion) {
+  const [fila] = (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_SALDOS_BANCO}&select=valor&limit=1`, { sesion })) || [];
+  return fila ? fila.valor || {} : null;
+}
+
+/** 22/12 (T5): los saldos del banco por día. Son una ayuda: si no se guardan, el extracto sigue igual. */
+async function guardarSaldosBanco(sesion, cuenta, saldos) {
+  const nuevos = saldosParaGuardar(saldos, hoyAr());
+  if (!Object.keys(nuevos).length) return;
+  try {
+    const actual = await leerSaldosBanco(sesion);
+    const valor = juntarSaldos(actual, cuenta, nuevos);
+    if (JSON.stringify(valor) === JSON.stringify(actual)) return;
+    if (actual) await sbPatch(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_SALDOS_BANCO}`, { valor }, { sesion });
+    else await sbPost("config_sistema", { empresa_id: sesion.empresa_id, clave: CLAVE_SALDOS_BANCO, valor }, { sesion });
+  } catch {
+    // Se guardan con el próximo extracto
+  }
 }
 
 const FALTA_188 = "Los movimientos se cargaron, pero para que quede registrada la carga (y se pueda deshacer entera) falta correr la migración 188 en Supabase.";
@@ -227,6 +253,11 @@ async function leerExtracto(sesion, request) {
   const pendientes = pendientesDelExtracto(filas, { ...espera, cuenta });
   const finExtracto = ext.hasta || fechas[fechas.length - 1];
   const ops = (o) => (o ? { ...o, empresa_id: undefined } : null);
+  // 22/12 (T5): el saldo día por día. Si los renglones no llegan al saldo final, el archivo está incompleto y no se compara
+  const control = controlSaldo(ext);
+  const diario = control?.ok ? controlDiario(ext, filas, todas, cuenta, { usd, parecidos }) : null;
+  // La mitad ya en Gypi: el extracto es de esta cuenta (si no, los saldos se guardan al confirmar)
+  if (diario && banco.tipo === "banco" && filas.filter((f) => f.op).length * 2 >= filas.length) await guardarSaldosBanco(sesion, cuenta, diario.saldos);
   return NextResponse.json({
     ok: true,
     archivo: txt(file.name, 200) || null,
@@ -235,7 +266,8 @@ async function leerExtracto(sesion, request) {
     tipo_cambio: usd ? await tipoCambioDel(ext.hasta || fechas[fechas.length - 1]) : null,
     cuenta_extracto: ext.cuenta || null,
     desde: ext.desde || fechas[0], hasta: ext.hasta || fechas[fechas.length - 1],
-    control: controlSaldo(ext),
+    control,
+    diario: diario && { ...diario, dias: diario.dias.map((x) => ({ ...x, causas: x.causas.map((k) => (k.op ? { ...k, op: ops(k.op) } : k)) })) },
     reglas: Object.keys(reglas).length,
     filas: filas.map((f, i) => {
       // 20/11: el renglón que corrige uno de un extracto anterior se carga como aquel
@@ -390,6 +422,7 @@ async function confirmar(sesion, d) {
   } catch {
     // Las reglas son una ayuda: si no se guardan, las operaciones ya están
   }
+  if (d.saldos && banco.tipo === "banco") await guardarSaldosBanco(sesion, cuenta, d.saldos);
   if (nuevas.length || anuladas) broadcastRefresh(e, "fin_operaciones");
   // 20/11: si vino la devolución de un plazo fijo (capital e interés juntos),
   // el interés se registra solo, aparte, con el importe del registro de
@@ -456,6 +489,15 @@ export async function GET(request) {
         operaciones.push(...(await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&id=in.(${ids.slice(i, i + 200).join(",")})&select=id,fecha,tipo,entidad,descripcion,total,cuenta_debe,cuenta_haber,anulada_at&order=fecha.asc,id.asc`)));
       }
       return NextResponse.json({ carga, operaciones });
+    }
+    const deSaldos = txt(q.get("saldos"), 40);
+    if (deSaldos) {
+      const [banco, valor] = await Promise.all([bancoDe(sesion, deSaldos), leerSaldosBanco(sesion)]);
+      const guardados = valor?.[deSaldos];
+      if (!banco || !guardados) return NextResponse.json({ control: null });
+      const c = encodeURIComponent(`"${deSaldos.replace(/"/g, "")}"`);
+      const operaciones = await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${c}),cuenta_haber.in.(${c}))&select=id,fecha,total,total_ars,cuenta_debe,cuenta_haber&order=fecha.asc,id.asc`, 50000);
+      return NextResponse.json({ control: revisarGuardados(guardados, operaciones, deSaldos, banco.moneda === "USD") });
     }
     const cuenta = txt(q.get("cuenta"), 40);
     if (!cuenta) return NextResponse.json({ error: "Falta la cuenta" }, { status: 400 });
