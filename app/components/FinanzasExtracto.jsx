@@ -34,6 +34,7 @@ import { Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { confirmar } from "./ui/Confirmador";
+import { SaldoDiaPorDia } from "./FinanzasSaldoDiario";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -507,6 +508,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
         emparejadas: ya.flatMap((f) => [f.op.id, ...(f.junto || []).map((o) => o.id)]),
         tipo_cambio: usd ? Number(String(tc).replace(",", ".")) : null,
         anular: sobran.map((o) => o.id),
+        saldos: res.diario?.saldos || null,
       });
       toast.success(`Se cargaron ${d.cargadas} movimientos${d.repetidas ? ` (${d.repetidas} ya estaban)` : ""}${d.anuladas ? ` y se anularon ${d.anuladas} que el banco corrigió o ya no muestra` : ""}`);
       if (d.aviso) toast.error(d.aviso);
@@ -569,6 +571,7 @@ export default function SubirExtracto({ caja, datos, onCerrar, onCargado, onCamb
               </p>
             )}
             <SaldoGypi saldo={res.saldo_gypi} banco={res.control?.final ?? null} hasta={res.hasta} dice={dice} moneda={mon} />
+            <SaldoDiaPorDia diario={res.diario} dice={dice} moneda={mon} onVer={setDetalle} />
             <Repetidos grupos={res.repetidos} onVer={setDetalle} onAnuladas={releer} moneda={mon} />
             {usd && (
               <label className="flex flex-wrap items-center gap-2 text-[13px]">
