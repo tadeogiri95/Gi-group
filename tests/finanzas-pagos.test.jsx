@@ -9,7 +9,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import {
   validarOrden, generarPago, textoForma, accionesOrden, datosParaCfo, textoWhatsappCfo, htmlOrdenPago, cuentasParaPagar,
-  movimientosParaUnir, cambioAlUnir,
+  movimientosParaUnir, cambioAlUnir, formasRepetidas, textoFormasRepetidas,
 } from "../app/lib/finanzasPagos.js";
 import { slugReservado } from "../app/lib/slugs.js";
 
@@ -651,4 +651,59 @@ test("/api/finanzas/pagos GET — A1 (17/12): cada proveedor con lo que se le de
   assert.equal(d.proveedores.find((p) => p.id === 5).deuda, 700);
   assert.ok(Array.isArray(d.tipos) && Array.isArray(d.centros), "conceptos y centros para devengar al pagar");
   assert.equal(d.cuentas, undefined, "el plan de cuentas no viaja");
+});
+
+// ─── 22/12 (T3): la misma plata dos veces en la orden ───
+
+const DOBLE = [
+  { forma: "transferencia", cuenta: "01.01.01.003.002", importe: 1391818.71 },
+  { forma: "echeq", importe: 1391818.71, fecha_pago: "2026-12-04" },
+];
+
+test("formasRepetidas — transferencia y e-cheq del mismo importe sí; varios e-cheq iguales no", () => {
+  assert.deepEqual(formasRepetidas(DOBLE), [{ importe: 1391818.71, formas: ["Transferencia", "E-cheq Credicoop"] }]);
+  assert.match(textoFormasRepetidas(formasRepetidas(DOBLE)), /Transferencia y E-cheq Credicoop por \$ 1\.391\.818,71 cada una/);
+  // El mismo renglón dos veces (misma forma y misma cuenta)
+  assert.equal(formasRepetidas([DOBLE[0], { ...DOBLE[0] }]).length, 1);
+  // Partir el pago en e-cheq iguales, o transferencias desde bancos distintos, es normal
+  assert.equal(formasRepetidas([DOBLE[1], { ...DOBLE[1], fecha_pago: "2027-01-04" }]).length, 0);
+  assert.equal(formasRepetidas([DOBLE[0], { ...DOBLE[0], cuenta: "01.01.01.003.001" }]).length, 0);
+  assert.equal(formasRepetidas(FORMAS).length, 0);
+});
+
+test("/api/finanzas/pagos — 22/12: la orden con la misma plata dos veces no se guarda sin confirmar", async () => {
+  const { escrito } = mockApi({ ordenes: [{ ...ORDEN, numero: 3 }] });
+  const res = await pedir("gerencial", "POST", { accion: "crear", orden: { proveedor_id: 5, fecha: "2026-11-19", formas: DOBLE } });
+  assert.equal(res.status, 409);
+  const d = await res.json();
+  assert.match(d.error, /la misma plata dos veces/);
+  assert.equal(d.formas_repetidas.length, 1);
+  assert.equal(escrito.length, 0, "no guarda nada");
+  const ok = await pedir("gerencial", "POST", { accion: "crear", confirmar_doble: true, orden: { proveedor_id: 5, fecha: "2026-11-19", formas: DOBLE } });
+  assert.equal(ok.status, 200, "si de verdad son dos pagos, se confirma");
+  mockApi({ ordenes: [{ ...ORDEN, estado: "borrador" }] });
+  const corr = await pedir("gerencial", "POST", { accion: "corregir", id: 9, orden: { proveedor_id: 5, fecha: "2026-11-19", formas: DOBLE } });
+  assert.equal(corr.status, 409, "corregir también frena");
+});
+
+test("pantalla — 22/12: la orden avisa la misma plata dos veces y no guarda hasta confirmar", async () => {
+  const datos = { tesoreria: TESORERIA, proveedores: PROVEEDORES, cheques: [], empresa: { nombre: "Gi" }, cfo: { nombre: "Juan", telefono: "" }, links: {}, ordenes: [] };
+  const enviados = [];
+  global.fetch = async (url, o = {}) => {
+    if (o.method === "POST") { const b = JSON.parse(o.body); enviados.push(b); return new Response(JSON.stringify({ ok: true, orden: { id: 10, numero: 5, ...b.orden } }), { status: 200 }); }
+    return new Response(JSON.stringify(datos), { status: 200 });
+  };
+  render(<FinanzasPagos />);
+  fireEvent.click(await screen.findByRole("button", { name: "+ Orden de pago" }));
+  fireEvent.focus(await screen.findByLabelText("Proveedor"));
+  await screen.findByRole("option", { name: "EGGER ARGENTINA" });
+  fireEvent.change(screen.getByLabelText("Proveedor"), { target: { value: "5" } });
+  fireEvent.click(screen.getByRole("button", { name: "+ Efectivo" }));
+  fireEvent.change(screen.getByLabelText("Importe en Efectivo"), { target: { value: "1.000" } });
+  fireEvent.click(screen.getByRole("button", { name: "+ E-cheq Credicoop" }));
+  fireEvent.change(screen.getByLabelText("Importe en E-cheq Credicoop"), { target: { value: "1.000" } });
+  assert.match((await screen.findByText(/La misma plata está dos veces/)).textContent, /Efectivo y E-cheq Credicoop/);
+  assert.equal(screen.getByRole("button", { name: "Guardar" }).disabled, true);
+  fireEvent.click(screen.getByLabelText("Sí, son dos pagos distintos"));
+  assert.equal(screen.getByRole("button", { name: "Guardar" }).disabled, false);
 });

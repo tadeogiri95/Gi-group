@@ -533,3 +533,14 @@ test("C1 Cheques — ➕ Cargar ofrece los dos cheques y el pago o el cobro, y e
   fireEvent.click(screen.getByText("🏦 Cheque recibido"));
   assert.ok(await screen.findByRole("dialog", { name: "Cheque recibido" }));
 });
+
+test("/api/finanzas/cheques — 22/12 (T3): la transferencia de una orden de pago no es el débito del e-cheq", async () => {
+  const transferencia = { id: 901, fecha: "2026-11-10", tipo: "PAGO A PROVEEDORES", descripcion: "Orden de pago N° 15 · Transferencia", origen: "orden_pago", origen_id: "15:0", total: 1600000, total_ars: 1600000, cuenta_debe: "02.01.02.001.001", cuenta_haber: "01.01.01.003.002" };
+  let { escrito } = mockApi({ enBanco: [transferencia] });
+  let res = await pedir("gerencial", "POST", { accion: "cambiar", id: 10, a: "debitado", fecha: "2026-11-10" });
+  assert.equal(res.status, 200, "no la ofrece: se carga el débito del cheque");
+  assert.equal(escrito.filter((x) => x.tabla === "fin_operaciones" && x.metodo === "POST").length, 1);
+  mockApi({ enBanco: [transferencia] });
+  res = await pedir("gerencial", "POST", { accion: "cambiar", id: 10, a: "debitado", fecha: "2026-11-10", usar_operacion: 901 });
+  assert.equal(res.status, 409, "y no se puede unir a mano");
+});
