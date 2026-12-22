@@ -28,7 +28,7 @@ import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { numeroWhatsapp } from "../lib/compras";
 import {
-  ESTADOS_ORDEN, FORMAS_CON_TERCERO, FORMAS_PAGO, SIN_PAGAR, accionesOrden, adjuntosDe, comprobantesFactura, cuentasParaPagar, diasPlazo, fechaCorta, imprimirOrdenPago, mandadaAlCfo, sinRegistrar, sumasPagos, textoForma, textoPlazo, textoWhatsappCfo, venceElPlazo, vistaPorCfo,
+  ESTADOS_ORDEN, FORMAS_CON_TERCERO, FORMAS_PAGO, SIN_PAGAR, accionesOrden, formasRepetidas, textoFormasRepetidas, adjuntosDe, comprobantesFactura, cuentasParaPagar, diasPlazo, fechaCorta, imprimirOrdenPago, mandadaAlCfo, sinRegistrar, sumasPagos, textoForma, textoPlazo, textoWhatsappCfo, venceElPlazo, vistaPorCfo,
 } from "../lib/finanzasPagos";
 import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
@@ -243,6 +243,9 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
     ...(e.target.checked && !f.pf_importe ? { pf_importe: f.importe } : {}),
     ...(e.target.checked && !f.pf_vence ? { pf_vence: debitoDe(f.fecha_pago) } : {}),
   })));
+  // 22/12 (T3): la misma plata dos veces (transferencia y e-cheq del mismo importe)
+  const repetidas = formasRepetidas(formas.map((f) => ({ ...f, importe: numero(f.importe) })));
+  const [sonDos, setSonDos] = useState(false);
   const plazosNuevos = formas.filter((f) => f.forma === "echeq" && f.pf).reduce((s, f) => s + (numero(f.pf_importe) || 0), 0);
   const transferencias = formas.filter((f) => f.forma === "transferencia").reduce((s, f) => s + (numero(f.importe) || 0), 0);
   const quitar = (i) => setFormas((x) => x.filter((_, j) => j !== i));
@@ -263,6 +266,7 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
       }
       const d = await postPagos({
         ...(corregir ? { accion: "corregir", id: corregir.id } : { accion: "crear", mandar }),
+        ...(repetidas.length && sonDos ? { confirmar_doble: true } : {}),
         orden: {
           proveedor_id: proveedor ? Number(proveedor) : null, fecha, notas: notaAnticipo({ ...dev, nota: notas }, aviso),
           // Al corregir, lo que pagaba sigue igual
@@ -402,6 +406,16 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
             {diferencia > 0 ? `Pagás ${plata(diferencia, "ARS")} más que lo elegido: queda a cuenta.` : `Faltan ${plata(-diferencia, "ARS")} para cubrir lo elegido: queda un pago parcial.`}
           </p>
         )}
+        {repetidas.length > 0 && (
+          <div role="alert" className="p-3 rounded-lg border border-gypi-red/40 bg-gypi-red/10 text-[13px] flex flex-col gap-2">
+            <p className="m-0 font-semibold text-gypi-red">⚠ La misma plata está dos veces: {textoFormasRepetidas(repetidas)}.</p>
+            <p className="m-0">Si es un solo pago, sacá una de las dos formas. Si se guarda así, sale dos veces del banco.</p>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={sonDos} onChange={(e) => setSonDos(e.target.checked)} />
+              Sí, son dos pagos distintos
+            </label>
+          </div>
+        )}
         {aviso && !dev.devengado && (
           <AvisoSinDevengar i={0} r={renglonDev} aviso={aviso} nombre={proveedorNombre} conceptos={conceptos} centros={datos.centros || []} fecha={fecha} cambiar={cambiarDev} disabled={guardando} />
         )}
@@ -411,11 +425,11 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
           {corregir ? (
-            <button type="button" className="g-btn g-btn-primary" disabled={guardando || !formas.length} onClick={() => guardar(false)}>{guardando ? "Guardando…" : "Guardar corrección"}</button>
+            <button type="button" className="g-btn g-btn-primary" disabled={guardando || !formas.length || (repetidas.length > 0 && !sonDos)} onClick={() => guardar(false)}>{guardando ? "Guardando…" : "Guardar corrección"}</button>
           ) : (
             <>
-              <button type="button" className="g-btn g-btn-secondary" disabled={guardando || !formas.length} onClick={() => guardar(false)}>Guardar</button>
-              <button type="button" className="g-btn g-btn-primary" disabled={guardando || !formas.length} onClick={() => guardar(true)}>
+              <button type="button" className="g-btn g-btn-secondary" disabled={guardando || !formas.length || (repetidas.length > 0 && !sonDos)} onClick={() => guardar(false)}>Guardar</button>
+              <button type="button" className="g-btn g-btn-primary" disabled={guardando || !formas.length || (repetidas.length > 0 && !sonDos)} onClick={() => guardar(true)}>
                 {guardando ? "Guardando…" : "Guardar y mandar al CFO"}
               </button>
             </>

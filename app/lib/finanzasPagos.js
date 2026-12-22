@@ -193,6 +193,42 @@ export function validarOrden(f = {}, { proveedores = [], tesoreria = [], cheques
 }
 
 /**
+ * 22/12 (T3, auditoría: la orden N° 15 llevaba la misma plata dos veces, por
+ * transferencia y por e-cheq, y salió dos veces del banco). Dos formas con el
+ * mismo importe que son de distinta clase (transferencia y e-cheq, efectivo y
+ * cheque…), o el mismo renglón repetido (misma forma y misma cuenta), es casi
+ * siempre pagar lo mismo dos veces. Varios e-cheq o cheques de terceros del
+ * mismo importe no cuentan: es lo normal al partir un pago.
+ * @param {object[]} formas las formas de la orden (validadas o como vienen del navegador)
+ * @returns {{ importe: number, formas: string[] }[]}
+ */
+export function formasRepetidas(formas = []) {
+  const grupos = new Map();
+  for (const f of formas || []) {
+    const importe = centavos(f?.importe);
+    if (!(importe > 0) || !FORMAS_PAGO[f?.forma]) continue;
+    const g = grupos.get(importe) || [];
+    g.push(f);
+    grupos.set(importe, g);
+  }
+  const out = [];
+  for (const [importe, g] of grupos) {
+    if (g.length < 2) continue;
+    const clases = new Set(g.map((f) => f.forma));
+    const mismaCuenta = g.some((f, i) => ["efectivo", "transferencia"].includes(f.forma)
+      && g.some((h, j) => j !== i && h.forma === f.forma && String(h.cuenta || "") === String(f.cuenta || "")));
+    if (clases.size < 2 && !mismaCuenta) continue;
+    out.push({ importe, formas: g.map((f) => FORMAS_PAGO[f.forma]) });
+  }
+  return out;
+}
+
+/** El texto del aviso de formas repetidas. */
+export function textoFormasRepetidas(rep = []) {
+  return rep.map((r) => `${r.formas.join(" y ")} por ${plata(r.importe, "ARS")} cada una`).join(" · ");
+}
+
+/**
  * El plazo fijo nuevo que calza un e-cheq (20/11), como llega del navegador.
  * Vacío (sin importe) → null: el e-cheq va sin plazo fijo.
  * @returns {null | { importe: number, vencimiento: string } | { error: string }}

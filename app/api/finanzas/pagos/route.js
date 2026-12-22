@@ -56,7 +56,7 @@ import { sesionFinanzas, soloElDueno, errorFinanzas } from "../../../lib/finanza
 import { MARCA_ARMADA, accionContable } from "../../../lib/finanzasContable";
 import { cambioDeEstado, operacionAlta } from "../../../lib/finanzasCheques";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
-import { CLAVE_CFO, DIAS_UNIR, accionesOrden, sinRegistrar, cambioAlUnir, generarPago, movimientosParaUnir, ponerComprobantesFacturas, textoTercero, validarOrden } from "../../../lib/finanzasPagos";
+import { CLAVE_CFO, DIAS_UNIR, accionesOrden, formasRepetidas, sinRegistrar, cambioAlUnir, generarPago, textoFormasRepetidas, movimientosParaUnir, ponerComprobantesFacturas, textoTercero, validarOrden } from "../../../lib/finanzasPagos";
 import { validarResumen } from "../../../lib/finanzasResumenPago";
 import { comprobanteValido } from "../../../lib/finanzasMiCaja";
 import { validarComprobantes } from "../../../lib/finanzasAdjuntos";
@@ -193,11 +193,26 @@ export async function GET(request) {
   }
 }
 
+/**
+ * 22/12 (T3): la misma plata dos veces en la orden (transferencia y e-cheq del
+ * mismo importe) no se guarda sin confirmar que son dos pagos distintos.
+ */
+function frenoFormasRepetidas(orden, d) {
+  const rep = formasRepetidas(orden.formas);
+  if (!rep.length || d?.confirmar_doble === true) return null;
+  return NextResponse.json({
+    error: `La orden tiene la misma plata dos veces (${textoFormasRepetidas(rep)}). Si es un solo pago, sacá una. Si de verdad son dos pagos, confirmalo.`,
+    formas_repetidas: rep,
+  }, { status: 409 });
+}
+
 async function crear(request, sesion, d) {
   const e = sesion.empresa_id;
   const ctx = await contexto(sesion);
   const { orden, errores } = validarOrden(d.orden || {}, ctx);
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  const doble = frenoFormasRepetidas(orden, d);
+  if (doble) return doble;
   const adj = validarComprobantes(d.orden?.adjuntos, { supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, empresaId: e });
   if (adj.error) return NextResponse.json({ error: errorAdjunto(adj.error) }, { status: 400 });
   let aviso = null;
@@ -461,6 +476,8 @@ async function corregir(sesion, d) {
   }
   const { orden, errores } = validarOrden(d.orden || {}, ctx);
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  const doble = frenoFormasRepetidas(orden, d);
+  if (doble) return doble;
   const adj = validarComprobantes(d.orden?.adjuntos, { supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, empresaId: e });
   if (adj.error) return NextResponse.json({ error: errorAdjunto(adj.error) }, { status: 400 });
   const datos = { ...orden, ...(adj.lista.length || Array.isArray(o.adjuntos) ? { adjuntos: adj.lista } : {}) };

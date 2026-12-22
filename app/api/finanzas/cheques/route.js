@@ -49,6 +49,9 @@ const falta174 = (err) => /fin_cheques/.test(String(err?.message)) && /does not 
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data);
 
+/** 22/12 (T3): lo que es un pago propio de Gypi, no el débito del banco de un cheque. */
+const ORIGENES_DE_OTRO_PAGO = new Set(["orden_pago", "gasto", "mi_caja", "cheque", "plazo_fijo"]);
+
 async function nombreEmpleado(sesion) {
   if (!sesion.empleado_id) return null;
   const [emp] = (await leer(sesion, `empleados?id=eq.${sesion.empleado_id}&empresa_id=eq.${sesion.empresa_id}&select=nombre&limit=1`)) || [];
@@ -211,6 +214,11 @@ async function cambiar(sesion, d) {
       tesoreria: ctx.tesoreria.filter((t) => t.tipo === "banco" || t.tipo === "caja"),
       excluir: deOtros, ...(conBanco ? { diasMax: CHEQUE_DESPUES } : {}),
     });
+    // 22/12 (T3, auditoría: el débito del e-cheq de Scheimberg se unió con la
+    // transferencia de la orden de pago N° 15, y quedaron dos salidas del banco):
+    // un pago hecho en Gypi (orden de pago, gasto, Mi caja, otro cheque, plazo
+    // fijo) es otro pago, no el débito de este cheque
+    if (conBanco) rev.repetidos = rev.repetidos.map((x) => ({ ...x, parecidas: x.parecidas.filter((p) => !ORIGENES_DE_OTRO_PAGO.has(p.origen)) })).filter((x) => x.parecidas.length);
     const ofrecidas = new Set(rev.repetidos.flatMap((x) => x.parecidas.map((p) => Number(p.id))));
     if (d.usar_operacion != null) {
       usar = Number(d.usar_operacion);
