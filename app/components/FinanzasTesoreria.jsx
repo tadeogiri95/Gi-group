@@ -43,6 +43,7 @@ import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { ControlSaldoBanco } from "./FinanzasSaldoDiario";
+import ArqueoCaja from "./FinanzasArqueo";
 import { AvisoContable, useContable } from "./FinanzasContable";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -483,6 +484,7 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
               : "Todos los movimientos"}
         </h2>
         {una?.tipo === "banco" && <ControlSaldoBanco key={una.cuenta} cuenta={una.cuenta} moneda={una.moneda} version={datos} />}
+        {una?.tipo === "caja" && una.activa !== false && !contable && <ArqueoCaja key={una.cuenta} caja={una} version={datos} onAjuste={cambioAca} />}
         <FinanzasMovimientos cajas={elegidasVivas} saldos={saldoRenglon} cajaNueva={una?.activa !== false ? una?.cuenta || "" : ""} onCambio={cargar} recargar={version}
           acciones={una ? (
             <>
