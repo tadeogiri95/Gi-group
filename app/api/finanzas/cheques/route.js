@@ -33,6 +33,9 @@
 //   22/12: GET "sin_pago" = los e-cheq propios sin su pago al proveedor.
 //       POST { accion: "registrar_pagos", items: [{ id, proveedor_id? }] } lo
 //       registra; si el saldo ya se ajustó después, la deuda no cambia.
+//       GET "cuenta_echeq" = { saldo, deberia, diferencia } de E-cheq
+//       diferidos a pagar contra los por debitar. POST { accion:
+//       "ajustar_cuenta_echeq", diferencia } la deja igual.
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -43,7 +46,7 @@ import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
-import { ESTADOS_CHEQUE, TIPOS_CHEQUE, cambioDeEstado, deshacerCambio, operacionAlta, pasarATerceros, validarCheque } from "../../../lib/finanzasCheques";
+import { ESTADOS_CHEQUE, TIPOS_CHEQUE, cambioDeEstado, cuentasCheques, deshacerCambio, operacionAlta, pasarATerceros, validarCheque } from "../../../lib/finanzasCheques";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { frenoRepetidos, repetidosEnBase } from "../../../lib/finanzasRepetidosServidor";
 import { clienteDeLista, faltaColumna192 } from "../../../lib/elegirDeLista";
@@ -51,6 +54,8 @@ import { chequesRepetidos } from "../../../lib/finanzasCorregir";
 import { chequeYaCargado, faltaElPago } from "../../../lib/finanzasChequesUnir";
 import { leerUniones, unirCheques, verUnion } from "../../../lib/finanzasChequesUnirServidor";
 import { ajustesDe, leerSinPago, moverCompensacion, registrarPagos, verSinPago } from "../../../lib/finanzasChequesPagoServidor";
+import { ajusteDeEcheq, cuentaDeEcheq } from "../../../lib/finanzasChequesCuenta";
+import { cuentaDelAjuste } from "../../../lib/finanzasAjusteSaldoServidor";
 import { compensarPago } from "../../../lib/finanzasChequesPago";
 import { CHEQUE_DESPUES } from "../../../lib/finanzasBanco";
 
@@ -132,6 +137,31 @@ async function anularRepetidos(sesion) {
   return NextResponse.json({ ok: true, anuladas });
 }
 
+/** 22/12: la cuenta E-cheq diferidos a pagar contra los e-cheq por debitar. */
+async function leerCuentaEcheq(sesion, ctx, cheques) {
+  const cuenta = cuentasCheques(ctx.cuentas).diferidos;
+  if (!cuenta) return null;
+  const ops = await leer(sesion, `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&anulada_at=is.null&or=(cuenta_debe.eq.${cuenta},cuenta_haber.eq.${cuenta})&select=id,total,total_ars,cuenta_debe,cuenta_haber,anulada_at&order=id.asc`, 50000);
+  return { cuenta, ...cuentaDeEcheq(ops, cheques, cuenta) };
+}
+
+async function ajustarCuentaEcheq(sesion, d) {
+  const ctx = await contexto(sesion);
+  const cheques = await chequesVivos(sesion);
+  // Con cheques repetidos o sin su pago, la diferencia no es la definitiva
+  if ((await leerUniones(sesion, cheques)).length || (await leerSinPago(sesion, ctx)).length) {
+    return NextResponse.json({ error: "Primero resolvé los otros avisos de Cheques (repetidos y sin pago)." }, { status: 409 });
+  }
+  const r = await leerCuentaEcheq(sesion, ctx, cheques);
+  if (!r) return NextResponse.json({ error: "Falta la cuenta \"E-cheq diferidos a pagar\" en el plan de cuentas" }, { status: 400 });
+  if (Math.abs(r.diferencia) < 0.01) return NextResponse.json({ ok: true, ya: true, diferencia: 0 });
+  if (Math.abs(r.diferencia - Number(d.diferencia)) >= 0.01) return NextResponse.json({ error: "Los importes cambiaron mientras tanto. Actualizá la pantalla." }, { status: 409 });
+  const ajuste = await cuentaDelAjuste(sesion, ctx.cuentas);
+  const g = await registrarOperaciones(sesion, [ajusteDeEcheq(r.diferencia, { cuenta: r.cuenta, cuentaAjuste: ajuste.codigo, fecha: hoyAr() })], { quien: await nombreEmpleado(sesion), opId: d.op_id, suelta: true });
+  if (g.respuesta) return g.respuesta;
+  return NextResponse.json({ ok: true, diferencia: r.diferencia, operacion: g.filas[0] || null });
+}
+
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
   if (response) return response;
@@ -145,8 +175,9 @@ export async function GET(request) {
     ]);
     const repetidos = await repetidosDeCheques(sesion, ctx.tesoreria).catch(() => []);
     const [duplicados, sinPago] = await Promise.all([leerUniones(sesion, cheques).catch(() => []), leerSinPago(sesion, ctx).catch(() => [])]);
+    const cuentaEcheq = duplicados.length || sinPago.length ? null : await leerCuentaEcheq(sesion, ctx, cheques).catch(() => null);
     // Los días sin bancos, para saber cuándo se debita o acredita cada cheque
-    return NextResponse.json({ ...ctx, cheques, feriados: [...feriadosFinanzas(planificacion)].sort(), repetidos: repetidos.map(parCheque), duplicados: duplicados.map(verUnion), sin_pago: sinPago.map(verSinPago) });
+    return NextResponse.json({ ...ctx, cheques, feriados: [...feriadosFinanzas(planificacion)].sort(), repetidos: repetidos.map(parCheque), duplicados: duplicados.map(verUnion), sin_pago: sinPago.map(verSinPago), cuenta_echeq: cuentaEcheq });
   } catch (err) {
     return error(err, "cheques GET");
   }
@@ -467,6 +498,7 @@ export async function POST(request) {
     if (d?.accion === "copiar_libro") return await copiarLibro(sesion, d);
     if (d?.accion === "unir_duplicados") return await unirDuplicados(sesion);
     if (d?.accion === "registrar_pagos") return await registrarSinPago(sesion, d);
+    if (d?.accion === "ajustar_cuenta_echeq") return await ajustarCuentaEcheq(sesion, d);
     if (d?.accion === "anular_repetidos") return await anularRepetidos(sesion);
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   } catch (err) {

@@ -17,7 +17,7 @@ const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFila
 const lista = (codigos) => encodeURIComponent(codigos.map((c) => `"${String(c).replace(/"/g, "")}"`).join(","));
 
 /** La cuenta del ajuste: la del plan o, si no está, una nueva en 03.03.01. */
-async function cuentaDelAjuste(sesion, cuentas) {
+export async function cuentaDelAjuste(sesion, cuentas) {
   const ya = cuentaAjusteAnteriores(cuentas);
   if (ya) return { codigo: ya, creada: false };
   const nueva = cuentaAjusteNueva(cuentas);
