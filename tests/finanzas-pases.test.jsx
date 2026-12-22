@@ -324,3 +324,50 @@ test("Mi caja — recibí de la Caja Fuerte y, del otro lado, confirmar", async 
   assert.deepEqual([enviados[2].accion, enviados[2].desde, enviados[2].importe], ["recibi", FUERTE.cuenta, 100000]);
   await waitFor(() => assert.ok(screen.getByText(/cuando Mayco confirme que te la pasó/)));
 });
+
+// ─── K2 (22/12): pasar plata a la Caja Fuerte y entre cajas propias ───
+
+const CAJA_EZE_2 = { ...CAJA_EZE, cuenta: "01.01.01.001.001.14", nombre: "Caja Obras" };
+
+test("pasé — a la Caja Fuerte confirma el titular; entre dos cajas suyas, en el momento", () => {
+  const todas = [CAJA_EZE, CAJA_EZE_2, CAJA_MAYCO, FUERTE];
+  assert.deepEqual(destinosPase(CAJA_EZE, todas, PERSONAL, TITULAR).map((d) => [d.etiqueta, d.confirma_id, d.directo]), [
+    ["Caja Fuerte", MAYCO, false], ["Caja Obras (tuya)", EZE, true], ["Mayco (Caja Mayco)", MAYCO, false],
+  ]);
+  assert.equal(destinosPase(CAJA_MAYCO, todas, PERSONAL, TITULAR).find((d) => d.nombre === "Caja Fuerte").directo, true);
+  const pase = { id: "p", estado: "pendiente", sin_responsable: true, desde: CAJA_EZE.cuenta, hacia: FUERTE.cuenta, hacia_nombre: "Caja Fuerte", importe: 1, fecha: "2026-11-10" };
+  assert.equal(pasesDe([pase], [CAJA_MAYCO.cuenta], [CAJA_MAYCO.cuenta, FUERTE.cuenta]).para_confirmar.length, 1);
+  assert.equal(pasesDe([pase], [CAJA_EZE.cuenta]).esperando.length, 1);
+});
+
+test("/api/mi-caja pasar — a la Caja Fuerte: espera al titular y recién ahí se anota", async () => {
+  const m = mockFuerte();
+  const PASAR = { accion: "pasar", cuenta: CAJA_EZE.cuenta, hacia: FUERTE.cuenta, importe: 70000, fecha: "2026-11-10" };
+  assert.equal((await pedirDueno(EZE, "POST", PASAR)).status, 200);
+  assert.equal(m.ops.length, 0);
+  const { id } = m.estado.pases[0];
+  assert.equal((await (await pedirDueno(EZE, "POST", PASAR)).json()).parecido, true, "uno igual mientras espera: pregunta");
+  assert.equal((await pedirDueno(EZE, "POST", { accion: "recibir", id })).status, 404);
+  assert.equal((await pedirDueno(MAYCO, "POST", { accion: "cancelar", id })).status, 404, "cancela el que lo anotó");
+  assert.equal((await pedirDueno(MAYCO, "POST", { accion: "recibir", id })).status, 200);
+  assert.deepEqual([m.ops.length, m.ops[0].cuenta_debe, m.ops[0].cuenta_haber], [1, FUERTE.cuenta, CAJA_EZE.cuenta]);
+  // El titular, de su caja a la Caja Fuerte: en el momento
+  const r = await pedirDueno(MAYCO, "POST", { ...PASAR, cuenta: CAJA_MAYCO.cuenta });
+  assert.equal((await r.json()).directo, true);
+  assert.equal(m.ops.length, 2);
+});
+
+test("Mi caja — pasar a la Caja Fuerte y, el titular, confirmar que entró", async () => {
+  const enviados = [];
+  global.fetch = async (url, o = {}) => { enviados.push(JSON.parse(o.body)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); };
+  const caja = { cuenta: CAJA_EZE.cuenta, nombre: "Caja Ezequiel", moneda: "ARS", saldo: 0, para_revisar: 0, movimientos: [], origenes: [], destinos: [{ cuenta: FUERTE.cuenta, nombre: "Caja Fuerte", etiqueta: "Caja Fuerte", persona: "Mayco", directo: false, sin_responsable: true }] };
+  render(<MiCaja datos={{ hoy: "2026-11-10", conceptos: { gastos: [], ingresos: [] }, cajas: [caja], esperando: [], para_confirmar: [{ id: "p7", sin_responsable: true, fecha: "2026-11-10", importe: 900, moneda: "ARS", de_nombre: "Lautaro", hacia: FUERTE.cuenta, hacia_nombre: "Caja Fuerte", nota: "" }] }} onClose={() => {}} onCambio={() => {}} />);
+  assert.ok(screen.getByText(/Lautaro anotó que pasó \$ 900,00 a Caja Fuerte/));
+  fireEvent.click(screen.getByRole("button", { name: "✓ Sí, entró" }));
+  await waitFor(() => assert.ok(screen.getByText(/ya está en Caja Fuerte/)));
+  fireEvent.click(screen.getByRole("button", { name: "⇄ Le pasé plata a…" }));
+  assert.ok(screen.getByText(/cuando Mayco confirme que entró en Caja Fuerte/));
+  fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "70.000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => assert.deepEqual([enviados[1]?.accion, enviados[1]?.hacia, enviados[1]?.importe], ["pasar", FUERTE.cuenta, 70000]));
+});

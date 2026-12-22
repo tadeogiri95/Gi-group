@@ -40,8 +40,8 @@
 // banco activo, no solo en los suyos: en Mi caja elige la caja de la lista y
 // lo que carga entra confirmado. Los pases entre personas siguen siendo solo
 // de las cajas que tiene a cargo (no ve ni confirma los pases de otros), salvo
-// lo que otro anota que recibió de una caja sin responsable, como la Caja
-// Fuerte (K1, 22/12): eso lo confirma solo el titular.
+// lo que otro anota que recibió de una caja sin responsable o que pasó a ella,
+// como la Caja Fuerte (K1 y K2, 22/12): eso lo confirma solo el titular.
 //
 // La RLS de fin_operaciones es solo del rol gerencial: esta ruta va con la
 // clave de servicio y siempre filtra por la empresa y las cajas del que pide.
@@ -198,7 +198,7 @@ export async function GET(request) {
     // 14/11: el dueño con sueldo fijo ve sus anticipos del mes y lo que queda por liquidar
     const anticipos = await anticiposDelDueno(sesion, { ops, cuentas, cajas: soloPropias(cajas) }).catch(() => null);
     return NextResponse.json({
-      cajas: cajas.map((c) => ({ ...resumenMiCaja(ops, c, nombres, nombreDe), propia: c.propia !== false, destinos: c.propia !== false ? destinosPase(c, tesoreria, personal) : [], origenes: c.propia !== false ? origenesPase(c, tesoreria, personal, titularId) : [] })),
+      cajas: cajas.map((c) => ({ ...resumenMiCaja(ops, c, nombres, nombreDe), propia: c.propia !== false, destinos: c.propia !== false ? destinosPase(c, tesoreria, personal, titularId) : [], origenes: c.propia !== false ? origenesPase(c, tesoreria, personal, titularId) : [] })),
       titular: cajas.some((c) => c.propia === false),
       // Con Stock, el ticket de materiales se puede mandar al stock (11/11)
       con_stock: !(await requireModuloSesion(sesion, "stock").catch(() => true)),
@@ -318,15 +318,20 @@ async function yaAnotado(empresaId, op) {
 
 const textoYaAnotado = (o, moneda) => `Ya hay uno igual anotado entre esas dos cajas: ${plata(o.total, moneda)} del ${fechaDma(o.fecha)}.`;
 
-/** K1 (22/12): "Recibí de otra caja". Espera al que entregó, salvo que sea él mismo. */
-async function recibi(sesion, d, cajas) {
+/**
+ * "Le pasé plata a…" y (K1, 22/12) "Recibí de otra caja". Espera el sí del otro
+ * lado, salvo que sea él mismo (sus dos cajas, o el titular y la Caja Fuerte).
+ */
+async function anotarPase(sesion, d, cajas) {
+  const recibio = d.accion === "recibi";
   const e = sesion.empresa_id;
   const caja = cajas.find((c) => c.cuenta === d.cuenta);
   if (!caja) return NextResponse.json({ error: "Esa caja no está a tu cargo" }, { status: 403 });
   const [{ tesoreria, personal, titularId }, lista, quien] = await Promise.all([cajasParaPases(e), leerListaPases(e), nombreEmpleado(sesion)]);
-  const { pase, directo, errores } = validarRecibido(d, {
-    caja, origenes: origenesPase(caja, tesoreria, personal, titularId), quien, hoy: hoyAr(), id: nuevoIdPase(), ahora: new Date().toISOString(),
-  });
+  const ctx = { caja, quien, hoy: hoyAr(), id: nuevoIdPase(), ahora: new Date().toISOString() };
+  const { pase, directo, errores } = recibio
+    ? validarRecibido(d, { ...ctx, origenes: origenesPase(caja, tesoreria, personal, titularId) })
+    : validarPase(d, { ...ctx, destinos: destinosPase(caja, tesoreria, personal, titularId) });
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
   const { op, errores: malas } = operacionDePase(pase, tesoreria);
   if (!op) return NextResponse.json({ error: malas[0] }, { status: 400 });
@@ -335,10 +340,14 @@ async function recibi(sesion, d, cajas) {
   if (opId && (lista.pases.some((p) => p.op_pedido === opId) || (await yaRegistradas(sesion, [opId, `${opId}-1`], { llave: true })).length)) {
     return NextResponse.json({ ok: true, ya: true, directo });
   }
+  // El otro ya lo anotó de su lado: se confirma ese, no se carga otro
   const pendiente = paseIgualPendiente(lista.pases, pase);
-  if (pendiente && !pendiente.pedido) return NextResponse.json({ error: `${pendiente.de_nombre || "La otra persona"} ya anotó que te pasó esa plata: confirmala arriba, en Mi caja.` }, { status: 409 });
+  if (pendiente && Boolean(pendiente.pedido) !== recibio) {
+    const otro = pendiente.pedido ? pendiente.para_nombre : pendiente.de_nombre;
+    return NextResponse.json({ error: `${otro || "La otra persona"} ya anotó que ${recibio ? "te pasó" : "recibió"} esa plata: confirmala arriba, en Mi caja.` }, { status: 409 });
+  }
   if (!d.igual_confirmado) {
-    if (pendiente) return NextResponse.json({ error: `Ya anotaste uno igual y espera que ${pendiente.de_nombre} lo confirme. ¿Es otra plata?`, parecido: true }, { status: 409 });
+    if (pendiente) return NextResponse.json({ error: `Ya anotaste uno igual y espera que ${recibio ? pendiente.de_nombre : pendiente.para_nombre} lo confirme. ¿Es otra plata?`, parecido: true }, { status: 409 });
     const o = await yaAnotado(e, op);
     if (o) return NextResponse.json({ error: `${textoYaAnotado(o, pase.moneda)} ¿Es otra plata?`, parecido: true }, { status: 409 });
   }
@@ -350,30 +359,12 @@ async function recibi(sesion, d, cajas) {
   }
   await escribirListaPases(e, [{ ...pase, ...(opId ? { op_pedido: opId } : {}) }, ...lista.pases], lista.existe);
   broadcastRefresh(e, "fin_operaciones");
-  await avisar(e, await legajosDe(e, [pase.de_id]), {
-    title: `📥 ${pase.para_nombre} anotó que recibió ${plata(pase.importe, pase.moneda)} de ${pase.desde_nombre}`,
-    body: "Abrí Mi caja y confirmá si se la pasaste.",
-  });
-  return NextResponse.json({ ok: true, pase: { id: pase.id } });
-}
-
-async function pasar(sesion, d, cajas) {
-  const e = sesion.empresa_id;
-  const caja = cajas.find((c) => c.cuenta === d.cuenta);
-  if (!caja) return NextResponse.json({ error: "Esa caja no está a tu cargo" }, { status: 403 });
-  const [{ tesoreria, personal }, lista, quien] = await Promise.all([cajasParaPases(e), leerListaPases(e), nombreEmpleado(sesion)]);
-  const ahora = new Date().toISOString();
-  const id = nuevoIdPase();
-  const { pase, errores } = validarPase(d, { caja, destinos: destinosPase(caja, tesoreria, personal), quien, hoy: hoyAr(), id, ahora });
-  if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
-  // K1 (22/12): el otro ya anotó que la recibió: se confirma ese, no se carga otro
-  if (paseIgualPendiente(lista.pases, pase)?.pedido) return NextResponse.json({ error: `${pase.para_nombre} ya anotó que recibió esa plata: confirmala arriba, en Mi caja.` }, { status: 409 });
-  await escribirListaPases(e, [pase, ...lista.pases], lista.existe);
-  broadcastRefresh(e, "fin_operaciones");
-  await avisar(e, await legajosDe(e, [pase.para_id]), {
-    title: `💸 ${quien || "Alguien"} te pasó ${plata(pase.importe, pase.moneda)}`,
-    body: "Abrí Mi caja y confirmá si la recibiste para que entre en tu caja.",
-  });
+  const monto = plata(pase.importe, pase.moneda);
+  await avisar(e, await legajosDe(e, [recibio ? pase.de_id : pase.para_id]), recibio
+    ? { title: `📥 ${pase.para_nombre} anotó que recibió ${monto} de ${pase.desde_nombre}`, body: "Abrí Mi caja y confirmá si se la pasaste." }
+    : pase.sin_responsable
+      ? { title: `💸 ${quien || "Alguien"} anotó que pasó ${monto} a ${pase.hacia_nombre}`, body: "Abrí Mi caja y confirmá si entró." }
+      : { title: `💸 ${quien || "Alguien"} te pasó ${monto}`, body: "Abrí Mi caja y confirmá si la recibiste para que entre en tu caja." });
   return NextResponse.json({ ok: true, pase: { id: pase.id } });
 }
 
@@ -400,10 +391,9 @@ async function resolverPase(sesion, d, cajas) {
   const pase = lista.pases.find((p) => p.id === d.id && p.estado === "pendiente");
   const mias = new Set(soloPropias(cajas).map((c) => c.cuenta));
   const cancelar = d.accion === "cancelar";
-  // Cancela el que lo anotó; confirma el otro (en "Recibí de otra caja", el de la caja de donde salió)
-  const puede = !pase ? false
-    : pase.pedido ? (cancelar ? mias.has(pase.hacia) : cajasQueConfirma(cajas).includes(pase.desde))
-      : mias.has(cancelar ? pase.desde : pase.hacia);
+  // Cancela el que lo anotó; confirma el del otro lado
+  const [suya, otra] = pase?.pedido ? [pase.hacia, pase.desde] : [pase?.desde, pase?.hacia];
+  const puede = Boolean(pase) && (cancelar ? mias.has(suya) : cajasQueConfirma(cajas).includes(otra));
   if (!puede) {
     return NextResponse.json({ error: "Ese pase ya se resolvió o no es para vos" }, { status: 404 });
   }
@@ -436,7 +426,7 @@ async function resolverPase(sesion, d, cajas) {
   if (pase.pedido) {
     await avisarPedido(e, { pase, estado, monto });
   } else if (estado === "recibido") {
-    await avisar(e, await legajosDe(e, [pase.de_id]), { title: `✓ ${pase.para_nombre} confirmó que recibió ${monto}`, body: "Ya salió de tu caja y entró en la suya." });
+    await avisar(e, await legajosDe(e, [pase.de_id]), { title: `✓ ${pase.para_nombre} confirmó que recibió ${monto}`, body: `Ya salió de tu caja y entró en ${pase.sin_responsable ? pase.hacia_nombre : "la suya"}.` });
   } else if (estado === "rechazado") {
     const legajos = await conDuenos(e, await legajosDe(e, [pase.de_id]));
     await avisar(e, legajos, { title: `⚠ ${pase.para_nombre} dice que no recibió ${monto}`, body: `${pase.de_nombre || pase.desde_nombre} lo había anotado el ${pase.fecha.split("-").reverse().join("/")}. No se anotó nada en las cajas.` });
@@ -522,8 +512,7 @@ export async function POST(request) {
     if (!cajas.length) return NextResponse.json({ error: "No tenés ninguna caja a cargo" }, { status: 403 });
     if (d.accion === "cargar") return await cargar(sesion, d, cajas);
     if (d.accion === "anular") return await anular(sesion, d, cajas);
-    if (d.accion === "pasar") return await pasar(sesion, d, soloPropias(cajas));
-    if (d.accion === "recibi") return await recibi(sesion, d, soloPropias(cajas));
+    if (d.accion === "pasar" || d.accion === "recibi") return await anotarPase(sesion, d, soloPropias(cajas));
     if (d.accion === "leer_ticket") return await leerTicket(request, sesion, d, cajas);
     if (["recibir", "rechazar", "cancelar"].includes(d.accion)) return await resolverPase(sesion, d, cajas);
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
