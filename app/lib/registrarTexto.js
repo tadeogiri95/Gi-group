@@ -99,7 +99,7 @@ export function masUsadas(uso, max = 3) {
 
 /* ─── El buscador ───────────────────────────────────────────────────── */
 
-const normal = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+export const normal = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const tiene = (t, re) => re.test(t);
 const VACIAS = new Set(["sa", "s.a", "s.a.", "srl", "s.r.l", "sas", "de", "del", "la", "el", "los", "las", "y", "e", "cia", "hnos", "sociedad", "anonima", "coop", "cooperativa", "ltda"]);
 
@@ -128,7 +128,7 @@ const palabrasDe = (nombre) => normal(nombre).split(/[^a-z0-9]+/).filter((w) => 
 const estaPalabra = (t, w) => t.split(/[^a-z0-9]+/).includes(w);
 
 /** El de la lista que más se nombra en el texto (todas sus palabras, o la primera si es larga). */
-function nombrado(t, lista, nombreDe = (x) => x.nombre) {
+export function nombrado(t, lista, nombreDe = (x) => x.nombre) {
   let mejor = null;
   let puntos = 0;
   for (const x of lista) {

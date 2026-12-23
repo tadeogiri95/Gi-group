@@ -15,6 +15,7 @@ import BotonFoto from "./BotonFoto";
 import ExplicacionConcepto, { leyendaCorta } from "./ExplicacionConcepto";
 import BotonNuevaPersona, { VentanaAltaPersona } from "./AltaPersona";
 import { Chip } from "./ui";
+import { entenderMiCaja, frecuentesMiCaja } from "../lib/miCajaTexto";
 import { ayerDe, conceptosPorUso, detalleAlcanza } from "../lib/finanzasMiCaja";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
@@ -79,9 +80,9 @@ function avisoPase(accion, caja, otra) {
 }
 
 /** Plata entre dos cajas: la que pasó (10/11) o la que recibió (K1, 22/12). No es un gasto ni un ingreso: es un pase. */
-function PaseEntreCajas({ accion, caja, otras, hoy, onCerrar, onHecho }) {
+function PaseEntreCajas({ accion, caja, otras, hoy, inicial = {}, onCerrar, onHecho }) {
   const t = PASES[accion];
-  const [f, setF] = useState({ [t.campo]: otras.length === 1 ? otras[0].cuenta : "", importe: "", fecha: hoy, descripcion: "", tipo_cambio: "" });
+  const [f, setF] = useState({ [t.campo]: inicial.otra || (otras.length === 1 ? otras[0].cuenta : ""), importe: inicial.importe || "", fecha: inicial.fecha || hoy, descripcion: inicial.descripcion || "", tipo_cambio: "" });
   const [error, setError] = useState(null);
   const [parecido, setParecido] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -272,7 +273,7 @@ export function AnticiposSueldo({ resumen }) {
 /** Gasté / Recibí plata (parte 10 del 11/11: muy fácil). Primero la foto del
  *  ticket (Gypi lee importe, fecha y concepto), los conceptos en botones con
  *  los más usados primero y la fecha en Hoy / Ayer / Otro día. */
-function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clientesLista = [], proyectos = [], proveedores = [], onOtraCaja = null, onCerrar, onHecho }) {
+function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clientesLista = [], proyectos = [], proveedores = [], inicial = {}, onOtraCaja = null, onCerrar, onHecho }) {
   const gasto = clase === "gasto";
   // 19/11: el cliente nuevo se da de alta acá mismo y queda elegido
   const [clientesNuevos, setClientesNuevos] = useState([]);
@@ -285,7 +286,10 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
     cliente_id: "", proyecto_id: "",
     // 19/11 (punto 14): con proveedor, el gasto y el pago quedan en su cuenta; sin tildar, solo la deuda
     pagado: true,
+    // U4 (23/12): lo que se entendió de "¿Qué pasó?"
+    ...inicial,
   });
+  const [cambiando, setCambiando] = useState(false);
   const [noEsDeOtraCaja, setNoEsDeOtraCaja] = useState(false);
   const [verDatos, setVerDatos] = useState(false);
   const [repetido, setRepetido] = useState(null);
@@ -312,6 +316,10 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
   const pideDetalle = !gasto && !!elegido?.pide_detalle;
   const preguntaCaja = pideDetalle && !!onOtraCaja && !noEsDeOtraCaja;
   const faltaDetalle = pideDetalle && !detalleAlcanza(f.descripcion);
+  // U4 (23/12): de a una pregunta. Primero la foto o en qué; con eso contestado, el resto
+  const elegirConcepto = (codigo) => { setCambiando(false); setF((x) => ({ ...x, concepto: codigo })); };
+  const seguir = !!f.concepto || !!f.comprobante_url;
+  const resumido = !!elegido && !cambiando && lista.length > 1;
   const otsDelCliente = f.cliente_id ? proyectos.filter((p) => String(p.cliente_id) === String(f.cliente_id)) : [];
   const otrasOt = proyectos.filter((p) => !otsDelCliente.includes(p));
   const otDeOtro = (id, cliente) => { const p = id ? proyectos.find((x) => String(x.id) === String(id)) : null; return !!p?.cliente_id && String(p.cliente_id) !== String(cliente); };
@@ -417,14 +425,20 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
             )}
             <div role="group" aria-label="Concepto">
               {titulo(gasto ? "¿En qué?" : "¿De dónde vino?")}
-              {onOtraCaja && <button type="button" className="g-btn g-btn-secondary w-full mb-1.5" onClick={onOtraCaja}>📥 Vino de la Caja Fuerte o de otra caja</button>}
-              <div className="flex flex-wrap gap-1.5">
+              {resumido && (
+                <div className="flex items-center gap-2">
+                  <b className="flex-1 min-w-0 text-[16px] text-gypi-text">{elegido.nombre}</b>
+                  <button type="button" className="g-btn g-btn-secondary" onClick={() => setCambiando(true)}>Cambiar</button>
+                </div>
+              )}
+              {!resumido && onOtraCaja && <button type="button" className="g-btn g-btn-secondary w-full mb-1.5" onClick={onOtraCaja}>📥 Vino de la Caja Fuerte o de otra caja</button>}
+              {!resumido && <div className="flex flex-wrap gap-1.5">
                 {chips.map((c) => (
-                  <Chip key={c.codigo} type="button" active={f.concepto === c.codigo} onClick={() => setF((x) => ({ ...x, concepto: c.codigo }))}>{c.nombre}</Chip>
+                  <Chip key={c.codigo} type="button" active={f.concepto === c.codigo} onClick={() => elegirConcepto(c.codigo)}>{c.nombre}</Chip>
                 ))}
-              </div>
-              {resto.length > 0 && (
-                <SelectBuscable className="g-input w-full mt-1.5" aria-label="Otro concepto" value={resto.some((c) => c.codigo === f.concepto) ? f.concepto : ""} onChange={set("concepto")}>
+              </div>}
+              {!resumido && resto.length > 0 && (
+                <SelectBuscable className="g-input w-full mt-1.5" aria-label="Otro concepto" value={resto.some((c) => c.codigo === f.concepto) ? f.concepto : ""} onChange={(e) => elegirConcepto(e.target.value)}>
                   <option value="">Otro…</option>
                   {porGrupo(resto).map(([g, cs]) => (
                     <optgroup key={g} label={g}>
@@ -483,6 +497,7 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
                 <span className="text-[12px] text-gypi-dim">Así la devolución queda en la cuenta del proveedor en el momento.</span>
               </div>
             )}
+            {seguir && <>
             <div className="flex flex-wrap gap-2">
               {campo(usd ? "Importe (USD)" : "Importe", <input className="g-input w-[180px] text-right font-mono text-[18px]" inputMode="decimal" aria-label="Importe" placeholder="0" value={f.importe} onChange={set("importe")} />)}
               {usd && campo("Tipo de cambio", <input className="g-input w-[120px]" inputMode="decimal" aria-label="Tipo de cambio" value={f.tipo_cambio} onChange={set("tipo_cambio")} />)}
@@ -498,6 +513,7 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
             </div>
             {campo(gasto ? "Qué compraste (opcional)" : pideDetalle ? "Detalle (obligatorio)" : "Detalle (opcional)", <input className="g-input w-full" aria-label="Detalle" maxLength={300} placeholder={gasto ? "Ej.: nafta camioneta" : pideDetalle ? "Ej.: el municipio devolvió una tasa" : "Ej.: pagó la mitad en efectivo"} value={f.descripcion} onChange={set("descripcion")} />)}
             {gasto && <DatosTicket f={f} setF={setF} abierto={verDatos} onAbrir={setVerDatos} separa={separaIva(elegido ? { grupo: elegido.grupo_tipo || elegido.grupo } : null)} />}
+            </>}
           </>
         )}
         {gasto && (f.proveedor_id || f.comercio.trim()) && (
@@ -533,11 +549,52 @@ function Cargar({ caja, clase, conceptos, hoy, conStock = false, clientes: clien
             <button type="button" className="g-btn g-btn-primary" disabled={guardando} onClick={onHecho}>{guardando ? "Mandando al stock…" : "Listo"}</button>
           ) : (<>
             <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
-            {lista.length > 0 && <button type="button" className="g-btn g-btn-primary" disabled={guardando || leyendo || !f.concepto || !f.importe || preguntaCaja || faltaDetalle} onClick={() => guardar()}>{guardando ? (alStock ? "Guardando y mandando al stock…" : "Guardando…") : "Guardar"}</button>}
+            {lista.length > 0 && seguir && <button type="button" className="g-btn g-btn-primary" disabled={guardando || leyendo || !f.concepto || !f.importe || preguntaCaja || faltaDetalle} onClick={() => guardar()}>{guardando ? (alStock ? "Guardando y mandando al stock…" : "Guardando…") : "Guardar"}</button>}
           </>)}
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** U4 (23/12): "¿Qué pasó?" — contarlo con las palabras de uno, como en ➕ Registrar, o lo que más se carga. */
+function QuePaso({ caja, datos, onAbrir }) {
+  const [texto, setTexto] = useState("");
+  const conceptos = datos.conceptos || {};
+  const escrito = texto.trim().length >= 3;
+  const entendido = escrito ? entenderMiCaja(texto, {
+    gastos: conceptos.gastos, ingresos: conceptos.ingresos, destinos: caja.destinos, origenes: caja.origenes,
+    clientes: datos.clientes, proveedores: datos.proveedores, hoy: datos.hoy, usd: caja.moneda === "USD",
+  }) : null;
+  const frecuentes = frecuentesMiCaja(caja.movimientos, conceptos);
+  const abrir = (que, inicial) => { setTexto(""); onAbrir(que, inicial); };
+  return (
+    <section aria-label="¿Qué pasó?" className="flex flex-col gap-2">
+      <h3 className="m-0 text-[16px] font-bold">¿Qué pasó?</h3>
+      <label className="flex flex-col gap-1 text-[13px] font-semibold text-gypi-text">
+        Contalo con tus palabras
+        <input type="search" className="g-input min-h-[48px] text-[15px]" aria-label="Qué pasó, con tus palabras" autoComplete="off"
+          placeholder="Ej.: gasté 5.000 en nafta" value={texto} onChange={(e) => setTexto(e.target.value)} />
+      </label>
+      {entendido && (
+        <div role="group" aria-label="Lo que entendí" className="rounded-xl border border-gypi-violet/40 bg-gypi-violet/10 p-3 flex flex-col gap-2">
+          <span className="text-[12px] font-semibold text-gypi-dim">Entendí:</span>
+          <span className="text-[15px] font-bold">{entendido.resumen.join(" · ")}</span>
+          <button type="button" className="g-btn g-btn-primary min-h-[48px]" onClick={() => abrir(entendido.que, entendido.inicial)}>Seguir con esto</button>
+        </div>
+      )}
+      {escrito && !entendido && <p className="m-0 text-[13px] text-gypi-dim">No lo entendí. Probá con “gasté…” o “cobré…”, o elegí abajo.</p>}
+      {frecuentes.length > 0 && !escrito && (
+        <div role="group" aria-label="Lo que más cargás" className="flex flex-col gap-1">
+          <span className="text-[12px] font-semibold text-gypi-dim">Lo que más cargás</span>
+          <div className="flex flex-wrap gap-2">
+            {frecuentes.map((x) => (
+              <button key={`${x.que}:${x.concepto}`} type="button" className="g-btn g-btn-secondary min-h-[44px]" onClick={() => abrir(x.que, { concepto: x.concepto })}>{x.que === "gasto" ? "−" : "+"} {x.nombre}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -546,12 +603,20 @@ export default function MiCaja({ datos, onClose, onCambio }) {
   const [elegida, setElegida] = useState(datos.cajas[0]?.cuenta || "");
   const [cargar, setCargar] = useState(null);
   const [pase, setPase] = useState(null); // "pasar" o "recibi"
+  const [inicial, setInicial] = useState({}); // lo que se entendió de "¿Qué pasó?"
   const [anotado, setAnotado] = useState(null);
   const [resolviendo, setResolviendo] = useState(null);
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
   const caja = datos.cajas.find((c) => c.cuenta === elegida) || datos.cajas[0];
   if (!caja) return null;
+
+  function abrir(que, datosPuestos = {}) {
+    setAviso(null);
+    setInicial(datosPuestos);
+    if (que === "pasar" || que === "recibi") setPase(que);
+    else setCargar(que);
+  }
 
   async function anular(id) {
     setError(null);
@@ -621,14 +686,15 @@ export default function MiCaja({ datos, onClose, onCambio }) {
           <div className={`text-[30px] font-extrabold font-mono ${caja.saldo < 0 ? "text-gypi-red" : ""}`}>{plata(caja.saldo, caja.moneda)}</div>
         </div>
         {caja.propia !== false && datos.anticipos_sueldo?.meses?.length > 0 && <AnticiposSueldo resumen={datos.anticipos_sueldo} />}
+        <QuePaso key={caja.cuenta} caja={caja} datos={datos} onAbrir={abrir} />
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="g-btn g-btn-primary min-h-[56px] text-[16px]" onClick={() => { setAviso(null); setCargar("gasto"); }}>➖ Gasté</button>
-          <button type="button" className="g-btn g-btn-secondary min-h-[56px] text-[16px]" onClick={() => { setAviso(null); setCargar("ingreso"); }}>➕ Recibí plata</button>
+          <button type="button" className="g-btn g-btn-primary min-h-[56px] text-[16px]" onClick={() => abrir("gasto")}>➖ Gasté</button>
+          <button type="button" className="g-btn g-btn-secondary min-h-[56px] text-[16px]" onClick={() => abrir("ingreso")}>➕ Recibí plata</button>
           {origenes.length > 0 && (
-            <button type="button" className="g-btn g-btn-secondary min-h-[48px] text-[15px] col-span-2" onClick={() => { setAviso(null); setPase("recibi"); }}>📥 Recibí de otra caja</button>
+            <button type="button" className="g-btn g-btn-secondary min-h-[48px] text-[15px] col-span-2" onClick={() => abrir("recibi")}>📥 Recibí de otra caja</button>
           )}
           {destinos.length > 0 && (
-            <button type="button" className="g-btn g-btn-secondary min-h-[48px] text-[15px] col-span-2" onClick={() => { setAviso(null); setPase("pasar"); }}>⇄ Le pasé plata a…</button>
+            <button type="button" className="g-btn g-btn-secondary min-h-[48px] text-[15px] col-span-2" onClick={() => abrir("pasar")}>⇄ Le pasé plata a…</button>
           )}
         </div>
         {esperando.map((p) => (
@@ -661,13 +727,13 @@ export default function MiCaja({ datos, onClose, onCambio }) {
         ) : <p className="m-0 text-[14px] text-gypi-dim">Todavía no hay movimientos.</p>}
       </div>
       {pase && (
-        <PaseEntreCajas key={pase} accion={pase} caja={caja} otras={pase === "pasar" ? destinos : origenes} hoy={datos.hoy}
+        <PaseEntreCajas key={pase} accion={pase} caja={caja} otras={pase === "pasar" ? destinos : origenes} hoy={datos.hoy} inicial={inicial}
           onCerrar={() => setPase(null)}
           onHecho={(otra) => { setPase(null); setAviso(avisoPase(pase, caja, otra)); onCambio(); }} />
       )}
       {cargar && (
-        <Cargar caja={caja} clase={cargar} conceptos={datos.conceptos || { gastos: [], ingresos: [] }} hoy={datos.hoy} conStock={Boolean(datos.con_stock)} clientes={datos.clientes || []} proyectos={datos.proyectos || []} proveedores={datos.proveedores || []}
-          onOtraCaja={cargar === "ingreso" && origenes.length ? () => { setCargar(null); setPase("recibi"); } : null}
+        <Cargar caja={caja} clase={cargar} conceptos={datos.conceptos || { gastos: [], ingresos: [] }} hoy={datos.hoy} conStock={Boolean(datos.con_stock)} clientes={datos.clientes || []} proyectos={datos.proyectos || []} proveedores={datos.proveedores || []} inicial={inicial}
+          onOtraCaja={cargar === "ingreso" && origenes.length ? () => { setCargar(null); setInicial({}); setPase("recibi"); } : null}
           onCerrar={() => setCargar(null)}
           onHecho={() => { setCargar(null); setAviso(`${cargar === "gasto" ? "Gasto cargado" : "Plata recibida cargada"}${caja.propia === false ? ` en ${caja.nombre}: ya está confirmado` : ": ya cuenta en tu saldo y el dueño lo va a revisar"}`); onCambio(); }} />
       )}

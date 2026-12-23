@@ -339,9 +339,9 @@ test("Mi caja — gasto en dos toques: el concepto más usado primero, Ayer y el
   const chips = screen.getAllByRole("button").filter((b) => ["Viáticos", "Combustible"].includes(b.textContent));
   assert.deepEqual(chips.map((b) => b.textContent), ["Viáticos", "Combustible"], "el que más usa, primero");
   assert.ok(screen.getByLabelText(/Sacar foto del ticket/), "la foto del ticket va primero");
+  fireEvent.click(chips[0]);
   assert.equal(screen.getByRole("button", { name: "Hoy" }).getAttribute("aria-pressed"), "true");
   assert.equal(screen.queryByLabelText("Fecha del movimiento"), null, "la fecha a mano solo con Otro día");
-  fireEvent.click(chips[0]);
   fireEvent.click(screen.getByRole("button", { name: "Ayer" }));
   fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "1.200,50" } });
   fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
@@ -353,6 +353,7 @@ test("Mi caja — Otro día abre el calendario", () => {
   const datos = { cajas: [{ ...resumenMiCaja([], CAJA_JUAN), destinos: [] }], conceptos: conceptosMiCaja(CONFIG, TIPOS), hoy: "2026-11-11" };
   render(<MiCaja datos={datos} onClose={() => {}} onCambio={() => {}} />);
   fireEvent.click(screen.getByText("➖ Gasté"));
+  fireEvent.click(screen.getByRole("button", { name: "Viáticos" }));
   fireEvent.click(screen.getByRole("button", { name: "Otro día" }));
   const fecha = screen.getByLabelText("Fecha del movimiento");
   assert.equal(fecha.getAttribute("max"), "2026-11-11");
