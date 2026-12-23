@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   requestPushPermission,
+  renovarTokenPush,
   onForegroundMessage,
   isPushSupported,
   getPushPermissionStatus,
@@ -42,10 +43,11 @@ function pasosDeEsteCelular() {
   return pasosDesbloquear({ instalada: abiertaComoApp(), sistema: sistemaCelular(n.userAgent || "", n.platform || "", n.maxTouchPoints || 0) });
 }
 
-export default function PushManager({ legajo, empresaId, onNotification }) {
+export default function PushManager({ legajo, onNotification }) {
   const [status, setStatus] = useState("loading");
   const [toast, setToast] = useState(null);
   const [registering, setRegistering] = useState(false);
+  const [fallo, setFallo] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => { if (avisoCerradoHace()) setDismissed(true); }, []);
   const cerrar = () => { recordarCierre(); setDismissed(true); };
@@ -58,6 +60,11 @@ export default function PushManager({ legajo, empresaId, onNotification }) {
     // usuario rechace o nunca responda el prompt de push.
     registerSW();
   }, []);
+
+  // Con permiso, este celular se vuelve a anotar solo (una vez por día)
+  useEffect(() => {
+    if (status === "granted" && legajo) renovarTokenPush(legajo);
+  }, [status, legajo]);
 
   useEffect(() => {
     if (status !== "granted") return;
@@ -75,13 +82,15 @@ export default function PushManager({ legajo, empresaId, onNotification }) {
   const handleEnable = useCallback(async () => {
     if (!legajo) return;
     setRegistering(true);
-    const result = await requestPushPermission(legajo, empresaId);
+    setFallo(false);
+    const result = await requestPushPermission(legajo);
     if (result.ok) setStatus("granted");
     else if (result.reason === "denied") setStatus("denied");
+    else if (result.reason !== "dismissed") setFallo(true);
     setRegistering(false);
-  }, [legajo, empresaId]);
+  }, [legajo]);
 
-  if (status === "loading" || status === "unsupported" || (status === "granted" && !toast) || dismissed) return null;
+  if (status === "loading" || status === "unsupported" || (status === "granted" && !toast)) return null;
 
   if (status === "granted" && toast) {
     return (
@@ -95,6 +104,9 @@ export default function PushManager({ legajo, empresaId, onNotification }) {
     );
   }
 
+  // Haber cerrado el cartel no apaga los avisos que llegan con la app abierta
+  if (dismissed) return null;
+
   return (
     <>
       {status === "default" && (
@@ -103,7 +115,9 @@ export default function PushManager({ legajo, empresaId, onNotification }) {
             <span className="text-xl shrink-0">🔔</span>
             <div className="flex-1 flex flex-col gap-px font-body">
               <strong className="text-gypi-text text-[13px]">Activá las notificaciones</strong>
-              <span className="text-xs text-gypi-dim">Recibí avisos de permisos y novedades</span>
+              {fallo
+                ? <span role="alert" className="text-xs text-gypi-red">No se pudo activar. Revisá la conexión y probá de nuevo.</span>
+                : <span className="text-xs text-gypi-dim">Recibí avisos de permisos y novedades</span>}
             </div>
             <button onClick={handleEnable} disabled={registering} className="shrink-0 bg-gypi-amber text-gypi-on-amber border-none rounded-lg py-1.5 px-3.5 text-xs font-bold cursor-pointer font-body">
               {registering ? "..." : "Activar"}

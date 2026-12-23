@@ -42,6 +42,9 @@ export function proxy(request: NextRequest) {
       "wss://*.supabase.co",
       "https://fcm.googleapis.com",
       "https://firebaseinstallations.googleapis.com",
+      // Acá Firebase anota cada celular (getToken): sin esto el navegador lo
+      // bloquea y ningún celular recibe avisos (23/12)
+      "https://fcmregistrations.googleapis.com",
       "https://www.googleapis.com",
       "https://api.mercadopago.com",
       "https://*.tile.openstreetmap.org", // mapa de geolocalización (Leaflet)

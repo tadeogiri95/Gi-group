@@ -424,7 +424,7 @@ export default function HomeContent() {
       {/* En la computadora la oficina tiene el menú a la izquierda (auditoría 01/11, PR 5) */}
       {uIsGer && <MenuLateral empresa={isDemo ? { ...empresa, modulos: undefined } : empresa} usuario={u} pend={pend} screen={screen} seccion={seccionMas} onIr={irA} onBuscar={botonBuscar} />}
       <div className="columna-app">
-      {!isDemo && <PushManager legajo={u.legajo} empresaId={u.empresa_id || empresa?.id} />}
+      {!isDemo && <PushManager legajo={u.legajo} />}
 
       {/* Dentro de una sección de "Más" el título lo pone la sección, con "← Más" */}
       {!isChat && screen !== "home" && !(screen === "config" && seccionMas) && (
