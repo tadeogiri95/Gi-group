@@ -1,7 +1,8 @@
 // /api/stock/conteo — 🔢 Contar stock (plan de control de inventario del
 // 15/12, parte 2; migración 243). Reglas en app/lib/conteoStock.js.
 //
-// GET  → { para_contar, ultimos, exactitud, hoy }: lo que conviene contar (sin
+// GET  → { para_contar, guiado, ultimos, exactitud, hoy }: guiado son los 20
+//        artículos más usados y cuáles ya se contaron en el mes (U3, 22/12); lo que conviene contar (sin
 //        precios: el valor solo ordena), los últimos 20 conteos, cuántos
 //        coincidieron en los últimos 30 días y cuántos se contaron hoy entre
 //        todos, con la meta del día (B5, auditoría 17/12).
@@ -24,7 +25,7 @@ import { registrarMovimientos, quienCarga, enLista } from "../../../lib/stockMot
 import { revisarStockEmpresa, cambiosDesdeSync } from "../../../lib/avisoSinStockServidor";
 import { CLAVE_STOCK_CSV } from "../../../lib/stock";
 import { hoyMovimiento } from "../../../lib/movimientosStock";
-import { diferenciaConteo, coincide, notaAjusteConteo, paraContar, exactitud, DIAS_RETIROS, DIAS_RECONTAR_VALOR, META_CONTEO_DIARIA } from "../../../lib/conteoStock";
+import { diferenciaConteo, coincide, notaAjusteConteo, paraContar, conteoGuiado, exactitud, DIAS_RETIROS, DIAS_MAS_USADOS, DIAS_RECONTAR_VALOR, META_CONTEO_DIARIA } from "../../../lib/conteoStock";
 
 const falta243 = (err) => /conteos_stock/.test(String(err?.message)) && /42P01|does not exist|PGRST205|schema cache/.test(String(err?.message));
 const AVISO_243 = "Para contar stock falta correr la migración 243 en Supabase.";
@@ -39,6 +40,7 @@ async function entrar(request) {
   return { sesion };
 }
 
+const diaHace = (n) => hoyMovimiento(new Date(Date.now() - n * 86400000));
 const haceDias = (n) => new Date(Date.now() - n * 86400000).toISOString();
 
 export async function GET(request) {
@@ -55,16 +57,20 @@ export async function GET(request) {
       if (falta243(err)) return NextResponse.json({ error: AVISO_243, falta_migracion: 243 }, { status: 409 });
       throw err;
     }
-    const [articulos, cfg, retiros] = await Promise.all([
-      leer(`articulos_stock?empresa_id=eq.${e}&activo=eq.true&select=sku,nombre,unidad,stock,ultimo_precio,activo&order=sku.asc`),
+    const leerArticulos = (extra) => leer(`articulos_stock?empresa_id=eq.${e}&activo=eq.true&select=sku,nombre,unidad,familia,stock,ultimo_precio,activo${extra}&order=sku.asc`);
+    const [articulos, cfg, retiros90] = await Promise.all([
+      // Sin la migración 211 no hay fotos: la lista sale igual
+      leerArticulos(",foto_url").catch(() => leerArticulos("")),
       sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_STOCK_CSV}&select=valor&limit=1`, { silent: true, fallback: [] }),
-      leer(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.consumo&anulado=eq.false&fecha=gte.${hoyMovimiento(new Date(Date.now() - DIAS_RETIROS * 86400000))}&select=sku,fecha&order=id.asc`).catch(() => []),
+      leer(`movimientos_stock?empresa_id=eq.${e}&tipo=eq.consumo&anulado=eq.false&fecha=gte.${diaHace(DIAS_MAS_USADOS)}&select=sku,fecha&order=id.asc`).catch(() => []),
     ]);
+    const retiros = retiros90.filter((m) => String(m.fecha).slice(0, 10) >= diaHace(DIAS_RETIROS));
     const cambios = await cambiosDesdeSync(sesion, cfg?.[0]?.valor?.movs_incluidos, null);
     const hay = new Map(articulos.map((a) => [a.sku, Math.round(((Number(a.stock) || 0) + (cambios.get(a.sku) || 0)) * 1000) / 1000]));
     return NextResponse.json({
       ok: true,
       para_contar: paraContar({ articulos, hay, retiros, conteos }),
+      guiado: conteoGuiado({ articulos, retiros: retiros90, conteos }),
       ultimos: conteos.slice(0, 20),
       exactitud: exactitud(conteos),
       hoy: { fecha: hoyMovimiento(), contados: new Set(conteos.filter((c) => c.fecha === hoyMovimiento()).map((c) => c.sku)).size, meta: META_CONTEO_DIARIA },

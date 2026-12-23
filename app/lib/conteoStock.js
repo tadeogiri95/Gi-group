@@ -130,3 +130,51 @@ export function recordatorioConteo({ contadosHoy = 0, paraContar: lista = [], ho
       : `Contá ${faltan} ${faltan === 1 ? "artículo" : "artículos"} hoy (unos ${faltan} minutos)`,
   };
 }
+
+/**
+ * U3 (auditoría 22/12): el conteo guiado. Los artículos que más se retiran son
+ * los que más conviene tener bien: se cuentan de a uno, todos seguidos o de a
+ * ratos y entre varios. Con todos contados en el último mes, la guía se va y
+ * vuelve al mes siguiente.
+ */
+export const MAX_GUIADO = 20;
+/** Los más usados salen de los retiros de estos días. */
+export const DIAS_MAS_USADOS = 90;
+
+/**
+ * @param {{ articulos: object[], retiros: object[], conteos: object[] }} datos
+ *   articulos: activos (sku, nombre, unidad, familia, foto_url)
+ *   retiros: consumos de los últimos 90 días (sku)
+ *   conteos: los del último mes (sku)
+ * @returns {{ total: number, contados: number, articulos: object[] }} ordenados
+ *   por familia, para recorrer el depósito sin ir y venir
+ */
+export function conteoGuiado({ articulos = [], retiros = [], conteos = [] } = {}, max = MAX_GUIADO) {
+  const veces = new Map();
+  for (const m of retiros || []) if (m?.sku) veces.set(m.sku, (veces.get(m.sku) || 0) + 1);
+  const contado = new Set((conteos || []).map((c) => c?.sku));
+  const es = (a, b) => String(a || "").localeCompare(String(b || ""), "es");
+  const lista = (articulos || [])
+    .filter((a) => a?.sku && a.activo !== false && veces.has(a.sku))
+    .sort((a, b) => veces.get(b.sku) - veces.get(a.sku) || es(a.sku, b.sku))
+    .slice(0, max)
+    .sort((a, b) => es(a.familia, b.familia) || es(a.nombre, b.nombre))
+    .map((a) => ({ sku: a.sku, nombre: a.nombre || a.sku, unidad: a.unidad || null, foto_url: a.foto_url || null, veces: veces.get(a.sku), contado: contado.has(a.sku) }));
+  return { total: lista.length, contados: lista.filter((a) => a.contado).length, articulos: lista };
+}
+
+/** Lo que falta contar de la guía ([] si no hay guía o ya está completa). */
+export const pendientesGuiado = (guiado) => (guiado?.articulos || []).filter((a) => !a.contado);
+
+/** Sin contar en estos días, gerencia recibe el aviso de los lunes. */
+export const DIAS_AVISO_SIN_CONTAR = 7;
+
+/** El aviso de los lunes a gerencia, o null si se contó en la última semana (fechas AAAA-MM-DD). */
+export function avisoSinContar(ultimo, hoy) {
+  const dias = ultimo ? Math.round(diasEntre(`${String(ultimo).slice(0, 10)}T12:00:00Z`, `${hoy}T12:00:00Z`)) : null;
+  if (dias !== null && dias < DIAS_AVISO_SIN_CONTAR) return null;
+  return {
+    title: dias === null ? "🔢 Todavía no se contó stock" : `🔢 Hace ${dias} días que no se cuenta stock`,
+    body: "Pedile a alguien que cuente 5 artículos hoy: Materiales → Contar. Toma unos 5 minutos.",
+  };
+}
