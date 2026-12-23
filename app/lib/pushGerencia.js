@@ -78,6 +78,7 @@ export async function enviarPushLegajos(empresaId, legajos, { title, body, data 
       enviados++;
     } catch (err) {
       if (TOKEN_MUERTO.has(err?.errorInfo?.code || err?.code)) muertos.push(token);
+      else logger.warn("[pushGerencia] un aviso no salió", { error: String(err?.errorInfo?.code || err?.code || err?.message) });
     }
   }));
   for (const token of muertos) {

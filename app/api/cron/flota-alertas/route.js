@@ -10,6 +10,8 @@
 // Desde Finanzas F2b (174) también avisa a los Dueños los cheques que se
 // debitan o vencen hasta mañana (app/lib/finanzasChequesAviso.js). Los lunes
 // avisa a gerencia si pasó una semana sin contar stock (app/lib/conteoStockAviso.js).
+// Los miércoles, a quien lleva una semana sin cargar nada, si gerencia lo
+// prendió (app/lib/recordatorioUsoServidor.js).
 import { NextResponse } from "next/server";
 import { sbGetAll } from "../../../lib/sbHelpers";
 import { getModulosEmpresa } from "../../../lib/planEnforcement";
@@ -17,6 +19,7 @@ import { revisarFlota } from "../../../lib/flotaAlertasServidor";
 import { revisarMaquinaria } from "../../../lib/maquinariaAlertasServidor";
 import { avisarCheques } from "../../../lib/finanzasChequesAviso";
 import { avisarSinConteo } from "../../../lib/conteoStockAviso";
+import { recordarUso } from "../../../lib/recordatorioUsoServidor";
 import { hoyArg } from "../../../lib/dates";
 import { logger } from "../../../lib/logger";
 import { conMonitoreoCron } from "../../../lib/cronMonitor";
@@ -56,6 +59,8 @@ async function ejecutar(request) {
         const r = await avisarSinConteo(empresa, hoy).catch((err) => { logger.warn(`[flota-alertas] conteo empresa ${empresa.id}: ${err?.message}`); return null; });
         if (r?.avisado) { alguna = true; avisados++; push += r.push; }
       }
+      const uso = await recordarUso(empresa, hoy).catch((err) => { logger.warn(`[flota-alertas] recordatorio de uso empresa ${empresa.id}: ${err?.message}`); return null; });
+      if (uso?.avisado) { alguna = true; avisados++; push += uso.push; }
       if (alguna) revisadas++;
     } catch (e) {
       errores++;

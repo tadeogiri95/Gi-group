@@ -1793,6 +1793,11 @@ export const ingresosPlanillaBody = z.object({
   accion: z.enum(["activar", "desactivar"]),
 });
 
+// ── /api/reportes/uso-equipo POST (23/12, U2): recordatorio de los miércoles
+export const recordatorioUsoBody = z.object({
+  accion: z.enum(["activar", "desactivar", "probar"]),
+});
+
 // ── /api/stock/unidades POST (16/12, plan de inventario parte 8; migración
 // 244): guardar o sacar la unidad de compra de un artículo. factor = cuántas
 // unidades del stock trae cada una (1 = se compra en la misma unidad). ──
