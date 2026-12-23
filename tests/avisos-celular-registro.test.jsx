@@ -5,17 +5,17 @@ import "./helpers/domSetup.js";
 import { test, mock, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import { NextRequest } from "next/server";
 
 let tokenFirebase = "tok-1";
-let mensajeAbierto = null;
+let escuchas = [];
 mock.module("firebase/app", { namedExports: { initializeApp: () => ({}), getApps: () => [] } });
 mock.module("firebase/messaging", {
   namedExports: {
     getMessaging: () => ({}),
     isSupported: async () => true,
-    onMessage: (_m, cb) => { mensajeAbierto = cb; },
+    onMessage: (_m, cb) => { escuchas.push(cb); },
     getToken: async () => { if (tokenFirebase instanceof Error) throw tokenFirebase; return tokenFirebase; },
   },
 });
@@ -42,7 +42,7 @@ let filas = [];
 let estado = 200;
 beforeEach(() => {
   localStorage.clear();
-  llamadas = []; filas = []; estado = 200; permiso = "granted"; pedidos = 0; tokenFirebase = "tok-1"; mensajeAbierto = null;
+  llamadas = []; filas = []; estado = 200; permiso = "granted"; pedidos = 0; tokenFirebase = "tok-1"; escuchas = [];
   global.fetch = async (_url, opts) => {
     const cuerpo = JSON.parse(opts.body);
     llamadas.push(cuerpo);
@@ -119,9 +119,12 @@ test("tocar Activar y que falle: lo dice y deja probar de nuevo", async () => {
 test("haber cerrado el cartel no apaga los avisos que llegan con la app abierta", async () => {
   localStorage.setItem(CLAVE_AVISO_CERRADO, String(Date.now()));
   render(<PushManager legajo={7} />);
-  await waitFor(() => assert.ok(mensajeAbierto));
-  mensajeAbierto({ notification: { title: "Cheque por vencer", body: "Mañana" } });
-  assert.ok(await screen.findByText("Cheque por vencer"));
+  // La escucha se engancha después de cargar Firebase, y puede llegar tarde la
+  // de un cartel de otra prueba: se manda a todas hasta que esta pantalla lo muestre
+  await waitFor(() => {
+    act(() => escuchas.forEach((cb) => cb({ notification: { title: "Cheque por vencer", body: "Mañana" } })));
+    assert.ok(screen.queryByText("Cheque por vencer"));
+  });
 });
 
 test("cerrar sesión borra este celular; sin nada anotado no llama", async () => {
