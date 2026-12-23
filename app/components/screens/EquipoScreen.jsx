@@ -19,6 +19,7 @@ const CalendarioScreen = perezosa(() => import("../../calendario_screen"));
 const ReportesScreen = perezosa(() => import("../../reportes_screen"));
 const DocumentosEmpleadoScreen = perezosa(() => import("../../documentos_empleado_screen"));
 const InduccionScreen = perezosa(() => import("../InduccionScreen"));
+const UsoEquipo = perezosa(() => import("../UsoEquipo"));
 
 export const OPCIONES_EQUIPO = [
   { id: "personas", label: "Personas" },
@@ -28,12 +29,14 @@ export const OPCIONES_EQUIPO = [
   { id: "documentacion", label: "Documentos" },
   // H1 del manual (20/12): el checklist de las personas nuevas
   { id: "induccion", label: "Inducción" },
+  // U1 (auditoría 22/12): quién carga y quién no
+  { id: "uso", label: "Uso de Gypi", soloDueno: true },
 ];
 
 export default function EquipoScreen({ empresa, usuario, onVerPlanes, seccion = null, onSeccion = null }) {
   // seccion: la pestaña con la que abre (los primeros pasos mandan "horarios")
   // Lo que la empresa apagó en Más → Módulos no aparece (Calendario, Reportes)
-  const opciones = OPCIONES_EQUIPO.filter((o) => !seccionApagada(o.id, empresa));
+  const opciones = OPCIONES_EQUIPO.filter((o) => !seccionApagada(o.id, empresa) && (!o.soloDueno || usuario?.rol === "gerencial"));
   const [opcionLocal, setOpcionLocal] = useState(opciones.some((o) => o.id === seccion) ? seccion : "personas");
   // Con onSeccion la pestaña va en la dirección (?sec=) y Atrás vuelve a la anterior (13/11)
   const opcion = onSeccion ? (seccion || "personas") : opcionLocal;
@@ -53,6 +56,7 @@ export default function EquipoScreen({ empresa, usuario, onVerPlanes, seccion = 
         {!bloqueado && actual.id === "reportes" && <ReportesScreen grupo="personal" />}
         {!bloqueado && actual.id === "documentacion" && <DocumentosEmpleadoScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "induccion" && <InduccionScreen />}
+        {!bloqueado && actual.id === "uso" && <UsoEquipo />}
       </div>
     </div>
   );
