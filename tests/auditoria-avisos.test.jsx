@@ -11,6 +11,8 @@ afterEach(() => { cleanup(); try { localStorage.clear(); } catch { /* sin almace
 mock.module("../app/lib/push.js", {
   namedExports: {
     requestPushPermission: async () => ({ ok: false, reason: "denied" }),
+    renovarTokenPush: async () => ({ ok: false }),
+    olvidarTokenPush: async () => {},
     onForegroundMessage: () => {},
     isPushSupported: () => true,
     getPushPermissionStatus: () => "denied",

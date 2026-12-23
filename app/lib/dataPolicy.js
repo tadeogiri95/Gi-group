@@ -223,6 +223,10 @@ export function prepararBodyPost(tabla, body, sesion, ownFilter) {
     out.creado_por = sesion?.empleado_id || null; // quién lo cargó sale de la sesión
     out.detalle = typeof out.detalle === "string" && out.detalle.trim() ? out.detalle.trim() : null;
   }
+  // Superadmin entrando como otra persona: su celular no recibe los avisos de ella
+  if (tabla === "push_tokens" && sesion?.imp) {
+    return { status: 403, error: "En una sesión de soporte no se anotan celulares" };
+  }
   if (ownFilter) {
     if (tabla === "registro_actividades" || tabla === "mensajes_chat") {
       out.empleado_id = sesion.empleado_id;

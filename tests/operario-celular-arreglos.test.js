@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 mock.module("../app/lib/push.js", {
   namedExports: {
     requestPushPermission: async () => ({ ok: false }),
+    renovarTokenPush: async () => ({ ok: false }),
     onForegroundMessage: () => {},
     isPushSupported: () => false,
     getPushPermissionStatus: () => "default",

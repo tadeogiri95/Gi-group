@@ -39,74 +39,103 @@ export async function registerSW() {
   }
 }
 
-export async function requestPushPermission(legajo, empresaId) {
+// El último token de este celular: para no anotarlo más de una vez por día y
+// para borrarlo al cerrar sesión.
+export const CLAVE_TOKEN_PUSH = "gypi_push_token";
+
+function leerAnotado() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_TOKEN_PUSH) || "null"); } catch { return null; }
+}
+
+/** Pide a Firebase la dirección de avisos de este celular (ya con permiso). */
+async function obtenerToken() {
+  const swReg = await registerSW();
+  if (!swReg) return { ok: false, reason: "sw_failed" };
+  const msg = await getMessaging();
+  if (!msg) return { ok: false, reason: "unsupported" };
+  // Recién instalado, el service worker tarda en activarse y sin eso el
+  // navegador rechaza la suscripción
+  const activo = await navigator.serviceWorker.ready;
+  const { getToken } = await import("firebase/messaging");
+  const token = await getToken(msg, { vapidKey: VAPID_KEY, serviceWorkerRegistration: activo || swReg });
+  return token ? { ok: true, token } : { ok: false, reason: "no_token" };
+}
+
+async function anotarEsteCelular(legajo) {
+  const r = await obtenerToken();
+  if (!r.ok) return r;
+  await guardarToken(legajo, r.token);
+  return r;
+}
+
+export async function requestPushPermission(legajo) {
   try {
     const permission = await Notification.requestPermission();
-    if (permission !== "granted") return { ok: false, reason: "denied" };
-
-    const swReg = await registerSW();
-    if (!swReg) return { ok: false, reason: "sw_failed" };
-
-    const msg = await getMessaging();
-    if (!msg) return { ok: false, reason: "unsupported" };
-
-    const { getToken } = await import("firebase/messaging");
-    const token = await getToken(msg, { vapidKey: VAPID_KEY, serviceWorkerRegistration: swReg });
-    if (!token) return { ok: false, reason: "no_token" };
-
-    await saveTokenViaAPI(legajo, token, empresaId);
-    return { ok: true, token };
+    if (permission !== "granted") return { ok: false, reason: permission === "denied" ? "denied" : "dismissed" };
+    return await anotarEsteCelular(legajo);
   } catch (err) {
     console.error("[Push] Error:", err);
     return { ok: false, reason: err.message };
   }
 }
 
-async function saveTokenViaAPI(legajo, token, empresaId) {
+/**
+ * Con el permiso ya dado, vuelve a anotar este celular al abrir la app (una
+ * vez por día). Antes se anotaba solo al tocar "Activar": si fallaba, o si la
+ * limpieza semanal lo borraba a los 60 días, no volvía nunca. No pide permiso.
+ */
+export async function renovarTokenPush(legajo, ahora = new Date()) {
+  if (!legajo || getPushPermissionStatus() !== "granted") return { ok: false, reason: "sin_permiso" };
+  const previo = leerAnotado();
+  if (previo && String(previo.legajo) === String(legajo) && previo.dia === ahora.toISOString().slice(0, 10)) {
+    return { ok: true, token: previo.token };
+  }
+  try {
+    return await anotarEsteCelular(legajo);
+  } catch (err) {
+    console.error("[Push] No se pudo anotar este celular:", err);
+    return { ok: false, reason: err.message };
+  }
+}
+
+// /api/data, con error si el servidor no lo aceptó
+async function pedirDatos(cuerpo, opts = {}) {
   const { getCsrfToken } = await import("./supabase");
   const headers = { "Content-Type": "application/json" };
   const csrf = getCsrfToken();
   if (csrf) headers["x-csrf-token"] = csrf;
+  const res = await fetch("/api/data", { method: "POST", headers, body: JSON.stringify(cuerpo), ...opts });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
+  return json.data || [];
+}
 
+const filaDe = (legajo, token) => `push_tokens?legajo=eq.${legajo}&token=eq.${encodeURIComponent(token)}`;
+
+async function guardarToken(legajo, token) {
+  const existe = await pedirDatos({ method: "GET", path: filaDe(legajo, token) });
+  if (existe.length > 0) {
+    await pedirDatos({ method: "PATCH", path: filaDe(legajo, token), body: { updated_at: new Date().toISOString() } });
+  } else {
+    await pedirDatos({ method: "POST", path: "push_tokens", body: { legajo, token } });
+  }
   try {
-    const checkRes = await fetch("/api/data", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        method: "GET",
-        path: `push_tokens?legajo=eq.${legajo}&token=eq.${encodeURIComponent(token)}`,
-      }),
-    });
-    const checkData = await checkRes.json();
-    const existing = checkData.data || [];
+    localStorage.setItem(CLAVE_TOKEN_PUSH, JSON.stringify({ legajo, token, dia: new Date().toISOString().slice(0, 10) }));
+  } catch { /* sin almacenamiento */ }
+}
 
-    const body = { legajo, token };
-    if (empresaId) body.empresa_id = empresaId;
-
-    if (existing.length > 0) {
-      await fetch("/api/data", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          method: "PATCH",
-          path: `push_tokens?legajo=eq.${legajo}&token=eq.${encodeURIComponent(token)}`,
-          body: { updated_at: new Date().toISOString() },
-        }),
-      });
-    } else {
-      await fetch("/api/data", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          method: "POST",
-          path: "push_tokens",
-          body,
-        }),
-      });
-    }
-    console.log("[Push] Token guardado para legajo:", legajo);
+/**
+ * Al cerrar sesión: los avisos de esta persona dejan de llegar a este celular
+ * (puede ser compartido). Va antes de /api/logout, que corta la sesión.
+ */
+export async function olvidarTokenPush() {
+  const previo = leerAnotado();
+  if (!previo?.token) return;
+  try { localStorage.removeItem(CLAVE_TOKEN_PUSH); } catch { /* sin almacenamiento */ }
+  try {
+    await pedirDatos({ method: "DELETE", path: filaDe(previo.legajo, previo.token) }, { signal: AbortSignal.timeout(3000) });
   } catch (err) {
-    console.error("[Push] Error guardando token:", err);
+    console.error("[Push] No se pudo borrar el token:", err);
   }
 }
 
