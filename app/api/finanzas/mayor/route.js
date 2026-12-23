@@ -6,15 +6,19 @@
 //       (por defecto, hoy) y las listas para cargar un asiento.
 //   GET ?cuenta=X&desde=&hasta= → además, el mayor de esa cuenta (con las de
 //       abajo) en el período: saldo de apertura y cada movimiento con su saldo.
+//   POST { accion: "cajas_cc", cuentas: [...] } → cuáles cajas funcionan como
+//       cuenta corriente (23/12, finanzasCajasCc.js). Solo cambia cómo se muestran.
 //
 // Los asientos se guardan con /api/finanzas/operaciones (accion "crear"), con
 // los mismos controles que cualquier operación. Solo el rol Dueño, con el pase
 // del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
-import { sbGetAll } from "../../../lib/sbHelpers";
+import { sbGet, sbGetAll, sbPatch, sbPost } from "../../../lib/sbHelpers";
+import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { FECHA, hoyAr, inicioMes } from "../../../lib/finanzasOperaciones";
 import { listasFinanzas } from "../../../lib/finanzasListas";
+import { CLAVE_CAJAS_CC, cajasCcValidas, filaCajasCc, leerCajasCc } from "../../../lib/finanzasCajasCc";
 import { movimientosDeCuenta, sumasYSaldos } from "../../../lib/finanzasMayor";
 
 export const maxDuration = 60;
@@ -51,14 +55,16 @@ export async function GET(request) {
   const desde = FECHA.test(q.get("desde") || "") ? q.get("desde") : inicioMes(hasta);
   if (cuenta && desde > hasta) return NextResponse.json({ error: "La fecha desde es posterior a la fecha hasta" }, { status: 400 });
   try {
-    const [ops, listas] = await Promise.all([
+    const [ops, listas, filaCc] = await Promise.all([
       sbGetAll(`fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=lte.${hasta}&select=${MINIMAS}&order=fecha.asc,id.asc`, { sesion, maxFilas: 200000 }),
       // Con los clientes, para el filtro "Proveedor o cliente" (01/12)
       listasFinanzas(sesion, { paraImputar: true }),
+      filaCajasCc(sesion),
     ]);
     const ctx = { cuentas: listas.cuentas || [], tipos: listas.tipos || [] };
-    const saldos = sumasYSaldos(ops.data || [], { ...ctx, hasta });
-    const base = { hasta, saldos, truncado: !!ops.truncado, ...listas };
+    const cajasCc = leerCajasCc(filaCc?.valor);
+    const saldos = sumasYSaldos(ops.data || [], { ...ctx, hasta, cajasCc: cajasCc || [] });
+    const base = { hasta, saldos, cajas_cc: cajasCc, truncado: !!ops.truncado, ...listas };
     if (!cuenta) return NextResponse.json(base);
     const mayor = movimientosDeCuenta(ops.data || [], cuenta, { ...ctx, desde, hasta });
     const recortado = mayor.renglones.length > MAX_RENGLONES;
@@ -76,5 +82,27 @@ export async function GET(request) {
     });
   } catch (err) {
     return errorFinanzas(err, "mayor GET");
+  }
+}
+
+export async function POST(request) {
+  const { sesion, response } = await sesionDueno(request);
+  if (response) return response;
+  const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
+  if (sinPlan) return sinPlan;
+  const d = (await request.json().catch(() => null)) || {};
+  if (d.accion !== "cajas_cc" || !Array.isArray(d.cuentas)) return NextResponse.json({ error: "Faltan las cajas" }, { status: 400 });
+  const e = sesion.empresa_id;
+  try {
+    const [tesoreria, fila] = await Promise.all([
+      sbGet(`fin_tesoreria?empresa_id=eq.${e}&select=cuenta,tipo,activa`, { sesion }),
+      filaCajasCc(sesion),
+    ]);
+    const valor = { cuentas: cajasCcValidas(d.cuentas, tesoreria || []) };
+    if (fila) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CAJAS_CC}`, { valor }, { sesion });
+    else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_CAJAS_CC, valor }, { sesion });
+    return NextResponse.json({ ok: true, cajas_cc: valor.cuentas });
+  } catch (err) {
+    return errorFinanzas(err, "mayor POST");
   }
 }

@@ -12,8 +12,11 @@
 //   - "Al revés": un activo (01) con saldo negativo, o un pasivo o el
 //     patrimonio (02, 03) con saldo deudor. Casi siempre falta el saldo
 //     inicial (lo que había antes de empezar a cargar en Gypi).
+//   - 23/12: las cajas que funcionan como cuenta corriente (finanzasCajasCc.js)
+//     pueden quedar en negativo: son activo o pasivo según su saldo.
 //   - Las anuladas no suman.
 import { asientoDe } from "./finanzasOperaciones";
+import { ladoCajaCc } from "./finanzasCajasCc";
 
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const orden = (a, b) => (a.fecha === b.fecha ? Number(a.id) - Number(b.id) : a.fecha < b.fecha ? -1 : 1);
@@ -51,9 +54,10 @@ export function saldoAlReves(codigo, saldo) {
 
 /**
  * Sumas y saldos de todas las cuentas del plan (hasta una fecha, si se da).
- * @returns {{ codigo, nombre, debe, haber, saldo, movimientos, ultimo, hijas: boolean, al_reves: string|null }[]}
+ * @returns {{ codigo, nombre, debe, haber, saldo, movimientos, ultimo, hijas: boolean, al_reves: string|null, lado_cc: "activo"|"pasivo"|null }[]}
  */
-export function sumasYSaldos(ops = [], { cuentas = [], tipos = [], hasta = "" } = {}) {
+export function sumasYSaldos(ops = [], { cuentas = [], tipos = [], hasta = "", cajasCc = [] } = {}) {
+  const cc = new Set(cajasCc);
   const por = new Map();
   for (const op of ops) {
     if (op.anulada_at || (hasta && op.fecha > hasta)) continue;
@@ -88,7 +92,8 @@ export function sumasYSaldos(ops = [], { cuentas = [], tipos = [], hasta = "" } 
       movimientos: t.movimientos,
       ultimo: t.ultimo,
       hijas: codigos.some((c) => c !== codigo && dentroDe(c, codigo)),
-      al_reves: saldoAlReves(codigo, saldo),
+      al_reves: cc.has(codigo) ? null : saldoAlReves(codigo, saldo),
+      lado_cc: cc.has(codigo) ? ladoCajaCc(saldo) : null,
     };
   });
 }
