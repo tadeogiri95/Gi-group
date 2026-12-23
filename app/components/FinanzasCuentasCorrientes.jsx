@@ -12,9 +12,10 @@
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
-import { plata } from "../lib/finanzasOperaciones";
+import { hoyAr, plata } from "../lib/finanzasOperaciones";
 import { saldosClientes } from "../lib/finanzasClientes";
 import { conProveedoresSinMovimientos, saldosProveedores } from "../lib/finanzasProveedores";
+import { facturasRecientes } from "../lib/finanzasFacturaTapada";
 import { FILTROS_CC, cuentasCorrientes, entraEnFiltro, filtroInicialCc, totalesCc } from "../lib/finanzasCuentasCorrientes";
 import { Chip, Modal, Spinner } from "./ui";
 import BotonEstadoCuenta from "./FinanzasEstadoCuenta";
@@ -161,8 +162,10 @@ export default function FinanzasCuentasCorrientes({ seccion = null }) {
       });
     }
     if (!cuentasProv.size) return [];
+    // 23/12: las facturas de los últimos 30 días, para avisar antes de bajar el saldo
+    const recientes = facturasRecientes(prov.operaciones, cuentasProv, { hoy: hoyAr() });
     return conProveedoresSinMovimientos(saldosProveedores(prov.operaciones, cuentasProv, prov.proveedores), prov.proveedores)
-      .map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.deuda }));
+      .map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.deuda, recientes: recientes.get(x.clave) || null }));
   }, [modal, ladoVarios, cli, prov, cuentasDeu, cuentasProv, otDatos]);
   const lista = useMemo(() => {
     const b = normal(buscar);

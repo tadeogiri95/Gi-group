@@ -37,6 +37,7 @@ import { FILTROS_VACIOS, cuantosFiltros, filtrarFilas } from "../lib/filtrosFina
 import ReimputarCompras from "./FinanzasReimputar";
 import { NOTA_REGLA } from "../lib/finanzasReimputar";
 import AjusteVarios from "./FinanzasAjusteVarios";
+import { facturasRecientes } from "../lib/finanzasFacturaTapada";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -638,6 +639,8 @@ export default function FinanzasProveedores() {
   const cuentasProv = useMemo(() => new Set(datos?.cuentas_proveedores || []), [datos]);
   const aprendidas = useMemo(() => (datos ? aprendidasDe(datos, cuentasProv) : new Map()), [datos, cuentasProv]);
   // 18/12: también los proveedores sin movimientos (en $0), para poder ajustarlos
+  // 23/12: las facturas de los últimos 30 días, para avisar en ⚖ Ajustar varios saldos
+  const recientes = useMemo(() => (datos && varios ? facturasRecientes(datos.operaciones, cuentasProv, { hoy: hoyAr() }) : new Map()), [datos, cuentasProv, varios]);
   const saldos = useMemo(() => (datos ? conProveedoresSinMovimientos(saldosProveedores(datos.operaciones, cuentasProv, datos.proveedores), datos.proveedores) : []), [datos, cuentasProv]);
   // 05/12: cuentas del libro con el mismo nombre que un proveedor de la lista (quedan repetidas)
   const paraJuntar = useMemo(() => (datos ? nombresParaJuntar(datos.operaciones, cuentasProv, datos.proveedores) : []), [datos, cuentasProv]);
@@ -706,7 +709,7 @@ export default function FinanzasProveedores() {
       {sos && <FinanzasSos onCerrar={() => setSos(false)} onImportado={() => { setSos(false); cargar(); }} />}
       {verCuentas && <CuentasDeProveedores datos={datos} cuentasProv={cuentasProv} aprendidas={aprendidas} onCerrar={() => setVerCuentas(false)} onGuardadas={() => { setVerCuentas(false); cargar(); }} />}
       {varios && (
-        <AjusteVarios lado="proveedor" filas={saldos.map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.deuda }))}
+        <AjusteVarios lado="proveedor" filas={saldos.map((x) => ({ clave: x.clave, nombre: x.nombre, saldo: x.deuda, recientes: recientes.get(x.clave) || null }))}
           onCerrar={() => setVarios(false)} onHecho={() => { setVarios(false); cargar(); }} />
       )}
       {iniciales && <SaldosIniciales datos={datos} cuentasProv={cuentasProv} onCerrar={() => setIniciales(false)} onCargados={() => { setIniciales(false); cargar(); }} />}

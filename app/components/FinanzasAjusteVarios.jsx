@@ -6,6 +6,9 @@
 // app/lib/finanzasAjusteSaldo.js): contra "Ajuste de resultados de ejercicios
 // anteriores", sin mover cajas ni el resultado del mes. Sirve sobre todo para
 // cargar de una vez el saldo de varias cuentas que están en 0.
+// 23/12: avisa si a un proveedor con facturas de los últimos 30 días se le
+// baja el saldo: esas facturas quedan como pagadas y al pagarlas Gypi pide
+// cargarlas otra vez (pasó con el ajuste del 18/12 y el CSV del S.O.S).
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
@@ -32,6 +35,7 @@ export function saldoEscrito(v) {
 /**
  * @param {{ lado: "cliente"|"proveedor", filas: {clave: string, nombre: string, saldo: number}[], onCambiarLado?: (lado: "cliente"|"proveedor") => void, onCerrar: () => void, onHecho: () => void }} props
  *   filas[].saldo: el saldo de la contabilidad (cliente = lo que nos debe; proveedor = lo que le debemos).
+ *   filas[].recientes: { n, total } facturas de los últimos 30 días (solo proveedores), para avisar.
  *   onCambiarLado: si viene (📒 Cuentas corrientes), arriba se elige entre clientes y proveedores.
  */
 export default function AjusteVarios({ lado, filas = [], onCambiarLado, onCerrar, onHecho }) {
@@ -72,7 +76,7 @@ export default function AjusteVarios({ lado, filas = [], onCambiarLado, onCerrar
 
   // Lo que va a pasar: cuántas se ajustan, cuáles ya tienen ese saldo y cuáles falta escribir
   const resumen = useMemo(() => {
-    const r = { van: 0, sinCambio: 0, faltan: [], neto: 0 };
+    const r = { van: 0, sinCambio: 0, faltan: [], neto: 0, conFacturas: [] };
     for (const [clave, v] of sel) {
       const f = porClave.get(clave);
       if (!f) continue;
@@ -80,7 +84,11 @@ export default function AjusteVarios({ lado, filas = [], onCambiarLado, onCerrar
       if (nuevo === null) { r.faltan.push(f.nombre || "Sin nombre"); continue; }
       const dif = Math.round((nuevo - f.saldo) * 100) / 100;
       if (Math.abs(dif) < 0.01) r.sinCambio++;
-      else { r.van++; r.neto += dif; }
+      else {
+        r.van++; r.neto += dif;
+        // Le baja el saldo a quien tiene facturas recientes: esas facturas quedan como pagadas
+        if (dif < 0 && f.recientes?.n) r.conFacturas.push(f);
+      }
     }
     return r;
   }, [sel, porClave]);
@@ -154,7 +162,8 @@ export default function AjusteVarios({ lado, filas = [], onCambiarLado, onCerrar
                   <input type="checkbox" checked={!!v} onChange={(e) => tildar(f.clave, e.target.checked)} aria-label={`Ajustar ${f.nombre || "sin nombre"}`} />
                   <span className="flex flex-col min-w-0">
                     <span className="font-semibold truncate">{f.nombre || "Sin nombre"}</span>
-                    <span className="text-[12px] text-gypi-dim">Hoy: {textoSaldoAjuste(lado, f.saldo)}{f.nota ? ` · ${f.nota}` : ""}</span>
+                    <span className="text-[12px] text-gypi-dim">Hoy: {textoSaldoAjuste(lado, f.saldo)}{f.nota ? ` · ${f.nota}` : ""}
+                      {f.recientes?.n ? ` · ${f.recientes.n === 1 ? "1 factura" : `${f.recientes.n} facturas`} de los últimos 30 días (${plata(f.recientes.total, "ARS")})` : ""}</span>
                   </span>
                 </label>
                 {v && (
@@ -187,6 +196,12 @@ export default function AjusteVarios({ lado, filas = [], onCambiarLado, onCerrar
             {resumen.sinCambio > 0 && <> · {resumen.sinCambio} ya {resumen.sinCambio === 1 ? "tiene" : "tienen"} ese saldo (se saltan)</>}
             {resumen.faltan.length > 0 && <> · Falta escribir el saldo de {resumen.faltan.length}</>}
             {resumen.van > 0 && <> · En total el saldo {resumen.neto >= 0 ? "sube" : "baja"} <b>{plata(Math.abs(resumen.neto), "ARS")}</b></>}
+          </p>
+        )}
+        {resumen.conFacturas.length > 0 && (
+          <p role="note" className="m-0 text-[13px] rounded-lg p-2 border border-gypi-amber/40 bg-gypi-amber/10 text-gypi-text">
+            ⚠️ <b>{resumen.conFacturas.length === 1 ? "1 proveedor tiene" : `${resumen.conFacturas.length} proveedores tienen`} facturas de los últimos 30 días</b> ({resumen.conFacturas.slice(0, 3).map((f) => f.nombre).join(", ")}{resumen.conFacturas.length > 3 ? "…" : ""}).
+            Si le bajás el saldo, esas facturas quedan como pagadas: cuando las pagues, elegí &quot;La factura ya está cargada&quot;. Si todavía se las debés, poné un saldo que las incluya.
           </p>
         )}
         {error && <p role="alert" className="m-0 text-[13px] text-gypi-red">⚠ {error}</p>}

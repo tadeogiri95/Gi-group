@@ -29,7 +29,7 @@ import { AvisoCliente, CampoTercero, mandarWhatsappResumen } from "./FinanzasPag
 import AvisoSinDevengar from "./FinanzasAvisoSinDevengar";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import {
-  DESTINO_ANTICIPO, conceptoPropuesto, conceptosParaDevengar, erroresDevengar, gastoParaDevengar, notaAnticipo, sinDevengar,
+  DESTINO_ANTICIPO, DESTINO_YA_CARGADA, conceptoPropuesto, conceptosParaDevengar, destinoDe, erroresDevengar, gastoParaDevengar, notaAnticipo, pedidoReponer, sinDevengar,
 } from "../lib/finanzasSinDevengar";
 
 /** A1: graba el gasto sin factura del renglón (Gasto a Proveedores), antes del pago. */
@@ -170,11 +170,19 @@ export default function PagosVarios({ datos, proveedorId = null, onCerrar, onHec
     return true;
   }
 
-  /** A1: antes del pago, el gasto sin factura del renglón (si es un gasto y no se devengó ya). */
+  /**
+   * A1: antes del pago, el gasto sin factura del renglón (si es un gasto y no se devengó ya).
+   * 23/12: si la factura ya está cargada (tapada por un ajuste), se repone la deuda en vez del gasto.
+   */
   async function devengarSiFalta(i) {
     const r = renglones[i];
     const aviso = avisos[i];
-    if (!aviso || r.destino === DESTINO_ANTICIPO || r.devengado) return false;
+    const destino = destinoDe(r, aviso);
+    if (!aviso || destino === DESTINO_ANTICIPO || r.devengado) return false;
+    if (destino === DESTINO_YA_CARGADA) {
+      try { await postPagos(pedidoReponer(r, aviso, { fecha })); } catch (e) { throw new Error(`no se pudo reponer la factura: ${e.message}`); }
+      return true;
+    }
     await devengar(gastoParaDevengar(r, aviso, { fecha, tipos: conceptos }), i);
     return true;
   }

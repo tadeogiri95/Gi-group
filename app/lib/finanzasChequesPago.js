@@ -17,7 +17,7 @@ const diaAr = (t) => new Date(momento(t) - 3 * 3600000).toISOString().slice(0, 1
 /** El ajuste que compensa el pago de un cheque (se anula junto con ese pago). */
 export const origenCompensacion = (proveedorId, chequeId) => `p${Number(proveedorId)}:alta${Number(chequeId)}`;
 /** Los ajustes que hizo Gypi para compensar; no son saldos que puso una persona. */
-export const esCompensacion = (origenId) => /:(dup|alta)\d+$/.test(String(origenId || ""));
+export const esCompensacion = (origenId) => /:(dup|alta|rep)\d+$/.test(String(origenId || ""));
 
 /** La orden de pago pagada que tiene este e-cheq (mismo importe y fecha de pago). */
 function ordenDe(ch, ordenes) {
