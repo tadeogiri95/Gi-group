@@ -14,6 +14,7 @@ import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { FECHA, hoyAr } from "../../../lib/finanzasOperaciones";
 import { listasFinanzas } from "../../../lib/finanzasListas";
 import { diaAnterior } from "../../../lib/finanzasMayor";
+import { filaCajasCc, leerCajasCc } from "../../../lib/finanzasCajasCc";
 import { origenesAplicaciones, posicionLiquidez, saldosHasta, situacionPatrimonial } from "../../../lib/finanzasPatrimonio";
 
 export const maxDuration = 60;
@@ -29,19 +30,21 @@ export async function GET(request) {
   const desde = FECHA.test(q.get("desde") || "") ? q.get("desde") : `${hasta.slice(0, 4)}-01-01`;
   if (desde > hasta) return NextResponse.json({ error: "La fecha desde es posterior a la fecha hasta" }, { status: 400 });
   try {
-    const [ops, listas] = await Promise.all([
+    const [ops, listas, filaCc] = await Promise.all([
       sbGetAll(`fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=lte.${hasta}&select=${COLUMNAS}&order=fecha.asc,id.asc`, { sesion, maxFilas: 200000 }),
       listasFinanzas(sesion),
+      filaCajasCc(sesion),
     ]);
     const ctx = { cuentas: listas.cuentas || [], tipos: listas.tipos || [] };
+    const cajasCc = leerCajasCc(filaCc?.valor) || [];
     const filas = ops.data || [];
     const fin = saldosHasta(filas, hasta, ctx);
-    const situacion = situacionPatrimonial(fin);
+    const situacion = situacionPatrimonial(fin, cajasCc);
     return NextResponse.json({
       hasta, desde, truncado: !!ops.truncado, operaciones: filas.length,
       situacion,
       liquidez: posicionLiquidez(situacion),
-      origenes: origenesAplicaciones(saldosHasta(filas, diaAnterior(desde), ctx), fin),
+      origenes: origenesAplicaciones(saldosHasta(filas, diaAnterior(desde), ctx), fin, cajasCc),
     });
   } catch (err) {
     return errorFinanzas(err, "patrimonio GET");

@@ -13,7 +13,10 @@
 // Los resultados acumulados (ingresos − gastos de todo lo cargado) entran al
 // patrimonio neto como "Resultado acumulado en Gypi", así el activo siempre
 // es igual al pasivo más el patrimonio (partida doble).
+// 23/12: una caja que funciona como cuenta corriente (finanzasCajasCc.js) con
+// saldo negativo va al pasivo corriente: es lo que la empresa le debe.
 import { renglonesEnPesos } from "./finanzasMayor";
+import { RUBRO_CAJAS_CC, ladoCajaCc } from "./finanzasCajasCc";
 
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -51,6 +54,7 @@ export const RUBROS = {
   "02.01.02": "Deudas comerciales (proveedores, anticipos de clientes)",
   "02.01.03": "Deudas sociales (sueldos y cargas)",
   "02.01.04": "Deudas fiscales y provisiones",
+  [RUBRO_CAJAS_CC]: "Cajas en cuenta corriente (lo que se les debe)",
   "02.02.01": "Deudas bancarias a largo plazo",
   "02.02.02": "Deudas sociales a largo plazo",
   "02.02.03": "Deudas fiscales a largo plazo",
@@ -88,12 +92,17 @@ export function saldosHasta(ops = [], hasta = "", ctx = {}) {
 }
 
 /** Saldo por rubro y el resultado acumulado (ganancia positiva). */
-function porRubro(saldos) {
+function porRubro(saldos, cajasCc = []) {
+  const cc = new Set(cajasCc);
   const rubros = new Map();
   let resultado = 0;
   for (const [cuenta, s] of saldos) {
     const sec = seccionDe(cuenta);
     if (sec === "RES") { resultado -= s; continue; }
+    if (cc.has(cuenta) && ladoCajaCc(centavos(s)) === "pasivo") {
+      rubros.set(RUBRO_CAJAS_CC, (rubros.get(RUBRO_CAJAS_CC) || 0) - s);
+      continue;
+    }
     const k = rubroDe(cuenta);
     // Activo: debe − haber; pasivo y patrimonio: haber − debe
     rubros.set(k, (rubros.get(k) || 0) + (sec === "AC" || sec === "ANC" ? s : -s));
@@ -106,10 +115,11 @@ const nombreRubro = (k) => RUBROS[k] || `Otros (${k})`;
 /**
  * La situación patrimonial a una fecha.
  * @param {Map<string, number>} saldos de saldosHasta
+ * @param {string[]} [cajasCc] cajas que funcionan como cuenta corriente
  * @returns {{ secciones: { id, nombre, total, rubros: { codigo, nombre, saldo }[] }[], activo, pasivo, patrimonio, resultado, cuadra: boolean, diferencia: number }}
  */
-export function situacionPatrimonial(saldos) {
-  const { rubros, resultado } = porRubro(saldos);
+export function situacionPatrimonial(saldos, cajasCc = []) {
+  const { rubros, resultado } = porRubro(saldos, cajasCc);
   const secciones = SECCIONES_PATRIMONIO.map((s) => {
     const lista = [...rubros]
       .filter(([k]) => seccionDe(k) === s.id)
@@ -171,9 +181,9 @@ export function semaforo(id, valor) {
  * @param {Map<string, number>} inicio saldos al día anterior a "desde"
  * @param {Map<string, number>} fin saldos a "hasta"
  */
-export function origenesAplicaciones(inicio, fin) {
-  const a = porRubro(inicio);
-  const b = porRubro(fin);
+export function origenesAplicaciones(inicio, fin, cajasCc = []) {
+  const a = porRubro(inicio, cajasCc);
+  const b = porRubro(fin, cajasCc);
   const claves = [...new Set([...a.rubros.keys(), ...b.rubros.keys()])].sort();
   const origenes = [];
   const aplicaciones = [];

@@ -22,6 +22,7 @@ import { apiFetch } from "../lib/supabase";
 import { nombreTipo } from "../lib/finanzasTipos";
 import { hoyAr, inicioMes, numero, plata, validarOperacion } from "../lib/finanzasOperaciones";
 import { asientoPropuesto } from "../lib/finanzasMayor";
+import { cajasPosibles } from "../lib/finanzasCajasCc";
 import { fechaCorta } from "../lib/finanzasPagos";
 import { textoOt } from "../lib/nombreOt";
 import { Detalle } from "./FinanzasMovimientos";
@@ -161,9 +162,61 @@ export function NuevoAsiento({ datos, inicial, onCerrar, onGuardado }) {
   );
 }
 
+/* ─── Cajas que funcionan como cuenta corriente (23/12) ──────────────── */
+
+/** Activo o pasivo, según el saldo; nada en las demás cuentas. */
+function LadoCc({ fila }) {
+  if (!fila.lado_cc) return null;
+  const pasivo = fila.lado_cc === "pasivo";
+  return <span className={`rounded-full border px-2 text-[12px] font-semibold ${pasivo ? "border-gypi-amber/50 bg-gypi-amber/10 text-gypi-amber-ink" : "border-gypi-green/40 bg-gypi-green/10 text-gypi-green"}`}>{pasivo ? "Pasivo" : "Activo"}</span>;
+}
+
+function CajasCc({ datos, onCerrar, onGuardado }) {
+  const toast = useToast();
+  const saldoDe = new Map((datos.saldos || []).map((s) => [s.codigo, s.saldo]));
+  const cajas = cajasPosibles(datos.tesoreria);
+  // La primera vez, se proponen las que ya están en negativo
+  const [marcadas, setMarcadas] = useState(() => new Set(datos.cajas_cc || cajas.filter((c) => saldoDe.get(c.cuenta) < 0).map((c) => c.cuenta)));
+  const [guardando, setGuardando] = useState(false);
+  const cambiar = (cuenta) => setMarcadas((x) => { const n = new Set(x); if (!n.delete(cuenta)) n.add(cuenta); return n; });
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      const res = await apiFetch("/api/finanzas/mayor", { method: "POST", body: JSON.stringify({ accion: "cajas_cc", cuentas: [...marcadas] }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "No se pudo guardar");
+      toast.success("✅ Cajas guardadas");
+      onGuardado();
+    } catch (e) {
+      toast.error(e.message);
+      setGuardando(false);
+    }
+  };
+  return (
+    <Modal open onClose={onCerrar} title="Cajas que funcionan como cuenta corriente" maxWidth={480}>
+      <div className="flex flex-col gap-3">
+        <p className="m-0 text-[13px] text-gypi-dim">Marcá las cajas que pueden quedar en negativo. Con saldo positivo son un activo; en negativo, un pasivo: lo que la empresa le debe a esa persona. No cambia ningún movimiento.</p>
+        <div className="flex flex-col">
+          {cajas.map((c) => (
+            <label key={c.cuenta} className="flex items-center gap-3 min-h-[44px] border-t first:border-t-0 border-gypi-border text-[14px] text-gypi-text cursor-pointer">
+              <input type="checkbox" checked={marcadas.has(c.cuenta)} onChange={() => cambiar(c.cuenta)} aria-label={c.nombre} />
+              <span className="flex-1 min-w-0">{c.nombre}</span>
+              <span className={`font-mono text-[13px] ${colorSaldo(saldoDe.get(c.cuenta) || 0)}`}>{plata(saldoDe.get(c.cuenta) || 0)}</span>
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="g-btn g-btn-secondary" onClick={onCerrar}>Cancelar</button>
+          <button type="button" className="g-btn g-btn-primary" disabled={guardando} onClick={guardar}>{guardando ? "Guardando…" : "Guardar"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /* ─── Mayor de una cuenta ────────────────────────────────────────────── */
 
-function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, onAbrir, nombres }) {
+function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, onAbrir, onCajasCc, nombres }) {
   const m = datos.mayor;
   const cuentas = useMemo(() => datos.cuentas || [], [datos.cuentas]);
   const cargando = !m || m.cuenta !== fila.codigo;
@@ -199,14 +252,23 @@ function MayorDeCuenta({ fila, datos, periodo, setPeriodo, onVolver, onAsiento, 
         <h3 className="m-0 flex-1 min-w-[200px] text-[16px] font-bold text-gypi-text break-words">{fila.codigo} · {fila.nombre}</h3>
         {!fila.hijas && <button type="button" className="g-btn g-btn-primary" onClick={() => onAsiento(fila, m?.primera)}>＋ Asiento en esta cuenta</button>}
       </div>
-      <p className="m-0 text-[14px] text-gypi-text">Saldo al {fechaCorta(datos.hasta)}: <b className={`font-mono ${colorSaldo(fila.saldo)}`}>{plata(fila.saldo)}</b>
+      <p className="m-0 text-[14px] text-gypi-text">Saldo al {fechaCorta(datos.hasta)}: <b className={`font-mono ${colorSaldo(fila.saldo)}`}>{plata(fila.saldo)}</b> <LadoCc fila={fila} />
         {fila.hijas && <span className="text-gypi-dim text-[12px]"> (suma las cuentas de abajo)</span>}
       </p>
+      {fila.lado_cc && (
+        <p className="m-0 text-[13px] text-gypi-dim">
+          Funciona como cuenta corriente: {fila.lado_cc === "pasivo" ? `es un pasivo, la empresa le debe ${plata(-fila.saldo)}.` : "es un activo, la plata que tiene de la empresa."}{" "}
+          <button type="button" className="bg-transparent border-0 p-0 underline cursor-pointer text-gypi-text" onClick={onCajasCc}>Cambiar</button>
+        </p>
+      )}
       {fila.al_reves && (
         <div role="alert" className="rounded-lg border border-gypi-amber/50 bg-gypi-amber/10 p-3 text-[13px] text-gypi-text flex flex-col gap-2">
           <p className="m-0">⚠ {fila.al_reves}</p>
           {!fila.hijas && (
             <button type="button" className="g-btn g-btn-primary self-start" disabled={cargando} onClick={() => onAsiento(fila, m?.primera, true)}>📥 Cargar el saldo inicial</button>
+          )}
+          {cajasPosibles(datos.tesoreria).some((c) => c.cuenta === fila.codigo) && (
+            <button type="button" className="g-btn g-btn-secondary self-start" onClick={onCajasCc}>Funciona como cuenta corriente</button>
           )}
         </div>
       )}
@@ -308,6 +370,7 @@ export default function FinanzasMayor() {
   const [periodo, setPeriodo] = useState(() => ({ desde: inicioMes(hoyAr()), hasta: hoyAr() }));
   const [asiento, setAsiento] = useState(null);
   const [detalle, setDetalle] = useState(null);
+  const [cajasCc, setCajasCc] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -360,12 +423,13 @@ export default function FinanzasMayor() {
     <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-6">
       <div className="flex flex-col gap-3">
       {fila ? (
-        <MayorDeCuenta fila={fila} datos={datos} periodo={periodo} setPeriodo={setPeriodo} onVolver={() => setElegida("")} onAsiento={abrirAsiento} onAbrir={setDetalle} nombres={nombres} />
+        <MayorDeCuenta fila={fila} datos={datos} periodo={periodo} setPeriodo={setPeriodo} onVolver={() => setElegida("")} onAsiento={abrirAsiento} onAbrir={setDetalle} onCajasCc={() => setCajasCc(true)} nombres={nombres} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
             <p className="m-0 flex-1 min-w-[220px] text-[13px] text-gypi-dim">Cada cuenta del plan con su saldo al {fechaCorta(datos.hasta)}. Tocá una para ver sus movimientos.</p>
             {/* C3 (07/12): el mismo ➕ Cargar de todo Finanzas (el asiento está adentro, con los demás documentos) */}
+            {cajasPosibles(datos.tesoreria).length > 0 && <button type="button" className="g-btn g-btn-secondary" onClick={() => setCajasCc(true)}>Cajas en cuenta corriente</button>}
             <BotonCargar onHecho={cargar} />
           </div>
           {reves.length > 0 && (
@@ -388,6 +452,7 @@ export default function FinanzasMayor() {
                   <span className={`flex-1 min-w-[180px] text-[14px] text-gypi-text break-words ${s.hijas ? "font-semibold" : ""}`}>
                     {s.al_reves && !s.hijas && "⚠ "}<span className="font-mono text-[12px] text-gypi-dim">{s.codigo}</span> {s.nombre}
                   </span>
+                  <LadoCc fila={s} />
                   <span className="text-[12px] text-gypi-dim">{s.movimientos} mov.</span>
                   <b className={`font-mono text-[14px] ${colorSaldo(s.saldo)}`}>{plata(s.saldo)}</b>
                 </button>
@@ -398,6 +463,7 @@ export default function FinanzasMayor() {
         </>
       )}
       {asiento && <NuevoAsiento datos={datos} inicial={asiento} onCerrar={() => setAsiento(null)} onGuardado={guardado} />}
+      {cajasCc && <CajasCc datos={datos} onCerrar={() => setCajasCc(false)} onGuardado={() => { setCajasCc(false); cargar(); }} />}
       {detalle && (
         <Detalle op={detalle} datos={datos} nombres={nombres} onCerrar={() => setDetalle(null)}
           onAnulada={() => { setDetalle(null); cargar(); }} onAdjuntos={cargar} />
