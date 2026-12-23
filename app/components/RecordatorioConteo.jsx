@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { BotonMoverStock } from "./MoverStock";
-import { recordatorioConteo } from "../lib/conteoStock";
+import { pendientesGuiado, recordatorioConteo } from "../lib/conteoStock";
 
 export const CLAVE_HOY_NO = "gypi_conteo_hoy_no";
 
@@ -37,7 +37,9 @@ export default function RecordatorioConteo({ usuario, empresaId = null, ancha = 
   if (!datos || !usuario) return null;
   const fecha = datos.hoy?.fecha;
   if (fecha && hoyNo === fecha) return null;
-  const r = recordatorioConteo({ contadosHoy: datos.hoy?.contados, paraContar: datos.para_contar, hoy: fecha, meta: datos.hoy?.meta });
+  // U3 (22/12): mientras falte el conteo guiado, se empieza por los más usados
+  const guia = pendientesGuiado(datos.guiado);
+  const r = recordatorioConteo({ contadosHoy: datos.hoy?.contados, paraContar: guia.length ? guia : datos.para_contar, hoy: fecha, meta: datos.hoy?.meta });
   if (!r) return null;
 
   const noHoy = () => {
@@ -52,6 +54,7 @@ export default function RecordatorioConteo({ usuario, empresaId = null, ancha = 
         <div className="flex-1 min-w-0">
           <div className="text-[16px] font-bold text-gypi-text leading-tight">{r.texto}</div>
           <div className="text-[13px] text-gypi-dim mt-0.5">Empezá por: {r.primeros.join(", ")}</div>
+          {guia.length > 0 && <div className="text-[13px] text-gypi-dim mt-0.5">🏁 Conteo guiado: van {datos.guiado.contados} de {datos.guiado.total}</div>}
         </div>
       </div>
       <svg role="img" aria-label={`Hoy se contaron ${r.contados} de ${r.meta}`} viewBox={`0 0 ${r.meta} 1`} preserveAspectRatio="none" className="h-2 w-full rounded-full bg-gypi-surface">

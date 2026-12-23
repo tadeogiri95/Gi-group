@@ -8,13 +8,15 @@
 // también lo de la maquinaria (app/lib/maquinariaAlertasServidor.js) y lo de
 // cada vehículo le llega a su responsable de mantenimiento y al suplente.
 // Desde Finanzas F2b (174) también avisa a los Dueños los cheques que se
-// debitan o vencen hasta mañana (app/lib/finanzasChequesAviso.js).
+// debitan o vencen hasta mañana (app/lib/finanzasChequesAviso.js). Los lunes
+// avisa a gerencia si pasó una semana sin contar stock (app/lib/conteoStockAviso.js).
 import { NextResponse } from "next/server";
 import { sbGetAll } from "../../../lib/sbHelpers";
 import { getModulosEmpresa } from "../../../lib/planEnforcement";
 import { revisarFlota } from "../../../lib/flotaAlertasServidor";
 import { revisarMaquinaria } from "../../../lib/maquinariaAlertasServidor";
 import { avisarCheques } from "../../../lib/finanzasChequesAviso";
+import { avisarSinConteo } from "../../../lib/conteoStockAviso";
 import { hoyArg } from "../../../lib/dates";
 import { logger } from "../../../lib/logger";
 import { conMonitoreoCron } from "../../../lib/cronMonitor";
@@ -48,6 +50,11 @@ async function ejecutar(request) {
         // Sin la 174 falla sola: lo demás ya quedó avisado
         const r = await avisarCheques(empresa, hoy).catch((err) => { logger.warn(`[flota-alertas] cheques empresa ${empresa.id}: ${err?.message}`); return null; });
         if (r) { alguna = true; avisados += r.cheques; push += r.push; }
+      }
+      if (modulos.includes("stock")) {
+        // Sin la 243 falla sola: lo demás ya quedó avisado
+        const r = await avisarSinConteo(empresa, hoy).catch((err) => { logger.warn(`[flota-alertas] conteo empresa ${empresa.id}: ${err?.message}`); return null; });
+        if (r?.avisado) { alguna = true; avisados++; push += r.push; }
       }
       if (alguna) revisadas++;
     } catch (e) {

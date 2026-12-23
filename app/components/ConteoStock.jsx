@@ -8,6 +8,8 @@
 //    Gypi NO muestra antes su número: así se cuenta de verdad, sin copiarlo.
 // 3. Gypi compara y, si no coincide, corrige solo (ajuste). Muestra cuánto
 //    tenía y cuánto se corrigió.
+// U3 (auditoría 22/12): el conteo guiado lleva de a uno por los 20 artículos
+// más usados; se puede cortar y seguir después, también otra persona.
 // Reglas en app/lib/conteoStock.js; datos en /api/stock/conteo.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, sbGetAll, apiFetch } from "../lib/supabase";
@@ -16,7 +18,8 @@ import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import { filtrarArticulos, leerQrArticulo, buscarArticuloPorSku } from "../lib/stock";
 import { leerCantidadMovimiento } from "../lib/movimientosStock";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
-import { coincide, textoResultado } from "../lib/conteoStock";
+import { FotoArticulo } from "./AvisoSinStock";
+import { coincide, pendientesGuiado, textoResultado } from "../lib/conteoStock";
 
 const MAX_VISIBLES = 30;
 const COLS = "sku,nombre,unidad,division,familia,activo";
@@ -32,6 +35,9 @@ export default function ConteoStock({ usuario, skuInicial = null, onClose }) {
   const [lista, setLista] = useState(null);
   const [texto, setTexto] = useState("");
   const [escaneando, setEscaneando] = useState(false);
+  // Conteo guiado: si está en marcha, y lo contado o salteado en esta pasada
+  const [guiando, setGuiando] = useState(false);
+  const [pasados, setPasados] = useState([]);
 
   const cargar = useCallback(async () => {
     try {
@@ -87,6 +93,7 @@ export default function ConteoStock({ usuario, skuInicial = null, onClose }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo guardar el conteo");
       olvidarOp("conteo");
+      if (guiando) setPasados((p) => [...p, articulo.sku]);
       setHecho(data.resultados?.[0] || null);
       cargar();
     } catch (e) {
@@ -95,7 +102,13 @@ export default function ConteoStock({ usuario, skuInicial = null, onClose }) {
     setEnviando(false);
   };
 
-  const otro = () => { setArticulo(null); setHecho(null); setContado(""); setError(null); };
+  const otro = () => { setArticulo(null); setHecho(null); setContado(""); setError(null); setGuiando(false); };
+  const guia = info?.guiado;
+  const faltanGuia = pendientesGuiado(guia);
+  const siguientes = faltanGuia.filter((a) => !pasados.includes(a.sku) && a.sku !== articulo?.sku);
+  const empezarGuia = () => { setPasados([]); setGuiando(true); elegir(faltanGuia[0]); };
+  const seguirGuia = () => { if (siguientes.length) elegir(siguientes[0]); else otro(); };
+  const saltear = () => { setPasados((p) => [...p, articulo.sku]); seguirGuia(); };
   const ex = info?.exactitud;
   const sugeridos = info?.para_contar || [];
 
@@ -105,6 +118,20 @@ export default function ConteoStock({ usuario, skuInicial = null, onClose }) {
         {!articulo && (
           <>
             <div className="text-[13px] text-gypi-dim mb-3">Contá lo que hay en el estante y anotalo. Si no coincide con Gypi, se corrige solo.</div>
+            {faltanGuia.length > 0 && (
+              <section aria-label="Conteo guiado" className="p-3 rounded-xl border-[1.5px] border-gypi-green/40 bg-gypi-green/10 mb-3 flex flex-col gap-2">
+                <div>
+                  <div className="text-[16px] font-bold">🏁 Conteo guiado</div>
+                  <div className="text-[13px] text-gypi-dim">Los {guia.total} artículos que más se usan, de a uno. Podés cortar y seguir después.</div>
+                </div>
+                <svg role="img" aria-label={`Van ${guia.contados} de ${guia.total}`} viewBox={`0 0 ${guia.total} 1`} preserveAspectRatio="none" className="h-2 w-full rounded-full bg-gypi-surface">
+                  {guia.contados > 0 && <rect x="0" y="0" width={guia.contados} height="1" className="fill-gypi-green" />}
+                </svg>
+                <button type="button" onClick={empezarGuia} className="g-btn g-btn-primary w-full min-h-[52px]">
+                  {guia.contados > 0 ? `Seguir: van ${guia.contados} de ${guia.total}` : "Empezar el conteo"}
+                </button>
+              </section>
+            )}
             {ex?.conteos > 0 && (
               <div role="status" className="p-3 rounded-xl bg-gypi-surface border border-gypi-border mb-3 text-[13px]">
                 Último mes: <b>{ex.coinciden} de {ex.conteos}</b> conteos coincidieron con Gypi ({ex.pct}%).
@@ -158,17 +185,22 @@ export default function ConteoStock({ usuario, skuInicial = null, onClose }) {
 
         {articulo && !hecho && (
           <>
-            <div className="p-3 rounded-xl bg-gypi-surface border border-gypi-border mb-3">
-              <div className="text-[16px] font-bold">{articulo.nombre || articulo.sku}</div>
-              <div className="text-[12px] text-gypi-dim">{articulo.sku}{articulo.unidad ? ` · ${articulo.unidad}` : ""}</div>
+            {guiando && <div className="text-[13px] font-bold text-gypi-dim mb-2">🏁 Conteo guiado · {siguientes.length ? `después de este ${siguientes.length === 1 ? "queda 1" : `quedan ${siguientes.length}`}` : "es el último"}</div>}
+            <div className="p-3 rounded-xl bg-gypi-surface border border-gypi-border mb-3 flex items-center gap-3">
+              {articulo.foto_url && <FotoArticulo url={articulo.foto_url} nombre={articulo.nombre || articulo.sku} />}
+              <div className="min-w-0">
+                <div className="text-[16px] font-bold">{articulo.nombre || articulo.sku}</div>
+                <div className="text-[12px] text-gypi-dim">{articulo.sku}{articulo.unidad ? ` · ${articulo.unidad}` : ""}</div>
+              </div>
             </div>
             <label className="g-label" htmlFor="conteo-cantidad">¿Cuántos hay?{articulo.unidad ? ` (${articulo.unidad})` : ""}</label>
-            <input id="conteo-cantidad" className="g-input w-full mb-1 text-[20px]" inputMode="decimal" autoFocus value={contado}
+            <input key={articulo.sku} id="conteo-cantidad" className="g-input w-full mb-1 text-[20px]" inputMode="decimal" autoFocus value={contado}
               onChange={(e) => setContado(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") guardar(); }} placeholder="Ej: 12 (0 si no hay)" />
             <div className="text-[12px] text-gypi-dim mb-3">Contá todo lo que hay, también lo que esté en otro lugar del depósito.</div>
             {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}
             <button onClick={guardar} disabled={enviando || !String(contado).trim()} className="g-btn g-btn-primary w-full mb-2">{enviando ? "Guardando…" : "Guardar conteo"}</button>
-            <button onClick={otro} className="g-btn g-btn-secondary w-full">Elegir otro artículo</button>
+            {guiando && <button onClick={saltear} disabled={enviando} className="g-btn g-btn-secondary w-full mb-2">Saltear por ahora</button>}
+            <button onClick={otro} disabled={enviando} className="g-btn g-btn-secondary w-full">{guiando ? "Cortar y seguir después" : "Elegir otro artículo"}</button>
           </>
         )}
 
@@ -178,7 +210,9 @@ export default function ConteoStock({ usuario, skuInicial = null, onClose }) {
               {coincide(hecho.diferencia) ? "✅ " : "⚖️ "}{hecho.nombre}
               <div className="text-[14px] font-normal mt-1 text-gypi-text">{textoResultado(hecho)}</div>
             </div>
-            <button onClick={otro} className="g-btn g-btn-primary w-full mb-2">Contar otro</button>
+            {guiando && siguientes.length > 0 && <button onClick={seguirGuia} className="g-btn g-btn-primary w-full mb-2">Siguiente artículo ({siguientes.length === 1 ? "queda 1" : `quedan ${siguientes.length}`})</button>}
+            {guiando && !siguientes.length && <div role="status" className="text-[14px] font-semibold mb-3">🎉 Llegaste al final del conteo guiado.</div>}
+            {!(guiando && siguientes.length > 0) && <button onClick={otro} className="g-btn g-btn-primary w-full mb-2">Contar otro</button>}
             <button onClick={onClose} className="g-btn g-btn-secondary w-full">Listo</button>
           </>
         )}
