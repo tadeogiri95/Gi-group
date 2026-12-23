@@ -33,6 +33,51 @@ function Persona({ p, hoy }) {
   );
 }
 
+// 🔔 Recordatorio de los miércoles (U2): prender, apagar y probar en el propio celular
+function Recordatorio({ inicial }) {
+  const [activo, setActivo] = useState(inicial.activo);
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const con = inicial.para.filter((p) => p.celular);
+  const sin = inicial.para.filter((p) => !p.celular);
+
+  const mandar = async (accion) => {
+    setOcupado(true);
+    setAviso(null);
+    try {
+      const r = await apiFetch("/api/reportes/uso-equipo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "No se pudo guardar. Probá de nuevo.");
+      if (accion !== "probar") setActivo(d.activo);
+      else if (d.enviados) setAviso({ texto: "✓ Aviso enviado. Tiene que llegar a tu celular en unos segundos." });
+      else setAviso({ mal: true, texto: "No salió. Fijate que tu celular tenga los avisos activados: abrí Gypi en el celular y tocá Activar." });
+    } catch (err) { setAviso({ mal: true, texto: err.message }); }
+    setOcupado(false);
+  };
+
+  return (
+    <section aria-label="Recordatorio de los miércoles" className="rounded-xl border border-gypi-border bg-gypi-surface p-3.5 flex flex-col gap-2.5">
+      <h3 className="m-0 text-[14px] font-bold text-gypi-text">🔔 Recordatorio de los miércoles: {activo ? "prendido" : "apagado"}</h3>
+      <p className="m-0 text-[13px] text-gypi-dim leading-snug">A las 7 de la mañana, Gypi le avisa al celular a quien lleva una semana sin cargar nada. No les llega a gerencia ni a quien está de vacaciones.</p>
+      <p className="m-0 text-[13px] text-gypi-text">
+        {inicial.para.length ? `Hoy les tocaría a ${inicial.para.length}: ${con.length} con los avisos activados en el celular y ${sin.length} sin activar.` : "Hoy no le tocaría a nadie."}
+      </p>
+      {sin.length > 0 && (
+        <details className="text-[13px] text-gypi-dim">
+          <summary className="cursor-pointer min-h-[44px] flex items-center font-semibold">Ver a quiénes no les llega</summary>
+          <p className="m-0 mb-1.5">Tienen que entrar a Gypi en su celular y tocar "Activar" en el cartel de notificaciones.</p>
+          <p className="m-0">{sin.map((p) => p.nombre).join(", ")}.</p>
+        </details>
+      )}
+      <div className="flex gap-2 flex-wrap">
+        <button type="button" className={`g-btn ${activo ? "g-btn-secondary" : "g-btn-primary"}`} disabled={ocupado} onClick={() => mandar(activo ? "desactivar" : "activar")}>{activo ? "Apagar" : "Prender el recordatorio"}</button>
+        <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={() => mandar("probar")}>Probar en mi celular</button>
+      </div>
+      {aviso && <p role={aviso.mal ? "alert" : "status"} className={`m-0 text-[13px] ${aviso.mal ? "text-gypi-red-ink" : "text-gypi-text"}`}>{aviso.texto}</p>}
+    </section>
+  );
+}
+
 export default function UsoEquipo() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -105,6 +150,8 @@ export default function UsoEquipo() {
             </div>
           ))}
         </section>
+
+        {datos.recordatorio && <Recordatorio inicial={datos.recordatorio} />}
 
         <section aria-label="Para qué se usó" className="rounded-xl border border-gypi-border bg-gypi-surface p-3.5">
           <h3 className="m-0 mb-2 text-[14px] font-bold text-gypi-text">Para qué se usó</h3>
