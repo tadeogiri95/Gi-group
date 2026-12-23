@@ -336,9 +336,10 @@ test("Mi caja — Otros ingresos: pregunta si vino de otra caja y el detalle es 
   render(<MiCaja datos={datos} onClose={() => {}} onCambio={() => {}} />);
   const guardar = () => screen.getByRole("button", { name: "Guardar" });
   fireEvent.click(screen.getByRole("button", { name: "➕ Recibí plata" }));
-  fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "5000" } });
   fireEvent.click(screen.getByRole("button", { name: "Venta de retazos o chatarra" }));
+  fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "5000" } });
   assert.equal(guardar().disabled, false, "las demás opciones siguen igual");
+  fireEvent.click(screen.getByRole("button", { name: "Cambiar" }));
   fireEvent.click(screen.getByRole("button", { name: "Otros ingresos" }));
   fireEvent.change(screen.getByLabelText("Detalle"), { target: { value: "premio de la cámara" } });
   assert.equal(guardar().disabled, true, "falta contestar si vino de otra caja");
