@@ -43,7 +43,7 @@ import RescateFci from "./RescateFci";
 import AvisoSinDevengar from "./FinanzasAvisoSinDevengar";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import {
-  DESTINO_ANTICIPO, conceptoPropuesto, conceptosParaDevengar, erroresDevengar, gastoParaDevengar, notaAnticipo, sinDevengar,
+  DESTINO_ANTICIPO, DESTINO_YA_CARGADA, conceptoPropuesto, conceptosParaDevengar, destinoDe, erroresDevengar, gastoParaDevengar, notaAnticipo, pedidoReponer, sinDevengar,
 } from "../lib/finanzasSinDevengar";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { AvisoContable, useContable } from "./FinanzasContable";
@@ -260,8 +260,12 @@ export function NuevaOrden({ datos: datosBase, proveedorId = null, pendientes = 
     setGuardando(true);
     try {
       // P4: primero el gasto del mes contra la deuda; después la orden lo paga
-      if (aviso && dev.destino !== DESTINO_ANTICIPO && !dev.devengado) {
-        await devengarGasto(gastoParaDevengar(renglonDev, aviso, { fecha, tipos: conceptos, descripcion: "Devengado al armar la orden de pago (llega sin factura)" }));
+      const destino = destinoDe(dev, aviso);
+      if (aviso && destino !== DESTINO_ANTICIPO && !dev.devengado) {
+        // 23/12: la factura ya está cargada pero un ajuste la dejó en 0 → se repone la deuda
+        if (destino === DESTINO_YA_CARGADA) {
+          try { await postPagos(pedidoReponer(renglonDev, aviso, { fecha })); } catch (e) { throw new Error(`No se pudo reponer la factura: ${e.message}`); }
+        } else await devengarGasto(gastoParaDevengar(renglonDev, aviso, { fecha, tipos: conceptos, descripcion: "Devengado al armar la orden de pago (llega sin factura)" }));
         setDev((x) => ({ ...x, devengado: true }));
       }
       const d = await postPagos({

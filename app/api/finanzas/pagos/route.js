@@ -25,6 +25,10 @@
 //       corregido; si estaba pagada, deshace el pago y devuelve pagar_de_nuevo
 //       (la pantalla la vuelve a pagar con la misma fecha).
 //   POST { accion: "cfo", nombre, telefono } → guarda a quién se le manda.
+//   POST { accion: "reponer_facturas", proveedor_id, ids, fecha } → 23/12:
+//       la factura ya cargada que un ajuste de saldo dejó en 0 vuelve a ser
+//       deuda (otro ajuste, no un gasto nuevo). GET trae en cada proveedor
+//       tapadas = { reponible, facturas } (app/lib/finanzasFacturaTapada.js).
 //
 // Resumen de órdenes de pago (12/11, migración 186; app/lib/finanzasResumenPago.js):
 //   GET también trae los resúmenes y su link para el CFO.
@@ -68,6 +72,8 @@ import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
 import { cuentasDeudores, saldosClientes } from "../../../lib/finanzasClientes";
 import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import { cuentasProveedores, saldosProveedores } from "../../../lib/finanzasProveedores";
+import { facturasTapadas, operacionesReponer } from "../../../lib/finanzasFacturaTapada";
+import { cuentaDelAjuste } from "../../../lib/finanzasAjusteSaldoServidor";
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const FALTA_175 = "Para las órdenes de pago falta correr la migración 175 en Supabase.";
@@ -129,11 +135,42 @@ async function clientesConSaldo(sesion, { cuentas, clientes }) {
 async function proveedoresConDeuda(sesion, { cuentas, proveedores }) {
   const prov = [...cuentasProveedores(cuentas)];
   if (!prov.length) return proveedores;
-  const lista = encodeURIComponent(prov.map((c) => `"${c}"`).join(","));
-  const ops = await leer(sesion, `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&anulada_at=is.null&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=id,fecha,total_ars,cuenta_debe,cuenta_haber,proveedor_id,entidad,anulada_at&order=fecha.asc,id.asc`, 60000).catch(() => null);
+  const ops = await opsDeProveedores(sesion, prov).catch(() => null);
   if (!ops) return proveedores;
   const deuda = new Map(saldosProveedores(ops, new Set(prov), proveedores).filter((s) => s.proveedor_id).map((s) => [Number(s.proveedor_id), s.deuda]));
-  return proveedores.map((p) => ({ ...p, deuda: deuda.get(Number(p.id)) ?? 0 }));
+  // 23/12: las facturas ya cargadas que un ajuste de saldo dejó en 0
+  const tapadas = facturasTapadas(ops, new Set(prov), { hoy: hoyAr() });
+  return proveedores.map((p) => ({ ...p, deuda: deuda.get(Number(p.id)) ?? 0, ...(tapadas.has(Number(p.id)) ? { tapadas: tapadas.get(Number(p.id)) } : {}) }));
+}
+
+/** Las operaciones vivas que tocan Proveedores (con lo que hace falta para ver las facturas tapadas). */
+function opsDeProveedores(sesion, prov) {
+  const lista = encodeURIComponent(prov.map((c) => `"${c}"`).join(","));
+  return leer(sesion, `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&anulada_at=is.null&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=id,fecha,tipo,total_ars,cuenta_debe,cuenta_haber,proveedor_id,entidad,referencia,descripcion,origen,origen_id,created_at,anulada_at&order=fecha.asc,id.asc`, 60000);
+}
+
+/**
+ * 23/12: POST { accion: "reponer_facturas", proveedor_id, ids, fecha } — la
+ * factura ya está cargada pero un ajuste de saldo la dejó en 0: se repone la
+ * deuda con otro ajuste (no es un gasto nuevo). El servidor vuelve a calcular
+ * qué facturas están tapadas y cuánto se puede reponer.
+ */
+async function reponerFacturas(sesion, d) {
+  const cuentas = await leer(sesion, `fin_cuentas?empresa_id=eq.${sesion.empresa_id}&select=codigo,nombre,activa&order=codigo.asc`);
+  const prov = [...cuentasProveedores(cuentas)];
+  if (!prov.length) return NextResponse.json({ error: "Falta la cuenta \"Proveedores\" en el plan de cuentas" }, { status: 400 });
+  const id = Number(d.proveedor_id);
+  const [proveedor] = Number.isInteger(id) && id > 0 ? await leer(sesion, `proveedores?empresa_id=eq.${sesion.empresa_id}&id=eq.${id}&select=id,nombre&limit=1`) : [];
+  if (!proveedor) return NextResponse.json({ error: "No encontré ese proveedor" }, { status: 404 });
+  const ops = await opsDeProveedores(sesion, prov);
+  const tapadas = facturasTapadas(ops, new Set(prov), { hoy: hoyAr() }).get(id) || null;
+  const previa = operacionesReponer({ proveedor_id: id, nombre: proveedor.nombre, ids: d.ids, fecha: d.fecha }, { tapadas, cuentaProveedores: prov[0], cuentaAjuste: "x" });
+  if (previa.error) return NextResponse.json({ error: previa.error }, { status: 400 });
+  const cuenta = await cuentaDelAjuste(sesion, cuentas);
+  const { ops: nuevas, total } = operacionesReponer({ proveedor_id: id, nombre: proveedor.nombre, ids: d.ids, fecha: d.fecha }, { tapadas, cuentaProveedores: prov[0], cuentaAjuste: cuenta.codigo });
+  const g = await registrarOperaciones(sesion, nuevas, { quien: await nombreEmpleado(sesion) });
+  if (g.respuesta) return g.respuesta;
+  return NextResponse.json({ ok: true, repuesto: total, ajustes: g.filas.length });
 }
 
 /** A1: los conceptos de gasto y los centros de costo, para devengar al pagar. Si falla, vacíos. */
@@ -669,6 +706,7 @@ export async function POST(request) {
     if (d?.accion === "resumen_anular") return await anularResumen(sesion, d);
     if (d?.accion === "comprobante") return await guardarComprobante(sesion, d);
     if (d?.accion === "adjuntos") return await guardarAdjuntos(sesion, d);
+    if (d?.accion === "reponer_facturas") return await reponerFacturas(sesion, d);
     return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
   } catch (err) {
     return error(err, `pagos ${d?.accion}`);
