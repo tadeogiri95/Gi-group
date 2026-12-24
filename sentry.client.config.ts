@@ -1,9 +1,12 @@
 import * as Sentry from "@sentry/nextjs";
+import { OPCIONES_SENTRY } from "./app/lib/sentryPrivacidad";
 
 // Sin NEXT_PUBLIC_SENTRY_DSN (variable de Vercel) Sentry queda apagado.
 // Ajustado al plan gratuito de Sentry (F3-12): pocas trazas de performance y
 // replays solo cuando hay un error.
 Sentry.init({
+  // S6: sin datos personales ni de la base (Sentry 11 junta más por defecto)
+  ...OPCIONES_SENTRY,
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   enabled: Boolean(process.env.NEXT_PUBLIC_SENTRY_DSN),
 

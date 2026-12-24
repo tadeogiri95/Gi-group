@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
-import { withSentryConfig } from "@sentry/nextjs";
+// Sentry 11: withSentryConfig se importa desde "@sentry/nextjs/config"
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 // Los security headers (CSP, HSTS, X-Frame-Options, etc.) viven en proxy.ts
 // — es el middleware activo en Next.js 16 y siempre gana sobre headers()
@@ -23,8 +24,9 @@ export default withSentryConfig(nextConfig, {
   // Sube source maps a Sentry en cada deploy para stack traces legibles
   silent: !process.env.CI,
   widenClientFileUpload: true,
-  // Oculta los source maps del bundle público
-  hideSourceMaps: true,
+  // Oculta los source maps del bundle público (Sentry 11 cambió la opción vieja
+  // por sourcemaps.delete). Se borran aunque no haya subida a Sentry.
+  sourcemaps: { delete: true },
   // Tunneling evita que bloqueadores de anuncios corten los eventos
   tunnelRoute: "/monitoring",
 });
