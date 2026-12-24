@@ -103,3 +103,27 @@ test("corregir tarea con RLS_RUTAS=on — la tarea con el pase del usuario", asy
   assert.ok(pedidos.some((p) => p.metodo === "PATCH"));
   await conPaseDelUsuario(pedidos);
 });
+
+// E1 (auditoría 24/12): la Lista pide GET sin ?ot= para saber quién cerró cada
+// OT. Fallaba siempre con "(e || []) is not iterable".
+test("cerrar OT — GET sin ot devuelve quién cerró cada OT", async () => {
+  global.fetch = createFetchMock([
+    ...authPassHandlers(),
+    {
+      match: (u) => u.includes("/rest/v1/audit_log?"),
+      respond: () => ({ status: 200, body: [
+        { created_at: "2026-12-20T12:00:00Z", actor_id: EMP, actor_rol: "gerencial", entidad_id: "M-1", datos_despues: { campos: { estado: "cerrado", sin_acta: true, motivo: "Entregada sin acta" } } },
+        { created_at: "2026-12-10T12:00:00Z", actor_id: null, actor_rol: "gerencial", entidad_id: "M-2", datos_despues: { campos: { estado: "cerrado" } } },
+      ] }),
+    },
+    { match: (u) => u.includes("/rest/v1/empleados?"), respond: () => ({ status: 200, body: [{ id: EMP, nombre: "Ana" }] }) },
+  ]);
+  const r = await cerrar.GET(new Request("http://localhost/api/proyectos/cerrar", { headers: { Authorization: `Bearer ${await token()}` } }));
+  assert.equal(r.status, 200);
+  const { cierres } = await r.json();
+  const porOt = Object.fromEntries(cierres.map((c) => [c.ot, c]));
+  assert.equal(porOt["M-1"].quien, "Ana");
+  assert.equal(porOt["M-1"].sinActa, true);
+  assert.equal(porOt["M-1"].motivo, "Entregada sin acta");
+  assert.equal(porOt["M-2"].quien, "el Dueño");
+});
