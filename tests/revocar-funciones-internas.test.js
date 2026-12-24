@@ -27,5 +27,5 @@ test("migración 256 — mes cerrado: el disparador corre como dueño y la funci
 });
 
 test("el chequeo de la base sabe que la 256 solo cambia permisos", () => {
-  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /232, 234, 256\)/);
+  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /232, 234, 256[,)]/);
 });
