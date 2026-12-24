@@ -628,16 +628,19 @@ export function panelesPorOt(piezas, etapasCodigo = null) {
     const k = String(p.ot);
     if (!acum.has(k)) acum.set(k, { total: 0, modulo: 0, lados: 0, grupos: new Map() });
     const o = acum.get(k);
-    const enModulo = !!String(p.modulo || "").trim();
+    // Fila del resumen (piezas_plan_resumen, migración 260): ya viene sumada.
+    const resumen = p.n != null;
+    const n = resumen ? Number(p.n) || 0 : 1;
+    const enModulo = resumen ? !!p.en_modulo : !!String(p.modulo || "").trim();
     const etapas = [...new Set((Array.isArray(p.etapas) ? p.etapas : []).map(String))].sort();
     for (const e of etapas) codigos.add(e);
-    o.total += 1;
-    if (enModulo) o.modulo += 1;
-    if (p.lados != null) hayLados = true;
-    if (Number(p.lados) > 0) o.lados += 1;
+    o.total += n;
+    if (enModulo) o.modulo += n;
+    if (resumen ? Number(p.con_lados) > 0 : p.lados != null) hayLados = true;
+    o.lados += resumen ? Number(p.n_lados) || 0 : Number(p.lados) > 0 ? 1 : 0;
     const g = `${etapas.join(",")}|${enModulo ? 1 : 0}`;
     if (!o.grupos.has(g)) o.grupos.set(g, { etapas, modulo: enModulo, n: 0 });
-    o.grupos.get(g).n += 1;
+    o.grupos.get(g).n += n;
   }
   const porOt = new Map([...acum].map(([k, o]) => [k, { ...o, grupos: [...o.grupos.values()] }]));
   return { porOt, codigos, hayLados, etapasCodigo };
@@ -879,6 +882,25 @@ export function preseleccion(ots, hasta = null) {
 }
 
 /**
+ * Resumen de piezas para el plan (piezas_plan_resumen, migración 260): una
+ * fila por OT, juego de etapas y módulo sí/no, ya sumada por la base. Son
+ * ~3.000 filas en vez de ~89.000 piezas. Cada fila trae `n` (piezas),
+ * `n_lados`, `con_lados` y `modulos` (módulos distintos de la OT);
+ * panelesPorOt y modulosPorOt entienden las dos formas.
+ * Sin la migración (o si falla la lectura) devuelve null y se leen las piezas.
+ * @returns {Promise<object[]|null>}
+ */
+export async function leerResumenPiezasPlan(leer, filtro, opts = {}) {
+  try {
+    const r = await leer(`piezas_plan_resumen?${filtro}select=ot,etapas_k,en_modulo,n,n_lados,con_lados,modulos&order=ot.asc,etapas_k.asc,en_modulo.asc`, { ...opts, maxFilas: 50000 });
+    if (!r || r.truncado || !Array.isArray(r.data)) return null;
+    return r.data.map((f) => ({ ...f, etapas: f.etapas_k ? String(f.etapas_k).split(",") : [] }));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Piezas para el plan: con "Calcular por: Paneles" hacen falta todas las
  * piezas (etapas y lados); si no, alcanza con las que tienen módulo. Sin la
  * migración 209 (lados) se leen sin lados. Nunca falla: sin piezas, vacío.
@@ -887,6 +909,8 @@ export function preseleccion(ots, hasta = null) {
  * @returns {Promise<object[]>}
  */
 export async function leerPiezasPlan(leer, filtro, params, opts = {}) {
+  const resumen = await leerResumenPiezasPlan(leer, filtro, opts);
+  if (resumen) return resumen;
   const conPaneles = usaPaneles(params);
   const o = { ...opts, maxFilas: conPaneles ? 100000 : 50000 };
   const vacio = () => ({ data: [] });
@@ -900,14 +924,19 @@ export async function leerPiezasPlan(leer, filtro, params, opts = {}) {
 /** Gabinetes por OT según las etiquetas de módulo (módulos distintos de sus piezas). */
 export function modulosPorOt(piezas) {
   const porOt = new Map();
+  const yaSumados = new Map();
   for (const p of piezas || []) {
+    if (p.modulos != null) { // fila del resumen (migración 260): la base ya contó los módulos distintos
+      if (Number(p.modulos) > 0) yaSumados.set(String(p.ot), Number(p.modulos));
+      continue;
+    }
     const m = String(p.modulo || "").trim();
     if (!m) continue;
     const k = String(p.ot);
     if (!porOt.has(k)) porOt.set(k, new Set());
     porOt.get(k).add(m.toLowerCase());
   }
-  return new Map([...porOt].map(([k, s]) => [k, s.size]));
+  return new Map([...[...porOt].map(([k, s]) => [k, s.size]), ...yaSumados]);
 }
 
 /** 12,5 → "12,5 h"; 0,04 → "0 h". */

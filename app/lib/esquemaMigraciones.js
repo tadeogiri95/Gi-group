@@ -162,6 +162,7 @@ export const MIGRACIONES = [
   { n: 254, archivo: "254_hecho_plazo_fijo.sql", nombre: "Cada paso de un plazo fijo se guarda una sola vez", tablas: { fin_operaciones: ["hecho"] } },
   // E2 (auditoría 24/12): el avance de piezas ya sumado; la vista lee de acá
   { n: 255, archivo: "255_avance_piezas_resumen.sql", nombre: "Avance de piezas más rápido", tablas: { avance_piezas_resumen: [] } },
+  { n: 260, archivo: "260_piezas_plan_resumen.sql", nombre: "Planificación más rápida (piezas ya sumadas)", tablas: { piezas_plan_resumen: [] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */
