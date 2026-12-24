@@ -10,9 +10,8 @@
 // - Ajuste De Capital es una cuenta del patrimonio: no es comodín. Se usó para
 //   cargar lo histórico del libro; desde Gypi solo la usan la apertura, los
 //   saldos iniciales y los movimientos con los socios (usoAjusteCapital).
-// - revisionContable junta lo que hay que mirar: operaciones contra Ajuste De
-//   Capital, tipos sin cuentas o con otra cuenta que la recomendada y cuentas
-//   que faltan en el plan.
+// - La pantalla "Revisión contable" (revisionContable) se borró el 24/12
+//   (auditoría C2): no estaba en ningún menú.
 
 export const CUENTA_AJUSTE = /^ajuste de capital$/i;
 /** Los tipos que sí pueden ir contra Ajuste De Capital: apertura, saldos y socios. */
@@ -113,35 +112,4 @@ export function usoAjusteCapital({ tipo, cuenta_debe: d, cuenta_haber: h, origen
   if (!ajuste.length || (!ajuste.includes(d) && !ajuste.includes(h))) return null;
   if (TIPOS_PATRIMONIO.test(String(tipo || "")) || ["saldo_inicial", "libro"].includes(origen)) return null;
   return "Ajuste De Capital es una cuenta del patrimonio: no va como contrapartida de compras, gastos, ventas ni cajas. Usá Proveedores, Acreedores Varios, la cuenta \"a pagar\" que corresponda o, en un ajuste de caja, Faltantes y Sobrantes de Caja.";
-}
-
-/** Las cuentas que conviene agregar al plan para no usar comodines. */
-export const CUENTAS_QUE_FALTAN = [
-  { nombres: ["faltantes y sobrantes de caja"], sugerido: "Faltantes y Sobrantes de Caja", para: "los ajustes de caja (hoy van contra Ajuste De Capital o contra Otros Ingresos)" },
-  { nombres: ["provision sac a pagar", "sac a pagar", "provision para sac"], sugerido: "Provisión SAC A Pagar", para: "provisionar el aguinaldo todos los meses" },
-  { nombres: ["provision vacaciones a pagar", "vacaciones a pagar"], sugerido: "Provisión Vacaciones A Pagar", para: "provisionar las vacaciones todos los meses" },
-];
-
-/**
- * Lo que hay que mirar del plan, los tipos y las operaciones.
- * @param {{ cuentas, tipos, operaciones }} d operaciones: las del período (sin anuladas)
- */
-export function revisionContable({ cuentas = [], tipos = [], operaciones = [] } = {}) {
-  const ajuste = new Set(cuentas.filter((c) => CUENTA_AJUSTE.test(String(c.nombre || "").trim())).map((c) => c.codigo));
-  const contraAjuste = operaciones.filter((o) => !o.anulada_at && (ajuste.has(o.cuenta_debe) || ajuste.has(o.cuenta_haber))
-    && !TIPOS_PATRIMONIO.test(String(o.tipo || "")) && !["saldo_inicial", "libro"].includes(o.origen));
-  const porTipo = new Map();
-  for (const o of contraAjuste) {
-    const x = porTipo.get(o.tipo) || { tipo: o.tipo, n: 0, total: 0 };
-    x.n += 1;
-    x.total = Math.round((x.total + (Number(o.total_ars ?? o.total) || 0)) * 100) / 100;
-    porTipo.set(o.tipo, x);
-  }
-  return {
-    ajuste: { n: contraAjuste.length, de: operaciones.filter((o) => !o.anulada_at).length, por_tipo: [...porTipo.values()].sort((a, b) => b.n - a.n) },
-    tipos_ajuste: tipos.filter((t) => t.activo !== false && !TIPOS_PATRIMONIO.test(t.codigo) && (ajuste.has(t.cuenta_debe) || ajuste.has(t.cuenta_haber))).map((t) => t.codigo),
-    sin_cuentas: tipos.filter((t) => t.activo !== false && (!t.cuenta_debe || !t.cuenta_haber)).map((t) => t.codigo),
-    recomendadas: cuentasRecomendadas(tipos, cuentas),
-    faltan: CUENTAS_QUE_FALTAN.filter((f) => !cuentaPorNombre(cuentas, f.nombres)).map(({ sugerido, para }) => ({ sugerido, para })),
-  };
 }

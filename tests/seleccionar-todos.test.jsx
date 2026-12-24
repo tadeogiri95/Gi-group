@@ -90,7 +90,7 @@ test("K3 — Producción usa el mismo botón (y no quedan los nombres viejos)", 
 
 test("K4 — Finanzas usa el mismo botón (y no quedan los nombres viejos)", () => {
   const leer = (f) => readFileSync(new URL(`../app/components/${f}`, import.meta.url), "utf8");
-  for (const f of ["FinanzasExtracto.jsx", "FinanzasCuadrar.jsx", "FinanzasEcheqListado.jsx", "FinanzasLibroManual.jsx", "FinanzasLibroScript.jsx", "FinanzasPlazosFijos.jsx", "FinanzasSos.jsx", "FinanzasSueldos.jsx", "FinanzasBuenasPracticas.jsx", "FinanzasConfig.jsx", "FinanzasTesoreria.jsx", "FinanzasPagos.jsx", "FinanzasImputar.jsx"]) {
+  for (const f of ["FinanzasExtracto.jsx", "FinanzasCuadrar.jsx", "FinanzasEcheqListado.jsx", "FinanzasLibroManual.jsx", "FinanzasLibroScript.jsx", "FinanzasPlazosFijos.jsx", "FinanzasSos.jsx", "FinanzasSueldos.jsx", "FinanzasConfig.jsx", "FinanzasTesoreria.jsx", "FinanzasPagos.jsx", "FinanzasImputar.jsx"]) {
     assert.match(leer(f), /<SeleccionarTodos /, `${f} tiene Seleccionar todo`);
   }
   assert.doesNotMatch(leer("FinanzasExtracto.jsx"), /Tildar las que sobran/);

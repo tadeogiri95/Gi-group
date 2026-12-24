@@ -9,7 +9,6 @@ import { render, screen, cleanup, fireEvent, act } from "@testing-library/react"
 import { MOTIVOS_PAUSA, validarPausa, validarReanudar, pausasAbiertas, otsEnPausa, intervalosPausa, diasEnPausa, enPausaElDia, textoPausa, textoMotivoPausa } from "../app/lib/pausaOt.js";
 import { planVivo } from "../app/lib/ganttPlan.js";
 import { horasTrabajo, horasSinPausa, leadTimeProcesos } from "../app/lib/leadTimeHoras.js";
-import { leadTimes } from "../app/lib/leadTime.js";
 import { autorizar, prepararBodyPost, validarPatch } from "../app/lib/dataPolicy.js";
 import { calcularInforme } from "../app/lib/informeProduccion.js";
 import { puntosClave } from "../app/lib/informePdf.js";
@@ -71,11 +70,6 @@ test("lead time — las horas en pausa no cuentan", () => {
     piezas: [{ ot: "7100", etapa: 1, total: 4, pasaron: 4, primer_paso: "2026-10-23T11:00:00Z", ultimo_paso: "2026-10-29T19:00:00Z" }] };
   assert.equal(leadTimeProcesos(datos).get("7100").procesos[0].horas, 40);
   assert.equal(leadTimeProcesos({ ...datos, pausas: [PAUSA] }).get("7100").procesos[0].horas, 24);
-  // En días corridos (Reportes → ⏱ Lead time): 6,3 días menos 2 de pausa
-  const p = { ot: "7100", liberada_at: "2026-10-23T11:00:00Z", created_at: "2026-10-23T11:00:00Z" };
-  const piezas = [{ ot: "7100", total: 4, pasaron: 4, primer_paso: "2026-10-23T11:00:00Z", ultimo_paso: "2026-10-29T19:00:00Z" }];
-  assert.equal(leadTimes({ proyectos: [p], avancePiezas: piezas })[0].produccion, 6.3);
-  assert.equal(leadTimes({ proyectos: [p], avancePiezas: piezas, pausas: [PAUSA] })[0].produccion, 4.3);
 });
 
 test("plan vivo — la OT en pausa sale y la siguiente toma su lugar", () => {

@@ -6,12 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-test("registro de tareas — apagado desde 2026-10; con él vuelven En vivo y Producción", async () => {
+test("registro de tareas — apagado desde 2026-10 (Indicadores, que lo leía, se borró en C2)", async () => {
   const { conRegistroTareas, REGISTRO_TAREAS } = await import("../app/lib/modulos.js");
   assert.equal(REGISTRO_TAREAS, false);
   assert.equal(conRegistroTareas({ modulos: ["actividad"] }), false);
-  const indicadores = readFileSync(new URL("../app/components/Indicadores.jsx", import.meta.url), "utf8");
-  assert.match(indicadores, /conTareas\s*\n?\s*\? sbGetAll\(`registro_actividades/, "sin el registro no se piden las tareas");
 });
 
 test("tablero — sin estilos sueltos ni colores a mano: barras y gráficos en SVG", () => {

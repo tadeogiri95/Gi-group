@@ -11,7 +11,6 @@ import { htmlInformeProduccion } from "../app/lib/email.js";
 
 afterEach(() => cleanup());
 
-const { default: LeadTimeTab } = await import("../app/components/LeadTimeTab.jsx");
 const { VistaInforme } = await import("../app/components/InformeProduccionTab.jsx");
 
 // Lunes 26/10/2026 a las 10 de Argentina = 13 UTC
@@ -97,24 +96,4 @@ test("informe — el lead time sale en la pantalla, el PDF y el email", () => {
   cleanup();
   render(<VistaInforme informe={{ ...r, leadTime: undefined }} />);
   assert.ok(!screen.queryByRole("region", { name: "Lead time" }));
-});
-
-test("Reportes → Lead time — por proceso en horas de trabajo", async () => {
-  const datos = {
-    proyectos: [{ ot: "7100", cliente: "BCG", division: "M", created_at: arg("10-20", "10:00") }],
-    v_avance_piezas: DATOS.piezas.slice(0, 1),
-    avance_etapas: DATOS.avance,
-    avance_manual_historial: DATOS.manual,
-    etapas: [{ codigo: 1, nombre: "Corte" }, { codigo: 2, nombre: "Canteado" }, { codigo: 3, nombre: "Mecanizado CNC" }, { codigo: 4, nombre: "Armado" }],
-  };
-  global.fetch = async (url, opts) => {
-    const { path } = JSON.parse(opts.body);
-    const filas = datos[path.split("?")[0]] || [];
-    return new Response(JSON.stringify({ data: path.includes("offset=0") ? filas : [] }), { status: 200 });
-  };
-  render(<LeadTimeTab fechaDesde="2026-10-01" fechaHasta="2026-10-31" labelPeriodo="octubre" empresaId="e1" divisiones={[{ id: "M", label: "Muebles", ruta_etapas: [1, 2, 3, 4] }]} />);
-  const s = await screen.findByRole("region", { name: "Lead time por proceso" });
-  assert.match(s.textContent, /OT 7100 · BCG · terminada en 17 h/);
-  assert.match(s.textContent, /Corte 4,5 h · Canteado 4 h · Armado 6 h/);
-  assert.ok(screen.getByText("OT completa · promedio de 1 OT"));
 });
