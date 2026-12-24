@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { _resetBuckets } from "../app/lib/rateLimitMemory.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
 process.env.SUPABASE_SERVICE_KEY = "test-service-key";
@@ -230,7 +231,7 @@ test("PlantasPanel — con varias: la principal marcada y solo las otras se pued
 });
 
 test("Personal y Ubicaciones — la pregunta de planta aparece solo con más de una", () => {
-  const personal = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const personal = fuentePersonal();
   assert.match(personal, /plantas\.length > 1 && \(\s*<div className="mb-3">\s*<label htmlFor="empleado-planta"/);
   const ubic = readFileSync(new URL("../app/geolocalizacion_screen.jsx", import.meta.url), "utf8");
   assert.match(ubic, /<PlantasPanel \/>/);

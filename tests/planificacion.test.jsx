@@ -12,6 +12,7 @@ import {
   divisionPlan, etapasPlanDe, otsPlanificables, ordenarPorPrioridad, buscarOts, tildarTodas, tildadasPrimero, moverOt, quitarPrioridad, cambiosPrioridad,
 } from "../app/lib/planificacion.js";
 import { opcionesBoton } from "../app/lib/menuGestion.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 const { AuthContext } = await import("../app/context/AuthContext.jsx");
 const { default: PlanificacionScreen } = await import("../app/components/PlanificacionScreen.jsx");
@@ -772,7 +773,7 @@ test("migración 140 — puesto en la planta de cada operario", () => {
 });
 
 test("ficha del operario — elige el puesto y lo manda al guardar", () => {
-  const ficha = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const ficha = fuentePersonal();
   assert.match(ficha, /id="emp-puesto-planta"/);
   assert.match(ficha, /puestos\.map/, "los puestos de la línea (o los de siempre)");
   assert.match(ficha, /puesto_planta: form\.puesto_planta \|\| null/);

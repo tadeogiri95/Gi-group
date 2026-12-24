@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 const { nombreRol, VOCABULARIO } = await import("../app/lib/textos.js");
 const { getItems } = await import("../app/components/nav/BottomNav.jsx");
@@ -54,7 +55,7 @@ test("ninguna pantalla usa los nombres viejos", () => {
 });
 
 test("Equipo muestra el rol con su nombre, no el interno", () => {
-  const src = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const src = fuentePersonal();
   assert.match(src, /\{nombreRol\(r\)\}<\/button>/);
   assert.match(src, /nombreRol\(emp\.rol, \{ soloSuDivision: emp\.solo_su_division \}\)/);
   assert.doesNotMatch(src, /\{emp\.rol \|\| "operativo"\}/);

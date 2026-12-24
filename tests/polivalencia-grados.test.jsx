@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { matrizGrados, semillaGrados, gradosEnPlanta, siguienteGrado, puestosBajoMeta, areasDeMatriz } from "../app/lib/polivalencia.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
@@ -130,7 +131,7 @@ test("pantalla — tocar sube el grado y lo guarda; empezar con lo ya cargado; e
   fireEvent.click(screen.getByLabelText(/^Ana en Operario de seccionadora: 2/));
   await waitFor(() => assert.deepEqual(enviados[1], { filas: [{ empleado_id: ANA, puesto_id: CORTE, grado: 3 }] }));
   assert.ok(screen.getByText(/Canteador\/a \(\d de 3\)/), "aviso de meta");
-  const src = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const src = fuentePersonal();
   assert.match(src, /<MatrizGrados empleados=\{empleados\}/);
   assert.match(src, /gradosEnPlanta\(modalEditar\.id/);
   assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /n: 251, archivo: "251_polivalencia_grados\.sql"/);

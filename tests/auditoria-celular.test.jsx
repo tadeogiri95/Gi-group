@@ -7,6 +7,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 const { default: ProyectosScreen } = await import("../app/proyectos_screen.jsx");
 const { default: GestionPersonalScreen } = await import("../app/gestion_personal_screen.jsx");
@@ -86,7 +87,7 @@ test("Personas — buscador y Filtrar a la vista; filtros, CSV, tarjetas y kiosc
 });
 
 test("Personas — el área se ve con tilde (en la base sigue sin tilde)", () => {
-  const src = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const src = fuentePersonal();
   // 21/12: el nombre del área sale de app/lib/puestosTrabajo.js (también las del catálogo)
   assert.match(src, /import \{[^}]*nombreArea[^}]*\} from "\.\/lib\/puestosTrabajo"/);
   assert.match(readFileSync(new URL("../app/lib/puestosTrabajo.js", import.meta.url), "utf8"), /produccion: \{ nombre: "Producción"/);

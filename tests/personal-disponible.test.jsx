@@ -89,6 +89,7 @@ test("Otra división y otra línea no cuentan para las máquinas", () => {
 // ─── Vacaciones y ausencias de los armadores en el Gantt (10/12) ───────────
 import { secuenciar, calendario } from "../app/lib/secuencia.js";
 import { conDiasFuera } from "../app/lib/capacidadReal.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 test("Gantt — un armador de vacaciones el lunes hace que Armado tarde más", () => {
   const P = normalizarParametros({ max_armadores_ot: 4, ots_armado_paralelo: 1 });
@@ -158,7 +159,7 @@ test("La máquina que falta se cubre con el que sobra en otra", () => {
 
 test("Ficha y API — 2° y 3° puesto con la migración 236", async () => {
   const { readFileSync } = await import("node:fs");
-  const ficha = readFileSync("app/gestion_personal_screen.jsx", "utf8");
+  const ficha = fuentePersonal();
   assert.match(ficha, /puesto_planta_2/);
   assert.match(ficha, /Puesto terciario/);
   const api = readFileSync("app/api/empleados/route.js", "utf8");

@@ -9,6 +9,7 @@ import bcrypt from "bcryptjs";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { _resetBuckets } from "../app/lib/rateLimitMemory.js";
 import { hashCodigo } from "../app/lib/activacion.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 before(() => {
   if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
@@ -165,7 +166,7 @@ test("pantallas — activación con PIN por defecto para operarios y botón 'Dar
   assert.match(unirsePage, /setUsarPin\(data\.rol === "operativo"\)/);
   assert.match(unirsePage, /Prefiero una contraseña/);
   assert.match(unirsePage, /recordarLegajoPin\(slug/);
-  const equipo = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const equipo = fuentePersonal();
   assert.match(equipo, /apiFetch\("\/api\/empleados\/pin"/);
   assert.match(equipo, />\s*Dar PIN\s*</);
   assert.match(equipo, /no se vuelve a mostrar/);

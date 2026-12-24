@@ -15,6 +15,7 @@ import {
 import { avisoDelDiaMaquina, alertasMaquinaria } from "../app/lib/maquinaria.js";
 import { flotaBody, maquinariaBody } from "../app/lib/schemas.ts";
 import { modulosEfectivos } from "../app/lib/modulos.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 before(() => {
   if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
@@ -329,7 +330,7 @@ test("asignar — se elige entre los marcados; sin nadie marcado explica dónde 
 
 test("pantallas — casilla en el empleado, chofer habitual en el vehículo y responsables en la ficha", () => {
   const fuente = (r) => readFileSync(new URL(`../${r}`, import.meta.url), "utf8");
-  const equipo = fuente("app/gestion_personal_screen.jsx");
+  const equipo = fuentePersonal();
   assert.match(equipo, /Responsable de mantenimiento/);
   assert.match(equipo, /es_mantenimiento: !!form\.es_mantenimiento/);
   assert.match(fuente("app/api/empleados/route.js"), /"es_mantenimiento"/);
