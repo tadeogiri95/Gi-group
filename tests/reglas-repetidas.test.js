@@ -37,5 +37,5 @@ test("migración 259 — las 2 reglas que quedaban leen el usuario con (select .
 });
 
 test("el chequeo de la base sabe que la 259 no deja rastro", () => {
-  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /257, 258, 259\)/);
+  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /257, 258, 259[,)]/);
 });
