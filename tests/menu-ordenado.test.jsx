@@ -25,7 +25,7 @@ test("Finanzas: fuera de Finanzas un solo renglón; adentro, todo por tema", () 
   assert.deepEqual(adentro.map((i) => i.label), ["Inicio", "Pagar y cobrar", "Tesorería", "Cuentas corrientes", "Informes", "Cierre y ajustes"]);
   assert.ok(!adentro.some((i) => ["fin-cuenta-ot", "fin-unificados"].includes(i.opcion)));
   const por = (l) => adentro.find((i) => i.label === l);
-  assert.deepEqual(por("Pagar y cobrar").hijos, ["fin-pagos", "fin-cheques", "fin-sueldos"]);
+  assert.deepEqual(por("Pagar y cobrar").hijos, ["fin-pagos", "fin-sueldos"], "N10 (24/12): Cheques está en Banco");
   assert.deepEqual(por("Tesorería").hijos, ["fin-tesoreria", "fin-banco", "fin-inversiones"]);
   assert.deepEqual(por("Cuentas corrientes").hijos, ["fin-cuentas", "fin-personas"]);
   assert.deepEqual(por("Informes").hijos, ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"]);
@@ -89,7 +89,7 @@ test("N1 — en la computadora, las pantallas de un renglón junto son pestañas
   const ops = opcionesBoton("finanzas", empresa, dueno);
   // N6 (17/12): todas las de Finanzas van en un grupo
   assert.deepEqual(pestanasJuntas(ops, "fin-sos").map((o) => o.label), ["Cierre de mes", "Devengamiento", "Libro de Google", "Importar S.O.S", "Configuración"]);
-  assert.deepEqual(pestanasJuntas(ops, "fin-cheques").map((o) => o.label), ["Órdenes de pago", "Cheques", "Sueldos"]);
+  assert.deepEqual(pestanasJuntas(ops, "fin-sueldos").map((o) => o.label), ["Órdenes de pago", "Sueldos"]);
   assert.deepEqual(pestanasJuntas(ops, "fin-inversiones").map((o) => o.label), ["Cajas y bancos", "Banco", "Inversiones"]);
   assert.deepEqual(pestanasJuntas(ops, "fin-personas").map((o) => o.label), ["Cuentas corrientes", "Agenda"]);
   assert.equal(pestanasJuntas(ops, "fin-flujo").length, 7);
@@ -97,5 +97,5 @@ test("N1 — en la computadora, las pantallas de un renglón junto son pestañas
   const boton = leer("components/screens/BotonGestionScreen.jsx");
   assert.match(boton, /boton === "finanzas" \? "solo-pc " : ""\}shrink-0 pt-3/);
   // Ninguna pantalla se pierde: todas siguen en el Inicio de Finanzas y con su id
-  assert.equal(ops.filter((o) => o.enMenu !== false).length, 21, "T7 (22/12) sumó Banco");
+  assert.equal(ops.filter((o) => o.enMenu !== false).length, 20, "T7 (22/12) sumó Banco; N10 (24/12) sacó Cheques, que está en Banco");
 });

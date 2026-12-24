@@ -108,11 +108,12 @@ export const BOTONES_GESTION = {
       { id: "fin-inicio", label: "Inicio", modulo: "finanzas", soloDueno: true },
       // Pagar y cobrar
       { id: "fin-pagos", label: "Órdenes de pago", modulo: "finanzas", soloDueno: true },
-      { id: "fin-cheques", label: "Cheques", modulo: "finanzas", soloDueno: true },
       { id: "fin-sueldos", label: "Sueldos", modulo: "finanzas", soloDueno: true },
       // Saldos: 13/11 (parte 3 del plan de Tesorería) Movimientos y Cajas y bancos en una sola
       { id: "fin-tesoreria", label: "Cajas y bancos", modulo: "finanzas", soloDueno: true },
-      // 22/12 (T7): extracto, cheques, plazos fijos y sus avisos en una sola pantalla
+      // 22/12 (T7): extracto, cheques, plazos fijos y sus avisos en una sola pantalla.
+      // N10 (auditoría 24/12): Cheques ya no tiene renglón propio en Pagar y
+      // cobrar; "fin-cheques" abre Banco en su pestaña 🏦 Cheques (ALIAS).
       { id: "fin-banco", label: "Banco", modulo: "finanzas", soloDueno: true },
       { id: "fin-cuentas", label: "Cuentas corrientes", modulo: "finanzas", soloDueno: true },
       { id: "fin-inversiones", label: "Inversiones", modulo: "finanzas", soloDueno: true },
@@ -150,7 +151,7 @@ export const BOTONES_GESTION = {
 export const RENGLONES_JUNTOS = [
   // N6 (auditoría 17/12): Finanzas en 6 renglones (Inicio y estos 5), los
   // mismos grupos de su Inicio (GRUPOS_FINANZAS); cada pantalla, una pestaña
-  { id: "fin-pagar", label: "Pagar y cobrar", icono: "💸", hijos: ["fin-pagos", "fin-cheques", "fin-sueldos"] },
+  { id: "fin-pagar", label: "Pagar y cobrar", icono: "💸", hijos: ["fin-pagos", "fin-sueldos"] },
   { id: "fin-plata", label: "Tesorería", icono: "💰", hijos: ["fin-tesoreria", "fin-banco", "fin-inversiones"] },
   { id: "fin-cc", label: "Cuentas corrientes", icono: "📒", hijos: ["fin-cuentas", "fin-personas"] },
   { id: "fin-informes", label: "Informes", icono: "📊", hijos: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },

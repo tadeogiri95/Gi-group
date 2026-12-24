@@ -80,7 +80,6 @@ const ClientesComercial = dynamic(() => import("../ClientesComercial"), { ssr: f
 const BalanceoLinea = dynamic(() => import("../BalanceoLinea"), { ssr: false, loading: Cargando });
 const MinutaPestana = dynamic(() => import("../MinutaPestana"), { ssr: false, loading: Cargando });
 const FinanzasConfig = dynamic(() => import("../FinanzasConfig"), { ssr: false, loading: Cargando });
-const FinanzasCheques = dynamic(() => import("../FinanzasCheques"), { ssr: false, loading: Cargando });
 const FinanzasBanco = dynamic(() => import("../FinanzasBanco"), { ssr: false, loading: Cargando });
 const FinanzasTesoreria = dynamic(() => import("../FinanzasTesoreria"), { ssr: false, loading: Cargando });
 const FinanzasCuentasCorrientes = dynamic(() => import("../FinanzasCuentasCorrientes"), { ssr: false, loading: Cargando });
@@ -122,7 +121,8 @@ export function pestanasJuntas(opciones, actualId) {
 }
 
 // N6 (17/12): los renglones viejos de Finanzas (Cierre de mes; Libro y S.O.S) abren su pantalla de siempre
-const ALIAS = { instalaciones: "ot", "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", "fin-cierre-mes": "fin-cierre", "fin-libro-sos": "fin-libro", ...ALIAS_JUNTOS };
+// N10 (24/12): Cheques vive en 🏛 Banco; "fin-cheques" (avisos, enlaces) abre Banco en esa pestaña
+const ALIAS = { instalaciones: "ot", "fin-cheques": "fin-banco", "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", "fin-cierre-mes": "fin-cierre", "fin-libro-sos": "fin-libro", ...ALIAS_JUNTOS };
 
 export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlanes, seccion = null, onSeccion = null, onIr = null }) {
   const OPCIONES = opcionesBoton(boton, empresa, usuario);
@@ -132,7 +132,8 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   // (revisión de la navegación, 13/11); sin onSeccion, queda en la pantalla.
   const pedida = ALIAS[seccion] || seccion;
   const [opcionLocal, setOpcionLocal] = useState(OPCIONES.some((o) => o.id === pedida) ? pedida : primera?.id);
-  const opcion = onSeccion ? pedida : opcionLocal;
+  const opcion = onSeccion ? pedida : ALIAS[opcionLocal] || opcionLocal;
+  const pidioCheques = (onSeccion ? seccion : opcionLocal) === "fin-cheques";
   const setOpcion = onSeccion || setOpcionLocal;
   // 🤝 Comercial → Clientes (N2, 12/12): "Ver sus presupuestos" abre la pestaña
   // Presupuestos ya buscando ese cliente; el Dueño también abre su cuenta corriente
@@ -208,8 +209,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "panel" && <PanelProduccion />}
         {!bloqueado && actual.id === "reportes" && <ReportesGerencia empresa={empresa} usuario={usuario} />}
         {!bloqueado && actual.id === "fin-inicio" && <FinanzasInicio opciones={OPCIONES} conCompras={Boolean(onIr) && tieneModulo(empresa, "compras")} onIr={(id) => (onIr ? onIr(id.includes(":") ? id : `${boton}:${id}`) : setOpcion(id))} />}
-        {!bloqueado && actual.id === "fin-cheques" && <FinanzasCheques />}
-        {!bloqueado && actual.id === "fin-banco" && <FinanzasBanco onIr={setOpcion} />}
+        {!bloqueado && actual.id === "fin-banco" && <FinanzasBanco key={pidioCheques ? "cheques" : "banco"} vistaInicial={pidioCheques ? "cheques" : "resumen"} onIr={setOpcion} />}
         {!bloqueado && actual.id === "fin-tesoreria" && <ContableContext.Provider value={contable}><FinanzasTesoreria onIr={contable ? null : setOpcion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-cuentas" && <ContableContext.Provider value={contable}><FinanzasCuentasCorrientes seccion={seccion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-sueldos" && <FinanzasSueldos />}

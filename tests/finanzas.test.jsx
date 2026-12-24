@@ -166,7 +166,7 @@ test("menú — Finanzas solo para el Dueño: ni el Supervisor ni la oficina", (
   assert.equal(esDuenoFinanzas(SUPERVISOR), false);
   assert.deepEqual(opcionesBoton("finanzas", empresa, DUENO).map((o) => o.id), [
     // 19/11 (menú nuevo): Inicio · Pagar y cobrar · Saldos · Informes · Cierre y ajustes
-    "fin-inicio", "fin-pagos", "fin-cheques", "fin-sueldos",
+    "fin-inicio", "fin-pagos", "fin-sueldos",
     "fin-tesoreria", "fin-banco", "fin-cuentas", "fin-inversiones", "fin-personas",
     "fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor",
     "fin-devengamiento", "fin-cierre", "fin-libro", "fin-sos", "fin-config",
