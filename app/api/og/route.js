@@ -75,9 +75,14 @@ export async function GET() {
               letterSpacing: '-0.02em',
               marginBottom: 16,
               textAlign: 'center',
+              // E3 (auditoría 24/12): un div con más de un hijo necesita
+              // display flex; sin esto la imagen fallaba ("failed to pipe response")
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
             }}
           >
-            Tu equipo ficha,{' '}
+            <span>Tu equipo ficha,&nbsp;</span>
             <span style={{ color: '#F97316' }}>vos controlás</span>
           </div>
 
