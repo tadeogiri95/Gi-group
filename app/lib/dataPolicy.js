@@ -66,6 +66,7 @@ export const POLICY = {
   precios_articulos:            { GET: "gestion" }, // precios con fecha (164); los copia la sincronización de Stock
   v_precios_articulos:          { GET: "gestion" }, // precios con fecha + facturas de OC (164, vista)
   v_avance_piezas:              { GET: "all" },   // vista: % de avance por escaneo (parte 25, migración 118)
+  piezas_plan_resumen:          { GET: "all" },   // piezas para planificar ya sumadas (R3, migración 260); la escriben disparadores
   sueltos_ot:                   { GET: "all" },   // se escribe por /api/sueltos (OP parte 9)
   destinos_ot:                  { GET: "all" },   // se escribe por /api/piezas (destinos, 163)
   articulos_stock:              { GET: "all" },   // lo escribe la sincronización con la planilla MRP (Stock parte 13)

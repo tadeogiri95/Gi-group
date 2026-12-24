@@ -94,9 +94,12 @@ test("con despiece — un proceso que no se escanea por pieza va con el %", () =
   assert.equal(panelesOt(PROYECTO, params, conLados).canteado, 1);
 });
 
-test("leerPiezasPlan — con Paneles lee todas las piezas; sin la 209, sin lados", async () => {
+test("leerPiezasPlan — sin el resumen (260): con Paneles lee todas las piezas; sin la 209, sin lados", async () => {
   const urls = [];
-  const leer = async (url) => { urls.push(url); if (url.includes("lados")) throw new Error("column lados does not exist"); return { data: [{ ot: "1" }] }; };
+  const leer = async (url) => {
+    if (url.startsWith("piezas_plan_resumen")) throw new Error("relation piezas_plan_resumen does not exist");
+    urls.push(url); if (url.includes("lados")) throw new Error("column lados does not exist"); return { data: [{ ot: "1" }] };
+  };
   assert.deepEqual(await leerPiezasPlan(leer, "empresa_id=eq.E&", { modo_calculo: "paneles" }), [{ ot: "1" }]);
   assert.deepEqual(urls, ["piezas_ot?empresa_id=eq.E&select=ot,modulo,etapas,lados", "piezas_ot?empresa_id=eq.E&select=ot,modulo,etapas"]);
   urls.length = 0;
