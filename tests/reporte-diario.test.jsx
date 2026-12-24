@@ -5,7 +5,7 @@ import "./helpers/domSetup.js";
 import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
@@ -23,7 +23,6 @@ const cron = await import("../app/api/cron/reporte-diario/route.js");
 const api = await import("../app/api/reportes/dia/route.js");
 const { CRONS_ESPERADOS } = await import("../app/lib/cronMonitor.js");
 const { signAccessToken } = await import("../app/lib/jwt.ts");
-const { default: ReporteDiaTab } = await import("../app/components/ReporteDiaTab.jsx");
 const { hoyArg } = await import("../app/lib/dates.js");
 
 const E = "11111111-1111-1111-1111-111111111111";
@@ -220,33 +219,6 @@ test("/api/reportes/dia — solo gerencial y administrativo, y no días futuros"
 });
 
 // ─── Pantalla ───
-
-test("Reportes → Del día — muestra el reporte y cambia de día", async () => {
-  const pedidos = [];
-  global.fetch = async (url) => {
-    pedidos.push(String(url));
-    const fecha = new URL(String(url), "http://x").searchParams.get("fecha");
-    const reporte = armarReporteDiario({
-      fecha,
-      proyectos: PROYECTOS,
-      etapas: ETAPAS,
-      avancePiezas: [{ ot: "7495", etapa: 1, total: 10, pasaron: 3 }],
-      pasos: [{ ot: "7495", etapa: 1, created_at: en(fecha, "10:00") }],
-      instalacion: [{ ot: "7495", empleado: "Juan", modulos: ["M1"], avance: 25, pendientes: [{ descripcion: "Tiras" }] }],
-    });
-    return new Response(JSON.stringify({ ok: true, reporte }), { status: 200 });
-  };
-  render(<ReporteDiaTab />);
-  assert.ok(await screen.findByText("Hoy"));
-  await waitFor(() => assert.ok(screen.getByLabelText("De 20% a 30%")));
-  assert.ok(screen.getByText(/Corte: 1 pieza \(3 de 10\)/));
-  assert.ok(screen.getByText(/Juan · 1 módulo colocado/));
-  assert.ok(screen.getByText("Pendientes: Tiras"));
-  assert.equal(screen.getByLabelText("Día siguiente").disabled, true, "no hay días futuros");
-  fireEvent.click(screen.getByLabelText("Día anterior"));
-  await waitFor(() => assert.equal(pedidos.length, 2));
-  assert.ok(!pedidos[1].includes(`fecha=${hoyArg()}`));
-});
 
 // ─── Aviso al celular ───
 

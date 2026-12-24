@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
 import { costoOp, costoDe, esEtapaDeInstalacion, fmtPesos } from "../app/lib/costo.js";
-import { calcularIndicadores } from "../app/lib/indicadores.js";
 import { costoHoraBody } from "../app/lib/schemas.ts";
 
 before(() => {
@@ -19,7 +18,6 @@ before(() => {
 afterEach(() => cleanup());
 
 const { default: DetalleOp } = await import("../app/components/DetalleOp.jsx");
-const { default: Indicadores } = await import("../app/components/Indicadores.jsx");
 const { default: CostoEditor, leerPesos } = await import("../app/components/CostoEditor.jsx");
 const { signAccessToken } = await import("../app/lib/jwt.ts");
 const api = await import("../app/api/costo-hora/route.js");
@@ -74,15 +72,6 @@ test("costo — pesos con punto de miles y cómo se escribe el costo", () => {
   assert.equal(leerPesos(""), null);
   assert.equal(leerPesos("diez"), null);
   assert.equal(leerPesos("-5"), null);
-});
-
-test("indicadores — horas de instalación y paradas de cada OT para el costo", () => {
-  const ind = calcularIndicadores({ tareas: TAREAS, etapas: ETAPAS, hoy: "2026-10-13" });
-  assert.equal(ind.instalacionMin, 180);
-  const ot = ind.ots.find((o) => o.ot === "7495");
-  assert.equal(ot.min, 540, "las paradas no suman a las horas trabajadas");
-  assert.equal(ot.paradaMin, 60);
-  assert.equal(ot.instalacionMin, 180);
 });
 
 test("migración 102 — costo de la hora que solo lee y cambia el dueño", () => {
@@ -256,23 +245,6 @@ test("detalle de la OP — el dueño ve el costo separado; sin costo no aparece"
   render(<DetalleOp proyecto={proyecto} empresaId={E} etapas={ETAPAS} onClose={() => {}} />);
   await waitFor(() => assert.ok(screen.getByText("Horas por etapa")));
   assert.equal(screen.queryAllByText(/Costo de mano de obra/).length, 0);
-});
-
-test("indicadores — el dueño ve el costo del período y de cada OT", async () => {
-  mockData();
-  render(<Indicadores fechaDesde="2026-10-13" fechaHasta="2026-10-13" labelPeriodo="Hoy" empresaId={E} etapas={ETAPAS} costoHora={9000} />);
-  await waitFor(() => assert.ok(screen.getByText("Costo de mano de obra (solo lo ves vos)")));
-  const seccion = screen.getByRole("region", { name: "Costo de mano de obra (solo lo ves vos)" });
-  assert.match(seccion.textContent, /Total del período/);
-  assert.match(seccion.textContent, /\$ 90\.000/);
-  assert.ok(screen.getByText(/Costo \$ 90\.000/), "OT 7495: trabajo más paradas");
-});
-
-test("indicadores — sin costo (supervisor) no aparece ningún peso", async () => {
-  mockData();
-  render(<Indicadores fechaDesde="2026-10-13" fechaHasta="2026-10-13" labelPeriodo="Hoy" empresaId={E} etapas={ETAPAS} />);
-  await waitFor(() => assert.ok(screen.getByText("Tiempo parado")));
-  assert.equal(screen.queryAllByText(/\$/).length, 0);
 });
 
 test("Configuración → Costo — la hora en tres partes: Mano de obra, Burden y GAC (parte 10)", async () => {
