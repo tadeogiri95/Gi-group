@@ -20,5 +20,5 @@ test("migración 261 — los 3 índices sobre lo que filtra Gypi", () => {
 });
 
 test("el chequeo de la base sabe que la 261 no deja rastro visible", () => {
-  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /258, 259, 261\)/);
+  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /258, 259, 261[,)]/);
 });
