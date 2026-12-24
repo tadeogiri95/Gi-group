@@ -173,7 +173,7 @@ test("aviso en pantalla — explica y deja revisar o cargarla igual", () => {
 });
 
 test("la factura de la OC y la otra factura de la OC usan el mismo chequeo", () => {
-  const ruta = readFileSync(new URL("../app/api/compras/route.js", import.meta.url), "utf8");
+  const ruta = readFileSync(new URL("../app/lib/comprasOrdenesServidor.js", import.meta.url), "utf8"); // C1 (24/12): las facturas de la OC salieron de /api/compras
   assert.equal((ruta.match(/buscarFacturaRepetida\(/g) || []).length, 2);
   assert.match(ruta, /\{ oc: oc\.id \}/, "la OC que se corrige no se cuenta a sí misma");
   const pantalla = readFileSync(new URL("../app/components/OrdenesCompra.jsx", import.meta.url), "utf8");
