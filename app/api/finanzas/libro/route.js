@@ -34,6 +34,7 @@ import { safeErrorMessage } from "../../../lib/validate";
 import { sbGet, sbGetAll, sbPost, sbPatch } from "../../../lib/sbHelpers";
 import { getModulosEmpresa } from "../../../lib/planEnforcement";
 import { checkRateLimit } from "../../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../../lib/rateLimit";
 import { sesionDueno } from "../../../lib/finanzasApi";
 import { CLAVE_LIBRO_FIN, claveValida, datosParaLibro, empresaDeClave, estadoValido, generarClave, requisitosEspejo, respaldoValido, scriptLibro } from "../../../lib/finanzasLibro";
 import { logger } from "../../../lib/logger";
@@ -104,7 +105,9 @@ export async function GET(request) {
 
 /** El .zip con todos los datos, para el respaldo semanal en Drive. */
 async function respaldo(e) {
-  if (checkRateLimit(`finanzas-libro-respaldo:${e}`, 3, 3_600_000).limited) {
+  // S5 (auditoría 12/12): además del límite por servidor, uno en la base (arma un .zip pesado)
+  if (checkRateLimit(`finanzas-libro-respaldo:${e}`, 3, 3_600_000).limited
+    || await limiteExcedido(`finanzas-libro-respaldo:${e}`, 3, { failOpen: true })) {
     return NextResponse.json({ error: "Ya se pidió el respaldo hace poco" }, { status: 429 });
   }
   const r = await armarRespaldo(e);

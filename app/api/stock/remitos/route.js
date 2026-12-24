@@ -31,6 +31,7 @@ import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { broadcastRefresh } from "../../../lib/broadcast";
 import { registrarMovimientos } from "../../../lib/stockMotor";
 import { checkRateLimit } from "../../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../../lib/rateLimit";
 import { logAudit } from "../../../lib/audit";
 import { ipCliente } from "../../../lib/ip";
 import { logger } from "../../../lib/logger";
@@ -108,7 +109,9 @@ async function lectura(request, sesion, url, proveedor = null) {
   if (!url || !tipo || !comprobanteValido(url, { supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, empresaId: e })) {
     return { response: NextResponse.json({ error: "Sacá la foto del remito de nuevo" }, { status: 400 }) };
   }
-  if (checkRateLimit(`remito-foto:${sesion.empleado_id || sesion.legajo}`, 30, 60 * 60 * 1000).limited) {
+  // S5 (auditoría 12/12): además del límite por servidor, uno en la base (lee con IA)
+  if (checkRateLimit(`remito-foto:${sesion.empleado_id || sesion.legajo}`, 30, 60 * 60 * 1000).limited
+    || await limiteExcedido(`remito-foto:${sesion.empleado_id || sesion.legajo}`, 30, { failOpen: true })) {
     return { response: NextResponse.json({ error: "Leíste muchos remitos seguidos: cargá este a mano." }, { status: 429 }) };
   }
   const res = await fetch(url).catch(() => null);

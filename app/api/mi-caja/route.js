@@ -64,6 +64,7 @@ import { buscarComprobanteRepetido, buscarMovimientoParecido } from "../../lib/f
 import { ErrorIa, leerDocumentoIa } from "../../lib/facturaIa";
 import { MAX_ARCHIVO_B64 } from "../../lib/facturasSueltas";
 import { checkRateLimit } from "../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../lib/rateLimit";
 import { miCajaConProveedor } from "../../lib/finanzasPagoJunto";
 import { randomUUID } from "node:crypto";
 
@@ -470,7 +471,9 @@ async function leerTicket(request, sesion, d, cajas) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const tipo = TIPO_FOTO[(url.match(/\.([a-z]+)$/i)?.[1] || "").toLowerCase()];
   if (!url || !tipo || !comprobanteValido(url, { supabaseUrl, empresaId: e })) return NextResponse.json({ error: "Sacá la foto del ticket de nuevo" }, { status: 400 });
-  if (checkRateLimit(`mi-caja-ticket:${sesion.empleado_id || sesion.legajo}`, 20, 60 * 60 * 1000).limited) {
+  // S5 (auditoría 12/12): además del límite por servidor, uno en la base (lee con IA)
+  if (checkRateLimit(`mi-caja-ticket:${sesion.empleado_id || sesion.legajo}`, 20, 60 * 60 * 1000).limited
+    || await limiteExcedido(`mi-caja-ticket:${sesion.empleado_id || sesion.legajo}`, 20, { failOpen: true })) {
     return NextResponse.json({ error: "Leíste muchos tickets seguidos: cargá este a mano." }, { status: 429 });
   }
   const res = await fetch(url).catch(() => null);

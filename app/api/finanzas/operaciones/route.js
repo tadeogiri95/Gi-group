@@ -86,6 +86,8 @@ import { FECHA, MAX_OPERACIONES, hoyAr, inicioMes, validarOperacion } from "../.
 import { ORIGEN_GASTO, PROMPT_GASTO, esquemaGasto, operacionesGasto, propuestaDeLectura, textoComprobante, tiposDeGasto, tiposParaIa } from "../../../lib/finanzasGastos";
 import { leyendaTipo } from "../../../lib/finanzasTipos";
 import { ErrorIa, leerDocumentoIa } from "../../../lib/facturaIa";
+import { checkRateLimit } from "../../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../../lib/rateLimit";
 import { MAX_ARCHIVO_B64, TIPOS_ARCHIVO } from "../../../lib/facturasSueltas";
 import { logAudit } from "../../../lib/audit";
 import { ipCliente } from "../../../lib/ip";
@@ -200,6 +202,12 @@ async function leerGasto(request, sesion, d) {
   if (!TIPOS_ARCHIVO.includes(tipo)) return NextResponse.json({ error: "Subí la factura en PDF o una foto (JPG, PNG o WEBP)" }, { status: 400 });
   if (!archivo || archivo.length > MAX_ARCHIVO_B64 || !/^[A-Za-z0-9+/=]+$/.test(archivo.slice(0, 2000))) {
     return NextResponse.json({ error: "El archivo es muy grande (hasta 3 MB) o no se pudo leer" }, { status: 400 });
+  }
+  // S5 (auditoría 24/12): cada lectura cuesta IA. Límite por servidor y otro en la base (todos los servidores)
+  const quien = sesion.empleado_id || sesion.legajo;
+  if (checkRateLimit(`factura-ia:${quien}`, 40, 60 * 60 * 1000).limited
+    || await limiteExcedido(`factura-ia:${quien}`, 40, { failOpen: true })) {
+    return NextResponse.json({ error: "Leíste muchas facturas seguidas: cargá esta a mano o probá en un rato." }, { status: 429 });
   }
   const ctx = await listas(sesion);
   const deGasto = tiposDeGasto(ctx.tipos, ctx.tesoreria);
