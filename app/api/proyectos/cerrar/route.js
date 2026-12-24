@@ -51,7 +51,10 @@ async function conActaFirmada(sesion, ots) {
 
 async function cierres(sesion) {
   const e = sesion.empresa_id;
-  const filas = await sbGetAll(`audit_log?empresa_id=eq.${e}&accion=eq.${ACCION_CAMBIO_OT}&entidad=eq.proyectos&datos_despues->campos->>estado=eq.cerrado&select=created_at,actor_id,actor_rol,entidad_id,datos_despues&order=created_at.desc`, { maxFilas: 10000 });
+  // E1 (auditoría 24/12): sbGetAll devuelve { data, truncado }; antes se le
+  // pasaba el objeto entero a cierresPorOt y la Lista nunca mostraba quién
+  // cerró cada OT ("(e || []) is not iterable" desde el 04/12).
+  const { data: filas } = await sbGetAll(`audit_log?empresa_id=eq.${e}&accion=eq.${ACCION_CAMBIO_OT}&entidad=eq.proyectos&datos_despues->campos->>estado=eq.cerrado&select=created_at,actor_id,actor_rol,entidad_id,datos_despues&order=created_at.desc`, { maxFilas: 10000 });
   const porOt = cierresPorOt(filas);
   const ids = [...new Set([...porOt.values()].map((c) => c.actor_id).filter(Boolean))];
   const nombres = new Map();
