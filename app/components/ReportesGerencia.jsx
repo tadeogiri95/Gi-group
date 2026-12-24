@@ -20,13 +20,13 @@ const FlotaScreen = dynamic(() => import("./FlotaScreen"), { ssr: false, loading
 const TableroMes = dynamic(() => import("./TableroMes"), { ssr: false, loading: cargando });
 const PresupuestadoVsReal = dynamic(() => import("./PresupuestadoVsReal"), { ssr: false, loading: cargando });
 const MaquinariaScreen = dynamic(() => import("./MaquinariaScreen"), { ssr: false, loading: cargando });
+// N11 (24/12): Resultados, Situación patrimonial y Flujo traen adentro las pestañas de los otros 3 informes
+const FinanzasInformeJunto = dynamic(() => import("./FinanzasInformeJunto"), { ssr: false, loading: cargando });
+const junto = (informe) => function Informe() { return <FinanzasInformeJunto informe={informe} />; };
 const INFORMES_FINANZAS = {
-  "fin-resultados": dynamic(() => import("./FinanzasResultados"), { ssr: false, loading: cargando }),
-  "fin-patrimonio": dynamic(() => import("./FinanzasPatrimonio"), { ssr: false, loading: cargando }),
-  "fin-flujo": dynamic(() => import("./FinanzasFlujo"), { ssr: false, loading: cargando }),
-  "fin-cxp": dynamic(() => import("./FinanzasCuentasPagarCobrar"), { ssr: false, loading: cargando }),
-  "fin-reporte": dynamic(() => import("./FinanzasReporte"), { ssr: false, loading: cargando }),
-  "fin-informe-tesoreria": dynamic(() => import("./FinanzasInformeTesoreria"), { ssr: false, loading: cargando }),
+  "fin-resultados": junto("fin-resultados"),
+  "fin-patrimonio": junto("fin-patrimonio"),
+  "fin-flujo": junto("fin-flujo"),
   "fin-mayor": dynamic(() => import("./FinanzasMayor"), { ssr: false, loading: cargando }),
 };
 

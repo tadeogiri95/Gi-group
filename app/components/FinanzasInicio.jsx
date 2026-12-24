@@ -28,7 +28,9 @@ const ACCION = `${ACCION_BASE} border-gypi-border bg-gypi-surface text-gypi-text
 /** A dónde lleva "📊 Cómo estamos": el informe consolidado o, si no está, el primer informe que haya. */
 export function destinoComoEstamos(ids = []) {
   const informes = ["fin-reporte", ...(GRUPOS_FINANZAS.find((g) => g.id === "informes")?.opciones || [])];
-  return informes.find((id) => ids.includes(id)) || null;
+  const d = informes.find((id) => ids.includes(id)) || null;
+  // N11 (24/12): el consolidado es la pestaña 📑 de Resultados ("fin-reporte" la abre)
+  return d === "fin-resultados" ? "fin-reporte" : d;
 }
 
 export default function FinanzasInicio({ opciones = [], onIr, conCompras = false }) {

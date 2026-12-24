@@ -32,8 +32,8 @@ test("Lo que la empresa no tiene o apagó no aparece", () => {
   assert.deepEqual(ids({ ...todo, modulos_apagados: ["flota", "finanzas"] }, { rol: "gerencial" }), ["produccion", "costo-ot", "compras", "maquinaria"]);
 });
 
-test("La plata: los 7 informes de Finanzas con su nombre de siempre", () => {
-  assert.deepEqual(informesPlata().map((i) => i.label), ["Estado de Resultados", "Situación patrimonial", "Flujo de caja", "Cuentas a cobrar y pagar", "Informe Financiero Consolidado", "Reporte de Tesorería", "Mayor de cuentas"]);
+test("La plata: los 4 informes de Finanzas con su nombre de siempre (N11, 24/12)", () => {
+  assert.deepEqual(informesPlata().map((i) => i.label), ["Estado de Resultados", "Situación patrimonial", "Flujo de caja", "Mayor de cuentas"]);
 });
 
 test("Pantalla: pestañas por área para el Dueño; sin pestañas para quien solo ve Producción", () => {

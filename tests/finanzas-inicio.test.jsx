@@ -204,7 +204,8 @@ test("Inicio — N5 (auditoría 12/12): 4 acciones grandes arriba y el resto en 
 
 test("Inicio — Cómo estamos va al primer informe que tenga; sin informes no aparece", () => {
   assert.equal(destinoComoEstamos(["fin-pagos", "fin-reporte", "fin-resultados"]), "fin-reporte");
-  assert.equal(destinoComoEstamos(["fin-flujo", "fin-resultados"]), "fin-resultados");
+  assert.equal(destinoComoEstamos(["fin-flujo", "fin-resultados"]), "fin-reporte", "N11 (24/12): el consolidado es la pestaña 📑 de Resultados");
+  assert.equal(destinoComoEstamos(["fin-flujo", "fin-mayor"]), "fin-flujo");
   assert.equal(destinoComoEstamos(["fin-pagos"]), null);
 });
 

@@ -18,6 +18,7 @@ import Pestanas from "../ui/Pestanas";
 import { Spinner } from "../ui";
 import { pedirCarga } from "../../lib/cargaPendiente";
 import { GRUPOS_FINANZAS } from "../../lib/finanzasInicio";
+import { INFORME_DE } from "../../lib/finanzasInformesJuntos";
 import { esContable } from "../../lib/accesos";
 import { ContableContext } from "../FinanzasContable";
 
@@ -83,14 +84,10 @@ const FinanzasConfig = dynamic(() => import("../FinanzasConfig"), { ssr: false, 
 const FinanzasBanco = dynamic(() => import("../FinanzasBanco"), { ssr: false, loading: Cargando });
 const FinanzasTesoreria = dynamic(() => import("../FinanzasTesoreria"), { ssr: false, loading: Cargando });
 const FinanzasCuentasCorrientes = dynamic(() => import("../FinanzasCuentasCorrientes"), { ssr: false, loading: Cargando });
-const FinanzasCuentasPagarCobrar = dynamic(() => import("../FinanzasCuentasPagarCobrar"), { ssr: false, loading: Cargando });
 const FinanzasSueldos = dynamic(() => import("../FinanzasSueldos"), { ssr: false, loading: Cargando });
-const FinanzasResultados = dynamic(() => import("../FinanzasResultados"), { ssr: false, loading: Cargando });
-const FinanzasPatrimonio = dynamic(() => import("../FinanzasPatrimonio"), { ssr: false, loading: Cargando });
 const FinanzasLibroManual = dynamic(() => import("../FinanzasLibroManual"), { ssr: false, loading: Cargando });
-const FinanzasFlujo = dynamic(() => import("../FinanzasFlujo"), { ssr: false, loading: Cargando });
-const FinanzasReporte = dynamic(() => import("../FinanzasReporte"), { ssr: false, loading: Cargando });
-const FinanzasInformeTesoreria = dynamic(() => import("../FinanzasInformeTesoreria"), { ssr: false, loading: Cargando });
+// N11 (24/12): Resultados, Situación patrimonial y Flujo, con las pestañas de los informes que juntan
+const FinanzasInformeJunto = dynamic(() => import("../FinanzasInformeJunto"), { ssr: false, loading: Cargando });
 const FinanzasCierre = dynamic(() => import("../FinanzasCierre"), { ssr: false, loading: Cargando });
 const FinanzasMayor = dynamic(() => import("../FinanzasMayor"), { ssr: false, loading: Cargando });
 const FinanzasDevengamiento = dynamic(() => import("../FinanzasDevengamiento"), { ssr: false, loading: Cargando });
@@ -122,7 +119,8 @@ export function pestanasJuntas(opciones, actualId) {
 
 // N6 (17/12): los renglones viejos de Finanzas (Cierre de mes; Libro y S.O.S) abren su pantalla de siempre
 // N10 (24/12): Cheques vive en 🏛 Banco; "fin-cheques" (avisos, enlaces) abre Banco en esa pestaña
-const ALIAS = { instalaciones: "ot", "fin-cheques": "fin-banco", "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", "fin-cierre-mes": "fin-cierre", "fin-libro-sos": "fin-libro", ...ALIAS_JUNTOS };
+// N11 (24/12): Cuentas a cobrar y pagar, el Consolidado y el Reporte de Tesorería abren su informe en esa pestaña
+const ALIAS = { instalaciones: "ot", "fin-cheques": "fin-banco", ...INFORME_DE, "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", "fin-cierre-mes": "fin-cierre", "fin-libro-sos": "fin-libro", ...ALIAS_JUNTOS };
 
 export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlanes, seccion = null, onSeccion = null, onIr = null }) {
   const OPCIONES = opcionesBoton(boton, empresa, usuario);
@@ -133,7 +131,8 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   const pedida = ALIAS[seccion] || seccion;
   const [opcionLocal, setOpcionLocal] = useState(OPCIONES.some((o) => o.id === pedida) ? pedida : primera?.id);
   const opcion = onSeccion ? pedida : ALIAS[opcionLocal] || opcionLocal;
-  const pidioCheques = (onSeccion ? seccion : opcionLocal) === "fin-cheques";
+  const pedidaCruda = onSeccion ? seccion : opcionLocal;
+  const pidioCheques = pedidaCruda === "fin-cheques";
   const setOpcion = onSeccion || setOpcionLocal;
   // 🤝 Comercial → Clientes (N2, 12/12): "Ver sus presupuestos" abre la pestaña
   // Presupuestos ya buscando ese cliente; el Dueño también abre su cuenta corriente
@@ -213,12 +212,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "fin-tesoreria" && <ContableContext.Provider value={contable}><FinanzasTesoreria onIr={contable ? null : setOpcion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-cuentas" && <ContableContext.Provider value={contable}><FinanzasCuentasCorrientes seccion={seccion} /></ContableContext.Provider>}
         {!bloqueado && actual.id === "fin-sueldos" && <FinanzasSueldos />}
-        {!bloqueado && actual.id === "fin-resultados" && <FinanzasResultados />}
-        {!bloqueado && actual.id === "fin-patrimonio" && <FinanzasPatrimonio />}
-        {!bloqueado && actual.id === "fin-flujo" && <FinanzasFlujo />}
-        {!bloqueado && actual.id === "fin-cxp" && <FinanzasCuentasPagarCobrar />}
-        {!bloqueado && actual.id === "fin-reporte" && <FinanzasReporte />}
-        {!bloqueado && actual.id === "fin-informe-tesoreria" && <FinanzasInformeTesoreria />}
+        {!bloqueado && ["fin-resultados", "fin-patrimonio", "fin-flujo"].includes(actual.id) && <FinanzasInformeJunto key={`${actual.id}:${pedidaCruda}`} informe={actual.id} pedida={pedidaCruda} />}
         {!bloqueado && actual.id === "fin-cierre" && <FinanzasCierre />}
         {!bloqueado && actual.id === "fin-libro" && <FinanzasLibroManual />}
         {!bloqueado && actual.id === "fin-mayor" && <FinanzasMayor />}

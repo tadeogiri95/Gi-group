@@ -28,7 +28,7 @@ test("Finanzas: fuera de Finanzas un solo renglón; adentro, todo por tema", () 
   assert.deepEqual(por("Pagar y cobrar").hijos, ["fin-pagos", "fin-sueldos"], "N10 (24/12): Cheques está en Banco");
   assert.deepEqual(por("Tesorería").hijos, ["fin-tesoreria", "fin-banco", "fin-inversiones"]);
   assert.deepEqual(por("Cuentas corrientes").hijos, ["fin-cuentas", "fin-personas"]);
-  assert.deepEqual(por("Informes").hijos, ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"]);
+  assert.deepEqual(por("Informes").hijos, ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-mayor"], "N11 (24/12): de 7 a 4");
   assert.equal(por("Informes").destino, "finanzas:fin-resultados", "abre la primera de sus pantallas");
   assert.deepEqual(por("Cierre y ajustes").hijos, ["fin-cierre", "fin-devengamiento", "fin-libro", "fin-sos", "fin-config"]);
   assert.equal(adentro[0].tema, undefined, "Inicio va sin tema");
@@ -49,7 +49,7 @@ test("Finanzas en la computadora: un renglón por grupo, sin subtítulos repetid
 test("Finanzas en el celular: sin pestañas en su Inicio; afuera, Inicio y las del mismo tema", () => {
   const ops = opcionesBoton("finanzas", empresa, dueno);
   assert.deepEqual(pestanasCelular("finanzas", ops, "fin-inicio"), []);
-  assert.deepEqual(pestanasCelular("finanzas", ops, "fin-flujo").map((o) => o.label), ["Inicio", "Estado de Resultados", "Situación patrimonial", "Flujo de caja", "Cuentas a cobrar y pagar", "Informe Financiero Consolidado", "Reporte de Tesorería", "Mayor de cuentas"]);
+  assert.deepEqual(pestanasCelular("finanzas", ops, "fin-flujo").map((o) => o.label), ["Inicio", "Estado de Resultados", "Situación patrimonial", "Flujo de caja", "Mayor de cuentas"]);
   // Las que no están en el menú muestran las pestañas de la pantalla de donde se abren
   assert.equal(pestanasCelular("finanzas", ops, "fin-cuenta-ot").find((o) => o.id === "fin-cuenta-ot")?.label, "Cuenta por OT");
   const prod = opcionesBoton("proyectos", empresa, dueno);
@@ -92,10 +92,10 @@ test("N1 — en la computadora, las pantallas de un renglón junto son pestañas
   assert.deepEqual(pestanasJuntas(ops, "fin-sueldos").map((o) => o.label), ["Órdenes de pago", "Sueldos"]);
   assert.deepEqual(pestanasJuntas(ops, "fin-inversiones").map((o) => o.label), ["Cajas y bancos", "Banco", "Inversiones"]);
   assert.deepEqual(pestanasJuntas(ops, "fin-personas").map((o) => o.label), ["Cuentas corrientes", "Agenda"]);
-  assert.equal(pestanasJuntas(ops, "fin-flujo").length, 7);
+  assert.equal(pestanasJuntas(ops, "fin-flujo").length, 4);
   assert.deepEqual(pestanasJuntas(ops, "fin-inicio"), [], "el Inicio, sin pestañas");
   const boton = leer("components/screens/BotonGestionScreen.jsx");
   assert.match(boton, /boton === "finanzas" \? "solo-pc " : ""\}shrink-0 pt-3/);
   // Ninguna pantalla se pierde: todas siguen en el Inicio de Finanzas y con su id
-  assert.equal(ops.filter((o) => o.enMenu !== false).length, 20, "T7 (22/12) sumó Banco; N10 (24/12) sacó Cheques, que está en Banco");
+  assert.equal(ops.filter((o) => o.enMenu !== false).length, 17, "T7 (22/12) sumó Banco; N10 (24/12) sacó Cheques, que está en Banco; N11, 3 informes que son pestañas");
 });
