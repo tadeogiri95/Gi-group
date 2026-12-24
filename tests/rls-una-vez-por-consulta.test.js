@@ -32,5 +32,5 @@ test("guardián — las migraciones nuevas escriben las reglas con (select curre
 });
 
 test("el chequeo de la base sabe que la 258 no deja rastro", () => {
-  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /256, 257, 258\)/);
+  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /256, 257, 258[,)]/);
 });
