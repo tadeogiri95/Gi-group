@@ -1,6 +1,9 @@
 import * as Sentry from "@sentry/nextjs";
+import { OPCIONES_SENTRY } from "./app/lib/sentryPrivacidad";
 
 Sentry.init({
+  // S6: sin datos personales ni de la base (Sentry 11 junta más por defecto)
+  ...OPCIONES_SENTRY,
   dsn: process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN,
   enabled: Boolean(process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN),
   // Separa producción de las vistas previas de cada PR (F3-12)
