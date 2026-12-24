@@ -51,9 +51,10 @@ function TarjetaBanco({ banco: b, abriendo, onExtracto, onMovimientos }) {
   );
 }
 
-export default function FinanzasBanco({ onIr = null }) {
+export default function FinanzasBanco({ onIr = null, vistaInicial = "resumen" }) {
   const toast = useToast();
-  const [vista, setVista] = useState("resumen");
+  // N10 (24/12): los avisos y enlaces de cheques ("fin-cheques") abren acá en 🏦 Cheques
+  const [vista, setVista] = useState(["resumen", "cheques", "plazos"].includes(vistaInicial) ? vistaInicial : "resumen");
   const [bancos, setBancos] = useState(null);
   const [cheques, setCheques] = useState(null);
   const [plazos, setPlazos] = useState(null);

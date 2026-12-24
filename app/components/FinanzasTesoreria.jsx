@@ -488,7 +488,10 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
         <FinanzasMovimientos cajas={elegidasVivas} saldos={saldoRenglon} cajaNueva={una?.activa !== false ? una?.cuenta || "" : ""} onCambio={cargar} recargar={version}
           acciones={una ? (
             <>
-              {una.tipo === "banco" && una.moneda !== "USD" && <button type="button" className="g-btn g-btn-secondary" onClick={() => setExtracto(una.cuenta)}>📥 Subir extracto</button>}
+              {/* N10 (24/12): el extracto se sube en 🏛 Banco (un solo lugar); Administración contable no tiene Banco y lo sube acá */}
+              {una.tipo === "banco" && una.moneda !== "USD" && (onIr && !contable
+                ? <button type="button" className="g-btn g-btn-secondary" onClick={() => onIr("fin-banco")}>🏛 Subir extracto en Banco</button>
+                : <button type="button" className="g-btn g-btn-secondary" onClick={() => setExtracto(una.cuenta)}>📥 Subir extracto</button>)}
               {["caja", "otro"].includes(una.tipo) && una.moneda !== "USD" && <button type="button" className="g-btn g-btn-secondary" onClick={() => setExtracto(una.cuenta)}>📥 Subir planilla</button>}
               {contable ? null : una.activa !== false
                 ? <button type="button" className="g-btn g-btn-secondary" onClick={() => setEliminar(una)}>🗑 Eliminar caja</button>

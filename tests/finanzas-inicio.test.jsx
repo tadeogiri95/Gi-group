@@ -163,10 +163,11 @@ test("Inicio — la plata, Para hacer y las tarjetas llevan cada una a su pantal
   fireEvent.click(screen.getByRole("button", { name: /1 orden de pago sin pagar/ }));
   fireEvent.click(screen.getByRole("button", { name: /En cajas y bancos/ }));
   fireEvent.click(screen.getByRole("button", { name: /Este mes/ }));
-  assert.equal(screen.queryByRole("button", { name: /Cheques y e-cheq propios/ }), null, "lo demás arranca cerrado");
+  assert.equal(screen.queryByRole("button", { name: /cheques, plazos fijos/ }), null, "lo demás arranca cerrado");
   fireEvent.click(screen.getByRole("button", { name: /Todo lo de Finanzas/ }));
-  fireEvent.click(screen.getByRole("button", { name: /Cheques y e-cheq propios/ }));
-  assert.deepEqual(idas, ["fin-pagos", "fin-tesoreria", "fin-flujo", "fin-cheques"]);
+  // N10 (24/12): los cheques están dentro de 🏛 Banco
+  fireEvent.click(screen.getByRole("button", { name: /cheques, plazos fijos/ }));
+  assert.deepEqual(idas, ["fin-pagos", "fin-tesoreria", "fin-flujo", "fin-banco"]);
   assert.equal(screen.queryByRole("region", { name: "Ajustes" }), null, "lo que no tiene, no se muestra");
 });
 

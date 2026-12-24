@@ -18,7 +18,8 @@ export const GRUPOS_FINANZAS = [
   // N6 (auditoría 17/12): 5 grupos + Inicio = los 6 renglones del menú
   // (RENGLONES_JUNTOS en menuGestion.js usa los mismos nombres). "Saldos" se
   // partió en Tesorería (la plata) y Cuentas corrientes (lo que nos deben y debemos).
-  { id: "pagar", titulo: "Pagar y cobrar", opciones: ["fin-pagos", "fin-cheques", "fin-sueldos"] },
+  // N10 (auditoría 24/12): los cheques están en 🏛 Banco (un solo lugar)
+  { id: "pagar", titulo: "Pagar y cobrar", opciones: ["fin-pagos", "fin-sueldos"] },
   { id: "tesoreria", titulo: "Tesorería", opciones: ["fin-tesoreria", "fin-banco", "fin-inversiones"] },
   { id: "cuentas", titulo: "Cuentas corrientes", opciones: ["fin-cuentas", "fin-personas"] },
   { id: "informes", titulo: "Informes", opciones: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },
@@ -30,7 +31,6 @@ export const DETALLE_FINANZAS = {
   "fin-tesoreria": "Cajas y bancos con su saldo y todo lo que se cargó; cargar, corregir o anular",
   "fin-banco": "El banco al día: subir el extracto, cheques, plazos fijos y lo que hay para arreglar",
   "fin-pagos": "Órdenes de pago: armar, aprobar y pagar",
-  "fin-cheques": "Cheques y e-cheq propios y de terceros",
   "fin-cxp": "Cuánto nos deben y cuánto debemos, de quién y hace cuánto",
   "fin-cuentas": "Clientes y proveedores juntos: cuánto nos debe y cuánto le debemos a cada uno",
   "fin-sueldos": "Liquidar y pagar sueldos",
