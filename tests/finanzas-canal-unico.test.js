@@ -81,7 +81,7 @@ const FORMULARIOS = [
   "app/components/FinanzasMayor.jsx", // NuevoAsiento (asiento de registro o de ajuste)
   "app/components/FinanzasPagosVarios.jsx", // Pagos: A1 (17/12) devenga el gasto sin factura antes del pago
   "app/components/FinanzasParaOrdenar.jsx", // Asientos para ordenar: A3 (17/12) devenga lo pagado sin factura
-  "app/components/FinanzasPagos.jsx", // Orden de pago: P4 del manual (20/12) devenga el gasto sin factura antes de la orden
+  "app/components/FinanzasPagosComun.jsx", // Orden de pago: P4 del manual (20/12) devenga el gasto sin factura antes de la orden (devengarGasto; C1 24/12 lo pasó de FinanzasPagos.jsx)
 ];
 
 test("canal único (C6) — solo los formularios de ➕ Cargar crean operaciones en el libro", () => {

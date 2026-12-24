@@ -191,7 +191,7 @@ test("migración 248 — la columna y las 14 tablas de Finanzas con el pase de c
 });
 
 test("pantallas — la orden de pago no ofrece pagar a Administración contable; Cajas y bancos sin cambios de cajas", () => {
-  const pagos = readFileSync(new URL("../app/components/FinanzasPagos.jsx", import.meta.url), "utf8");
+  const pagos = ["FinanzasPagos.jsx", "FinanzasPagosDetalle.jsx"].map((f) => readFileSync(new URL(`../app/components/${f}`, import.meta.url), "utf8")).join("\n");
   assert.match(pagos, /accionesOrden\(orden\.estado, orden\)\.filter\(\(a\) => !contable \|\| ACCIONES_CONTABLE\.pagos\.includes\(a\)\)/);
   const tes = readFileSync(new URL("../app/components/FinanzasTesoreria.jsx", import.meta.url), "utf8");
   assert.match(tes, /!contable && <button type="button" className="g-btn g-btn-secondary" onClick=\{\(\) => setNuevaCaja\(true\)\}>/);
