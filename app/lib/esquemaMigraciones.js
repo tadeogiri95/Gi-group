@@ -160,6 +160,8 @@ export const MIGRACIONES = [
   { n: 251, archivo: "251_polivalencia_grados.sql", nombre: "Polivalencia con grados de 0 a 3", tablas: { polivalencia: [], puestos_trabajo: ["meta_polivalencia"] } },
   { n: 252, archivo: "252_puestos_secundarios_catalogo.sql", nombre: "Puesto secundario y terciario del catálogo", tablas: { empleados: ["puesto_2_id", "puesto_3_id"] } },
   { n: 254, archivo: "254_hecho_plazo_fijo.sql", nombre: "Cada paso de un plazo fijo se guarda una sola vez", tablas: { fin_operaciones: ["hecho"] } },
+  // E2 (auditoría 24/12): el avance de piezas ya sumado; la vista lee de acá
+  { n: 255, archivo: "255_avance_piezas_resumen.sql", nombre: "Avance de piezas más rápido", tablas: { avance_piezas_resumen: [] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */
