@@ -27,5 +27,5 @@ test("migración 257 — crear_sesion sigue encontrando gen_random_bytes (extens
 });
 
 test("el chequeo de la base sabe que la 257 solo cambia configuración", () => {
-  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /234, 256, 257\)/);
+  assert.match(readFileSync(new URL("../app/lib/esquemaMigraciones.js", import.meta.url), "utf8"), /234, 256, 257[,)]/);
 });
