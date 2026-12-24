@@ -112,13 +112,13 @@ test("PDF y Excel: las 4 secciones y el Excel abre", () => {
   assert.ok(armarXlsx(hojas).length > 100);
 });
 
-test("menú: Informe de tesorería en Informes, después del Reporte financiero", () => {
+test("menú: N11 (24/12): el Informe de tesorería es la pestaña 🏧 de Flujo de caja", () => {
   const ids = opcionesBoton("finanzas", { modulos: ["proyectos", "finanzas"] }, { rol: "gerencial" }).map((o) => o.id);
-  assert.equal(ids[ids.indexOf("fin-reporte") + 1], "fin-informe-tesoreria");
-  assert.ok(GRUPOS_FINANZAS.find((g) => g.id === "informes").opciones.includes("fin-informe-tesoreria"));
-  assert.ok(DETALLE_FINANZAS["fin-informe-tesoreria"]);
-  const pantalla = readFileSync(new URL("../app/components/screens/BotonGestionScreen.jsx", import.meta.url), "utf8");
-  assert.match(pantalla, /fin-informe-tesoreria" && <FinanzasInformeTesoreria/);
+  assert.ok(!ids.includes("fin-informe-tesoreria"), "sin renglón propio");
+  assert.ok(!GRUPOS_FINANZAS.find((g) => g.id === "informes").opciones.includes("fin-informe-tesoreria"));
+  assert.match(DETALLE_FINANZAS["fin-flujo"], /cajas, bancos e inversiones/);
+  const junto = readFileSync(new URL("../app/components/FinanzasInformeJunto.jsx", import.meta.url), "utf8");
+  assert.match(junto, /"fin-informe-tesoreria": dynamic\(\(\) => import\("\.\/FinanzasInformeTesoreria"\)/);
 });
 
 test("pantalla: las 4 secciones, semana o día, y los botones para bajarlo", async () => {

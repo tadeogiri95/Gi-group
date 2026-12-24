@@ -122,10 +122,9 @@ export const BOTONES_GESTION = {
       { id: "fin-resultados", label: "Estado de Resultados", modulo: "finanzas", soloDueno: true },
       { id: "fin-patrimonio", label: "Situación patrimonial", modulo: "finanzas", soloDueno: true },
       { id: "fin-flujo", label: "Flujo de caja", modulo: "finanzas", soloDueno: true },
-      { id: "fin-cxp", label: "Cuentas a cobrar y pagar", modulo: "finanzas", soloDueno: true },
-      { id: "fin-reporte", label: "Informe Financiero Consolidado", modulo: "finanzas", soloDueno: true },
-      // 19/11: fondos, inversiones, calce de cheques y plazos fijos, cheques a cobrar
-      { id: "fin-informe-tesoreria", label: "Reporte de Tesorería", modulo: "finanzas", soloDueno: true },
+      // N11 (auditoría 24/12): Cuentas a cobrar y pagar, el Informe Financiero
+      // Consolidado y el Reporte de Tesorería son pestañas de Situación
+      // patrimonial, Resultados y Flujo (finanzasInformesJuntos.js)
       { id: "fin-mayor", label: "Mayor de cuentas", modulo: "finanzas", soloDueno: true },
       // Cierre y ajustes (14/11, etapa 7: Gypi es el libro oficial; lo cargado a mano en el libro de Google)
       { id: "fin-devengamiento", label: "Devengamiento", modulo: "finanzas", soloDueno: true },
@@ -154,7 +153,7 @@ export const RENGLONES_JUNTOS = [
   { id: "fin-pagar", label: "Pagar y cobrar", icono: "💸", hijos: ["fin-pagos", "fin-sueldos"] },
   { id: "fin-plata", label: "Tesorería", icono: "💰", hijos: ["fin-tesoreria", "fin-banco", "fin-inversiones"] },
   { id: "fin-cc", label: "Cuentas corrientes", icono: "📒", hijos: ["fin-cuentas", "fin-personas"] },
-  { id: "fin-informes", label: "Informes", icono: "📊", hijos: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-cxp", "fin-reporte", "fin-informe-tesoreria", "fin-mayor"] },
+  { id: "fin-informes", label: "Informes", icono: "📊", hijos: ["fin-resultados", "fin-patrimonio", "fin-flujo", "fin-mayor"] },
   // Antes "Cierre de mes" y "Libro de Google y S.O.S" iban separados (N1, 28/11)
   { id: "fin-cierre-ajustes", label: "Cierre y ajustes", icono: "🔍", hijos: ["fin-cierre", "fin-devengamiento", "fin-libro", "fin-sos", "fin-config"] },
   // C1 (auditoría 04/12): Materiales tenía 7 pestañas; las tres bandejas de

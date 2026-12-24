@@ -10,6 +10,7 @@ import { opcionesBoton } from "../app/lib/menuGestion.js";
 import { GRUPOS_FINANZAS } from "../app/lib/finanzasInicio.js";
 
 afterEach(() => cleanup());
+import { INFORMES_JUNTOS } from "../app/lib/finanzasInformesJuntos.js";
 const { default: Pantalla } = await import("../app/components/FinanzasCuentasPagarCobrar.jsx");
 
 const DEU = new Set(["DEU"]);
@@ -68,10 +69,11 @@ test("el informe para bajar: PDF y Excel con los tramos", () => {
   assert.equal(hoja.filas[4][5].v, 900);
 });
 
-test("menú — en Informes, al lado del Flujo de caja", () => {
+test("menú — N11 (24/12): es la pestaña 🗂 de Situación patrimonial", () => {
   const ids = opcionesBoton("finanzas", { modulos: ["proyectos", "finanzas"] }, { rol: "gerencial" }).map((o) => o.id);
-  assert.equal(ids[ids.indexOf("fin-flujo") + 1], "fin-cxp");
-  assert.ok(GRUPOS_FINANZAS.find((g) => g.id === "informes").opciones.includes("fin-cxp"));
+  assert.ok(!ids.includes("fin-cxp"), "sin renglón propio");
+  assert.ok(!GRUPOS_FINANZAS.find((g) => g.id === "informes").opciones.includes("fin-cxp"));
+  assert.ok(INFORMES_JUNTOS["fin-patrimonio"].some((p) => p.id === "fin-cxp"));
 });
 
 test("pantalla — a cobrar y a pagar, con los botones para bajarlo", async () => {
