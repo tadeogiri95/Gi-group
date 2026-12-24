@@ -10,6 +10,7 @@ import { pasarPlantaACatalogo, plantaDePuestos, puestoDePlanta, textoPlanta } fr
 import { SIN_ETAPA, esPuestoPlanta, fueraDelCalculo, operariosDePlanta, puestosPlanta } from "../app/lib/cargaPlanta.js";
 import { etapasDePlanta } from "../app/lib/etapasProduccion.js";
 import { esOtraLinea, misEtapas } from "../app/lib/queMeTocaHoy.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
@@ -155,7 +156,7 @@ test("/api/puestos pasar_planta — muestra antes de aplicar; aplica; sin la 252
 });
 
 test("pantallas y chequeo de la base", () => {
-  const ficha = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const ficha = fuentePersonal();
   assert.match(ficha, /conTresPuestos/);
   assert.match(ficha, /PUESTOS_PERSONA\.map/);
   assert.match(readFileSync(new URL("../app/components/PuestosScreen.jsx", import.meta.url), "utf8"), /Revisar puestos de la planta/);

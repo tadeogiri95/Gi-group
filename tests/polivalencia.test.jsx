@@ -3,9 +3,9 @@
 import "./helpers/domSetup.js";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { matrizPolivalencia, puestosEnRiesgo } from "../app/lib/polivalencia.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 afterEach(() => cleanup());
 const { default: MatrizPolivalencia } = await import("../app/components/MatrizPolivalencia.jsx");
@@ -48,6 +48,6 @@ test("pantalla — avisa los puestos de una sola persona y los que no tienen pue
   cleanup();
   const { container } = render(<MatrizPolivalencia empleados={[]} puestos={PUESTOS} />);
   assert.equal(container.textContent, "", "sin operarios no se muestra");
-  const src = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const src = fuentePersonal();
   assert.match(src, /<MatrizPolivalencia empleados=\{empleados\} puestos=\{puestos\} \/>/);
 });

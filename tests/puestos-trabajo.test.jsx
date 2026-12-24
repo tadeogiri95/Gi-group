@@ -12,6 +12,7 @@ import {
   areaNuevaDe, datosDelPuesto, nombreArea, puestoPlantaDeEtapa, puestoPorNombre, tieneAreaVieja,
 } from "../app/lib/puestosTrabajo.js";
 import { esDeDiseno, puedePresupuestar } from "../app/lib/presupuestos.js";
+import { fuentePersonal } from "./helpers/fuentePersonal.js";
 
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
@@ -242,7 +243,7 @@ test("/api/puestos pasar_areas — cada área vieja a la nueva, solo de la empre
 });
 
 test("ficha de la persona — elige el puesto del catálogo y el área sale del puesto", () => {
-  const src = readFileSync(new URL("../app/gestion_personal_screen.jsx", import.meta.url), "utf8");
+  const src = fuentePersonal();
   assert.match(src, /id="emp-puesto"/);
   assert.match(src, /datosDelPuesto\(puesto/);
   assert.match(src, /puesto_id: form\.puesto_id \|\| null/);
