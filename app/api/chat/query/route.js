@@ -11,6 +11,7 @@ import { hoyArg } from "../../../lib/dates";
 import { sanitizePostgrestParam } from "../../../lib/validate";
 import { chatQueryBody } from "../../../lib/schemas";
 import { checkRateLimit } from "../../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../../lib/rateLimit";
 import { duracionMinutos } from "../../../lib/calc";
 import { sbHeaders } from "../../../lib/sbHelpers";
 
@@ -352,6 +353,11 @@ export async function POST(request) {
         { error: "Demasiadas consultas. Esperá un momento." },
         { status: 429, headers: { "Retry-After": String(Math.ceil(rl.resetMs / 1000)) } }
       );
+    }
+    // S5 (auditoría 12/12): segunda barrera en la base, común a todos los
+    // servidores de Vercel (la de memoria es por servidor). Cada consulta cuesta IA.
+    if (await limiteExcedido(`chat-query:${sesion.empresa_id}`, 300, { failOpen: true })) {
+      return NextResponse.json({ error: "Demasiadas consultas. Esperá un momento." }, { status: 429 });
     }
 
     const rawBody = await request.json();

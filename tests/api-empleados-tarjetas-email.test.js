@@ -35,10 +35,12 @@ const EMPLEADOS = [
   { legajo: 8, nombre: "Luis Díaz", activacion_codigo_hash: hashCodigo("WXYZ-6789") },
 ];
 
-function mock({ empresa = { nombre: "Acme", slug: "acme", admin_email: "duena@acme.com" }, empleados = EMPLEADOS, resend = { status: 200, body: { id: "msg_1" } } } = {}) {
+function mock({ empresa = { nombre: "Acme", slug: "acme", admin_email: "duena@acme.com" }, empleados = EMPLEADOS, resend = { status: 200, body: { id: "msg_1" } }, enLaBase = { status: 200, body: 1 } } = {}) {
   const c = { email: null, empleadosUrl: null };
   global.fetch = createFetchMock([
     ...authPassHandlers(),
+    // S5: contador en la base (rpc_login_attempt)
+    { match: (u) => u.includes("/rpc/rpc_login_attempt"), respond: () => enLaBase },
     { match: (u) => u.includes("/rest/v1/empresa?id=eq.") && u.includes("admin_email"), respond: () => ({ status: 200, body: empresa ? [empresa] : [] }) },
     { match: (u) => u.includes("/rest/v1/empleados?empresa_id=eq."), respond: (u) => { c.empleadosUrl = u; return { status: 200, body: empleados }; } },
     { match: (u) => u.includes("api.resend.com"), respond: (u, o) => { c.email = JSON.parse(o.body); return resend; } },
@@ -122,4 +124,18 @@ test("tarjetas-email — más de 5 envíos por hora en la misma empresa → 429"
   const t = await token("gerencial", nuevaEmpresa());
   for (let i = 0; i < 5; i++) assert.equal((await POST(req({ tarjetas: TARJETAS }, t))).status, 200);
   assert.equal((await POST(req({ tarjetas: TARJETAS }, t))).status, 429);
+});
+
+test("tarjetas-email — S5: pasado el máximo en la base (todos los servidores) → 429 y no manda", async () => {
+  const c = mock({ enLaBase: { status: 200, body: 6 } });
+  const res = await POST(req({ tarjetas: TARJETAS }, await token("gerencial", nuevaEmpresa())));
+  assert.equal(res.status, 429);
+  assert.equal(c.email, null);
+});
+
+test("tarjetas-email — S5: si la base no responde, frena (no manda mails sin control)", async () => {
+  const c = mock({ enLaBase: { status: 500, body: "caída" } });
+  const res = await POST(req({ tarjetas: TARJETAS }, await token("gerencial", nuevaEmpresa())));
+  assert.equal(res.status, 429);
+  assert.equal(c.email, null);
 });

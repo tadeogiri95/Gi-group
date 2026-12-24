@@ -12,6 +12,7 @@ import { validateBody } from "../../../lib/validate";
 import { sbGet } from "../../../lib/sbHelpers";
 import { hoyArg } from "../../../lib/dates";
 import { checkRateLimit } from "../../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../../lib/rateLimit";
 import { logger } from "../../../lib/logger";
 
 // Un kiosco atiende a toda la planta: el límite es por dispositivo y generoso;
@@ -35,7 +36,8 @@ export async function POST(request) {
   if (!kiosco) return NextResponse.json({ ok: false, error: "Este dispositivo no está activado como kiosco." }, { status: 401 });
 
   const rl = checkRateLimit(`kiosco:${kiosco.jti}`, MAX_POR_MINUTO, 60_000);
-  if (rl.limited) {
+  // S5 (auditoría 12/12): además del límite por servidor, uno en la base por kiosco
+  if (rl.limited || await limiteExcedido(`kiosco:${kiosco.jti}`, MAX_POR_MINUTO * 15, { failOpen: true })) {
     return NextResponse.json({ ok: false, error: "Demasiados intentos seguidos. Esperá un momento." }, { status: 429 });
   }
 

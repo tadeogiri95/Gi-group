@@ -12,6 +12,7 @@ import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
 import { sbGet } from "../../../lib/sbHelpers";
 import { hashCodigo, linkActivacion } from "../../../lib/activacion";
 import { checkRateLimit } from "../../../lib/rateLimitMemory";
+import { limiteExcedido } from "../../../lib/rateLimit";
 import { htmlTarjetas } from "../../../lib/tarjetasQR";
 import { sendTarjetasQR } from "../../../lib/email";
 
@@ -34,7 +35,9 @@ export async function POST(request) {
   const validas = pedidas.filter((t) => Number.isInteger(t?.legajo) && t.legajo > 0 && CODIGO.test(String(t?.codigo || "")));
   if (validas.length === 0) return NextResponse.json({ error: "No hay tarjetas para mandar" }, { status: 400 });
 
-  if (checkRateLimit(`tarjetas-email:${sesion.empresa_id}`, 5, 60 * 60_000).limited) {
+  // S5 (auditoría 12/12): además del límite por servidor, uno en la base (manda mails)
+  if (checkRateLimit(`tarjetas-email:${sesion.empresa_id}`, 5, 60 * 60_000).limited
+    || await limiteExcedido(`tarjetas-email:${sesion.empresa_id}`, 5)) {
     return NextResponse.json({ error: "Ya te mandamos varios emails. Probá de nuevo en un rato." }, { status: 429 });
   }
 
