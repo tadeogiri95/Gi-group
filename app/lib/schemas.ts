@@ -850,6 +850,9 @@ export const kioscoActivarBody = z.object({
   nombre: z.string().trim().min(1).max(60).optional(),
 }).strict();
 
+// ── /api/puesto (U9, 25/12): celular fijo de un puesto ──────────────────────
+export const puestoActivarBody = z.object({ etapa: codigoEtapaPieza }).strict();
+
 export const kioscoFicharBody = z.object({
   legajo: z.union([z.number().int().positive(), z.string().regex(/^\d{1,9}$/)]),
   pin: z.string().regex(/^\d{4}$/),

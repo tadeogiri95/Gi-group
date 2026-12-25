@@ -28,6 +28,7 @@ import { TarjetaInstalar } from "../components/InstalarApp";
 
 // LoginScreen es la primera pantalla para usuarios no logueados — se mantiene
 // estática para no agregar un salto de carga al camino crítico de entrada.
+import IrAlPuesto from "../components/IrAlPuesto";
 import LoginScreen from "../components/screens/LoginScreen";
 import Nav from "../components/nav/BottomNav";
 import MenuLateral from "../components/nav/MenuLateral";
@@ -396,6 +397,7 @@ export default function HomeContent() {
   if (!usuario && !isDemo) return (
     <div className="app-shell">
       <div className="flex-1 overflow-hidden">
+        <IrAlPuesto />
         <LoginScreen onLogin={login} empresa={empresa} />
       </div>
       <TarjetaInstalar />

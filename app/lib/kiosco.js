@@ -13,14 +13,14 @@ export const COOKIE_KIOSCO = "gypi_kiosco";
 export const DURACION_KIOSCO_S = 365 * 24 * 60 * 60;
 
 // NextRequest trae .cookies; un Request común (tests) solo el header
-function leerCookie(request, nombre) {
+export function leerCookie(request, nombre) {
   const directa = request.cookies?.get?.(nombre)?.value;
   if (directa) return directa;
   const par = (request.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(`${nombre}=`));
   return par ? decodeURIComponent(par.slice(nombre.length + 1)) : null;
 }
 
-const hashJti = (jti) => crypto.createHash("sha256").update(jti).digest("hex");
+export const hashJti = (jti) => crypto.createHash("sha256").update(jti).digest("hex");
 
 /**
  * Kiosco de la cookie, si es válido y no fue desactivado.
@@ -41,8 +41,8 @@ export async function validarKiosco(request) {
   return { empresa_id: payload.eid, activado_por: payload.sub, jti: payload.jti };
 }
 
-/** Guarda el kiosco en `sesiones` para poder revocarlo. */
-export async function registrarKiosco({ jti, gerente, nombre, ip, userAgent }) {
+/** Guarda el dispositivo (kiosco o celular de un puesto) en `sesiones` para poder revocarlo. */
+export async function registrarKiosco({ tipo = "kiosco", jti, gerente, nombre, ip, userAgent }) {
   const vence = new Date(Date.now() + DURACION_KIOSCO_S * 1000).toISOString();
   await sbPost("sesiones", {
     empleado_id: gerente.empleado_id,
@@ -54,7 +54,7 @@ export async function registrarKiosco({ jti, gerente, nombre, ip, userAgent }) {
     revocada: false,
     expires_at: vence,
     expira_en: vence,
-    device_info: [`kiosco: ${nombre}`, ip, userAgent].filter(Boolean).join(" | ").slice(0, 300),
+    device_info: [`${tipo}: ${nombre}`, ip, userAgent].filter(Boolean).join(" | ").slice(0, 300),
   });
 }
 
@@ -62,9 +62,9 @@ export async function revocarKiosco(jti) {
   await sbPatch(`sesiones?token_hash=eq.${hashJti(jti)}`, { revocada: true });
 }
 
-export function opcionesCookieKiosco(maxAge = DURACION_KIOSCO_S) {
+export function opcionesCookieKiosco(maxAge = DURACION_KIOSCO_S, name = COOKIE_KIOSCO) {
   return {
-    name: COOKIE_KIOSCO,
+    name,
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
