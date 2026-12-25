@@ -15,7 +15,9 @@ export function broadcastRefresh(empresa_id: string, tabla: string): void {
       // S4 (auditoría 28/11): con REALTIME_PRIVADO=on (migración 215) el aviso
       // va al canal privado, que solo escucha quien tiene sesión en esa empresa
       messages: [{
-        topic: `realtime:empresa_${empresa_id}`,
+        // Sin el prefijo "realtime:": lo agrega Supabase. Con el prefijo puesto a
+        // mano el aviso iba a otro canal y no llegaba a ninguna pantalla (25/12)
+        topic: `empresa_${empresa_id}`,
         event: "refresh",
         payload: { tabla },
         ...(privado ? { private: true } : {}),

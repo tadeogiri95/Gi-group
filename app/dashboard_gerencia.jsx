@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Image from "next/image";
-import { useRefrescoVisible } from "./hooks/useRefrescoVisible";
 import { fmtTime, fmtDate } from "./lib/theme";
 import { sbGetAll } from "./lib/supabase";
 import { hoyArg } from "./lib/dates";
@@ -18,7 +17,7 @@ import { leerAvanceYHoras } from "./lib/otEnCursoDatos";
 import { alertasVehiculo, urgentes as alertasUrgentes } from "./lib/alertasFlota";
 import { textoVencimiento, SEMAFORO } from "./lib/flota";
 import { alertasMantenimiento } from "./lib/panelMantenimiento";
-import { otEnProduccion, escaneosDelDia, escaneosPorOt, inicioDelDiaArg } from "./lib/inicioGerencia";
+import { otEnProduccion } from "./lib/inicioGerencia";
 import NombreOt from "./components/NombreOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "./components/MisPlanillas";
 import MiCaja, { detalleMiCaja, useMiCaja } from "./components/MiCaja";
@@ -26,6 +25,7 @@ import { AvisosOficina } from "./components/AvisosEmpresa";
 import ParaDecidirHoy from "./components/ParaDecidirHoy";
 import TarjetaCadena from "./components/TarjetaCadena";
 import TermometroUso from "./components/TermometroUso";
+import EscaneosEnVivo from "./components/EscaneosEnVivo";
 import SectorDelMes from "./components/SectorDelMes";
 import { otAtrasadas } from "./lib/paraDecidirHoy";
 import { avancePorOt } from "./lib/piezas";
@@ -73,12 +73,6 @@ function BotonIr({ onClick, children }) {
     </button>
   );
 }
-
-/** Hora de un escaneo, en la hora de Argentina. */
-const horaArg = (iso) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Argentina/Buenos_Aires" });
-};
 
 /** 📐 Mis planillas de la arquitecta que entra (parte 50); nada si no es arquitecta. */
 function TarjetaMisPlanillas() {
@@ -132,7 +126,6 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
   const [refreshing, setRefreshing] = useState(false);
   // null = no se pudo leer o la empresa no usa ese módulo: la tarjeta no aparece
   const [otCurso, setOtCurso] = useState(null);
-  const [escaneos, setEscaneos] = useState(null);
   const [flota, setFlota] = useState(null);
   // Para decidir hoy (auditoría 04/12, C3): OT atrasadas y una vuelta por cada "Actualizar"
   const [atrasadas, setAtrasadas] = useState(null);
@@ -175,19 +168,6 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
     }
   }, [isDemo, empresaId, conOt]);
 
-  /* ─── Escaneos de piezas de hoy (se refrescan cada minuto) ─── */
-  const cargarEscaneos = useCallback(async () => {
-    if (isDemo || !empresaId || !conOt) return;
-    try {
-      // Sin la migración 110 no hay escaneo por pieza: la tarjeta no aparece
-      const r = await sbGetAll(`pasos_pieza?empresa_id=eq.${empresaId}&created_at=gte.${encodeURIComponent(inicioDelDiaArg(hoyArg()))}&select=id,ot,etapa,created_at,piezas_ot(nombre,modulo),empleados(nombre)&order=created_at.desc,id.desc`, { maxFilas: 5000 });
-      setEscaneos(escaneosDelDia(r.data || [], etapasCtx || []));
-    } catch (e) {
-      console.error("Panel escaneos:", e);
-      setEscaneos(null);
-    }
-  }, [isDemo, empresaId, conOt, etapasCtx]);
-
   /* ─── Flota: vehículos con lo que necesitan para sus alertas (Mantenimiento parte 30) ─── */
   const cargarFlota = useCallback(async () => {
     if (isDemo || !empresaId || !conFlota) return;
@@ -208,9 +188,6 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
   }, [isDemo, empresaId, conFlota]);
 
   useEffect(() => { cargarOt(); cargarFlota(); }, [cargarOt, cargarFlota]);
-  // Los escaneos, al abrir y cada minuto con la pestaña a la vista (F3-04)
-  useRefrescoVisible(cargarEscaneos, { intervaloMs: 60000 });
-  useEffect(() => { cargarEscaneos(); }, [cargarEscaneos]);
 
   // Alertas de los vehículos: lo vencido y lo que vence pronto, lo más urgente primero
   const alertasFlota = useMemo(() => {
@@ -221,8 +198,6 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
     }).map(a => ({ ...a, patente: v.patente }))));
     return alertasMantenimiento({ alertasFlota: alertas, hoy, textoVencimiento });
   }, [flota, hoy]);
-
-  const resumenEscaneos = useMemo(() => escaneosPorOt(escaneos || []), [escaneos]);
 
   /* ═══ RENDER ═══ */
   return (
@@ -249,7 +224,7 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
               <span className={`text-[12px] font-bold ${TONO.bien.txt}`}>En vivo</span>
             </div>
             <button
-              onClick={async () => { setRefreshing(true); try { setVuelta((v) => v + 1); await Promise.all([reload?.(), cargarOt(), cargarEscaneos(), cargarFlota()]) } finally { setNow(new Date()); setRefreshing(false) } }}
+              onClick={async () => { setRefreshing(true); try { setVuelta((v) => v + 1); await Promise.all([reload?.(), cargarOt(), cargarFlota()]) } finally { setNow(new Date()); setRefreshing(false) } }}
               aria-label="Actualizar datos"
               className="w-11 h-11 rounded-xl bg-gypi-surface text-gypi-dim border border-gypi-border flex items-center justify-center cursor-pointer shadow-sm"
             >
@@ -332,39 +307,8 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
         </section>
       )}
 
-      {/* ─── 3. Escaneos de piezas de hoy: en qué se está avanzando en la fábrica ─── */}
-      {escaneos && (
-        <section aria-label="Escaneos de hoy" className="card-hover g-card mb-4">
-          <div className="flex justify-between items-center mb-1">
-            <Titulo>🧩 Escaneos de hoy</Titulo>
-            <Tag color={MARCA}>{escaneos.length} pieza{escaneos.length !== 1 ? "s" : ""}</Tag>
-          </div>
-          <p className="m-0 mb-2.5 text-[12px] text-gypi-dim">Lo último arriba. Se actualiza solo cada minuto.</p>
-          {escaneos.length === 0 ? (
-            <p className="m-0 text-[13px] text-gypi-dim">Todavía no se escaneó ninguna pieza hoy.</p>
-          ) : (
-            <>
-              <div className="flex flex-wrap gap-1.5 mb-2.5">
-                {resumenEscaneos.slice(0, 8).map(r => (
-                  <span key={r.ot} className="px-2.5 py-1 rounded-lg bg-gypi-surf-hi text-[12px] font-semibold text-gypi-text">OT {r.ot}: {r.cantidad}</span>
-                ))}
-              </div>
-              <div className="max-h-[320px] overflow-y-auto">
-                {escaneos.slice(0, 100).map(e => (
-                  <div key={e.id} className="flex items-center gap-2.5 py-2 border-b border-gypi-border last:border-b-0">
-                    <span className="min-w-[44px] font-mono text-[12px] font-bold text-gypi-dim">{horaArg(e.hora)}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[13px] text-gypi-text truncate"><span className="font-mono font-bold">{e.ot}</span> &middot; {e.pieza}{e.modulo ? ` (${e.modulo})` : ""}</div>
-                      <div className="text-[12px] text-gypi-dim truncate">{e.proceso}{e.quien ? ` · ${e.quien}` : ""}</div>
-                    </div>
-                  </div>
-                ))}
-                {escaneos.length > 100 && <p className="m-0 pt-2 text-[12px] text-gypi-dim">Y {escaneos.length - 100} más.</p>}
-              </div>
-            </>
-          )}
-        </section>
-      )}
+      {/* ─── 3. Escaneos de hoy en vivo, por puesto (pedido de Tadeo, 25/12) ─── */}
+      {!isDemo && conOt && <EscaneosEnVivo empresaId={empresaId} etapas={etapasCtx} vuelta={vuelta} />}
 
       {/* ─── 4. Flota vehicular: papeles, services y arreglos (Mantenimiento → Flota) ─── */}
       {alertasFlota && (() => {
@@ -409,7 +353,7 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
       {/* ─── Footer info ─── */}
       <footer className="text-center py-2 pb-3">
         <div className="text-xs text-gypi-mute">
-          Los escaneos se actualizan solos cada minuto &middot; Última vez: {fmtTime(now)}
+          Los escaneos aparecen solos &middot; Última vez: {fmtTime(now)}
         </div>
       </footer>
     </div>

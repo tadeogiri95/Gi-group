@@ -97,19 +97,17 @@ test("panel — OT en curso: solo las que tienen avance real y no llegaron al 10
   assert.deepEqual(destinos, ["proyectos:ot"]);
 });
 
-test("panel — escaneos de hoy: lo último arriba, con pieza, proceso y quién", async () => {
+test("panel — escaneos de hoy por puesto: lo último arriba, con pieza, hora y quién", async () => {
   const { pedidos } = panel();
   const esc = await screen.findByRole("region", { name: "Escaneos de hoy" });
-  await within(esc).findByText(/Puerta/);
-  assert.ok(within(esc).getByText("2 piezas"));
+  const corte = await within(esc).findByRole("group", { name: "Corte" });
+  assert.equal(within(esc).getAllByText("2 piezas").length, 2, "el total y el del puesto");
   assert.ok(within(esc).getByText("OT 7495: 2"));
-  const filas = within(esc).getAllByText(/· (Juan|Ana)$/).map((n) => n.textContent);
-  assert.deepEqual(filas, ["Corte · Ana", "Corte · Juan"]);
-  assert.ok(within(esc).getByText(/Lateral izq \(Bajo 1\)/));
-  assert.ok(within(esc).getByText("09:30"), "hora de Argentina");
+  const filas = within(corte).getAllByRole("listitem").map((n) => n.textContent);
+  assert.match(filas[0], /^09:30Puerta.*OT 7495 · CEVT.*Ana$/, "hora de Argentina");
+  assert.match(filas[1], /^08:05Lateral izq \(Bajo 1\).*Juan$/);
   const q = pedidos.find((p) => p.startsWith("pasos_pieza?"));
   assert.match(q, /created_at=gte\.\d{4}-\d{2}-\d{2}T00%3A00%3A00-03%3A00/);
-  assert.match(q, /piezas_ot\(nombre,modulo\),empleados\(nombre\)/);
 });
 
 test("panel — Flota: alertas de los vehículos y 'Ir a Flota'", async () => {
@@ -150,7 +148,7 @@ test("escaneosDelDia / escaneosPorOt — nombres del proceso, el último primero
     { id: 3, ot: "A", etapa: 1, created_at: "2026-11-23T12:00:00+00:00", piezas_ot: { nombre: "P3" }, empleados: { nombre: "Eva" } },
   ];
   const e = escaneosDelDia(filas, [{ codigo: 1, nombre: "Corte" }]);
-  assert.deepEqual(e.map((x) => [x.id, x.pieza, x.proceso, x.quien]), [[3, "P3", "Corte", "Eva"], [2, "Pieza", "Etapa 9", null], [1, "P1", "Corte", null]]);
+  assert.deepEqual(e.map((x) => [x.id, x.pieza, x.proceso, x.quien]), [["p|3", "P3", "Corte", "Eva"], ["p|2", "Pieza", "Etapa 9", null], ["p|1", "P1", "Corte", null]]);
   assert.deepEqual(escaneosPorOt(e), [{ ot: "A", cantidad: 2 }, { ot: "B", cantidad: 1 }]);
   assert.equal(inicioDelDiaArg("2026-11-23"), "2026-11-23T00:00:00-03:00");
 });

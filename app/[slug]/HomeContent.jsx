@@ -37,6 +37,7 @@ import MisSolicitudesScreen from "../components/screens/MisSolicitudesScreen";
 import { partirDestino } from "../lib/menuGestion";
 import { esAtajoBuscar } from "../lib/buscadorGeneral";
 import { consultasInicio } from "../lib/cargaInicio";
+import { avisarCambio, recargaInicio } from "../lib/avisosEnVivo";
 import { EVENTO_MES_CERRADO } from "../lib/avisoMesCerrado";
 
 // Screens — lazy-loaded: solo se descarga el código de la pantalla activa
@@ -311,7 +312,12 @@ export default function HomeContent() {
   const actividad = useActividad(
     u && !isDemo && !uIsGer ? { id: u.id, legajo: u.legajo, division: u.division, empresa_id: u?.empresa_id || empresa?.id } : null
   );
-  useRealtimeSync(!isDemo && u ? (u.empresa_id || empresa?.id) : null, pedirRecarga);
+  // Cada aviso va a las tarjetas que miran esa tabla; el Inicio entero se
+  // repite solo si cambió algo de lo que él lee (un escaneo no lo recarga)
+  useRealtimeSync(!isDemo && u ? (u.empresa_id || empresa?.id) : null, (tabla) => {
+    avisarCambio(tabla);
+    if (recargaInicio(tabla)) pedirRecarga();
+  });
 
   // Buscador general (auditoría 04/12, C2): Ctrl+K o "/" en la PC, 🔍 en el celular
   const [buscando, setBuscando] = useState(false);
