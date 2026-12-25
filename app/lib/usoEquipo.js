@@ -153,3 +153,26 @@ export function porArea(personas, estado) {
     .map((a) => ({ ...a, personas: [...a.personas].sort((x, y) => suma(y) - suma(x) || x.nombre.localeCompare(y.nombre)) }))
     .sort((a, b) => b.personas.length - a.personas.length || a.area.localeCompare(b.area));
 }
+
+/**
+ * 📲 Avisos en el celular (auditoría 24/12, U5): quién tiene Gypi anotado en
+ * el celular para recibir avisos y quién no.
+ * @param {object[]} empleados activos: id, legajo, nombre, area, estado_activacion
+ * @param {Set<string>} conCelular legajos (como texto) con algún celular anotado
+ */
+export function avisosCelular(empleados = [], conCelular = new Set()) {
+  const sin = empleados
+    .filter((e) => !conCelular.has(String(e.legajo)))
+    .map((e) => ({
+      id: e.id,
+      legajo: e.legajo,
+      nombre: e.nombre,
+      area: e.area || "Sin área",
+      ...(e.estado_activacion === "pendiente_activacion" ? { sin_activar: true } : {}),
+    }))
+    .sort((a, b) => a.area.localeCompare(b.area, "es") || String(a.nombre).localeCompare(String(b.nombre), "es"));
+  return { total: empleados.length, con: empleados.length - sin.length, sin };
+}
+
+/** Lo que dice la hoja impresa debajo del código de cada persona. */
+export const PASOS_CELULAR = "1) Abrí la cámara del celular y apuntá a este código. 2) Entrá con tu PIN (o tu contraseña). 3) Tocá \"Instalar Gypi\". 4) En el cartel de avisos tocá \"Activar\" y después \"Permitir\".";

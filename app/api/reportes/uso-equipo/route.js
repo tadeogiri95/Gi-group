@@ -2,7 +2,8 @@
 // (auditoría 22/12, U1; reglas en app/lib/usoEquipo.js) y el recordatorio de
 // los miércoles (U2; app/lib/recordatorioUso.js). Solo gerencia. Sin migración.
 //
-// GET  → { hoy, periodos: { 7, 30 }, sin_dato: [tipos], recordatorio }
+// GET  → { hoy, periodos: { 7, 30 }, sin_dato: [tipos], recordatorio, celulares }
+//        celulares (U5, auditoría 24/12): quién no tiene los avisos en el celular
 // POST { accion: "activar" | "desactivar" } → prende o apaga el recordatorio
 // POST { accion: "probar" } → manda un aviso de prueba al celular de quien lo pide
 import { NextResponse } from "next/server";
@@ -13,7 +14,8 @@ import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { logger } from "../../../lib/logger";
 import { hoyArg } from "../../../lib/dates";
 import { leerUso } from "../../../lib/usoEquipoServidor";
-import { guardarRecordatorio, leerRecordatorio, probarAviso } from "../../../lib/recordatorioUsoServidor";
+import { guardarRecordatorio, leerRecordatorio, legajosConCelular, probarAviso } from "../../../lib/recordatorioUsoServidor";
+import { avisosCelular } from "../../../lib/usoEquipo";
 
 async function entrar(request) {
   const sesion = await validarToken(request);
@@ -28,12 +30,17 @@ export async function GET(request) {
     if (res) return res;
     const hoy = hoyArg();
     const { empleados, periodos, sin_dato, truncado } = await leerUso(sesion.empresa_id, hoy, sesion);
-    // Si falla el recordatorio, el tablero se ve igual
-    const recordatorio = await leerRecordatorio(sesion.empresa_id, hoy, { empleados, periodos }).catch((err) => {
+    // Si fallan los celulares o el recordatorio, el tablero se ve igual
+    const conCelular = await legajosConCelular(sesion.empresa_id).catch((err) => {
+      logger.warn("[reportes/uso-equipo] celulares sin leer", { error: String(err?.message || err) });
+      return null;
+    });
+    const celulares = conCelular ? avisosCelular(empleados, conCelular) : null;
+    const recordatorio = await leerRecordatorio(sesion.empresa_id, hoy, { empleados, periodos }, conCelular).catch((err) => {
       logger.warn("[reportes/uso-equipo] recordatorio sin leer", { error: String(err?.message || err) });
       return null;
     });
-    return NextResponse.json({ ok: true, hoy, periodos, sin_dato, recordatorio, ...(truncado ? { truncado: true } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ ok: true, hoy, periodos, sin_dato, recordatorio, celulares, ...(truncado ? { truncado: true } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     logger.error("[reportes/uso-equipo] Error", err);
     return NextResponse.json({ error: safeErrorMessage(err) }, { status: 500 });
