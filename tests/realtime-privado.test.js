@@ -62,7 +62,18 @@ test("broadcast — apagado: mismo aviso de siempre (canal público)", async () 
   broadcastRefresh(E, "proyectos");
   await new Promise((r) => setTimeout(r, 0));
   assert.match(enviados[0].url, /\/realtime\/v1\/api\/broadcast$/);
-  assert.deepEqual(enviados[0].body.messages[0], { topic: `realtime:empresa_${E}`, event: "refresh", payload: { tabla: "proyectos" } });
+  assert.deepEqual(enviados[0].body.messages[0], { topic: `empresa_${E}`, event: "refresh", payload: { tabla: "proyectos" } });
+});
+
+test("broadcast — el aviso va al mismo canal que escucha la pantalla", async () => {
+  // La pantalla escucha supabase.channel("empresa_<id>") y la librería avisa por
+  // REST con ese nombre pelado (subTopic): el servidor tiene que usar el mismo
+  const { createClient } = await import("@supabase/supabase-js");
+  const canal = createClient("https://test.supabase.co", "clave", { auth: { persistSession: false } }).channel(`empresa_${E}`);
+  const enviados = capturarBroadcast();
+  broadcastRefresh(E, "pasos_pieza");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(enviados[0].body.messages[0].topic, canal.subTopic);
 });
 
 test("broadcast — prendido: el aviso va al canal privado", async () => {
