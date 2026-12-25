@@ -194,7 +194,8 @@ test("Instalación — espera que vuelva el lustrado", () => {
 
 test("Gantt — renglón y aviso del lustrador", () => {
   const src = readFileSync(new URL("../app/components/GanttOt.jsx", import.meta.url), "utf8");
-  assert.match(src, /aria-label="OT en el lustrador"/);
+  const avisos = readFileSync(new URL("../app/components/GanttAvisos.jsx", import.meta.url), "utf8");
+  assert.match(avisos, /aria-label="OT en el lustrador"/, "el aviso está en la barra de avisos (C1, 24/12)");
   assert.match(src, /data-lustrado=\{t\.estado\}/);
   assert.match(src, /lustrados=\{props\.lustrados\}/, "el Gantt de instalación también");
   const inst = readFileSync(new URL("../app/components/GanttInstalacion.jsx", import.meta.url), "utf8");
