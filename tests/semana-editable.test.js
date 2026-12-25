@@ -27,6 +27,13 @@ test("cambioSemana — guarda la semana, su fecha y queda pendiente para la plan
   const vuelta = cambioSemana({ semana_planilla: 44 }, 44, { modo: "semana_domingo", hoy: "2026-10-29" });
   assert.equal(vuelta.semana_app, null);
   assert.equal(vuelta.semana_app_at, null);
+  // La fecha guardada es la que se leyó al elegir, también en las semanas del año que viene
+  const hoy = "2026-12-25", modo = "semana_lunes";
+  for (const o of opcionesSemana(hoy, modo)) {
+    const [, mes, dia] = cambioSemana({}, o.semana, { modo, hoy }).fecha_objetivo.split("-");
+    assert.ok(o.texto.replace(" (esta)", "").endsWith(` al ${Number(dia)}/${Number(mes)}`), o.texto);
+  }
+  assert.equal(cambioSemana({}, 82, { modo, hoy }).fecha_objetivo, "2027-07-25");
 });
 
 test("resolverSemana — gana el cambio más reciente", () => {

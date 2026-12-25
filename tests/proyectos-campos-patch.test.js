@@ -55,7 +55,8 @@ test("validarPatch rechaza valores raros de los campos nuevos", async () => {
   assert.equal(validarPatch("proyectos", { lleva_iva: "si" }, s)?.status, 400);
   assert.equal(validarPatch("proyectos", { semana_objetivo: 51, fecha_objetivo: "2026-12-14", semana_app: 51, semana_app_at: "2026-12-10T17:00:00.000Z" }, s), null);
   assert.equal(validarPatch("proyectos", { semana_objetivo: null, fecha_objetivo: null, semana_app: null, semana_app_at: null }, s), null);
-  assert.equal(validarPatch("proyectos", { semana_objetivo: 60 }, s)?.status, 400);
+  assert.equal(validarPatch("proyectos", { semana_objetivo: 56, fecha_objetivo: "2027-01-24", semana_app: 56 }, s), null, "pasado diciembre sigue contando");
+  assert.equal(validarPatch("proyectos", { semana_objetivo: 161 }, s)?.status, 400);
   assert.equal(validarPatch("proyectos", { semana_app: 1.5 }, s)?.status, 400);
   assert.equal(validarPatch("proyectos", { fecha_objetivo: "14/12/2026" }, s)?.status, 400);
   assert.equal(validarPatch("proyectos", { semana_app_at: "ayer" }, s)?.status, 400);

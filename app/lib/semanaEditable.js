@@ -3,7 +3,7 @@
 // Gypi, queda en semana_app hasta que el script de la planilla la anota en la
 // columna SEMANA. Si se cambia en los dos lados, gana el cambio más reciente.
 // El número de prioridad sigue mandando sobre la semana (planificacion.js).
-import { fechaObjetivo, numeroSemana, rangoSemana } from "./semanaObjetivo";
+import { numeroSemana, rangoSemana } from "./semanaObjetivo";
 
 /** config_sistema del script del Plan de trabajo que anota la SEMANA (planillaPlan.js). */
 export const CLAVE_PLANILLA_PLAN = "planilla_plan_script";
@@ -29,7 +29,8 @@ export function opcionesSemana(hoy, modo, actual = null) {
  */
 export function cambioSemana(p, semana, { modo, hoy, ahora = new Date().toISOString() }) {
   const n = Number(semana);
-  const fecha = fechaObjetivo({ semana_objetivo: n }, { modo, hoy });
+  // El día que se leyó al elegir (opcionesSemana): contado desde este año, aunque pase de diciembre
+  const fecha = rangoSemana(n, Number(String(hoy).slice(0, 4)), modo).fin;
   const comoPlanilla = p.semana_planilla != null && Number(p.semana_planilla) === n;
   return {
     semana_objetivo: n,

@@ -96,11 +96,11 @@ export function FichaCliente({ cliente = null, nombre = "", onListo, onCerrar })
 /**
  * Elegir el cliente del presupuesto.
  * @param {{ clientes: object[]|null, cliente: string, clienteId: number|null, onElegir: (c: { nombre: string, cliente_id: number|null, clave?: string }) => void,
- *   onAgenda: (c: object) => void, autoFocus?: boolean }} props
+ *   onAgenda: (c: object) => void, autoFocus?: boolean, textoInicial?: string }} props
  *   clientes: la agenda (null mientras carga); onAgenda: un cliente nuevo o corregido, para sumarlo a la lista.
  */
-export default function ClientePresupuesto({ clientes, cliente, clienteId, onElegir, onAgenda, autoFocus = false }) {
-  const [texto, setTexto] = useState("");
+export default function ClientePresupuesto({ clientes, cliente, clienteId, onElegir, onAgenda, autoFocus = false, textoInicial = "" }) {
+  const [texto, setTexto] = useState(textoInicial);
   const [cambiando, setCambiando] = useState(!cliente);
   const [ficha, setFicha] = useState(null);
   const elegido = useMemo(() => (clientes || []).find((c) => clienteId && c.cliente_id === clienteId) || null, [clientes, clienteId]);
