@@ -7,6 +7,8 @@
 //        → guarda los cambios y anota cuáles son correcciones a la planilla.
 //          estado "activo" (Reactivar) cuenta como "Terminada: No" si la
 //          planilla dice que está terminada.
+//   POST { id, cliente_id } → une a un cliente de la agenda una OT que no tiene
+//          (D2, 25/12). Si tampoco tiene el nombre, lo completa. 409 si ya tenía otro.
 //   POST { id, volver: "<campo>" } → vuelve ese dato a lo que dice la planilla.
 //
 // Devuelve { proyecto, aviso? }. aviso "falta_migracion": se guardó, pero sin
@@ -44,6 +46,15 @@ export async function POST(request) {
       if (!v) return NextResponse.json({ error: "Ese dato no estaba corregido" }, { status: 409 });
       cambios = v.cambios;
       correcciones = v.correcciones_app;
+    } else if (d?.cliente_id != null) {
+      const clienteId = Number(d.cliente_id);
+      if (!Number.isInteger(clienteId) || clienteId < 1) return NextResponse.json({ error: "Cliente inválido" }, { status: 400 });
+      if (previa.cliente_id != null) return NextResponse.json({ error: "Esa OT ya tiene cliente: actualizá la lista" }, { status: 409 });
+      // Los clientes de Finanzas no se leen con el pase de la oficina: va con la clave del servidor, solo los de su empresa
+      const cliente = (await sbGet(`fin_clientes?empresa_id=eq.${e}&id=eq.${clienteId}&unido_a=is.null&select=id,nombre&limit=1`))?.[0];
+      if (!cliente) return NextResponse.json({ error: "Ese cliente ya no está en la agenda" }, { status: 404 });
+      cambios = { cliente_id: cliente.id, ...(String(previa.cliente || "").trim() ? {} : { cliente: cliente.nombre }) };
+      correcciones = anotarCorrecciones(previa, cambios, { por: sesion.empleado_id || null });
     } else {
       const val = validarCambios(d?.cambios);
       if (val.error) return NextResponse.json({ error: val.error }, { status: 400 });

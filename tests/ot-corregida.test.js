@@ -111,19 +111,21 @@ test("sync — sin la migración 228 manda la planilla y no manda la columna nue
 });
 
 // ─── /api/proyectos/corregir ───
-async function pedir(body, { previa, rol = "gerencial" } = {}) {
+async function pedir(body, { previa, rol = "gerencial", clientes = [] } = {}) {
   const enviados = [];
+  const urls = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
     { match: (u, o) => u.includes("/rest/v1/proyectos?") && (!o?.method || o.method === "GET"), respond: () => ({ status: 200, body: previa ? [previa] : [] }) },
     { match: (u, o) => u.includes("/rest/v1/proyectos?") && o?.method === "PATCH", respond: (u, o) => { const b = JSON.parse(o.body); enviados.push(b); return { status: 200, body: [{ ...previa, ...b }] }; } },
     { match: (u) => u.includes("/rest/v1/audit_log"), respond: () => ({ status: 201, body: null }) },
+    { match: (u) => u.includes("/rest/v1/fin_clientes?"), respond: (u) => { urls.push(u); return { status: 200, body: clientes }; } },
   ]);
   const { signAccessToken } = await import("../app/lib/jwt.ts");
   const { POST } = await import("../app/api/proyectos/corregir/route.js");
   const { token } = await signAccessToken({ empleadoId: "22222222-2222-2222-2222-222222222222", empresaId: E, legajo: 7, rol });
   const res = await POST(new Request("http://localhost/api/proyectos/corregir", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) }));
-  return { res, json: await res.json(), enviados };
+  return { res, json: await res.json(), enviados, urls };
 }
 
 test("/api/proyectos/corregir — guarda el cambio y anota la corrección", async () => {
@@ -158,4 +160,21 @@ test("/api/proyectos/corregir — sin la migración guarda igual y avisa; operar
   assert.equal(op.res.status, 403);
   const cerrar = await pedir({ id: ID, cambios: { estado: "cerrado" } }, { previa });
   assert.equal(cerrar.res.status, 400);
+});
+
+test("/api/proyectos/corregir — unir a un cliente de la agenda una OT que no tiene (D2)", async () => {
+  const clientes = [{ id: 7, nombre: "NERI DAVID" }];
+  const conNombre = await pedir({ id: ID, cliente_id: 7 }, { previa: { id: ID, ot: "H-805", cliente: "DAVID NERI", cliente_id: null, correcciones_app: null }, clientes });
+  assert.equal(conNombre.res.status, 200);
+  assert.deepEqual(conNombre.enviados[0], { cliente_id: 7, correcciones_app: null }, "el nombre de la planilla no se toca");
+  assert.ok(conNombre.urls[0].includes(`empresa_id=eq.${E}`) && conNombre.urls[0].includes("id=eq.7"));
+  const sinNombre = await pedir({ id: ID, cliente_id: 7 }, { previa: { id: ID, ot: "M-1", cliente: null, cliente_id: null, correcciones_app: null }, clientes });
+  assert.equal(sinNombre.enviados[0].cliente, "NERI DAVID");
+  assert.equal(sinNombre.enviados[0].correcciones_app.cliente.valor, "NERI DAVID", "la sincronización no lo borra");
+  const previa = { id: ID, ot: "M-1", cliente: "X", cliente_id: 3, correcciones_app: null };
+  assert.equal((await pedir({ id: ID, cliente_id: 7 }, { previa, clientes })).res.status, 409, "no cambia el cliente de una OT que ya tiene");
+  const libre = { ...previa, cliente_id: null };
+  assert.equal((await pedir({ id: ID, cliente_id: 99 }, { previa: libre })).res.status, 404);
+  assert.equal((await pedir({ id: ID, cliente_id: "7;x" }, { previa: libre, clientes })).res.status, 400);
+  assert.equal((await pedir({ id: ID, cliente_id: 7 }, { previa: libre, clientes, rol: "operario" })).res.status, 403);
 });

@@ -307,10 +307,10 @@ export function validarPatch(tabla, body, sesion, { comoDueno = sesion?.rol === 
     const f = body.instalacion_desde;
     if (f !== undefined && f !== null && !(typeof f === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f) && !Number.isNaN(Date.parse(`${f}T00:00:00Z`)))) return { status: 400, error: "Fecha de instalación inválida" };
   }
-  // SEMANA editada en Gypi (SelectorSemana, semanaEditable.js): semana 1 a 53, fecha "AAAA-MM-DD" y cuándo se cambió
+  // SEMANA editada en Gypi (SelectorSemana, semanaEditable.js): semana 1 a 160 (pasado diciembre sigue contando: 56 = fines de enero), fecha "AAAA-MM-DD" y cuándo se cambió
   if (tabla === "proyectos" && body) {
     const fechaOk = (f) => typeof f === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f) && !Number.isNaN(Date.parse(`${f}T00:00:00Z`));
-    const semanaOk = (n) => Number.isInteger(n) && n >= 1 && n <= 53;
+    const semanaOk = (n) => Number.isInteger(n) && n >= 1 && n <= 160;
     const { semana_objetivo: so, fecha_objetivo: fo, semana_app: sa, semana_app_at: at } = body;
     if (so !== undefined && so !== null && !semanaOk(so)) return { status: 400, error: "Semana inválida" };
     if (sa !== undefined && sa !== null && !semanaOk(sa)) return { status: 400, error: "Semana inválida" };

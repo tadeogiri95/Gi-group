@@ -40,6 +40,8 @@ import { claseDeOt } from "./lib/complejidad";
 import { COLUMNAS_OT, OPCIONES_CLASE, RANGOS_AVANCE, RANGOS_VALOR, estadosPresentes, filasTablaOt, siguienteOrden } from "./lib/otTabla";
 import CerrarOtViejas from "./components/CerrarOtViejas";
 import CerrarOt from "./components/CerrarOt";
+import OtIncompletas from "./components/OtIncompletas";
+import { otIncompletas } from "./lib/otIncompletas";
 import { MOTIVO_LOTE, textoCierre } from "./lib/cerrarOt";
 import { conRegistroTareas } from "./lib/modulos";
 import { leerAvanceYHoras } from "./lib/otEnCursoDatos";
@@ -361,6 +363,8 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
   // OT activas sin piezas escaneadas hace más de 30 días (auditoría 01/11, PR 6)
   const quietas = useMemo(() => (avanceHoras ? new Set(otSinMovimiento(proyectos, avanceHoras.piezasEscaneo || [], { hoy: hoyArg() }).map((x) => String(x.p.ot))) : null), [avanceHoras, proyectos]);
   const [limpiar, setLimpiar] = useState(false);
+  // OT activas sin semana o sin cliente (D2, auditoría 25/12)
+  const incompletas = useMemo(() => otIncompletas(proyectos, { modo: modoObjetivo, ultimaSync: syncCfg.ultima_sync }), [proyectos, modoObjetivo, syncCfg.ultima_sync]);
 
   const guardar = async (form) => {
     setSaving(true);
@@ -544,8 +548,10 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     await cargar();
   };
 
+  const idsIncompletas = new Set(incompletas.map((x) => x.p.id));
   const filtrados = proyectos.filter(p => {
     if (filtro === "en_curso") { if (!filaEnCurso.has(String(p.ot))) return false; }
+    else if (filtro === "incompletas") { if (!idsIncompletas.has(p.id)) return false; }
     else if (filtro === "quietas") { if (!quietas?.has(String(p.ot))) return false; }
     else if (filtro !== "todos" && p.estado !== filtro) return false;
     if (filtroDiv && p.division !== filtroDiv) return false;
@@ -623,6 +629,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           { id: "activo", texto: `${activos} activas` },
           { id: "cerrado", texto: `${cerrados} cerradas` },
           { id: "todos", texto: `Todas (${proyectos.length})` },
+          (incompletas.length > 0 || filtro === "incompletas") && { id: "incompletas", texto: `📝 ${incompletas.length} incompletas`, fuerte: true },
           quietas?.size > 0 && { id: "quietas", texto: `⏸ ${quietas.size} sin movimiento (${DIAS_SIN_MOVIMIENTO} días)`, fuerte: true },
         ].filter(Boolean).map((f, i) => (
           <span key={f.id} className="flex items-center gap-1">
@@ -754,6 +761,10 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
         />
       ) : loading ? (
         <div className="gypi-dots"><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /><span className="bg-gypi-amber" /></div>
+      ) : filtro === "incompletas" ? (
+        <OtIncompletas lista={incompletas.filter((x) => filtrados.includes(x.p))} modo={modoObjetivo} hoy={hoyArg()}
+          onActualizadas={(cambios) => { const m = new Map(cambios.map((c) => [c.id, c])); setProyectos(prev => prev.map(x => m.has(x.id) ? { ...x, ...m.get(x.id) } : x)); }}
+          onCerrar={cerrarVarias} onAbrir={setAcciones} />
       ) : filtrados.length === 0 ? (
         <div className="g-card py-8 px-6 text-center">
           <div className="text-[28px] mb-2">📋</div>
