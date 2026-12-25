@@ -1795,7 +1795,8 @@ export const ingresosPlanillaBody = z.object({
 
 // ── /api/reportes/uso-equipo POST (23/12, U2): recordatorio de los miércoles
 export const recordatorioUsoBody = z.object({
-  accion: z.enum(["activar", "desactivar", "probar"]),
+  // escaneo_*: el aviso del mediodía al supervisor (25/12, U10)
+  accion: z.enum(["activar", "desactivar", "probar", "escaneo_activar", "escaneo_desactivar"]),
 });
 
 // ── /api/stock/unidades POST (16/12, plan de inventario parte 8; migración

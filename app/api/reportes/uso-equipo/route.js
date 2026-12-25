@@ -5,6 +5,8 @@
 // GET  → { hoy, periodos: { 7, 30 }, sin_dato: [tipos], recordatorio, celulares }
 //        celulares (U5, auditoría 24/12): quién no tiene los avisos en el celular
 // POST { accion: "activar" | "desactivar" } → prende o apaga el recordatorio
+// POST { accion: "escaneo_activar" | "escaneo_desactivar" } → el aviso del
+//        mediodía al supervisor de la etapa que no escaneó (U10, auditoría 25/12)
 // POST { accion: "probar" } → manda un aviso de prueba al celular de quien lo pide
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
@@ -15,6 +17,7 @@ import { logger } from "../../../lib/logger";
 import { hoyArg } from "../../../lib/dates";
 import { leerUso } from "../../../lib/usoEquipoServidor";
 import { guardarRecordatorio, leerRecordatorio, legajosConCelular, probarAviso } from "../../../lib/recordatorioUsoServidor";
+import { guardarAvisoEscaneo, leerAvisoEscaneo } from "../../../lib/termometroUsoServidor";
 import { avisosCelular } from "../../../lib/usoEquipo";
 
 async function entrar(request) {
@@ -40,7 +43,11 @@ export async function GET(request) {
       logger.warn("[reportes/uso-equipo] recordatorio sin leer", { error: String(err?.message || err) });
       return null;
     });
-    return NextResponse.json({ ok: true, hoy, periodos, sin_dato, recordatorio, celulares, ...(truncado ? { truncado: true } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
+    const aviso_escaneo = await leerAvisoEscaneo(sesion.empresa_id, conCelular).catch((err) => {
+      logger.warn("[reportes/uso-equipo] aviso de escaneo sin leer", { error: String(err?.message || err) });
+      return null;
+    });
+    return NextResponse.json({ ok: true, hoy, periodos, sin_dato, recordatorio, aviso_escaneo, celulares, ...(truncado ? { truncado: true } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     logger.error("[reportes/uso-equipo] Error", err);
     return NextResponse.json({ error: safeErrorMessage(err) }, { status: 500 });
@@ -57,6 +64,11 @@ export async function POST(request) {
     if (parsed.response) return parsed.response;
     const { accion } = parsed.data;
     if (accion === "probar") return NextResponse.json({ ok: true, enviados: await probarAviso(sesion) });
+    if (accion.startsWith("escaneo_")) {
+      const activo = accion === "escaneo_activar";
+      await guardarAvisoEscaneo(sesion.empresa_id, activo);
+      return NextResponse.json({ ok: true, activo });
+    }
     await guardarRecordatorio(sesion.empresa_id, accion === "activar");
     return NextResponse.json({ ok: true, activo: accion === "activar" });
   } catch (err) {

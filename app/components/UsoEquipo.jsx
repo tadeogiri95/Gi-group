@@ -128,6 +128,48 @@ function Recordatorio({ inicial }) {
   );
 }
 
+// ⏰ Aviso del mediodía (auditoría 25/12, U10): si una etapa no escaneó nada en
+// la mañana, le llega a su supervisor (el del organigrama)
+function AvisoEscaneo({ inicial }) {
+  const [activo, setActivo] = useState(inicial.activo);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState(null);
+
+  const cambiar = async () => {
+    setOcupado(true);
+    setError(null);
+    try {
+      const r = await apiFetch("/api/reportes/uso-equipo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion: activo ? "escaneo_desactivar" : "escaneo_activar" }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "No se pudo guardar. Probá de nuevo.");
+      setActivo(d.activo);
+    } catch (err) { setError(err.message); }
+    setOcupado(false);
+  };
+
+  return (
+    <section aria-label="Aviso del mediodía al supervisor" className="rounded-xl border border-gypi-border bg-gypi-surface p-3.5 flex flex-col gap-2.5">
+      <h3 className="m-0 text-[14px] font-bold text-gypi-text">⏰ Aviso del mediodía al supervisor: {activo ? "prendido" : "apagado"}</h3>
+      <p className="m-0 text-[13px] text-gypi-dim leading-snug">De lunes a viernes a las 12, si una etapa no escaneó nada en la mañana, Gypi le avisa al celular a su supervisor. No avisa en feriados ni si toda la gente de la etapa está de vacaciones.</p>
+      <ul className="m-0 p-0 list-none text-[13px] text-gypi-text">
+        {inicial.etapas.map((x) => (
+          <li key={x.codigo} className="py-1 border-t border-gypi-border">
+            <span className="font-semibold">{x.nombre}:</span>{" "}
+            {x.para.length ? x.para.map((p) => `${p.nombre}${p.celular ? "" : " (sin avisos en el celular)"}`).join(", ") : "sin supervisor"}
+          </li>
+        ))}
+      </ul>
+      {inicial.etapas.some((x) => !x.para.some((p) => p.celular)) && (
+        <p className="m-0 text-[13px] text-gypi-amber-ink">⚠ Si ningún supervisor de la etapa tiene los avisos en el celular, le llega a gerencia.</p>
+      )}
+      <div>
+        <button type="button" className={`g-btn ${activo ? "g-btn-secondary" : "g-btn-primary"}`} disabled={ocupado} onClick={cambiar}>{activo ? "Apagar el aviso" : "Prender el aviso"}</button>
+      </div>
+      {error && <p role="alert" className="m-0 text-[13px] text-gypi-red-ink">{error}</p>}
+    </section>
+  );
+}
+
 export default function UsoEquipo() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -204,6 +246,8 @@ export default function UsoEquipo() {
         {datos.celulares && <Celulares datos={datos.celulares} />}
 
         {datos.recordatorio && <Recordatorio inicial={datos.recordatorio} />}
+
+        {datos.aviso_escaneo && <AvisoEscaneo inicial={datos.aviso_escaneo} />}
 
         <section aria-label="Para qué se usó" className="rounded-xl border border-gypi-border bg-gypi-surface p-3.5">
           <h3 className="m-0 mb-2 text-[14px] font-bold text-gypi-text">Para qué se usó</h3>
