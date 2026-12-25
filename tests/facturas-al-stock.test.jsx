@@ -23,6 +23,8 @@ const { olvidarUnidadesCompra } = await import("../app/hooks/useUnidadesCompra.j
 afterEach(() => { cleanup(); olvidarUnidadesCompra(); });
 
 const E = "11111111-1111-1111-1111-111111111111";
+// Lo prendido y apagado se recuerda por empresa: la que no tiene Stock es otra
+const E2 = "33333333-3333-3333-3333-333333333333";
 const EMP = "22222222-2222-2222-2222-222222222222";
 const MP = "01.01.04.001.002";
 const HOY = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
@@ -82,9 +84,9 @@ test("Inicio — avisa cuántas facturas faltan y lleva a Importar S.O.S", () =>
 
 // ─── Servidor ───
 
-const token = async (rol) => (await signAccessToken({ empleadoId: EMP, empresaId: E, legajo: 7, rol })).token;
-const pedido = async (metodo, body, rol = "gerencial") => new Request("http://localhost/api/finanzas/sos/stock", {
-  method: metodo, headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token(rol)}` }, ...(body ? { body: JSON.stringify(body) } : {}),
+const token = async (rol, empresaId = E) => (await signAccessToken({ empleadoId: EMP, empresaId, legajo: 7, rol })).token;
+const pedido = async (metodo, body, rol = "gerencial", empresaId = E) => new Request("http://localhost/api/finanzas/sos/stock", {
+  method: metodo, headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token(rol, empresaId)}` }, ...(body ? { body: JSON.stringify(body) } : {}),
 });
 const ok = (body) => () => ({ status: 200, body });
 
@@ -95,7 +97,7 @@ function mockApi({ config = [], ingresos = [], stockApagado = false, fallaRecepc
     { match: (u) => { pedidas.push(decodeURIComponent(u)); return false; } },
     ...authPassHandlers(),
     { match: (u) => u.includes("/rest/v1/empresa?id=eq."), respond: ok([{ plan_activo: "pro", plan_vence: "2099-01-01" }]) },
-    { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: ok(stockApagado ? [{ modulo: "stock", habilitado: false, activo: false }] : []) },
+    { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: ok(stockApagado ? [{ modulo: "stock", activo: true, apagado: true }] : []) },
     {
       match: (u) => u.includes("/rest/v1/config_sistema"),
       respond: (u, o) => {
@@ -131,6 +133,9 @@ test("GET — lo que ya entró o se descartó no se pregunta; sin stock o sin se
   assert.deepEqual((await (await api.GET(await pedido("GET"))).json()).facturas, []);
   mockApi({ fallaRecepciones: true });
   assert.notEqual((await api.GET(await pedido("GET"))).status, 200, "si no se sabe qué entró, no pregunta");
+  const { pedidas } = mockApi({ stockApagado: true });
+  assert.deepEqual(await (await api.GET(await pedido("GET", null, "gerencial", E2))).json(), { desde: null, facturas: [] });
+  assert.equal(pedidas.some((u) => u.includes("fin_operaciones")), false, "sin Stock ni lee las facturas");
   mockApi();
   assert.equal((await api.GET(await pedido("GET", null, "administrativo"))).status, 403);
   assert.equal((await api.POST(await pedido("POST", { accion: "descartar", id: 1 }, "operario"))).status, 403);

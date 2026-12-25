@@ -18,6 +18,7 @@ import { normalizar } from "./ui/SelectBuscable";
 import { olvidarAgenda } from "./FinanzasElegirProveedor";
 import { Chip, Modal, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import ClienteFicha from "./ClienteFicha";
 
 const RUTA = "/api/finanzas/personas";
 const MAX_LISTA = 300;
@@ -47,7 +48,7 @@ const colorRol = (e) => {
 
 /* ─── Ficha ─────────────────────────────────────────────────────────── */
 
-function Ficha({ entrada, onCerrar, onGuardada }) {
+function Ficha({ entrada, onCerrar, onGuardada, onCliente }) {
   const toast = useToast();
   const nueva = !entrada;
   const [f, setF] = useState(() => Object.fromEntries(["nombre", ...CAMPOS_PERSONA].map((c) => [c, entrada?.[c] || ""])));
@@ -88,6 +89,8 @@ function Ficha({ entrada, onCerrar, onGuardada }) {
             {entrada.alias?.length ? ` · también escrito como: ${entrada.alias.join(", ")}` : ""}
           </p>
         )}
+        {/* N13 (25/12): la ficha única del cliente, la misma de Comercial y Cuentas corrientes */}
+        {entrada?.cliente_id && <button type="button" className="g-btn g-btn-secondary self-start" onClick={onCliente}>📇 Ver su ficha: OT, presupuestos, saldo y cobros</button>}
         {campo("nombre", "Nombre o razón social", { maxLength: 120 })}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {campo("cuit", "CUIT", { inputMode: "numeric", placeholder: "30-12345678-9", maxLength: 20 })}
@@ -227,6 +230,7 @@ export default function FinanzasPersonas() {
   const [buscar, setBuscar] = useState("");
   const [filtro, setFiltro] = useState("todos");
   const [ficha, setFicha] = useState(null);
+  const [cliente, setCliente] = useState(null);
   const [pegar, setPegar] = useState(false);
   const [repetidos, setRepetidos] = useState(false);
 
@@ -300,7 +304,8 @@ export default function FinanzasPersonas() {
           </ul>
         </>
       )}
-      {ficha && <Ficha entrada={ficha === "nueva" ? null : ficha} onCerrar={() => setFicha(null)} onGuardada={listo} />}
+      {ficha && <Ficha entrada={ficha === "nueva" ? null : ficha} onCerrar={() => setFicha(null)} onGuardada={listo} onCliente={() => { setCliente(ficha); setFicha(null); }} />}
+      {cliente && <ClienteFicha clienteId={cliente.cliente_id} nombre={cliente.nombre} conCuenta onCerrar={() => setCliente(null)} onCambio={cargar} />}
       {pegar && <Pegar onCerrar={() => setPegar(false)} onHecho={listo} />}
       {repetidos && <Repetidos pares={datos.repetidos || []} onCerrar={() => setRepetidos(false)} onHecho={cargar} />}
     </div>

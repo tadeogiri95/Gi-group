@@ -57,7 +57,7 @@ function mockApi() {
   ]);
 }
 
-test("Clientes — tarjetas con contacto y presupuestos; sin cuenta corriente para quien no es el Dueño", async () => {
+test("Clientes — tarjetas con contacto, presupuestos y su ficha (solo los que ya son clientes)", async () => {
   mockApi();
   const vistos = [];
   render(<ClientesComercial onVerPresupuestos={(n) => vistos.push(n)} />);
@@ -66,27 +66,25 @@ test("Clientes — tarjetas con contacto y presupuestos; sin cuenta corriente pa
   assert.ok(within(ceci).getByText("2 presupuestos · 1 abierto · 1 aprobado"));
   assert.equal(within(ceci).getByRole("link", { name: /11 5555-1234/ }).getAttribute("href"), "tel:1155551234");
   assert.ok(within(ceci).getByText(/Último: P-2026-226-1 · 05\/12\/2026/));
-  assert.equal(within(ceci).queryByRole("button", { name: /Cuenta corriente/ }), null);
+  assert.ok(within(ceci).getByRole("button", { name: "Abrir la ficha de Aguilar Cecilia" }));
+  assert.equal(within(lista).queryByRole("button", { name: "Abrir la ficha de Pérez Obras" }), null);
   fireEvent.click(within(ceci).getByRole("button", { name: /Ver sus presupuestos/ }));
   assert.deepEqual(vistos, ["Aguilar Cecilia"]);
   fireEvent.change(screen.getByLabelText("Buscar cliente"), { target: { value: "gast" } });
   assert.deepEqual(within(lista).getAllByRole("listitem").length, 1);
 });
 
-test("Comercial — 'Ver sus presupuestos' abre la pestaña Presupuestos buscando ese cliente; el Dueño abre la cuenta corriente", async () => {
+test("Comercial — 'Ver sus presupuestos' abre la pestaña Presupuestos buscando ese cliente", async () => {
   mockApi();
-  const ir = [];
   const empresa = { modulos: ["proyectos", "presupuestos", "finanzas"] };
   const dueno = { rol: "gerencial" };
   render(
     <AuthContext.Provider value={{ divisiones: [], usuario: dueno, empresa }}>
-      <BotonGestionScreen boton="presupuestos" empresa={empresa} usuario={dueno} seccion="com-clientes" onIr={(d) => ir.push(d)} onVerPlanes={() => {}} />
+      <BotonGestionScreen boton="presupuestos" empresa={empresa} usuario={dueno} seccion="com-clientes" onIr={() => {}} onVerPlanes={() => {}} />
     </AuthContext.Provider>
   );
   const lista = await screen.findByRole("list", { name: "Clientes" });
   const ceci = within(lista).getByText("Aguilar Cecilia").closest("li");
-  fireEvent.click(within(ceci).getByRole("button", { name: /Cuenta corriente/ }));
-  assert.deepEqual(ir, ["finanzas:fin-cuentas"]);
   fireEvent.click(within(ceci).getByRole("button", { name: /Ver sus presupuestos/ }));
   const buscar = await screen.findByLabelText("Buscar presupuesto");
   assert.equal(buscar.value, "Aguilar Cecilia");

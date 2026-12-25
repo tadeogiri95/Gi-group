@@ -12,6 +12,7 @@ import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
 import { Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
+import ClienteFicha from "./ClienteFicha";
 
 const RUTA = "/api/finanzas/unificados";
 
@@ -82,6 +83,7 @@ export default function FinanzasUnificados({ onCerrar, onCambio }) {
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [compensar, setCompensar] = useState(null);
+  const [ficha, setFicha] = useState(null);
   const [cli, setCli] = useState("");
   const [prov, setProv] = useState("");
 
@@ -121,6 +123,7 @@ export default function FinanzasUnificados({ onCerrar, onCambio }) {
                     <div className="flex flex-wrap gap-2 mt-1">
                       <button type="button" className="g-btn g-btn-primary" disabled={ocupado || !(u.compensable > 0)} onClick={() => setCompensar(u)}>⚖ Compensar</button>
                       <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={() => accion({ accion: "separar", cliente_id: u.cliente_id }, "Separados")}>Separar</button>
+                      <button type="button" className="g-btn g-btn-secondary" aria-label={`Abrir la ficha de ${u.cliente}`} disabled={ocupado} onClick={() => setFicha(u)}>📇 Abrir ficha</button>
                     </div>
                   </li>
                 ))}
@@ -161,6 +164,7 @@ export default function FinanzasUnificados({ onCerrar, onCambio }) {
           <button type="button" className="g-btn g-btn-secondary" disabled={ocupado} onClick={onCerrar}>Cerrar</button>
         </div>
       </div>
+      {ficha && <ClienteFicha clienteId={ficha.cliente_id} nombre={ficha.cliente} conCuenta onCerrar={() => setFicha(null)} onCambio={() => { cargar(); onCambio?.(); }} />}
       {compensar && <Compensar cuenta={compensar} onCerrar={() => setCompensar(null)} onHecho={() => { setCompensar(null); cargar(); onCambio?.(); }} />}
     </Modal>
   );

@@ -14,6 +14,8 @@
 // (parte 6, FinanzasOtClientes.jsx) y "🔗 Cliente y proveedor" (parte 5).
 // 10/12: 🏷 Descuento (FinanzasDescuento.jsx), con OT o a la cuenta en general.
 // A2 del manual (20/12): "📄 Facturas del S.O.S" liga cada factura de venta a su OT (FinanzasSosVentas.jsx).
+// N13 (25/12): la ficha también trae los datos de contacto, todas las OT y los presupuestos,
+// y es la misma que se abre desde Comercial, Agenda y Cliente y proveedor (ClienteFicha.jsx).
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { medioDePago } from "../lib/finanzasTipos";
@@ -44,6 +46,7 @@ import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
 import { esDescuento } from "../lib/finanzasDescuentos";
 import Descuento from "./FinanzasDescuento";
 import AjusteVarios from "./FinanzasAjusteVarios";
+import { ContactoCliente, OtsCliente, PresupuestosCliente, useDatosCliente } from "./ClienteFichaPartes";
 
 const MAX_LISTA = 300;
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
@@ -381,7 +384,7 @@ export function VentasOt({ config, onCerrar, onHecho }) {
 
 /* ─── Ficha ──────────────────────────────────────────────────────────── */
 
-export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes: otDePadre }) {
+export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes: otDePadre, onVerPresupuestos = null }) {
   // P1 (20/12): Administración contable cobra y edita datos; descuentos, ajustes y uniones los hace el Dueño
   const contable = useContable();
   const toast = useToast();
@@ -389,6 +392,9 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
   const [modal, setModal] = useState(null);
   const [error, setError] = useState(null);
   const cliente = datos.clientes.find((c) => Number(c.id) === saldo.cliente_id);
+  // N13 (25/12): contacto, OT y presupuestos; si no se pueden leer, la cuenta se ve igual
+  const { datos: delCliente } = useDatosCliente(saldo.cliente_id);
+  const presupuestos = delCliente?.presupuestos || null;
   const movimientos = useMemo(() => movimientosCliente(datos.operaciones, saldo.clave, cuentasDeu, datos.clientes), [datos, saldo, cuentasDeu]);
   const porOt = useMemo(() => saldoPorOt(movimientos), [movimientos]);
   const ots = useMemo(() => new Map(datos.proyectos.map((p) => [Number(p.id), p])), [datos.proyectos]);
@@ -466,13 +472,15 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <p className={`m-0 text-[18px] font-bold ${s.clase}`}>{s.texto}</p>
         <p className="m-0 text-[13px] text-gypi-dim">
-          {titulo.porOt ? `Según sus OT${textoIva(resumenOt)}: ` : ""}Vendido {plata(titulo.vendido, "ARS")} · Cobrado {plata(titulo.cobrado, "ARS")}{titulo.descontado > 0 ? ` · Descuentos ${plata(titulo.descontado, "ARS")}` : ""}{cliente?.telefono ? ` · Tel. ${cliente.telefono}` : ""}
+          {titulo.porOt ? `Según sus OT${textoIva(resumenOt)}: ` : ""}Vendido {plata(titulo.vendido, "ARS")} · Cobrado {plata(titulo.cobrado, "ARS")}{titulo.descontado > 0 ? ` · Descuentos ${plata(titulo.descontado, "ARS")}` : ""}
         </p>
         {titulo.difiere && (
           <p role="note" className="m-0 text-[12px] text-gypi-dim">
             En la contabilidad: {textoSaldoCliente(saldo.saldo).texto} (ventas anotadas {plata(saldo.vendido, "ARS")} · cobrado {plata(saldo.cobrado, "ARS")}). No coincide porque a alguna OT le falta la venta anotada (las cargadas antes de la fecha de 🧾 Ventas de las OT) o hay ajustes y saldos iniciales.
           </p>
         )}
+        {/* Lo que se corrige en ✏ Datos manda; la agenda suma la dirección y el contacto */}
+        {cliente && <ContactoCliente cliente={{ ...delCliente?.cliente, cuit: cliente.cuit, telefono: cliente.telefono, email: cliente.email, notas: cliente.notas }} />}
         {cliente ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="g-btn g-btn-primary" onClick={() => setModal("cobrar")}>💵 Cobrar</button>
@@ -496,8 +504,14 @@ export function Ficha({ saldo, datos, cuentasDeu, onCerrar, onCambio, otClientes
           <Chip active={vista === "deuda"} onClick={() => setVista("deuda")}>OT que componen la deuda</Chip>
           <Chip active={vista === "movimientos"} onClick={() => setVista("movimientos")}>Movimientos ({movimientos.length})</Chip>
           <Chip active={vista === "ot"} onClick={() => setVista("ot")}>Ventas anotadas por OT ({porOt.length})</Chip>
+          {delCliente && <Chip active={vista === "todas"} onClick={() => setVista("todas")}>Todas sus OT ({delCliente.ots.length})</Chip>}
+          {presupuestos && <Chip active={vista === "presupuestos"} onClick={() => setVista("presupuestos")}>Presupuestos ({presupuestos.length})</Chip>}
         </div>
-        {vista === "deuda" ? <ComposicionOt clave={saldo.clave} datos={otClientes} /> : vista === "ot" ? (
+        {vista === "deuda" ? <ComposicionOt clave={saldo.clave} datos={otClientes} /> : vista === "todas" && delCliente ? (
+          <OtsCliente ots={delCliente.ots} />
+        ) : vista === "presupuestos" && presupuestos ? (
+          <PresupuestosCliente presupuestos={presupuestos} onVer={onVerPresupuestos && (() => onVerPresupuestos(saldo.nombre))} />
+        ) : vista === "ot" ? (
           porOt.length ? (
             <table className="w-full text-[13px] border-collapse" aria-label="Por OT">
               <thead>
