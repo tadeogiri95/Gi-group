@@ -17,6 +17,7 @@ import { useToast } from "./components/ui/Toast";
 import { confirmar } from "./components/ui/Confirmador";
 import { useAuth } from "./context/AuthContext";
 import { comoDueno } from "./lib/menuGestion";
+import { moduloApagado } from "./lib/modulos";
 
 /* ─── Icon list for selectors ─── */
 const ICON_OPTIONS = [
@@ -73,7 +74,7 @@ export default function AdminEmpresaScreen({ empresa, empresaId, onUpdate, divis
   const [tab, setTab] = useState(grupo === "produccion" ? "divisiones" : "general");
   const { usuario, causasParada, setCausasParada, checklistLiberacion, setChecklistLiberacion, checklistCarga, setChecklistCarga, checklistInstalacion, setChecklistInstalacion, defectos, setDefectos } = useAuth();
   // Los costos los ve solo el dueño (OP parte 8)
-  const tabs = TABS.filter((t) => (!t.soloDueno || comoDueno(usuario)) && (!grupo || t.grupo === grupo));
+  const tabs = TABS.filter((t) => (!t.soloDueno || comoDueno(usuario)) && (!grupo || t.grupo === grupo) && !(t.key === "defectos" && moduloApagado(empresa, "no_conformes")));
   const [saving, setSaving] = useState(false);
   const toast = useToast();
 

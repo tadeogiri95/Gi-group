@@ -29,8 +29,9 @@ export const CAMINOS_FACTURA = [
  *   comprador: arma órdenes de compra; oficina: Dueño o Administración (Facturas
  *   y listas); finanzas: el Dueño con Finanzas; caja: tiene una caja a cargo.
  */
-export function caminosFactura({ comprador = false, oficina = false, finanzas = false, caja = false } = {}) {
-  const puede = { oc: comprador, suelta: oficina, gasto: finanzas, caja };
+export function caminosFactura({ comprador = false, oficina = false, finanzas = false, caja = false, ordenes = true } = {}) {
+  // ordenes: false si la empresa escondió las órdenes de compra (Más → Módulos)
+  const puede = { oc: comprador && ordenes, suelta: oficina, gasto: finanzas, caja };
   return CAMINOS_FACTURA.filter((c) => puede[c.id]);
 }
 

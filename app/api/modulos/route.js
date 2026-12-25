@@ -8,7 +8,7 @@
 import { NextResponse } from "next/server";
 import { validarToken } from "../../lib/auth";
 import { getModulosEmpresa, invalidarCachePlan } from "../../lib/planEnforcement";
-import { MODULOS, SIEMPRE_PRENDIDOS } from "../../lib/modulos";
+import { MODULOS, PARTES_MODULO, SIEMPRE_PRENDIDOS } from "../../lib/modulos";
 import { logAudit } from "../../lib/audit";
 import { rechazarSiNoConfigura } from "../../lib/accesosServidor";
 import { ipCliente } from "../../lib/ip";
@@ -41,8 +41,30 @@ async function estado(empresaId) {
       contratado: contratados.includes(m.id),
       prendido: modulos.includes(m.id),
       fijo: SIEMPRE_PRENDIDOS.includes(m.id),
+      partes: Object.values(PARTES_MODULO)
+        .filter((p) => p.modulo === m.id)
+        .map((p) => ({ id: p.id, nombre: p.nombre, descripcion: p.descripcion, prendido: !apagados.includes(p.id) })),
     }));
   return { lista, modulos, modulos_apagados: apagados };
+}
+
+const CABECERAS = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" };
+
+/** Guarda la fila del módulo; lo que no va en `datos` queda como estaba. */
+const guardarFila = (datos) => fetch(`${SB_URL}/rest/v1/empresa_modulos?on_conflict=empresa_id,modulo`, {
+  method: "POST",
+  headers: { ...CABECERAS, Prefer: "resolution=merge-duplicates,return=minimal" },
+  body: JSON.stringify({ ...datos, actualizado_en: new Date().toISOString() }),
+});
+
+/** Esconde o muestra una parte del módulo sin tocar el resto de su config. */
+async function guardarParte(empresaId, parte, prendido) {
+  const leida = await fetch(`${SB_URL}/rest/v1/empresa_modulos?empresa_id=eq.${empresaId}&modulo=eq.${parte.modulo}&select=config`, { headers: CABECERAS, cache: "no-store" });
+  // Si no se pudo leer, no se guarda: se pisaría la config que ya tenía
+  if (!leida.ok) return leida;
+  const config = (await leida.json())?.[0]?.config || {};
+  const otras = (Array.isArray(config.partes_apagadas) ? config.partes_apagadas : []).filter((x) => x !== parte.id);
+  return guardarFila({ empresa_id: empresaId, modulo: parte.modulo, config: { ...config, partes_apagadas: prendido ? otras : [...otras, parte.id] } });
 }
 
 export async function GET(request) {
@@ -61,11 +83,13 @@ export async function PATCH(request) {
     if (respuesta) return respuesta;
 
     const body = await request.json().catch(() => ({}));
-    const modulo = typeof body?.modulo === "string" ? body.modulo : "";
+    const parte = typeof body?.parte === "string" && Object.hasOwn(PARTES_MODULO, body.parte) ? PARTES_MODULO[body.parte] : null;
+    if (body?.parte !== undefined && !parte) return NextResponse.json({ error: "Módulo inválido" }, { status: 400 });
+    const modulo = parte ? parte.modulo : typeof body?.modulo === "string" ? body.modulo : "";
     if (typeof body?.prendido !== "boolean" || !MODULOS[modulo]?.disponible) {
       return NextResponse.json({ error: "Módulo inválido" }, { status: 400 });
     }
-    if (SIEMPRE_PRENDIDOS.includes(modulo)) {
+    if (!parte && SIEMPRE_PRENDIDOS.includes(modulo)) {
       return NextResponse.json({ error: `${MODULOS[modulo].nombre} no se puede apagar.` }, { status: 400 });
     }
     const e = sesion.empresa_id;
@@ -76,16 +100,7 @@ export async function PATCH(request) {
 
     // Upsert solo de "apagado": si la fila ya existía (un ajuste a mano), su
     // activo y su config quedan como estaban
-    const res = await fetch(`${SB_URL}/rest/v1/empresa_modulos?on_conflict=empresa_id,modulo`, {
-      method: "POST",
-      headers: {
-        apikey: SB_KEY,
-        Authorization: `Bearer ${SB_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates,return=minimal",
-      },
-      body: JSON.stringify({ empresa_id: e, modulo, apagado: !body.prendido, actualizado_en: new Date().toISOString() }),
-    });
+    const res = parte ? await guardarParte(e, parte, body.prendido) : await guardarFila({ empresa_id: e, modulo, apagado: !body.prendido });
     if (!res.ok) {
       const texto = await res.text().catch(() => "");
       if (texto.includes("apagado")) {
@@ -103,7 +118,7 @@ export async function PATCH(request) {
       accion: body.prendido ? "prender_modulo" : "apagar_modulo",
       entidad: "empresa_modulos",
       entidad_id: e,
-      datos_despues: { modulo, prendido: body.prendido },
+      datos_despues: { modulo, ...(parte ? { parte: parte.id } : {}), prendido: body.prendido },
       ip: ipCliente(request),
     });
     return NextResponse.json({ ok: true, ...(await estado(e)) });

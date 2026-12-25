@@ -36,6 +36,7 @@ import {
   ESTADOS_RESUMEN, totalesResumen,
 } from "../lib/finanzasResumenPago";
 
+import { useApagado } from "../hooks/useApagado";
 import { AvisoContable, useContable } from "./FinanzasContable";
 import { ordenesParaAprobar } from "../lib/finanzasContable";
 
@@ -193,6 +194,7 @@ export function ParaAprobar({ ordenes, onAbrir, onCambio }) {
 
 export default function FinanzasPagos() {
   const contable = useContable();
+  const sinOrdenes = useApagado("ordenes_compra");
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [filtro, setFiltro] = useState("pendientes");
@@ -245,7 +247,7 @@ export default function FinanzasPagos() {
       <div className="flex flex-wrap items-center gap-2 mb-3">
         {Object.entries(FILTROS).map(([k, f]) => <Chip key={k} active={!otraVista && filtro === k} onClick={() => { setPorOc(false); setVerResumenes(false); setFiltro(k); }}>{f.nombre} ({cuantas(k)})</Chip>)}
         {!datos.falta_186 && <Chip active={verResumenes} onClick={() => { setPorOc(false); setVerResumenes(true); }}>📋 Resúmenes ({resumenes.length})</Chip>}
-        <Chip active={porOc} onClick={() => { setVerResumenes(false); setPorOc(true); }}>📄 Saldo por orden de compra</Chip>
+        {!sinOrdenes && <Chip active={porOc} onClick={() => { setVerResumenes(false); setPorOc(true); }}>📄 Saldo por orden de compra</Chip>}
         <input className="g-input flex-1 min-w-[160px]" aria-label="Buscar orden" placeholder="Buscar proveedor o N°" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
         {!otraVista && (
           <label className="flex items-center gap-1 text-[13px] text-gypi-dim">

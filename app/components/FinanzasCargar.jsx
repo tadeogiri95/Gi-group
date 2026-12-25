@@ -30,6 +30,7 @@
 // pantalla con su propia lista (Cheques, Clientes) sigue la lista corta.
 import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { useApagado } from "../hooks/useApagado";
 import { hoyAr } from "../lib/finanzasOperaciones";
 import CargarGasto from "./FinanzasCargarGasto";
 import { NuevaOperacion } from "./FinanzasNuevaOperacion";
@@ -213,6 +214,7 @@ function Registrar({ cargando, error, onElegir, onCerrar }) {
  *   orden de compra o son materiales sin orden, sigue en Compras (app/lib/cargarFactura.js).
  */
 export function VentanaCargar({ contexto: contextoInicial = {}, documentos = null, onPago = null, onCerrar, onHecho, onIr = null, conCompras = false }) {
+  const sinOrdenes = useApagado("ordenes_compra");
   const [doc, setDoc] = useState(null);
   // A4 (17/12): lo que se sabe crece con lo que se escribió en el buscador (proveedor, caja)
   const [contexto, setContexto] = useState(contextoInicial);
@@ -266,7 +268,7 @@ export function VentanaCargar({ contexto: contextoInicial = {}, documentos = nul
 
   if (doc === "factura") {
     return (
-      <VentanaCargarFactura caminos={caminosFactura({ comprador: true, oficina: true, finanzas: true })} onCerrar={onCerrar}
+      <VentanaCargarFactura caminos={caminosFactura({ comprador: true, oficina: true, finanzas: true, ordenes: !sinOrdenes })} onCerrar={onCerrar}
         onElegir={(e) => {
           if (e.camino === "gasto") { setDoc(null); elegir("gasto", true); return; }
           pedirFacturaEnCompras(e);

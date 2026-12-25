@@ -49,6 +49,16 @@ export const MODULOS = {
 // uno se puede apagar por separado.
 export const INCLUIDOS_CON = { proyectos: ["stock", "compras", "flota", "maquinaria", "logistica", "presupuestos", "minutas", "finanzas"] };
 
+// Partes de un módulo que la empresa puede esconder sin apagarlo entero (N15 de
+// la auditoría del 25/12). Se guardan en la config del módulo (empresa_modulos.
+// config.partes_apagadas, sin migración) y viajan a la app junto con los
+// módulos apagados: moduloApagado(empresa, "ordenes_compra"). Solo se esconden
+// sus pantallas y avisos; los datos y las rutas del servidor quedan igual.
+export const PARTES_MODULO = {
+  ordenes_compra: { id: "ordenes_compra", modulo: "compras", nombre: "Órdenes de compra", descripcion: "A comprar, Órdenes, Recibir y sus reportes. Apagado, en Compras quedan los pedidos, los proveedores y las facturas." },
+  no_conformes: { id: "no_conformes", modulo: "actividad", nombre: "No conformes", descripcion: "Registrar y decidir piezas con defecto en las OT, el acta y el Panel de control." },
+};
+
 // Lo que la empresa no puede apagar. Fichaje sí se apaga (2026-10): hay
 // empresas con su propio control de acceso que no quieren que el personal
 // dude si también tiene que fichar en la app.
@@ -88,6 +98,14 @@ export function modulosApagados({ plan, addons = [], ajustes = [] }) {
   return ordenCatalogo(apagados);
 }
 
+/** Partes de módulos (PARTES_MODULO) que la empresa escondió desde Más → Módulos. */
+export function partesApagadas(ajustes = []) {
+  const lista = Array.isArray(ajustes) ? ajustes : [];
+  return Object.values(PARTES_MODULO)
+    .filter((p) => lista.some((a) => a?.modulo === p.modulo && Array.isArray(a.config?.partes_apagadas) && a.config.partes_apagadas.includes(p.id)))
+    .map((p) => p.id);
+}
+
 /**
  * Módulos que la empresa tiene en la práctica: lo contratado menos lo apagado.
  * @param {{ plan: string, addons?: string[], ajustes?: { modulo: string, activo: boolean, apagado?: boolean }[] }} p
@@ -116,7 +134,7 @@ export function tieneModulo(empresa, modulo) {
   return !Array.isArray(empresa?.modulos) || empresa.modulos.includes(modulo);
 }
 
-/** ¿La empresa apagó el módulo? Entonces no se muestra, ni siquiera con candado. */
+/** ¿La empresa apagó el módulo (o esa parte, PARTES_MODULO)? Entonces no se muestra, ni siquiera con candado. */
 export function moduloApagado(empresa, modulo) {
   return Array.isArray(empresa?.modulos_apagados) && empresa.modulos_apagados.includes(modulo);
 }

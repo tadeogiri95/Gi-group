@@ -28,7 +28,7 @@ export function otAtrasadas(proyectos = [], hoy, avance = new Map()) {
  * finanzas: los pendientes de /api/finanzas/inicio (solo el Dueño).
  * @returns {{ id, icono, texto, cantidad, ir, tono: "rojo"|"ambar"|"normal" }[]}
  */
-export function itemsParaDecidir({ permisos = 0, atrasadas = null, negativos = null, sinContar = null, sinOt = null, ingresosPlanilla = null, placas = null, cerrados = null, canto = null, faltantes = null, porFirmar = null, noConformes = null, remitos = null, pedidos = null, finanzas = [] } = {}) {
+export function itemsParaDecidir({ permisos = 0, atrasadas = null, negativos = null, sinContar = null, sinOt = null, ingresosPlanilla = null, placas = null, cerrados = null, canto = null, faltantes = null, porFirmar = null, noConformes = null, remitos = null, pedidos = null, conOrdenes = true, finanzas = [] } = {}) {
   const out = [];
   const sumar = (n, item) => { if (Number(n) > 0) out.push({ ...item, cantidad: Number(n) }); };
   sumar(permisos, { id: "permisos", icono: "📨", ir: "solicitudes", tono: "ambar", texto: plural(Number(permisos), "1 permiso del personal para aprobar", "N permisos del personal para aprobar") });
@@ -38,7 +38,9 @@ export function itemsParaDecidir({ permisos = 0, atrasadas = null, negativos = n
   sumar(noConformes, { id: "no_conformes", icono: "🟥", ir: "proyectos:ot", tono: "ambar", texto: plural(Number(noConformes), "1 pieza no conforme sin decidir (Tablero)", "N piezas no conformes sin decidir (Tablero)") });
   sumar(porFirmar, { id: "por_firmar", icono: "✍️", ir: "proyectos:ot", tono: "ambar", texto: plural(Number(porFirmar), "1 etapa terminada esperando tu firma (Tablero)", "N etapas terminadas esperando tu firma (Tablero)") });
   sumar(remitos, { id: "remitos", icono: "📷", ir: "inventario:movimientos", tono: "normal", texto: plural(Number(remitos), "1 remito con foto para revisar", "N remitos con foto para revisar") });
-  sumar(pedidos, { id: "pedidos", icono: "🛒", ir: "inventario:compras", tono: "normal", texto: plural(Number(pedidos), "1 pedido de material esperando orden de compra", "N pedidos de material esperando orden de compra") });
+  sumar(pedidos, { id: "pedidos", icono: "🛒", ir: "inventario:compras", tono: "normal", texto: conOrdenes
+    ? plural(Number(pedidos), "1 pedido de material esperando orden de compra", "N pedidos de material esperando orden de compra")
+    : plural(Number(pedidos), "1 pedido de material sin comprar", "N pedidos de material sin comprar") });
   // 15/12 (plan de inventario, parte 3): el stock negativo es un dato a corregir
   sumar(negativos, { id: "negativos", icono: "🧯", ir: "inventario:stock-a-revisar", tono: "ambar", texto: plural(Number(negativos), "1 artículo con stock en negativo para revisar", "N artículos con stock en negativo para revisar") });
   // 16/12 (parte 6): el hábito de contar y de cargar con OT

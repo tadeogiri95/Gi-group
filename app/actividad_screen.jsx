@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import InstaladorScreen from "./instalador_screen";
-import { tieneModulo } from "./lib/modulos";
+import { moduloApagado, tieneModulo } from "./lib/modulos";
 
 /* ═══ CONSTANTES UI ═══ */
 const TIPOS = [
@@ -713,7 +713,7 @@ export default function ActividadScreen({
             : <button onClick={terminarEtapa} disabled={saving} className={`w-full min-h-[52px] p-3 rounded-2xl bg-gypi-green/10 border border-gypi-green/30 text-gypi-green text-sm font-bold font-body cursor-pointer ${saving ? 'opacity-50' : ''}`}>✓ Terminé esta etapa de la OT</button>
         )}
 
-        {!isEspera && tareaActiva?.codigo_proyecto && !tareaActiva?.sinEnviar && (
+        {!isEspera && tareaActiva?.codigo_proyecto && !tareaActiva?.sinEnviar && !moduloApagado(empresa, "no_conformes") && (
           <>
             {noConformeMsg && <div role="status" className="text-[13px] text-gypi-green text-center">✓ {noConformeMsg}</div>}
             <button onClick={() => { setNoConformeMsg(null); setVerNoConforme(true); }} disabled={saving}
