@@ -7,6 +7,22 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/supabase";
 import { Spinner } from "../ui";
 
+/** El botón Prendido / Apagado de un módulo o de una parte suya. */
+function Interruptor({ de, guardando, onCambiar }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={de.prendido}
+      aria-label={de.nombre}
+      onClick={onCambiar}
+      disabled={guardando !== null}
+      className={`shrink-0 min-h-[44px] min-w-[96px] px-3 rounded-lg border-none text-[13px] font-bold cursor-pointer ${de.prendido ? "bg-gypi-green/15 text-gypi-green" : "bg-gypi-surface text-gypi-dim"}`}
+    >
+      {guardando === de.id ? "Guardando…" : de.prendido ? "Prendido" : "Apagado"}
+    </button>
+  );
+}
+
 export default function ModulosScreen({ onUpdateEmpresa }) {
   const [lista, setLista] = useState(null);
   const [guardando, setGuardando] = useState(null);
@@ -25,11 +41,11 @@ export default function ModulosScreen({ onUpdateEmpresa }) {
     return () => { vivo = false; };
   }, []);
 
-  const cambiar = async (m) => {
+  const cambiar = async (m, esParte = false) => {
     setGuardando(m.id);
     setError("");
     try {
-      const r = await apiFetch("/api/modulos", { method: "PATCH", body: JSON.stringify({ modulo: m.id, prendido: !m.prendido }) });
+      const r = await apiFetch("/api/modulos", { method: "PATCH", body: JSON.stringify({ [esParte ? "parte" : "modulo"]: m.id, prendido: !m.prendido }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "No se pudo guardar");
       setLista(d.lista || []);
@@ -53,25 +69,28 @@ export default function ModulosScreen({ onUpdateEmpresa }) {
       </p>
       {error && <div role="alert" className="text-[13px] text-gypi-red">{error}</div>}
       {contratados.map((m) => (
-        <div key={m.id} className="g-card flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[15px] font-semibold text-gypi-text">{m.nombre}</div>
-            <div className="text-[12px] text-gypi-dim mt-0.5">{m.descripcion}</div>
+        <div key={m.id} className="g-card">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-gypi-text">{m.nombre}</div>
+              <div className="text-[12px] text-gypi-dim mt-0.5">{m.descripcion}</div>
+            </div>
+            {m.fijo ? (
+              <span className="shrink-0 text-[12px] text-gypi-dim">Siempre prendido</span>
+            ) : (
+              <Interruptor de={m} guardando={guardando} onCambiar={() => cambiar(m)} />
+            )}
           </div>
-          {m.fijo ? (
-            <span className="shrink-0 text-[12px] text-gypi-dim">Siempre prendido</span>
-          ) : (
-            <button
-              role="switch"
-              aria-checked={m.prendido}
-              aria-label={m.nombre}
-              onClick={() => cambiar(m)}
-              disabled={guardando !== null}
-              className={`shrink-0 min-h-[44px] min-w-[96px] px-3 rounded-lg border-none text-[13px] font-bold cursor-pointer ${m.prendido ? "bg-gypi-green/15 text-gypi-green" : "bg-gypi-surface text-gypi-dim"}`}
-            >
-              {guardando === m.id ? "Guardando…" : m.prendido ? "Prendido" : "Apagado"}
-            </button>
-          )}
+          {/* Partes que se esconden sin apagar el módulo entero (N15, 25/12) */}
+          {m.prendido && (m.partes || []).map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-gypi-border">
+              <div className="min-w-0 pl-3">
+                <div className="text-[14px] font-semibold text-gypi-text">{p.nombre}</div>
+                <div className="text-[12px] text-gypi-dim mt-0.5">{p.descripcion}</div>
+              </div>
+              <Interruptor de={p} guardando={guardando} onCambiar={() => cambiar(p, true)} />
+            </div>
+          ))}
         </div>
       ))}
       {otros.length > 0 && (

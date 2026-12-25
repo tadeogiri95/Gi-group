@@ -16,6 +16,7 @@ import { FotoArticulo } from "./AvisoSinStock";
 import RecordatorioConteo from "./RecordatorioConteo";
 import { semanaDeReferencia } from "./SaludInventario";
 import { esGestionStock } from "../lib/moverStock";
+import { useApagado } from "../hooks/useApagado";
 import { puedePedir } from "../lib/compras";
 import { METAS, semaforo } from "../lib/saludInventario";
 import { contadoresMateriales, paraArreglarPrimero, porLlegar, textoSinContar } from "../lib/tableroMateriales";
@@ -111,6 +112,7 @@ function Arreglar({ f, onClick }) {
 export default function TableroMateriales({ usuario, empresaId, articulos, cargando = false, onTanda = null, onFiltro, onFicha, onAbrir = null }) {
   const oficina = esGestionStock(usuario?.rol);
   const pide = puedePedir(usuario?.rol) && onAbrir;
+  const sinOrdenes = useApagado("ordenes_compra");
   const [salud, setSalud] = useState(null);
   const [llegan, setLlegan] = useState(null);
 
@@ -121,11 +123,11 @@ export default function TableroMateriales({ usuario, empresaId, articulos, carga
       .then((r) => r.json().catch(() => ({})))
       .then((j) => { if (vivo && j?.ok) setSalud(j); })
       .catch(() => {});
-    sb.get("ordenes_compra?estado=in.(enviada,recibida_parcial)&select=id,estado,fecha_prometida&limit=1000")
+    if (!sinOrdenes) sb.get("ordenes_compra?estado=in.(enviada,recibida_parcial)&select=id,estado,fecha_prometida&limit=1000")
       .then((filas) => { if (vivo) setLlegan(porLlegar(filas || [], hoyLocal())); })
       .catch(() => {});
     return () => { vivo = false; };
-  }, [oficina]);
+  }, [oficina, sinOrdenes]);
 
   const cuenta = useMemo(() => contadoresMateriales(articulos), [articulos]);
   const primero = useMemo(() => paraArreglarPrimero(articulos), [articulos]);
@@ -175,7 +177,7 @@ export default function TableroMateriales({ usuario, empresaId, articulos, carga
           <Numero color="rojo" valor={cuenta.negativos} texto="en negativo · arreglar"
             onClick={() => { if (!(oficina && abrir("stock-a-revisar"))) onFiltro("negativos"); }} />
           <Numero color="ambar" valor={cuenta.urgentes} texto="urgentes · pedir" onClick={() => onFiltro("urgentes")} />
-          {oficina && llegan && (
+          {oficina && llegan && !sinOrdenes && (
             <Numero color="cyan" valor={llegan.total} texto={llegan.atrasadas ? `por llegar esta semana (${llegan.atrasadas} atrasadas)` : "por llegar esta semana"}
               onClick={onAbrir ? () => abrir("compras") : null} />
           )}

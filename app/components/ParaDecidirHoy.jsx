@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, sb } from "../lib/supabase";
 import { conBoton, opcionesBoton } from "../lib/menuGestion";
-import { tieneModulo } from "../lib/modulos";
+import { moduloApagado, tieneModulo } from "../lib/modulos";
 import { itemsParaDecidir, contarPorAcomodar } from "../lib/paraDecidirHoy";
 
 const TONO = {
@@ -49,7 +49,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       dueno ? leerJson("/api/finanzas/inicio").catch(() => null) : null,
       // K2 (07/12): etapas por firmar, no conformes, remitos y pedidos, en la misma bandeja
       veProd("ot") ? contar("avance_etapas?estado=eq.terminada&select=ot&limit=2000") : null,
-      veProd("ot") ? contar("no_conformidades?decision=is.null&select=id&limit=2000") : null,
+      veProd("ot") && !moduloApagado(empresa, "no_conformes") ? contar("no_conformidades?decision=is.null&select=id&limit=2000") : null,
       ve("movimientos") && esOficina(usuario) ? leerJson("/api/stock/remitos").then((r) => (Array.isArray(r?.pendientes) ? r.pendientes.length : null)).catch(() => null) : null,
       ve("compras") && esOficina(usuario) ? contar("pedidos_compra?estado=eq.pendiente&select=id&limit=2000") : null,
       // 15/12 (plan de inventario, parte 3): lo negativo según la planilla (el número exacto, en la pantalla)
@@ -73,7 +73,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
 
   useEffect(() => { cargar(); }, [cargar, vuelta]);
 
-  const items = itemsParaDecidir({ permisos, atrasadas, ...(datos || {}) });
+  const items = itemsParaDecidir({ permisos, atrasadas, conOrdenes: !moduloApagado(empresa, "ordenes_compra"), ...(datos || {}) });
 
   return (
     <section aria-label="Para decidir hoy" className="card-hover g-card mb-4">

@@ -42,7 +42,8 @@ export function areasReportes(empresa, usuario) {
     usuario?.rol === "gerencial" && usa(empresa, "finanzas") && { id: "tablero", label: "🎯 Tablero del mes" },
     // Sugerencia A6 del manual (20/12): costo previsto contra real por OT
     gerencia && usa(empresa, "proyectos") && { id: "costo-ot", label: "📐 Presupuestado vs real" },
-    gerencia && usa(empresa, "compras") && { id: "compras", label: "🛒 Compras" },
+    // Salen de las órdenes de compra: sin ellas no hay nada que mostrar
+    gerencia && usa(empresa, "compras") && !moduloApagado(empresa, "ordenes_compra") && { id: "compras", label: "🛒 Compras" },
     oficina && usa(empresa, "flota") && { id: "flota", label: "🚚 Flota" },
     oficina && usa(empresa, "maquinaria") && { id: "maquinaria", label: "⚙️ Maquinaria" },
     usuario?.rol === "gerencial" && usa(empresa, "finanzas") && { id: "plata", label: "💰 Plata" },

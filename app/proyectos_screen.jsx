@@ -23,7 +23,7 @@ import GanttOt from "./components/GanttOt";
 import TableroEtapas from "./components/TableroEtapas";
 import { coincideBusquedaOt } from "./lib/buscarOt";
 import ReportesObra from "./components/ReportesObra";
-import { tieneModulo } from "./lib/modulos";
+import { moduloApagado, tieneModulo } from "./lib/modulos";
 import NoConformidades from "./components/NoConformidades";
 import SueltosOt from "./components/SueltosOt";
 import CargaOt from "./components/CargaOt";
@@ -707,7 +707,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
         <Chip active={vista === "tablero"} onClick={() => setVista("tablero")}>Tablero</Chip>
         <Chip active={vista === "etapas"} onClick={() => setVista("etapas")}>🗂️ Trello</Chip>
         <Chip active={vista === "gantt"} onClick={() => setVista("gantt")}>📅 Gantt</Chip>
-        <Chip active={vista === "calidad"} onClick={() => setVista("calidad")}>No conformes</Chip>
+        {!moduloApagado(empresa, "no_conformes") && <Chip active={vista === "calidad"} onClick={() => setVista("calidad")}>No conformes</Chip>}
         {/* Reportes escritos de los instaladores (antes en Reportes → Obra; Tadeo, 22/11).
             Desde el 23/11 sin la pestaña Instalaciones: van acá, en OT */}
         {tieneModulo(empresa, "obra") && <Chip active={vista === "obra"} onClick={() => setVista("obra")}>🏗️ Reportes de obra</Chip>}

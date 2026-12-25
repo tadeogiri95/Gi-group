@@ -5,7 +5,7 @@
 
 import { NextResponse } from "next/server";
 import { PLANES, planLimite, planPermite, planVigente, capacidades, planSiguiente } from "./plans";
-import { modulosEfectivos, modulosContratados, modulosApagados, configModulos, comoSumarModulo } from "./modulos";
+import { modulosEfectivos, modulosContratados, modulosApagados, partesApagadas, configModulos, comoSumarModulo } from "./modulos";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -114,7 +114,8 @@ export async function getModulosEmpresa(empresaId, { plan: planLeido } = {}) {
     addons,
     modulos: modulosEfectivos({ plan, addons, ajustes }),
     contratados: modulosContratados({ plan, addons, ajustes }),
-    apagados: modulosApagados({ plan, addons, ajustes }),
+    // Con las partes escondidas de un módulo (órdenes de compra, no conformes)
+    apagados: [...modulosApagados({ plan, addons, ajustes }), ...partesApagadas(ajustes)],
     config: configModulos(ajustes),
     capacidades: capacidades(plan, addons),
   };

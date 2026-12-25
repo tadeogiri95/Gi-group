@@ -49,6 +49,8 @@ const VACIO = { texto: "", articulo: null, descripcion: "", unidad: "", cantidad
 // Los jefes de taller piden y reciben; el comprador además arma las OC y maneja proveedores
 const PESTANAS_JEFE = [["pedidos", "🛒 Pedidos"], ["recibir", "📦 Recibir"]];
 const PESTANAS_COMPRADOR = [["pedidos", "🛒 Pedidos"], ["acomprar", "🧾 A comprar"], ["ordenes", "📄 Órdenes"], ["recibir", "📦 Recibir"], ["proveedores", "🏭 Proveedores"], ["reportes", "📊 Reportes"]];
+// Lo que no se ve si la empresa escondió las órdenes de compra (Más → Módulos; N15, 25/12)
+const DE_ORDENES = new Set(["acomprar", "ordenes", "recibir", "reportes"]);
 // Facturas sueltas y listas de precios (costo de OT, parte D; 169): Dueño y Administración
 const PESTANA_FACTURAS = ["facturas", "🧾 Facturas y listas"];
 export const AVISO_MIGRACION_113 = "Para usar Compras falta correr la migración 113 en Supabase.";
@@ -395,10 +397,12 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
   const comprador = Boolean(permisos?.comprador);
   const gestion = usuario?.rol === "gerencial" || usuario?.rol === "administrativo";
 
+  const conOrdenes = !moduloApagado(empresa, "ordenes_compra");
+
   // D2 (28/11): un solo 🧾 Cargar factura, que decide a dónde va (app/lib/cargarFactura.js)
   const conFinanzas = tieneModulo(empresa, "finanzas") && !moduloApagado(empresa, "finanzas");
   const miCaja = useMiCaja(conFinanzas && comprador);
-  const caminos = caminosFactura({ comprador, oficina: comprador && gestion, finanzas: conFinanzas && usuario?.rol === "gerencial", caja: miCaja.cajas.length > 0 });
+  const caminos = caminosFactura({ comprador, oficina: comprador && gestion, finanzas: conFinanzas && usuario?.rol === "gerencial", caja: miCaja.cajas.length > 0, ordenes: conOrdenes });
   const [abrirFactura, setAbrirFactura] = useState(null);
   const [cargarGasto, setCargarGasto] = useState(false);
   const [verCaja, setVerCaja] = useState(false);
@@ -458,11 +462,11 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
   // Órdenes recibidas sin factura (11/11): sin factura la compra no entra a Finanzas
   const [sinFactura, setSinFactura] = useState(0);
   useEffect(() => {
-    if (!comprador) return;
+    if (!comprador || !conOrdenes) return;
     sb.get(`ordenes_compra?estado=in.(${ESTADOS_OC_RECIBIDA.join(",")})&select=id,estado,factura_numero,factura_fecha&limit=1000`)
       .then((rows) => setSinFactura((rows || []).filter(faltaFacturaOc).length))
       .catch(() => {});
-  }, [comprador, vista]);
+  }, [comprador, conOrdenes, vista]);
 
   // Catálogo y OT para el formulario, cada vez que se abre: así aparecen los
   // artículos que trajo una sincronización hecha con Compras abierto
@@ -518,7 +522,7 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
     <div className="flex-1 overflow-y-auto px-[18px] pb-6">
       {permisos.puede_pedir && (
         <FilaDeslizable role="tablist" aria-label="Compras" activa={vista} className="gap-1.5 mb-3">
-          {(comprador ? [...PESTANAS_COMPRADOR, ...(gestion ? [PESTANA_FACTURAS] : [])] : PESTANAS_JEFE).map(([id, label]) => (
+          {(comprador ? [...PESTANAS_COMPRADOR, ...(gestion ? [PESTANA_FACTURAS] : [])] : PESTANAS_JEFE).filter(([id]) => conOrdenes || !DE_ORDENES.has(id)).map(([id, label]) => (
             <button key={id} role="tab" aria-selected={vista === id} onClick={() => { setVista(id); setOrdenNueva(null); setAbrirFactura(null); setOcFactura(false); setCreadas(null); setFiltroOrdenes(null); }}
               className={`min-h-[44px] px-3 rounded-lg border text-[13px] font-bold cursor-pointer ${vista === id ? "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink" : "bg-gypi-bg border-gypi-border text-gypi-dim"}`}>
               {label}
@@ -539,7 +543,7 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
       {cargarGasto && <VentanaCargar documentos={["gasto"]} onCerrar={() => setCargarGasto(false)} />}
       {verCaja && miCaja.cajas.length > 0 && <MiCaja datos={miCaja} onClose={() => setVerCaja(false)} onCambio={miCaja.cargar} />}
 
-      {comprador && sinFactura > 0 && !(vista === "ordenes" && filtroOrdenes === "sin_factura") && (
+      {comprador && conOrdenes && sinFactura > 0 && !(vista === "ordenes" && filtroOrdenes === "sin_factura") && (
         <button onClick={() => { setVista("ordenes"); setFiltroOrdenes("sin_factura"); setOrdenNueva(null); setCreadas(null); }}
           className="w-full min-h-[44px] mb-3 px-3 py-2 rounded-[10px] border border-gypi-amber bg-gypi-amber/10 text-left text-[14px] font-semibold text-gypi-amber-ink cursor-pointer font-body">
           🧾 {sinFactura === 1 ? "1 orden recibida sin factura" : `${sinFactura} órdenes recibidas sin factura`}: cargala para que la compra entre a Finanzas ›

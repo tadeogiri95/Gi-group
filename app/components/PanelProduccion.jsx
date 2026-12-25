@@ -8,6 +8,7 @@ import { apiFetch } from "../lib/supabase";
 import { hoyArg } from "../lib/dates";
 import { METAS, semaforo, semaforoCarga } from "../lib/panelProduccion";
 import { fmtPesos } from "../lib/costo";
+import { useApagado } from "../hooks/useApagado";
 import NombreOt from "./NombreOt";
 
 const DIA = 86400000;
@@ -117,6 +118,9 @@ function Lista({ titulo, vacio, filas, render }) {
 const serieDe = (semanas, leer, texto = pctTxt) => semanas.filter((s) => !s.futura).map((s) => ({ label: corta(s.desde), valor: leer(s), texto: texto(leer(s)) }));
 
 export default function PanelProduccion() {
+  // Lo que la empresa apagó en Más → Módulos no se mide acá
+  const sinNoConformes = useApagado("no_conformes");
+  const sinMaquinaria = useApagado("maquinaria");
   const hoy = hoyArg();
   const [fecha, setFecha] = useState(hoy);
   const [panel, setPanel] = useState(null);
@@ -259,16 +263,16 @@ export default function PanelProduccion() {
               detalle={s.calidad.motivos[0] ? `Más común: ${s.calidad.motivos[0].motivo}` : null}
               serie={serieDe(semanas, (x) => x.calidad.horasRetrabajo, horasTxt)}
               ayuda="Horas de retrabajo cargadas en la semana en cualquier OT (sin las eliminadas), con su motivo." />
-            <Indicador id="no-conformidades" titulo="No conformidades" valor={num(s.calidad.noConformidades, 0)} tono={s.calidad.noConformidades > 0 ? "atencion" : "bien"}
+            {!sinNoConformes && <Indicador id="no-conformidades" titulo="No conformidades" valor={num(s.calidad.noConformidades, 0)} tono={s.calidad.noConformidades > 0 ? "atencion" : "bien"}
               detalle={s.calidad.defectos[0] ? `Más común: ${s.calidad.defectos[0].nombre}` : null}
               serie={serieDe(semanas, (x) => x.calidad.noConformidades, (v) => num(v, 0))}
-              ayuda="Piezas o módulos con defecto registrados en la semana, por tipo de defecto." />
+              ayuda="Piezas o módulos con defecto registrados en la semana, por tipo de defecto." />}
             <Indicador id="pendientes" titulo="Pendientes de obra" valor={num(panel.ahora.pendientesAbiertos, 0)} tono={panel.ahora.pendientesAbiertos > 0 ? "atencion" : "bien"}
               detalle={`${s.calidad.pendientesNuevos} nuevos en la semana`} serie={serieDe(semanas, (x) => x.calidad.pendientesNuevos, (v) => num(v, 0))}
               ayuda="Pendientes de instalación sin resolver hoy (lo que hay que volver a hacer en la obra), y cuántos se anotaron en la semana." />
           </Bloque>
 
-          <Bloque titulo="5. Máquinas" nota="Si las máquinas andan.">
+          {!sinMaquinaria && <Bloque titulo="5. Máquinas" nota="Si las máquinas andan.">
             <Indicador id="maquina-parada" titulo="Horas de máquina parada" valor={horasTxt(s.maquinas.horasParada)} tono={s.maquinas.horasParada > 0 ? (s.maquinas.horasParada > 8 ? "mal" : "atencion") : "bien"}
               detalle={`${s.maquinas.fallas} ${s.maquinas.fallas === 1 ? "falla nueva" : "fallas nuevas"}`} serie={serieDe(semanas, (x) => x.maquinas.horasParada, horasTxt)}
               ayuda="Horas en que alguna máquina estuvo parada por una falla avisada, desde el aviso hasta el arreglo (sumando todas las máquinas)." />
@@ -279,7 +283,7 @@ export default function PanelProduccion() {
             <Indicador id="entre-fallas" titulo="Tiempo entre fallas / de arreglo" valor={panel.maquinasMes?.entreFallasDias != null ? `${num(panel.maquinasMes.entreFallasDias)} días` : "—"}
               detalle={panel.maquinasMes?.arregloHoras != null ? `Arreglo promedio: ${horasTxt(panel.maquinasMes.arregloHoras)}` : "Sin fallas arregladas en el mes"}
               ayuda="Del mes: cuántos días anda en promedio una máquina entre una falla y la siguiente (más alto es mejor), y cuántas horas se tarda en arreglar (más bajo es mejor)." />
-          </Bloque>
+          </Bloque>}
 
           <section aria-label="Detalle" className="mb-6">
             <h3 className="m-0 mb-2 text-[15px] font-bold text-gypi-text font-heading">Detalle</h3>
@@ -317,10 +321,10 @@ export default function PanelProduccion() {
                 render={(f) => <><NombreOt proyecto={f} /> · {f.motivo}</>} />
               <Lista titulo="Motivos de retrabajo esta semana" vacio="Sin retrabajo." filas={s.calidad.motivos}
                 render={(f) => <>{f.motivo} · <b>{horasTxt(f.horas)}</b></>} />
-              <Lista titulo="No conformidades esta semana" vacio="Ninguna." filas={s.calidad.defectos}
-                render={(f) => <>{f.nombre} · <b>{f.cantidad}</b></>} />
-              <Lista titulo="Máquinas paradas esta semana" vacio="Ninguna." filas={s.maquinas.porMaquina}
-                render={(f) => <>{f.codigo}{f.nombre ? ` · ${f.nombre}` : ""} · <b>{horasTxt(f.horas)}</b></>} />
+              {!sinNoConformes && <Lista titulo="No conformidades esta semana" vacio="Ninguna." filas={s.calidad.defectos}
+                render={(f) => <>{f.nombre} · <b>{f.cantidad}</b></>} />}
+              {!sinMaquinaria && <Lista titulo="Máquinas paradas esta semana" vacio="Ninguna." filas={s.maquinas.porMaquina}
+                render={(f) => <>{f.codigo}{f.nombre ? ` · ${f.nombre}` : ""} · <b>{horasTxt(f.horas)}</b></>} />}
             </div>
           </section>
           <p className="text-xs text-gypi-mute mt-0 mb-4">

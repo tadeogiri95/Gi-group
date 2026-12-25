@@ -13,6 +13,7 @@
 import { NextResponse } from "next/server";
 import { sbGet, sbGetAll, sbRpc } from "../../../lib/sbHelpers";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
+import { getModulosEmpresa } from "../../../lib/planEnforcement";
 import { hoyAr, inicioMes } from "../../../lib/finanzasOperaciones";
 import { feriadosFinanzas } from "../../../lib/finanzasDiasHabiles";
 import { CLAVE_PLANIFICACION } from "../../../lib/planificacion";
@@ -81,11 +82,12 @@ export async function GET(request) {
       if (v > 0) entro += v; else salio -= v;
     }
     const costos = costosMantenimiento({ mantenimientos, fallas, ops: gastos, quitados: leerQuitados(quitados) }).pendientes;
+    const { apagados } = await getModulosEmpresa(e);
     const guardados = leerGuardados(plazos);
     const pendientes = pendientesFinanzas({
       hoy, revisar, ordenes, cheques, feriados: feriadosFinanzas(planificacion),
       costos: costos.length, costosTotal: costos.reduce((s, c) => s + c.costo, 0),
-      sinFactura: recibidas.filter(faltaFacturaOc).length,
+      sinFactura: apagados.includes("ordenes_compra") ? 0 : recibidas.filter(faltaFacturaOc).length,
       libroManual: Number(libro?.manuales?.total) || 0,
       cuentasSinPlan: Array.isArray(sinPlan) ? sinPlan : [],
       paraOrdenar,
