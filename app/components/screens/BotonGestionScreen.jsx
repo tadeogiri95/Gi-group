@@ -135,10 +135,10 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
   const pidioCheques = pedidaCruda === "fin-cheques";
   const setOpcion = onSeccion || setOpcionLocal;
   // 🤝 Comercial → Clientes (N2, 12/12): "Ver sus presupuestos" abre la pestaña
-  // Presupuestos ya buscando ese cliente; el Dueño también abre su cuenta corriente
+  // Presupuestos ya buscando ese cliente; N13 (25/12): al Dueño la ficha le muestra también la cuenta
   const [buscarPresupuesto, setBuscarPresupuesto] = useState("");
   const verPresupuestos = (nombre) => { setBuscarPresupuesto(nombre); setOpcion("presupuestar"); };
-  const verCuenta = onIr && usuario?.rol === "gerencial" && tieneModulo(empresa, "finanzas") ? () => onIr("finanzas:fin-cuentas") : null;
+  const veCuentas = usuario?.rol === "gerencial" && tieneModulo(empresa, "finanzas");
   // 📥 Cargar ingreso / 📤 Cargar consumo (17/11): van a Movimientos con el formulario abierto
   const irACargar = (tipo) => { pedirCarga(tipo); setOpcion("movimientos"); };
   const conMovimientos = OPCIONES.some((o) => o.id === "movimientos");
@@ -202,7 +202,7 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {!bloqueado && actual.id === "log-lugares" && <LogisticaScreen empresaId={empresaId} usuario={usuario} />}
         {!bloqueado && actual.id === "planificacion" && <PlanificacionScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "presupuestar" && <PresupuestosScreen buscarInicial={buscarPresupuesto} />}
-        {!bloqueado && actual.id === "com-clientes" && <ClientesComercial onVerPresupuestos={verPresupuestos} onCuentaCorriente={verCuenta} />}
+        {!bloqueado && actual.id === "com-clientes" && <ClientesComercial onVerPresupuestos={verPresupuestos} conCuenta={veCuentas} />}
         {!bloqueado && actual.id === "balanceo" && <BalanceoLinea empresaId={empresaId} />}
         {!bloqueado && actual.id === "minuta" && <MinutaPestana empresa={empresa} />}
         {!bloqueado && actual.id === "panel" && <PanelProduccion />}

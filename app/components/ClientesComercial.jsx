@@ -1,13 +1,15 @@
 "use client";
 // 🤝 Comercial → Clientes (N2, auditoría 12/12): la casa del cliente fuera de
 // Finanzas. Cada cliente de la agenda con sus datos de contacto y sus
-// presupuestos (cuántos, abiertos, aprobados y el último). Desde acá se ven
-// sus presupuestos; el Dueño también abre su cuenta corriente.
+// presupuestos (cuántos, abiertos, aprobados y el último). N13 (25/12): cada
+// uno abre su ficha única (ClienteFicha.jsx) con datos, OT y presupuestos; el
+// Dueño ve ahí también el saldo y los cobros.
 // Usa lo mismo que el Presupuestero (/api/presupuestos), así que lo ve quien
 // puede presupuestar: Dueño, Administración y el área Diseño.
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { Spinner, Badge } from "./ui";
+import ClienteFicha from "./ClienteFicha";
 import { ESTADOS, pesos, fechaTexto } from "../lib/presupuestos";
 import { resumirClientes, buscarClientes, detallePresupuestos } from "../lib/clientesComercial";
 
@@ -18,11 +20,14 @@ async function pedir(url) {
   return d;
 }
 
-export default function ClientesComercial({ onVerPresupuestos = null, onCuentaCorriente = null }) {
+export default function ClientesComercial({ onVerPresupuestos = null, conCuenta = false }) {
   const [clientes, setClientes] = useState(null);
   const [presupuestos, setPresupuestos] = useState([]);
   const [error, setError] = useState(null);
   const [buscar, setBuscar] = useState("");
+  const [ficha, setFicha] = useState(null);
+  const [version, setVersion] = useState(0);
+  const recargar = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
     let vivo = true;
@@ -34,7 +39,7 @@ export default function ClientesComercial({ onVerPresupuestos = null, onCuentaCo
       })
       .catch((e) => vivo && setError(e.message));
     return () => { vivo = false; };
-  }, []);
+  }, [version]);
 
   const lista = useMemo(() => resumirClientes(clientes || [], presupuestos), [clientes, presupuestos]);
   const visibles = useMemo(() => buscarClientes(lista, buscar), [lista, buscar]);
@@ -71,10 +76,10 @@ export default function ClientesComercial({ onVerPresupuestos = null, onCuentaCo
                   {estado && <Badge variant={estado.variante}>{estado.texto}</Badge>}
                 </div>
               )}
-              {(onVerPresupuestos && c.cantidad > 0) || (onCuentaCorriente && c.cliente_id) ? (
+              {c.cliente_id || (onVerPresupuestos && c.cantidad > 0) ? (
                 <div className="flex flex-wrap gap-2 pt-1">
+                  {c.cliente_id && <button type="button" className="g-btn g-btn-primary text-[13px]" aria-label={`Abrir la ficha de ${c.nombre}`} onClick={() => setFicha(c)}>📇 Abrir ficha</button>}
                   {onVerPresupuestos && c.cantidad > 0 && <button type="button" className="g-btn g-btn-secondary text-[13px]" onClick={() => onVerPresupuestos(c.nombre)}>🧮 Ver sus presupuestos</button>}
-                  {onCuentaCorriente && c.cliente_id && <button type="button" className="g-btn g-btn-secondary text-[13px]" onClick={() => onCuentaCorriente(c)}>💰 Cuenta corriente</button>}
                 </div>
               ) : null}
             </li>
@@ -82,6 +87,7 @@ export default function ClientesComercial({ onVerPresupuestos = null, onCuentaCo
         })}
       </ul>
       {lista.length > 0 && !visibles.length && <p className="text-[14px] text-gypi-dim">Ninguno coincide con «{buscar}».</p>}
+      {ficha && <ClienteFicha clienteId={ficha.cliente_id} nombre={ficha.nombre} conCuenta={conCuenta} onCerrar={() => setFicha(null)} onCambio={recargar} onVerPresupuestos={onVerPresupuestos} />}
     </div>
   );
 }
