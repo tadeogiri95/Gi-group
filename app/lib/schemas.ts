@@ -1793,6 +1793,12 @@ export const ingresosPlanillaBody = z.object({
   accion: z.enum(["activar", "desactivar"]),
 });
 
+// ── /api/finanzas/sos/stock POST (25/12, I1): "No es para el depósito" y deshacerlo
+export const facturaAlStockBody = z.object({
+  accion: z.enum(["descartar", "volver"]),
+  id: z.number().int().positive(),
+}).strict();
+
 // ── /api/reportes/uso-equipo POST (23/12, U2): recordatorio de los miércoles
 export const recordatorioUsoBody = z.object({
   // escaneo_*: el aviso del mediodía al supervisor (25/12, U10)

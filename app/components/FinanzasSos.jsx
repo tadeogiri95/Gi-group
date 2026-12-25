@@ -9,9 +9,13 @@
 // 01/12 (pedido de Tadeo): cada renglón muestra lo que va a la cuenta (el
 // neto en la factura A, el total en las demás) y la cuenta se puede corregir
 // antes de cargar, con la opción de recordarla para ese proveedor.
+// 25/12 (I1): al terminar, las facturas de materiales preguntan "¿Entró al
+// depósito?" para sumarlas al stock (FacturasAlStock); las que quedaron sin
+// contestar se ven arriba al volver a entrar.
 import { useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
+import FacturasAlStock, { pedirFacturasAlStock } from "./FacturasAlStock";
 import { Chip, Modal, Spinner } from "./ui";
 import SelectBuscable from "./ui/SelectBuscable";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
@@ -45,6 +49,7 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
   const [recordar, setRecordar] = useState(new Set());
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
+  const [alStock, setAlStock] = useState(null);
 
   async function abrir(file) {
     if (!file) return;
@@ -73,7 +78,8 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
       const cuentas = Object.fromEntries(Object.entries(cambiadas).filter(([k]) => tildadas.has(k)));
       const x = await pedir({ accion: "importar", texto, claves: [...tildadas], cuentas, recordar: [...recordar].filter((k) => cuentas[k]) });
       toast.success(`Listo: ${x.cargadas} comprobantes cargados${x.proveedores_nuevos ? `, ${x.proveedores_nuevos} proveedores nuevos` : ""}${x.cuentas_recordadas ? `, ${x.cuentas_recordadas} cuentas recordadas` : ""}`);
-      onImportado();
+      const cargadas = (await pedirFacturasAlStock()).filter((f) => tildadas.has(f.clave));
+      if (cargadas.length) { setAlStock(cargadas); setOcupado(false); } else onImportado();
     } catch (e) {
       setError(e.message);
       setOcupado(false);
@@ -97,12 +103,27 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
   const alternar = (clave) => setRecordar((s) => { const n = new Set(s); if (n.has(clave)) n.delete(clave); else n.add(clave); return n; });
   const conSelector = vista === "nueva" || vista === "dudosa";
 
+  if (alStock) {
+    return (
+      <Modal open onClose={onImportado} title="¿Entró al depósito?" maxWidth={920}>
+        <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
+          <p className="m-0 text-[13px] text-gypi-dim">
+            Las facturas ya están en Finanzas. Estas son de materiales: decí cuáles entraron y Gypi las suma al stock con su precio. Las que dejes sin contestar quedan en 📄 Importar S.O.S.
+          </p>
+          <FacturasAlStock iniciales={alStock} />
+          <div className="flex justify-end"><button type="button" className="g-btn g-btn-primary" onClick={onImportado}>Terminar</button></div>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal open onClose={ocupado ? () => {} : onCerrar} title="Importar CSV del S.O.S Contador" maxWidth={920}>
       <div className="flex flex-col gap-3 text-[14px] text-gypi-text">
         <p className="m-0 text-[13px] text-gypi-dim">
           Elegí el CSV de compras que baja el S.O.S. Gypi se fija cuáles ya están cargados (en el libro, en una factura de orden de compra o a mano) para no duplicarlos. En las facturas A va a la cuenta el importe sin IVA (el IVA va a IVA Crédito Fiscal); en las B, C y demás, el total. La cuenta sale de cada proveedor (si no tiene, la del S.O.S, para revisar) y la podés cambiar antes de cargar.
         </p>
+        {!d && <FacturasAlStock />}
         <input type="file" accept=".csv,text/csv,text/plain" aria-label="CSV del S.O.S" disabled={ocupado} onChange={(e) => abrir(e.target.files?.[0])} />
         {ocupado && !d && <Spinner size={18} />}
         {d && (

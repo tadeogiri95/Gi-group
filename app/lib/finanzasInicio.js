@@ -8,6 +8,7 @@ import { fechaDebito } from "./finanzasDiasHabiles";
 import { textoParaOrdenar } from "./finanzasParaOrdenar";
 import { textoDirectos } from "./finanzasDevengarSiempre";
 import { textoRepetidosLibro } from "./finanzasRepetidosLibro";
+import { textoFacturasAlStock } from "./facturasAlStock";
 import { esperaAlDueno, ordenesParaAprobar, textoParaAprobar } from "./finanzasContable";
 
 /** Las pantallas de Finanzas agrupadas por tema, en el orden del menú. */
@@ -57,7 +58,7 @@ const sumarDias = (fecha, n) => { const d = new Date(`${fecha}T12:00:00Z`); d.se
  * pantalla (ir) y dice cuántos son y por cuánto.
  * @returns {{ id, texto, ir, cantidad, importe?, tono: "rojo"|"ambar"|"normal" }[]}
  */
-export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = [], costos = 0, costosTotal = 0, plazosVencidos = 0, feriados = null, sinFactura = 0, libroManual = 0, cuentasSinPlan = [], paraOrdenar = 0, pagosDirectos = 0, repetidosLibro = 0 }) {
+export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = [], costos = 0, costosTotal = 0, plazosVencidos = 0, feriados = null, sinFactura = 0, libroManual = 0, cuentasSinPlan = [], paraOrdenar = 0, pagosDirectos = 0, repetidosLibro = 0, facturasAlStock = 0 }) {
   const out = [];
   const plural = (n, uno, varios) => (n === 1 ? uno : varios.replace("N", String(n)));
   const miCaja = revisar.filter((o) => o.origen === "mi_caja");
@@ -133,6 +134,10 @@ export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = 
   // A6 (17/12): cargado en el libro y también en Gypi → la misma bandeja
   if (repetidosLibro > 0) {
     out.push({ id: "repetidos_libro", ir: "fin-devengamiento", cantidad: repetidosLibro, tono: "ambar", texto: textoRepetidosLibro(repetidosLibro) });
+  }
+  // I1 (25/12): facturas de materiales del S.O.S que no sumaron al stock → 📄 S.O.S
+  if (facturasAlStock > 0) {
+    out.push({ id: "facturas_stock", ir: "fin-sos", cantidad: facturasAlStock, tono: "normal", texto: textoFacturasAlStock(facturasAlStock) });
   }
   if (otras.length) {
     out.push({ id: "revisar", ir: "fin-tesoreria", cantidad: otras.length, tono: "normal", texto: plural(otras.length, "1 operación para revisar", "N operaciones para revisar") });

@@ -27,6 +27,7 @@ import { ESTADOS_OC_RECIBIDA, faltaFacturaOc } from "../../../lib/ordenesCompra"
 import { CLAVE_LIBRO_FIN } from "../../../lib/finanzasLibro";
 import { leerGastosDirectos, leerParaOrdenar } from "../../../lib/finanzasParaOrdenarServidor";
 import { leerRepetidosLibro } from "../../../lib/finanzasRepetidosLibroServidor";
+import { leerFacturasAlStock } from "../../../lib/facturasAlStockServidor";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const leerSiHay = (sesion, path, maxFilas) => leer(sesion, path, maxFilas).catch(() => []);
@@ -45,7 +46,7 @@ export async function GET(request) {
     const tesoreria = await leer(sesion, `fin_tesoreria?empresa_id=eq.${e}&select=cuenta,nombre,tipo,moneda,activa`);
     const lista = encodeURIComponent(tesoreria.map((t) => `"${String(t.cuenta).replace(/"/g, "")}"`).join(","));
     const cuentasPf = tesoreria.filter((t) => t.tipo === "plazo_fijo").map((t) => t.cuenta);
-    const [ops, revisar, ordenes, cheques, planificacion, mantenimientos, fallas, gastos, plazos, opsPlazos, recibidas, quitados, libro, sinPlan, paraOrdenar, pagosDirectos, repetidosLibro] = await Promise.all([
+    const [ops, revisar, ordenes, cheques, planificacion, mantenimientos, fallas, gastos, plazos, opsPlazos, recibidas, quitados, libro, sinPlan, paraOrdenar, pagosDirectos, repetidosLibro, facturasAlStock] = await Promise.all([
       tesoreria.length ? leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=fecha,total,total_ars,cuenta_debe,cuenta_haber,estado&order=fecha.asc`, 100000) : [],
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&estado=eq.para_revisar&anulada_at=is.null&select=id,origen,total`, 2000),
       leerSiHay(sesion, `fin_ordenes_pago?empresa_id=eq.${e}&estado=in.(borrador,para_aprobar,aprobada,rechazada)&select=id,numero,estado,total,generado`),
@@ -68,6 +69,8 @@ export async function GET(request) {
       leerGastosDirectos(sesion).then((r) => r.length).catch(() => 0),
       // A6 (17/12): lo cargado en el libro y también en Gypi (si falla, nada)
       leerRepetidosLibro(sesion).then((r) => r.parejas.length).catch(() => 0),
+      // I1 (25/12): facturas de materiales del S.O.S que no sumaron al stock (si falla, nada)
+      leerFacturasAlStock(sesion, { conSugeridos: false, hoy }).then((r) => r.facturas.length).catch(() => 0),
     ]);
     const confirmadas = ops.filter((o) => o.estado !== "para_revisar");
     // 3/12: la plata es solo caja y bancos (plazos fijos y FCI son inversiones)
@@ -93,6 +96,7 @@ export async function GET(request) {
       paraOrdenar,
       pagosDirectos,
       repetidosLibro,
+      facturasAlStock: apagados.includes("stock") ? 0 : facturasAlStock,
       plazosVencidos: guardados.length ? vencidosPendientes(guardados, opsPlazos.ops, cuentasPf, hoy, { cuentasInteres: opsPlazos.cuentasInteres }).length : 0,
     });
     return NextResponse.json({
