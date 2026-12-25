@@ -3,6 +3,9 @@
 // Detecta empleados con turno programado para hoy que no ficharon entrada
 // y envía push notification a los gerenciales de cada empresa afectada.
 //
+// Desde el 25/12 (U10) también avisa al supervisor de la etapa que no escaneó
+// nada en la mañana, si gerencia lo prendió (app/lib/termometroUsoServidor.js).
+//
 // Riesgo si no se hace: ausencias pasan desapercibidas hasta que alguien
 // revisa el dashboard — la gerencia pierde visibilidad en tiempo real.
 
@@ -13,6 +16,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import { logger } from "../../../lib/logger";
 import { ahoraArg } from "../../../lib/dates";
 
+import { avisarSinEscaneoATodas } from "../../../lib/termometroUsoServidor";
 import { conMonitoreoCron } from "../../../lib/cronMonitor";
 import { getModulosEmpresa } from "../../../lib/planEnforcement";
 export const runtime = "nodejs";
@@ -144,6 +148,12 @@ async function ejecutar(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ ok: true, skipped: "fin_de_semana", fecha });
   }
 
+  // Va primero y aparte: no depende del fichaje, y si falla las ausencias salen igual
+  const avisosEscaneo = await avisarSinEscaneoATodas(fecha).catch((e: unknown) => {
+    logger.error("[cron/push-ausencias] aviso de escaneo", e as Error);
+    return 0;
+  });
+
   try {
     // Todos los empleados activos con diagrama (paginado, F3-07)
     const empleados = await sbGetTodo<{
@@ -160,7 +170,7 @@ async function ejecutar(request: NextRequest): Promise<NextResponse> {
     });
 
     if (!conTurnoHoy.length) {
-      return NextResponse.json({ ok: true, ausentes: 0, fecha });
+      return NextResponse.json({ ok: true, ausentes: 0, fecha, avisos_escaneo: avisosEscaneo });
     }
 
     // Agrupar por empresa para consultar fichadas de a una empresa
@@ -205,6 +215,7 @@ async function ejecutar(request: NextRequest): Promise<NextResponse> {
       diaKey,
       ausentes: totalAusentesProcesados,
       notificaciones_enviadas: totalNotificaciones,
+      avisos_escaneo: avisosEscaneo,
     });
   } catch (e) {
     logger.error("[cron/push-ausencias] Error fatal", e as Error);

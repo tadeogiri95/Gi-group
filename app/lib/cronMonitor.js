@@ -100,7 +100,7 @@ export const CRONS_DESCRIPCION = {
   "limpiar-tokens": "Borra sesiones y códigos vencidos",
   "trial-reminder": "Avisa a las empresas que se les termina la prueba",
   "vencer-trials": "Vence las pruebas gratis que terminaron",
-  "push-ausencias": "Avisa al celular quién no fichó entrada al mediodía",
+  "push-ausencias": "Avisa al celular, al mediodía, quién no fichó entrada y qué etapa no escaneó",
   "health-check": "Revisa que Gypi esté funcionando",
   "reengagement-onboarding": "Recuerda terminar la puesta en marcha",
   "reconciliacion-mp": "Compara las suscripciones con Mercado Pago",
