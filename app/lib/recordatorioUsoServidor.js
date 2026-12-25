@@ -14,14 +14,14 @@ async function estaActivo(e) {
 }
 
 // Los legajos con algún celular anotado (sin traer la dirección del celular)
-async function legajosConCelular(e) {
+export async function legajosConCelular(e) {
   const { data } = await sbGetAll(`push_tokens?empresa_id=eq.${e}&select=legajo&order=id.asc`);
   return new Set(data.map((t) => String(t.legajo)));
 }
 
 /** Para la pantalla: si está prendido y a quién le llegaría hoy. */
-export async function leerRecordatorio(e, hoy, { empleados, periodos }) {
-  const [activo, conCelular] = await Promise.all([estaActivo(e), legajosConCelular(e)]);
+export async function leerRecordatorio(e, hoy, { empleados, periodos }, celulares = null) {
+  const [activo, conCelular] = await Promise.all([estaActivo(e), celulares || legajosConCelular(e)]);
   return { activo, para: aQuienRecordar({ hoy, empleados, periodos, conCelular }).map(({ id, nombre, celular }) => ({ id, nombre, celular })) };
 }
 

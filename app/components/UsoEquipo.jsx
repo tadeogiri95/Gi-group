@@ -2,10 +2,13 @@
 // app/components/UsoEquipo.jsx — Equipo → 📱 Uso de Gypi (auditoría 22/12,
 // U1): quién carga, quién entra y no carga, y quién no la usa, en los últimos
 // 7 o 30 días. Solo gerencia. Reglas en app/lib/usoEquipo.js; datos de
-// /api/reportes/uso-equipo.
+// /api/reportes/uso-equipo. 📲 Avisos en el celular (auditoría 24/12, U5):
+// quién no los tiene y una hoja con su código para instalar Gypi en un minuto.
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
-import { ESTADOS_USO, PERIODOS, porArea, textoUltimo, tipoUso } from "../lib/usoEquipo";
+import { useAuth } from "../context/AuthContext";
+import { imprimirTarjetas, linkPersonal } from "../lib/tarjetasQR";
+import { ESTADOS_USO, PASOS_CELULAR, PERIODOS, porArea, textoUltimo, tipoUso } from "../lib/usoEquipo";
 import { Chip, Spinner } from "./ui";
 
 const miles = (n) => Number(n || 0).toLocaleString("es-AR");
@@ -30,6 +33,53 @@ function Persona({ p, hoy }) {
         </p>
       )}
     </li>
+  );
+}
+
+// 📲 Avisos en el celular (U5): quién no los tiene y la hoja para instalar Gypi
+function Celulares({ datos }) {
+  const { empresa } = useAuth() || {};
+  const [error, setError] = useState(null);
+  const { con, total, sin } = datos;
+  const imprimir = (gente) => {
+    setError(null);
+    if (!empresa?.slug) { setError("No pude armar el link de la empresa. Recargá la página y probá de nuevo."); return; }
+    imprimirTarjetas({
+      titulo: "Gypi en tu celular",
+      empresa: empresa.nombre_corto || empresa.nombre || "",
+      tarjetas: gente.map((p) => ({
+        nombre: p.nombre,
+        detalle: `Legajo ${p.legajo}`,
+        link: linkPersonal(window.location.origin, empresa.slug, p.legajo),
+        pie: PASOS_CELULAR,
+      })),
+    }).catch((err) => setError(err.message));
+  };
+  return (
+    <section aria-label="Avisos en el celular" className="rounded-xl border border-gypi-border bg-gypi-surface p-3.5 flex flex-col gap-2.5">
+      <h3 className="m-0 text-[14px] font-bold text-gypi-text">📲 Avisos en el celular: {con} de {total}</h3>
+      {sin.length ? (
+        <>
+          <p className="m-0 text-[13px] text-gypi-dim leading-snug">
+            {sin.length === 1 ? "A 1 persona" : `A ${sin.length} personas`} no le llegan los avisos de Gypi (tareas, pedidos, el recordatorio). Imprimí la hoja: cada uno escanea su código, instala Gypi y prende los avisos en un minuto.
+          </p>
+          <ul className="m-0 p-0 list-none text-[13px] text-gypi-text">
+            {[...new Set(sin.map((p) => p.area))].map((area) => ({ area, personas: sin.filter((p) => p.area === area) })).map((g) => (
+              <li key={g.area} className="py-1 border-t border-gypi-border">
+                <span className="font-semibold">{g.area}:</span>{" "}
+                {g.personas.map((p) => `${p.nombre}${p.sin_activar ? " (sin activar)" : ""}`).join(", ")}
+              </li>
+            ))}
+          </ul>
+          <div className="flex gap-2 flex-wrap">
+            <button type="button" className="g-btn g-btn-primary" onClick={() => imprimir(sin)}>🖨️ Imprimir hojas para los {sin.length}</button>
+          </div>
+        </>
+      ) : (
+        <p className="m-0 text-[13px] text-gypi-text">✓ Todos tienen los avisos prendidos en el celular.</p>
+      )}
+      {error && <p role="alert" className="m-0 text-[13px] text-gypi-red-ink">{error}</p>}
+    </section>
   );
 }
 
@@ -150,6 +200,8 @@ export default function UsoEquipo() {
             </div>
           ))}
         </section>
+
+        {datos.celulares && <Celulares datos={datos.celulares} />}
 
         {datos.recordatorio && <Recordatorio inicial={datos.recordatorio} />}
 

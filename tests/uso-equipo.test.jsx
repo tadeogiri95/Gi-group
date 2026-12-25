@@ -5,7 +5,7 @@ import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { render, screen, cleanup, waitFor, fireEvent, within } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { armarUso, desdeDe, pidioLaPersona, porArea, textoUltimo } from "../app/lib/usoEquipo.js";
+import { armarUso, avisosCelular, desdeDe, PASOS_CELULAR, pidioLaPersona, porArea, textoUltimo } from "../app/lib/usoEquipo.js";
 import { hoyArg } from "../app/lib/dates.js";
 
 before(() => {
@@ -189,4 +189,63 @@ test("Equipo — la pestaña la ve solo gerencia", async () => {
   const { default: EquipoScreen } = await import("../app/components/screens/EquipoScreen.jsx");
   render(<EquipoScreen empresa={{}} usuario={{ rol: "administrativo", solo_su_division: true }} seccion="documentacion" />);
   assert.equal(screen.queryByRole("tab", { name: "Uso de Gypi" }), null);
+});
+
+// ─── 📲 Avisos en el celular (auditoría 24/12, U5) ───
+
+test("avisos en el celular — quién no los tiene, por área, sin activar marcado", () => {
+  const c = avisosCelular(GENTE, new Set(["2"]));
+  assert.equal(c.total, 4);
+  assert.equal(c.con, 1);
+  assert.deepEqual(c.sin.map((p) => p.nombre), ["Caro Díaz", "Ana Pérez", "Dani Sosa"]);
+  assert.equal(c.sin.find((p) => p.id === "d").sin_activar, true);
+  assert.equal(c.sin.find((p) => p.id === "d").area, "Sin área");
+  assert.equal(avisosCelular(GENTE, new Set(["1", "2", "3", "4"])).sin.length, 0);
+  assert.match(PASOS_CELULAR, /Instalar Gypi/);
+  assert.match(PASOS_CELULAR, /Activar/);
+});
+
+test("ruta — dice quién no tiene avisos; si no puede leer los celulares, el tablero sale igual", async () => {
+  const tokens = (u) => /push_tokens/.test(u);
+  const base = createFetchMock([
+    { match: (u) => tokens(u), respond: () => ({ status: 200, body: [{ legajo: 1 }, { legajo: 1 }] }) },
+  ]);
+  mockApi({ empleados: GENTE });
+  const resto = global.fetch;
+  global.fetch = async (u, o) => (tokens(String(u)) ? base(u, o) : resto(u, o));
+  let d = await (await pedir()).json();
+  assert.equal(d.celulares.con, 1);
+  assert.deepEqual(d.celulares.sin.map((p) => p.legajo).sort(), [2, 3, 4]);
+
+  mockApi({ empleados: GENTE });
+  const resto2 = global.fetch;
+  global.fetch = async (u, o) => (tokens(String(u)) ? new Response(JSON.stringify({ message: "no" }), { status: 400 }) : resto2(u, o));
+  const r = await pedir();
+  assert.equal(r.status, 200);
+  d = await r.json();
+  assert.equal(d.celulares, null);
+  assert.ok(d.periodos[7]);
+});
+
+test("pantalla — avisos en el celular: lista a quién le falta y la hoja lleva su código y los pasos", async () => {
+  const periodos = armarUso({ hoy: HOY, empleados: GENTE });
+  const celulares = avisosCelular(GENTE, new Set(["2"]));
+  global.fetch = async () => new Response(JSON.stringify({ ok: true, hoy: HOY, periodos, sin_dato: [], celulares }), { status: 200 });
+  const escrito = [];
+  const abrir = window.open;
+  window.open = () => ({ document: { write: (h) => escrito.push(h), close() {} }, focus() {}, print() {} });
+  try {
+    const { AuthContext } = await import("../app/context/AuthContext.jsx");
+    render(<AuthContext.Provider value={{ empresa: { slug: "gi", nombre: "GI" } }}><UsoEquipo /></AuthContext.Provider>);
+    const sec = await screen.findByRole("region", { name: "Avisos en el celular" });
+    assert.match(sec.textContent, /1 de 4/);
+    assert.match(sec.textContent, /Ana Pérez/);
+    assert.match(sec.textContent, /Dani Sosa \(sin activar\)/);
+    assert.doesNotMatch(sec.textContent, /Beto Ruiz/);
+    fireEvent.click(within(sec).getByRole("button", { name: /Imprimir hojas para los 3/ }));
+    await waitFor(() => assert.ok(escrito.length));
+    assert.match(escrito.join(""), /Legajo 1</);
+    assert.equal((escrito.join("").match(/class="tarjeta"/g) || []).length, 3, "una hoja por cada uno sin avisos");
+    assert.match(escrito.join(""), /Instalar Gypi/);
+  } finally { window.open = abrir; }
 });
