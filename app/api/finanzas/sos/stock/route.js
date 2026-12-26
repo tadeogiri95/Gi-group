@@ -3,7 +3,8 @@
 // Reglas en app/lib/facturasAlStock.js. Sin migración.
 //
 //   GET  → { desde, facturas: [{ id, clave, fecha, comprobante, proveedor_id,
-//          proveedor, neto, sugeridos: [{ sku, nombre, unidad, precio, fecha }] }] }
+//          proveedor, neto, sugeridos: [{ sku, nombre, unidad, precio, fecha }],
+//          pedidos: los de compra sin cerrar que puede traer (I2, pedidosDeFactura.js) }] }
 //   POST { accion: "descartar" | "volver", id } → "No es para el depósito",
 //        o deshacerlo.
 //
