@@ -16,10 +16,9 @@ import { sb, sbGetAll, apiFetch } from "../lib/supabase";
 import Modal from "./ui/Modal";
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import { filtrarArticulos, leerQrArticulo, buscarArticuloPorSku } from "../lib/stock";
-import { leerCantidadMovimiento } from "../lib/movimientosStock";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { FotoArticulo } from "./AvisoSinStock";
-import { coincide, pendientesGuiado, textoResultado } from "../lib/conteoStock";
+import { coincide, leerContado, pendientesGuiado, textoResultado } from "../lib/conteoStock";
 
 const MAX_VISIBLES = 30;
 const COLS = "sku,nombre,unidad,division,familia,activo";
@@ -83,9 +82,8 @@ export default function ConteoStock({ usuario, skuInicial = null, onClose }) {
   const filtrados = useMemo(() => (texto.trim() ? filtrarArticulos(lista || [], { texto }) : []), [lista, texto]);
 
   const guardar = async () => {
-    const limpio = String(contado).trim();
-    const n = /^0+([.,]0*)?$/.test(limpio) ? 0 : leerCantidadMovimiento(limpio);
-    if (n === null || n === undefined || n < 0) { setError("Poné cuántos hay (0 si no hay ninguno)."); return; }
+    const n = leerContado(contado);
+    if (n === null) { setError("Poné cuántos hay (0 si no hay ninguno)."); return; }
     setEnviando(true);
     setError(null);
     try {

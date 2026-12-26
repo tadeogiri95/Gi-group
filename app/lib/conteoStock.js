@@ -15,6 +15,8 @@
 // Lo que ya se contó en la última semana no se vuelve a pedir.
 // Aquí solo están las reglas; la base la lee /api/stock/conteo.
 
+import { leerCantidadMovimiento } from "./movimientosStock";
+
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
 /** Hasta cuántos artículos se cuentan de una vez. */
@@ -27,6 +29,12 @@ export const DIAS_YA_CONTADO = 7;
 export const DIAS_RECONTAR_VALOR = 30;
 /** Retiros que cuentan como "recientes". */
 export const DIAS_RETIROS = 14;
+
+/** Lo que se escribió al contar: un número, 0 si no hay ninguno, o null si no se entiende. */
+export function leerContado(texto) {
+  const t = String(texto ?? "").trim();
+  return /^0+([.,]0*)?$/.test(t) ? 0 : leerCantidadMovimiento(t);
+}
 
 /** contado − sistema, redondeado. */
 export const diferenciaConteo = (contado, sistema) => r3((Number(contado) || 0) - (Number(sistema) || 0));
