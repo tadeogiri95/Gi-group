@@ -46,6 +46,8 @@ import { MOTIVO_LOTE, textoCierre } from "./lib/cerrarOt";
 import { conRegistroTareas } from "./lib/modulos";
 import { leerAvanceYHoras } from "./lib/otEnCursoDatos";
 import { avancePorOt } from "./lib/piezas";
+import { idsAtrasadas } from "./lib/paraDecidirHoy";
+import { tomarFiltro } from "./lib/filtroPendiente";
 import { hoyArg } from "./lib/dates";
 import { AVISO_DEMORA_GOOGLE, linksPlanilla } from "./lib/csvProyectos";
 import { CLAVE_FECHA_OBJETIVO, normalizarModo } from "./lib/semanaObjetivo";
@@ -364,6 +366,9 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
   const quietas = useMemo(() => (avanceHoras ? new Set(otSinMovimiento(proyectos, avanceHoras.piezasEscaneo || [], { hoy: hoyArg() }).map((x) => String(x.p.ot))) : null), [avanceHoras, proyectos]);
   const [limpiar, setLimpiar] = useState(false);
   // OT activas sin semana o sin cliente (D2, auditoría 25/12)
+  // Las OT atrasadas que cuenta "Para decidir hoy", que abre esta lista ya filtrada (26/12)
+  const atrasadas = useMemo(() => idsAtrasadas(proyectos, hoyArg(), pctEscaneo), [proyectos, pctEscaneo]);
+  useEffect(() => { const f = tomarFiltro("ot"); if (f === "atrasadas") { setVista("lista"); setFiltro(f); } else if (f === "calidad") setVista(f); }, []);
   const incompletas = useMemo(() => otIncompletas(proyectos, { modo: modoObjetivo, ultimaSync: syncCfg.ultima_sync }), [proyectos, modoObjetivo, syncCfg.ultima_sync]);
 
   const guardar = async (form) => {
@@ -553,6 +558,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
     if (filtro === "en_curso") { if (!filaEnCurso.has(String(p.ot))) return false; }
     else if (filtro === "incompletas") { if (!idsIncompletas.has(p.id)) return false; }
     else if (filtro === "quietas") { if (!quietas?.has(String(p.ot))) return false; }
+    else if (filtro === "atrasadas") { if (!atrasadas.has(p.id)) return false; }
     else if (filtro !== "todos" && p.estado !== filtro) return false;
     if (filtroDiv && p.division !== filtroDiv) return false;
     return coincideBusquedaOt(p, search);
@@ -630,6 +636,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           { id: "cerrado", texto: `${cerrados} cerradas` },
           { id: "todos", texto: `Todas (${proyectos.length})` },
           (incompletas.length > 0 || filtro === "incompletas") && { id: "incompletas", texto: `📝 ${incompletas.length} incompletas`, fuerte: true },
+          (atrasadas.size > 0 || filtro === "atrasadas") && { id: "atrasadas", texto: `⏰ ${atrasadas.size} pasaron su semana`, fuerte: true },
           quietas?.size > 0 && { id: "quietas", texto: `⏸ ${quietas.size} sin movimiento (${DIAS_SIN_MOVIMIENTO} días)`, fuerte: true },
         ].filter(Boolean).map((f, i) => (
           <span key={f.id} className="flex items-center gap-1">
@@ -651,6 +658,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
           En curso por división: {contarPorDivision(enCurso, divisionesCtx || []).map(d => `${d.nombre} ${d.cantidad}`).join(" · ")}
         </div>
       )}
+      {filtro === "atrasadas" && <div className="text-xs text-gypi-dim -mt-1 mb-2.5">Su semana del Plan ya pasó, no están cerradas y no llegan al 100 % escaneado. Si se terminaron, cerralas; si siguen, corregí la semana en el Plan.</div>}
 
       {/* Acciones de todos los días: grandes y con texto (revisión de la interfaz, 2026-10) */}
       <div className="flex gap-2 mb-2.5">

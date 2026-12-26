@@ -39,6 +39,7 @@ import { caminosFactura, limpiarPedidoFactura, pedidoFactura } from "../lib/carg
 import { moduloApagado, tieneModulo } from "../lib/modulos";
 import { useMiCaja } from "./MiCaja";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
+import { tomarFiltro } from "../lib/filtroPendiente";
 
 // Lo de Finanzas se baja solo si se usa (D2: 🧾 Cargar factura → gasto o Mi caja)
 const VentanaCargar = dynamic(() => import("./FinanzasCargar").then((m) => m.VentanaCargar), { ssr: false });
@@ -428,6 +429,13 @@ export default function ComprasScreen({ empresaId, empresa = null, usuario = nul
     limpiarPedidoFactura();
     irAFactura(p);
   }, [irAFactura]);
+  // 26/12: "Para decidir hoy" abre la pestaña con lo que hay que hacer: los
+  // pedidos esperando orden (A comprar) o las órdenes recibidas sin factura
+  useEffect(() => {
+    const f = tomarFiltro("compras");
+    if (f === "sin-factura") { setVista("ordenes"); setFiltroOrdenes("sin_factura"); }
+    else if (f === "pedidos") { setVista(conOrdenes ? "acomprar" : "pedidos"); setEstado("pendiente"); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Si falla (sin señal, servidor caído) no se asume "sin permisos": antes el
   // comprador quedaba viendo solo Pedidos sin saber por qué. Se avisa y se reintenta.

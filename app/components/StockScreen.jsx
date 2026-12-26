@@ -17,6 +17,7 @@ import { TAMANOS_ARTICULO } from "../lib/carga";
 import {
   AVISO_DEMORA_GOOGLE, CLAVE_STOCK_CSV, MAX_ETIQUETAS_ARTICULO, cantidadTexto, divisionesDe, filtrarArticulos, imprimirEtiquetasArticulos, syncAtrasada,
 } from "../lib/stock";
+import { tomarFiltro } from "../lib/filtroPendiente";
 import FichaArticulo, { Semaforo, guardarFotoArticulo } from "./FichaArticulo";
 import { puedePedir } from "../lib/compras";
 import { cantidadParaPedir } from "../lib/carritoCompras";
@@ -91,6 +92,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
   const [division, setDivision] = useState("");
   const [urgentes, setUrgentes] = useState(false);
   const [negativos, setNegativos] = useState(false);
+  const [faltan, setFaltan] = useState(false);
   const [foto, setFoto] = useState("");
   const [mostrar, setMostrar] = useState(MOSTRAR);
   const [elegidos, setElegidos] = useState(() => new Set());
@@ -126,6 +128,10 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
   }, []);
 
   useEffect(() => { cargar(); cargarCfg(); }, [cargar, cargarCfg]);
+  // 26/12: "Para decidir hoy" abre la lista ya filtrada en lo que no alcanza
+  useEffect(() => {
+    if (tomarFiltro("stock") === "faltan") { setFaltan(true); setUrgentes(false); setNegativos(false); }
+  }, []);
 
   // O3 (28/11): la planilla sigue siendo la base; se suma lo cargado en Gypi
   // que la planilla todavía no tenía al sincronizar (app/lib/stockVivo.js)
@@ -158,11 +164,12 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
   const ultimos = useMemo(() => (conPrecios ? ultimosPrecios(precios, articulos) : new Map()), [conPrecios, precios, articulos]);
 
   const divisiones = useMemo(() => divisionesDe(articulos), [articulos]);
-  const filtrados = useMemo(() => filtrarArticulos(articulos, { texto, division, urgentes, negativos, foto }), [articulos, texto, division, urgentes, negativos, foto]);
-  useEffect(() => { setMostrar(MOSTRAR); }, [texto, division, urgentes, negativos, foto]);
+  const filtrados = useMemo(() => filtrarArticulos(articulos, { texto, division, urgentes, negativos, faltan, foto }), [articulos, texto, division, urgentes, negativos, faltan, foto]);
+  useEffect(() => { setMostrar(MOSTRAR); }, [texto, division, urgentes, negativos, faltan, foto]);
   const conFotoTotal = useMemo(() => filtrarArticulos(articulos, { foto: "con" }).length, [articulos]);
   const urgentesTotal = useMemo(() => filtrarArticulos(articulos, { urgentes: true }).length, [articulos]);
   const negativosTotal = useMemo(() => filtrarArticulos(articulos, { negativos: true }).length, [articulos]);
+  const faltanTotal = useMemo(() => filtrarArticulos(articulos, { faltan: true }).length, [articulos]);
 
   const sincronizar = async () => {
     if (!cfg.inventario.trim()) { toast.show("Falta conectar la planilla MRP: pegá el link de INVENTARIO en Más → Planillas conectadas", AMBER); onPlanillas?.(); return; }
@@ -228,7 +235,7 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
         onFicha={(a) => setFicha(a)}
         onFiltro={(f) => {
           setTexto(""); setDivision(""); setFoto("");
-          setUrgentes(f === "urgentes"); setNegativos(f === "negativos");
+          setUrgentes(f === "urgentes"); setNegativos(f === "negativos"); setFaltan(false);
           enfocarLista();
         }} />
       {/* Los links del libro MRP se configuran en Más → Planillas conectadas
@@ -278,8 +285,9 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
         )}
       </div>
       <div className="flex gap-1.5 flex-wrap mb-3" role="group" aria-label="Filtros">
-        <Chip active={urgentes} onClick={() => { setUrgentes((u) => !u); setNegativos(false); }}>🔴 Urgentes ({urgentesTotal})</Chip>
-        {negativosTotal > 0 && <Chip active={negativos} onClick={() => { setNegativos((n) => !n); setUrgentes(false); }}>⚠ Stock negativo ({negativosTotal})</Chip>}
+        <Chip active={urgentes} onClick={() => { setUrgentes((u) => !u); setNegativos(false); setFaltan(false); }}>🔴 Urgentes ({urgentesTotal})</Chip>
+        {negativosTotal > 0 && <Chip active={negativos} onClick={() => { setNegativos((n) => !n); setUrgentes(false); setFaltan(false); }}>⚠ Stock negativo ({negativosTotal})</Chip>}
+        {(faltanTotal > 0 || faltan) && <Chip active={faltan} onClick={() => { setFaltan((n) => !n); setUrgentes(false); setNegativos(false); }}>📦 No alcanza para las OT ({faltanTotal})</Chip>}
         <Chip active={!division} onClick={() => setDivision("")}>Todas</Chip>
         {divisiones.map((d) => <Chip key={d} active={division === d} onClick={() => setDivision(division === d ? "" : d)}>{d}</Chip>)}
       </div>
@@ -290,6 +298,11 @@ export default function StockScreen({ empresa, empresaId, usuario = null, onPlan
         </div>
       )}
 
+      {faltan && (
+        <p className="m-0 mb-3 text-[13px] text-gypi-amber-ink">
+          A estos artículos no les alcanza el stock para lo que piden las OT (disponible en negativo): pedilos en Compras o revisá si el stock está bien cargado.
+        </p>
+      )}
       {negativos && (
         <p className="m-0 mb-3 text-[13px] text-gypi-amber-ink">
           Estos artículos tienen stock negativo en la planilla MRP: falta cargar un ingreso o hay un consumo de más. No cuentan como urgentes;
