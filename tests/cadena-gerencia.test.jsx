@@ -148,3 +148,17 @@ test("ruta — con la separación por empresa prendida, Presupuestos se lee con 
     Object.assign(process.env, previo);
   }
 });
+
+test("a cobrar (26/12) — usa el saldo por OT, igual que Cuentas corrientes", async () => {
+  const { saldosClientesSegunOt } = await import("../app/lib/finanzasOtClientes.js");
+  // El libro dice "a favor" (cobros sin venta anotada); por sus OT, debe 500.000
+  const libro = [{ clave: "c1", cliente_id: 1, nombre: "Paola", vendido: 0, cobrado: 1000000, saldo: -1000000, ultimo: "2026-12-01" }];
+  const otClientes = [{ clave: "c1", cliente_id: 1, nombre: "Paola", ots: [{ fecha: "2026-11-01", valor: 1500000 }], cobros: [{ fecha: "2026-12-01", importe: 1000000 }] }];
+  assert.deepEqual(resumenCobrar(libro, HOY), { total: 0, clientes: 0, viejos: 0 }, "con el libro no aparecía");
+  assert.deepEqual(resumenCobrar(saldosClientesSegunOt(libro, otClientes), HOY), { total: 500000, clientes: 1, viejos: 0 });
+  // Sin la cuenta por OT queda el libro
+  assert.deepEqual(resumenCobrar(saldosClientesSegunOt(libro, null), HOY), { total: 0, clientes: 0, viejos: 0 });
+  const r = readFileSync(new URL("../app/api/gerencia/cadena/route.js", import.meta.url), "utf8");
+  assert.match(r, /resumenCobrar\(saldosClientesSegunOt\(saldosClientes\(/);
+  assert.match(r, /leerCuentasOtClientes\(sesion, e\)/);
+});
