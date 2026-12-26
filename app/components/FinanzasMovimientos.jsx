@@ -296,11 +296,12 @@ export function Detalle({ op, datos, nombres = SIN_NOMBRES, onCerrar, onAnulada,
  * onCambio = avisa que se guardó algo, recargar = vuelve a leer.
  * @param {{ cajas?: string[]|null, saldos?: Map<number, number>|null, cajaNueva?: string, acciones?: any, onCambio?: (() => void)|null, recargar?: number }} props
  */
-export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaNueva = "", acciones = null, onCambio = null, recargar = 0 } = {}) {
-  const [periodo, setPeriodo] = useState(() => ({ desde: inicioMes(hoyAr()), hasta: hoyAr() }));
+export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaNueva = "", acciones = null, onCambio = null, recargar = 0, revisarDesde = null, abrirCostos = false } = {}) {
+  // revisarDesde (26/12, "Para decidir hoy"): solo lo para revisar, desde la más vieja
+  const [periodo, setPeriodo] = useState(() => ({ desde: revisarDesde && revisarDesde < inicioMes(hoyAr()) ? revisarDesde : inicioMes(hoyAr()), hasta: hoyAr() }));
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
-  const [filtros, setFiltros] = useState({ revisar: false, tipo: "", caja: "", proveedor: "", proyecto: "", centro: "", buscar: "", anuladas: false, montoDesde: "", montoHasta: "" });
+  const [filtros, setFiltros] = useState({ revisar: Boolean(revisarDesde), tipo: "", caja: "", proveedor: "", proyecto: "", centro: "", buscar: "", anuladas: false, montoDesde: "", montoHasta: "" });
   // Los filtros se pliegan: en el celular la lista quedaba debajo de 10 casillas (11/11, revisión de interfaz)
   const [verFiltros, setVerFiltros] = useState(false);
   const [detalle, setDetalle] = useState(null);
@@ -373,7 +374,7 @@ export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaN
         {campo("Desde", <input type="date" className="g-input" value={periodo.desde} onChange={(e) => e.target.value && setPeriodo((p) => ({ ...p, desde: e.target.value }))} />, "ml-auto")}
         {campo("Hasta", <input type="date" className="g-input" value={periodo.hasta} onChange={(e) => e.target.value && setPeriodo((p) => ({ ...p, hasta: e.target.value }))} />)}
       </div>
-      <CostosMantenimiento datosGasto={datos} onCargado={cambio} />
+      <CostosMantenimiento datosGasto={datos} onCargado={cambio} abrir={abrirCostos} />
       {verFiltros && (
       <div className="flex flex-wrap gap-2 mb-2">
         {filtro("tipo", "Tipo", [...new Set((datos.operaciones || []).map((o) => o.tipo))].map((t) => [t, nombreDeTipo(t, datos.tipos)]).sort((a, b) => a[1].localeCompare(b[1], "es")).map(([t, n]) => <option key={t} value={t}>{n}</option>))}

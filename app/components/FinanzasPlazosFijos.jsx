@@ -20,6 +20,7 @@ import { Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import BotonCargar from "./FinanzasCargar";
+import { tomarFiltro } from "../lib/filtroPendiente";
 
 async function postPf(body) {
   const res = await apiFetch("/api/finanzas/plazos-fijos", { method: "POST", body: JSON.stringify(body) });
@@ -475,6 +476,12 @@ export default function FinanzasPlazosFijos({ onCambio }) {
     }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
+  // 26/12: desde "Para decidir hoy" se abren directo los vencidos para registrar
+  const [abrirVencidos, setAbrirVencidos] = useState(false);
+  useEffect(() => { if (tomarFiltro("plazos") === "vencidos") setAbrirVencidos(true); }, []);
+  useEffect(() => {
+    if (abrirVencidos && datos?.pendientes?.length) { setVerVencidos(true); setAbrirVencidos(false); }
+  }, [abrirVencidos, datos]);
 
   const vigentes = useMemo(() => (datos?.plazos || []).filter((p) => p.situacion !== "terminado"), [datos]);
   const viejos = useMemo(() => (datos?.plazos || []).filter((p) => p.situacion === "terminado"), [datos]);
