@@ -44,7 +44,10 @@ export function resumenMateriales(ordenes = [], pedidos = [], hoy) {
   return { por_llegar: porLlegar, atrasadas, pedidos: sinOc };
 }
 
-/** Lo que deben los clientes (solo saldos a favor de la empresa) y cuánto es deuda quieta hace más de 60 días. */
+/**
+ * Lo que deben los clientes (solo saldos a favor de la empresa) y cuánto es deuda quieta hace más de 60 días.
+ * Desde el 26/12 llegan los saldos por OT (saldosClientesSegunOt), como en Cuentas corrientes.
+ */
 export function resumenCobrar(saldos = [], hoy) {
   const limite = diaUtc(hoy) - DIAS_DEUDA_VIEJA * DIA;
   let total = 0;

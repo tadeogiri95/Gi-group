@@ -4,7 +4,9 @@
 // Devuelve, de los pasos que no salen de las OT (esas ya las tiene el Inicio):
 //   presupuestos { esperando, viejos }        → si tiene Presupuestos y puede presupuestar
 //   materiales   { por_llegar, atrasadas, pedidos } → si tiene Compras
-//   cobrar       { total, clientes, viejos }  → solo el Dueño, con Finanzas
+//   cobrar       { total, clientes, viejos }  → solo el Dueño, con Finanzas;
+//                el saldo por OT (lo pedido menos lo pagado), igual que
+//                Finanzas → Cuentas corrientes (26/12)
 // Lo que no se puede ver o falla queda en null (ese paso no aparece). Solo la
 // oficina; con el pase del usuario ({ sesion }), salvo presupuestos.
 import { NextResponse } from "next/server";
@@ -18,6 +20,8 @@ import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { esDuenoFinanzas } from "../../../lib/finanzas";
 import { cuentasDeudores, saldosClientes } from "../../../lib/finanzasClientes";
 import { resumenPresupuestos, resumenMateriales, resumenCobrar } from "../../../lib/cadenaGerencia";
+import { saldosClientesSegunOt } from "../../../lib/finanzasOtClientes";
+import { leerCuentasOtClientes } from "../../../lib/finanzasOtClientesServidor";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
 const puede = async (sesion, modulo) => !(await requireModuloSesion(sesion, modulo).catch(() => true));
@@ -54,8 +58,16 @@ async function cobrar(sesion, hoy) {
   const deu = [...cuentasDeudores(cuentas)];
   if (!deu.length) return null;
   const lista = encodeURIComponent(deu.map((c) => `"${String(c).replace(/"/g, "")}"`).join(","));
-  const ops = await leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&estado=eq.confirmada&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=id,fecha,total_ars,cuenta_debe,cuenta_haber,cliente_id,entidad,anulada_at&order=fecha.asc,id.asc`, 100000);
-  return resumenCobrar(saldosClientes(ops, new Set(deu), clientes), hoy);
+  const [ops, otClientes] = await Promise.all([
+    leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&estado=eq.confirmada&or=(cuenta_debe.in.(${lista}),cuenta_haber.in.(${lista}))&select=id,fecha,total_ars,cuenta_debe,cuenta_haber,cliente_id,entidad,anulada_at&order=fecha.asc,id.asc`, 100000),
+    // 26/12 (Tadeo): el mismo saldo que Cuentas corrientes, por OT; si no se
+    // puede leer, queda el del libro como antes
+    leerCuentasOtClientes(sesion, e).then((r) => r.clientes).catch((err) => {
+      logger.warn("[gerencia/cadena] sin la cuenta por OT, va el saldo del libro", { error: String(err?.message || err) });
+      return null;
+    }),
+  ]);
+  return resumenCobrar(saldosClientesSegunOt(saldosClientes(ops, new Set(deu), clientes), otClientes), hoy);
 }
 
 export async function GET(request) {
