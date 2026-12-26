@@ -75,7 +75,7 @@ export function sectorGanador(sectores = []) {
     .sort((a, b) => tasa(a) - tasa(b) || b.piezas - a.piezas || b.firmadas - a.firmadas || a.codigo - b.codigo);
   const g = lista[0];
   if (!g) return null;
-  const trabajo = g.piezas > 0 ? `${g.piezas} ${g.piezas === 1 ? "pieza" : "piezas"}` : `${g.firmadas} ${g.firmadas === 1 ? "etapa firmada" : "etapas firmadas"}`;
+  const trabajo = g.piezas > 0 ? `${g.piezas} ${g.piezas === 1 ? "pieza" : "piezas"}` : `${g.firmadas} ${g.firmadas === 1 ? "etapa terminada" : "etapas terminadas"}`;
   const motivo = g.defectos === 0
     ? `Cero defectos con ${trabajo}`
     : `${trabajo} y solo ${g.defectos} ${g.defectos === 1 ? "defecto" : "defectos"}`;

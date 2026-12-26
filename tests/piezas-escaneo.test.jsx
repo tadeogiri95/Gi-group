@@ -1,6 +1,6 @@
 // tests/piezas-escaneo.test.jsx — Órdenes de Producción, parte 18: el
 // operario escanea cada pieza en Corte, Canto, CNC y Corte especial; cuando
-// pasan todas, la etapa de la OT queda terminada (falta la firma).
+// pasan todas, la etapa de la OT queda terminada (26/12: ya no lleva firma).
 import "./helpers/domSetup.js";
 import { test, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -96,7 +96,7 @@ test("mensaje — verde, ya estaba, salteó una etapa, no le toca, etapa termina
   assert.match(noToca.texto, /no pasa por esa etapa/);
   assert.equal(noToca.detalle, null);
   const fin = mensajeEscaneo({ ...base, progreso: { pasaron: 51, total: 51 }, etapaTerminada: { codigo: 2, nombre: "Canto" } }, NOMBRES);
-  assert.match(fin.detalle, /Canto: 51 de 51 .* ✅ Pasaron todas: la etapa Canto quedó terminada, falta la firma\./);
+  assert.match(fin.detalle, /Canto: 51 de 51 .* ✅ Pasaron todas: la etapa Canto quedó terminada\./);
   assert.deepEqual(mensajeEscaneo({ ok: false, error: "Esa pieza ya no está" }), { tono: "rojo", texto: "Esa pieza ya no está", detalle: null });
 });
 

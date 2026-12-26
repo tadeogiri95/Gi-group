@@ -15,8 +15,9 @@ export const MAX_ITEMS_CHECKLIST = 20;
 export const ESTADO_INFO = {
   pendiente: { nombre: "Pendiente", corto: "—" },
   en_curso: { nombre: "En curso", corto: "…" },
-  terminada: { nombre: "Terminada, falta la firma", corto: "✓" },
-  aprobada: { nombre: "Firmada", corto: "✓✓" },
+  terminada: { nombre: "Terminada", corto: "✓" },
+  // 26/12: la firma de etapas se sacó; las firmadas de antes se ven como terminadas
+  aprobada: { nombre: "Terminada", corto: "✓" },
   no_aplica: { nombre: "No aplica", corto: "n/a" },
 };
 
@@ -90,14 +91,14 @@ export function filasTablero(proyectos, { etapas = [], divisiones = [], avance =
       const fila = filasOt.get(c) || null;
       return { codigo: c, etapa: porCodigo.get(c), fila, estado: estadoEtapa(fila, horas.has(`${ot}|${c}`)) };
     });
-    const cerradas = celdas.filter((x) => x.estado === "aprobada" || x.estado === "no_aplica").length;
+    // 26/12: sin firma de etapas, "Terminé esta etapa" alcanza para cerrarla
+    const cerradas = celdas.filter((x) => ["terminada", "aprobada", "no_aplica"].includes(x.estado)).length;
     return {
       proyecto: p,
       liberada: !!p.liberada_at,
       semaforo: semaforoEntrega(p.fecha_entrega, hoy),
       celdas,
       cerradas,
-      porFirmar: celdas.filter((x) => x.estado === "terminada").length,
     };
   });
   return filas.sort((a, b) => {
@@ -110,7 +111,7 @@ export function filasTablero(proyectos, { etapas = [], divisiones = [], avance =
 /**
  * OT en curso: de las filas del tablero, las que tienen alguna etapa empezada
  * (con horas cargadas o marcada) y todavía no tienen todas sus etapas
- * cerradas (firmadas o "no aplica").
+ * cerradas (terminadas o "no aplica").
  */
 export function otEnCurso(filas) {
   return (filas || []).filter((f) =>

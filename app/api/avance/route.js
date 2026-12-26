@@ -2,8 +2,8 @@
 // (Órdenes de Producción, parte 5; ítem 39; migración 100).
 //
 // Body: { accion, ot, etapa?, liberacion?, puntos_criticos? }
-//   terminar   → cualquiera: "Terminé esta etapa" (queda esperando la firma)
-//   aprobar    → gestión: firma el cierre de la etapa
+//   terminar   → cualquiera: "Terminé esta etapa" (queda cerrada; 26/12 sin firma)
+//   aprobar    → gestión: (en desuso desde 26/12, ya no hay botón de firma)
 //   no_aplica  → gestión: la etapa no corresponde a esta OT
 //   reabrir    → gestión: vuelve la etapa a pendiente
 //   liberar    → gestión: libera la OT con lo tildado del checklist

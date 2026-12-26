@@ -26,8 +26,9 @@ import SeleccionarTodos from "./ui/SeleccionarTodos";
 
 function claseCelda(estado) {
   switch (estado) {
-    case "aprobada": return "bg-gypi-green/15 border-gypi-green text-gypi-green";
-    case "terminada": return "bg-gypi-amber/15 border-gypi-green text-gypi-amber-ink";
+    // 26/12: sin firma de etapas, terminada (o firmada de antes) = verde
+    case "aprobada":
+    case "terminada": return "bg-gypi-green/15 border-gypi-green text-gypi-green";
     case "en_curso": return "bg-gypi-amber/15 border-gypi-amber text-gypi-amber-ink";
     case "no_aplica": return "bg-transparent border-dashed border-gypi-border text-gypi-dim line-through";
     default: return "bg-transparent border-gypi-border text-gypi-dim";
@@ -78,7 +79,6 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
   const [escaneo, setEscaneo] = useState([]); // filas de v_avance_piezas (118)
   const [cargando, setCargando] = useState(true);
   const [aviso, setAviso] = useState(null);
-  const [soloPorFirmar, setSoloPorFirmar] = useState(false);
   const [celda, setCelda] = useState(null); // { proyecto, codigo }
   const [liberando, setLiberando] = useState(null); // proyecto
   const [sinDefinir, setSinDefinir] = useState([]); // piezas sin destino de la OT que se libera
@@ -125,8 +125,7 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
   // Con el checkeo manual de OT (141) en los procesos sin escaneo
   const conManual = useMemo(() => piezasConManual(escaneo, proyectos), [escaneo, proyectos]);
   const porEscaneo = useMemo(() => avancePorOt(conManual, reglasPieza(etapas).map((r) => r.codigo)), [conManual, etapas]);
-  const visibles = soloPorFirmar ? filas.filter((f) => f.porFirmar > 0) : filas;
-  const porFirmar = filas.reduce((s, f) => s + f.porFirmar, 0);
+  const visibles = filas;
 
   const enviar = async (body) => {
     setGuardando(true);
@@ -186,18 +185,12 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
     <div>
       {aviso && <div role="alert" className="text-[12px] text-gypi-red mb-2.5">{aviso}</div>}
       <PlanSemana divisiones={divisiones} proyectos={proyectos} empresaId={empresaId} etapas={etapas} avance={avance} piezas={conManual} />
-      {/* P2 (07/12): un solo 📈 Avance (escanear, terminé una etapa, firmar) */}
+      {/* P2 (07/12): un solo 📈 Avance (escanear, terminé una etapa, no aplica) */}
       <BotonAvance usuario={usuario} etapas={etapas} divisiones={divisiones} onHecho={() => cargar()} />
       <div className="flex items-center gap-2 mb-2.5">
         <div className="flex-1 text-[12px] text-gypi-dim">
-          {visibles.length} OT · ordenadas por entrega{porFirmar > 0 ? ` · ${porFirmar === 1 ? "1 etapa" : `${porFirmar} etapas`} por firmar` : ""}
+          {visibles.length} OT · ordenadas por entrega
         </div>
-        {porFirmar > 0 && (
-          <button onClick={() => setSoloPorFirmar(!soloPorFirmar)} aria-pressed={soloPorFirmar}
-            className={`min-h-[44px] px-3 rounded-full text-xs font-bold cursor-pointer border ${soloPorFirmar ? "bg-gypi-amber text-gypi-on-amber border-gypi-amber" : "bg-gypi-surface text-gypi-dim border-gypi-border"}`}>
-            Por firmar
-          </button>
-        )}
       </div>
 
       {visibles.length === 0 ? (
@@ -244,7 +237,7 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
                     <button key={c.codigo} onClick={() => { setCelda({ proyecto: p, codigo: c.codigo }); setError(null); }}
                       aria-label={`${c.etapa.nombre} de la OT ${p.ot}: ${nombreEstado(c.estado)}`}
                       className={`min-h-[44px] px-2.5 rounded-lg border text-xs font-bold cursor-pointer ${claseCelda(c.estado)}`}>
-                      {c.etapa.icon} {c.etapa.nombre}{esEtapaDeModulos(c.etapa) && (p.total_modulos || modulos.get(`${p.ot}|${c.codigo}`)) ? ` ${textoModulos(modulos.get(`${p.ot}|${c.codigo}`), p.total_modulos)}` : ""}{pctCelda(porEscaneo, p.ot, c)}{c.estado === "terminada" ? " ✓" : c.estado === "aprobada" ? " ✓✓" : ""}
+                      {c.etapa.icon} {c.etapa.nombre}{esEtapaDeModulos(c.etapa) && (p.total_modulos || modulos.get(`${p.ot}|${c.codigo}`)) ? ` ${textoModulos(modulos.get(`${p.ot}|${c.codigo}`), p.total_modulos)}` : ""}{pctCelda(porEscaneo, p.ot, c)}{c.estado === "terminada" || c.estado === "aprobada" ? " ✓" : ""}
                     </button>
                   ))}
                   {f.celdas.length === 0 && <span className="text-xs text-gypi-dim self-center">Sin ruta ni horas todavía</span>}
@@ -254,7 +247,7 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
           })}
         </div>
       )}
-      <div className="text-xs text-gypi-dim mt-3">Vacío: sin empezar · Amarillo: en curso · ✓: terminada, falta la firma · Verde ✓✓: firmada · Tachada: no aplica.</div>
+      <div className="text-xs text-gypi-dim mt-3">Vacío: sin empezar · Amarillo: en curso · Verde ✓: terminada · Tachada: no aplica.</div>
 
       {celda && celdaInfo && (
         <Hoja titulo={`${celdaInfo.etapa.nombre} · ${textoOt(celda.proyecto)}`} onClose={() => setCelda(null)}>
@@ -264,14 +257,14 @@ export default function TableroOt({ proyectos = [], empresaId, etapas = [], divi
             return e ? <div className="text-[12px] text-gypi-dim mb-1">🧩 {e.pasaron} de {e.total} piezas escaneadas ({e.porcentaje}%)</div> : null;
           })()}
           {celdaInfo.fila?.terminada_at && <div className="text-[12px] text-gypi-dim mb-1">Marcada como terminada el {fechaCorta(celdaInfo.fila.terminada_at.slice(0, 10))}</div>}
-          {celdaInfo.fila?.aprobada_at && <div className="text-[12px] text-gypi-dim mb-1">Firmada el {fechaCorta(celdaInfo.fila.aprobada_at.slice(0, 10))}</div>}
+          {!celdaInfo.fila?.terminada_at && celdaInfo.estado === "aprobada" && celdaInfo.fila?.aprobada_at && <div className="text-[12px] text-gypi-dim mb-1">Terminada el {fechaCorta(celdaInfo.fila.aprobada_at.slice(0, 10))}</div>}
           {celdaInfo.etapa.condicion_cierre && (
-            <div className="text-[13px] bg-gypi-surface rounded-xl p-3 border border-gypi-border my-2.5"><b>Para firmar:</b> {celdaInfo.etapa.condicion_cierre}</div>
+            <div className="text-[13px] bg-gypi-surface rounded-xl p-3 border border-gypi-border my-2.5"><b>Para darla por terminada:</b> {celdaInfo.etapa.condicion_cierre}</div>
           )}
           {error && <div role="alert" className="text-[12px] text-gypi-red mb-2">{error}</div>}
           <div className="flex flex-col gap-2 mt-3">
-            {celdaInfo.estado !== "aprobada" && (
-              <button onClick={() => accionEtapa("aprobar")} disabled={guardando} className="g-btn g-btn-primary">✓ Firmar el cierre de la etapa</button>
+            {!["terminada", "aprobada", "no_aplica"].includes(celdaInfo.estado) && (
+              <button onClick={() => accionEtapa("terminar")} disabled={guardando} className="g-btn g-btn-primary">✓ Marcar como terminada</button>
             )}
             {celdaInfo.estado !== "no_aplica" && (
               <button onClick={() => accionEtapa("no_aplica")} disabled={guardando} className="g-btn g-btn-secondary">No aplica en esta OT</button>

@@ -85,20 +85,19 @@ test("tarjeta — el supervisor no ve Finanzas; sin pendientes dice que no hay n
   await screen.findByText("✅ Nada esperando una decisión.");
 });
 
-test("K2 (07/12) — bandeja única: etapas por firmar, no conformes, remitos y pedidos, cada uno a su pantalla", () => {
+test("K2 (07/12) — bandeja única: no conformes, remitos y pedidos, cada uno a su pantalla (26/12: sin etapas por firmar)", () => {
   const items = itemsParaDecidir({ porFirmar: 3, noConformes: 1, remitos: 2, pedidos: 0 });
   assert.deepEqual(items.map((i) => [i.id, i.ir]), [
-    ["no_conformes", "proyectos:ot"], ["por_firmar", "proyectos:ot"], ["remitos", "inventario:movimientos"],
+    ["no_conformes", "proyectos:ot"], ["remitos", "inventario:movimientos"],
   ]);
-  assert.equal(items[1].texto, "3 etapas terminadas esperando tu firma (Tablero)");
 });
 
-test("K2 — la tarjeta del Dueño suma lo que espera firma o revisión", async () => {
+test("K2 — la tarjeta del Dueño suma lo que espera revisión (sin etapas por firmar)", async () => {
   const { pedidos } = tarjeta();
   const t = await screen.findByRole("region", { name: "Para decidir hoy" });
-  await within(t).findByText("2 etapas terminadas esperando tu firma (Tablero)");
-  assert.ok(within(t).getByText("2 piezas no conformes sin decidir (Tablero)"));
+  await within(t).findByText("2 piezas no conformes sin decidir (Tablero)");
+  assert.equal(within(t).queryByText(/esperando tu firma/), null);
   assert.ok(within(t).getByText("2 remitos con foto para revisar"));
   assert.ok(within(t).getByText("2 pedidos de material esperando orden de compra"));
-  assert.ok(pedidos.some((p) => String(p).startsWith("avance_etapas?estado=eq.terminada")));
+  assert.ok(!pedidos.some((p) => String(p).startsWith("avance_etapas?estado=eq.terminada")));
 });

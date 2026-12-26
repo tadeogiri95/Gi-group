@@ -129,7 +129,7 @@ test("DetalleOp — sin tareas muestra las etapas de la ruta con su estado (audi
   });
   render(<DetalleOp proyecto={OT} empresaId="emp-1" etapas={ETAPAS} divisiones={[MUEBLES]} onClose={() => {}} />);
   const lista = await screen.findByRole("region", { name: "Etapas de la OT" });
-  assert.match(lista.textContent, /Corte.*Firmada el 20\/10\/2026/);
+  assert.match(lista.textContent, /Corte.*Terminada el 20\/10\/2026/, "26/12: una firmada de antes se ve como terminada");
   assert.match(lista.textContent, /Enchapado.*En curso/, "con piezas escaneadas está en curso");
   assert.match(lista.textContent, /Armado.*Pendiente/);
   assert.equal(screen.queryByText(/nadie registró tareas/), null);

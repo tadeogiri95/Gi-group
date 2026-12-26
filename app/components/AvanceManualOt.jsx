@@ -60,7 +60,7 @@ export default function AvanceManualOt({ proyecto, etapas = [], divisiones = [],
     setEstado(null);
     const etapasValor = valorEtapasManual(procesos, textos, completar, piezas, ot);
     const valor = { activo, etapas: etapasValor, por: usuario?.apodo || usuario?.nombre || null, at: new Date().toISOString() };
-    // La etapa completada a mano queda terminada (falta la firma, como con el
+    // La etapa completada a mano queda terminada (como con el
     // último escaneo); la que se destildó vuelve a seguir el escaneo.
     const ahora = activo ? procesos.filter((e) => tieneEscaneo(piezas, ot, e.codigo) && completar.has(String(e.codigo))).map((e) => String(e.codigo)) : [];
     const nuevos = ahora.filter((c) => !completadosAntes.includes(c)).map(Number);

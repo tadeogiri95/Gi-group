@@ -253,7 +253,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
             )}
             {conTareas && !demo && (
               <BotonAvance usuario={usuario} etapas={etapas} directo="terminar"
-                boton={(abrir) => <BotonAccion icono="✅" titulo="Terminé una etapa" detalle="Queda esperando la firma" onClick={abrir} />} />
+                boton={(abrir) => <BotonAccion icono="✅" titulo="Terminé una etapa" detalle="Avisás que terminaste la etapa" onClick={abrir} />} />
             )}
             {conTareas && !demo && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Cuántas van escaneadas" onClick={() => setElegirPiezas(true)} />}
             {conProyectos && pdfsOt && <BotonAccion icono="📄" titulo="Ver PDF de una OT" detalle="Escaneá su QR" onClick={() => setVerPdf(true)} />}
