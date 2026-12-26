@@ -47,7 +47,7 @@ export default function SectorDelMes({ oficina = false, vuelta = 0 }) {
       {g ? (
         <div className="rounded-xl border border-gypi-amber/40 bg-gypi-amber/10 p-3 mb-2">
           <div className="font-heading text-[20px] font-extrabold text-gypi-text leading-tight">{g.nombre}</div>
-          <div className="text-[13px] text-gypi-text mt-0.5">{g.motivo}{g.firmadas > 0 && g.piezas > 0 ? ` · ${g.firmadas} ${g.firmadas === 1 ? "etapa firmada" : "etapas firmadas"}` : ""}</div>
+          <div className="text-[13px] text-gypi-text mt-0.5">{g.motivo}{g.firmadas > 0 && g.piezas > 0 ? ` · ${g.firmadas} ${g.firmadas === 1 ? "etapa terminada" : "etapas terminadas"}` : ""}</div>
         </div>
       ) : (
         <p className="text-[13px] text-gypi-dim m-0 mb-2">Todavía no hay sectores con trabajo suficiente para elegir (mínimo 10 piezas escaneadas).</p>
@@ -70,7 +70,7 @@ export default function SectorDelMes({ oficina = false, vuelta = 0 }) {
           {verTodos && (
             <table className="w-full text-[13px] mt-1">
               <thead>
-                <tr className="text-left text-gypi-dim text-[12px]"><th className="font-semibold py-1">Sector</th><th className="font-semibold text-right">Piezas</th><th className="font-semibold text-right">Firmadas</th><th className="font-semibold text-right">Defectos</th><th className="font-semibold text-right">Encontró</th></tr>
+                <tr className="text-left text-gypi-dim text-[12px]"><th className="font-semibold py-1">Sector</th><th className="font-semibold text-right">Piezas</th><th className="font-semibold text-right">Terminadas</th><th className="font-semibold text-right">Defectos</th><th className="font-semibold text-right">Encontró</th></tr>
               </thead>
               <tbody>
                 {datos.sectores.map((s) => (

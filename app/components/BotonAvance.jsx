@@ -42,11 +42,10 @@ export function CatalogoAvance({ documentos, onElegir }) {
   );
 }
 
-/** Terminar o firmar una etapa de una OT: se elige la etapa y se manda. */
+/** Terminar una etapa de una OT o marcar que no aplica: se elige la etapa y se manda. */
 export function EtapaAvance({ doc, ot, proyecto = null, etapas = [], divisiones = [], onListo, onClose }) {
   const toast = useToast();
   const [etapa, setEtapa] = useState(null);
-  const [noAplica, setNoAplica] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState(null);
   const lista = etapasParaAvance(proyecto || { ot }, etapas, divisiones);
@@ -57,10 +56,10 @@ export function EtapaAvance({ doc, ot, proyecto = null, etapas = [], divisiones 
     setGuardando(true);
     setError(null);
     try {
-      const r = await apiFetch("/api/avance", { method: "POST", body: JSON.stringify(cuerpoAvance(doc, { ot, etapa: etapa.codigo, noAplica })) });
+      const r = await apiFetch("/api/avance", { method: "POST", body: JSON.stringify(cuerpoAvance(doc, { ot, etapa: etapa.codigo })) });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "No se pudo guardar");
-      toast.success(textoHecho(doc, etapa.nombre, ot, noAplica));
+      toast.success(textoHecho(doc, etapa.nombre, ot));
       onListo?.(data);
     } catch (e) {
       setError(e.message);
@@ -84,15 +83,9 @@ export function EtapaAvance({ doc, ot, proyecto = null, etapas = [], divisiones 
           ))}
         </div>
       )}
-      {doc === "firmar" && (
-        <label className="flex items-center gap-2 min-h-[44px] text-sm mb-2">
-          <input type="checkbox" checked={noAplica} onChange={(ev) => setNoAplica(ev.target.checked)} />
-          Esta etapa no aplica a la OT
-        </label>
-      )}
       {error && <div role="alert" className="text-sm text-gypi-red mb-2">{error}</div>}
       <button type="button" disabled={!etapa || guardando} onClick={guardar} className="g-btn g-btn-primary w-full min-h-[52px] text-[15px]">
-        {guardando ? "Guardando…" : doc === "terminar" ? "✅ Terminé esta etapa" : noAplica ? "Marcar que no aplica" : "✍️ Firmar"}
+        {guardando ? "Guardando…" : doc === "terminar" ? "✅ Terminé esta etapa" : "Marcar que no aplica"}
       </button>
     </Modal>
   );
@@ -119,13 +112,13 @@ export function BotonAvance({ usuario, etapas = [], divisiones = [], contexto = 
     );
   } else if (doc === "escanear") {
     ventana = <EscanearPiezas usuario={usuario} etapas={etapas} tareaActiva={tareaActiva} onClose={() => listo()} />;
-  } else if ((doc === "terminar" || doc === "firmar") && !otElegida) {
+  } else if ((doc === "terminar" || doc === "no_aplica") && !otElegida) {
     ventana = (
       <ElegirOtCarga empresaId={usuario.empresa_id} titulo={`¿De qué OT? (${DOCUMENTOS_AVANCE[doc].nombre})`} verbo="Elegir"
         textoEscanear="📷 Escanear la OT, una pieza o un módulo" ayudaEscaner="Apuntá a la etiqueta de una pieza o de un módulo, o al QR de la OT"
         onClose={cerrar} onElegir={(o) => setOt(String(o))} />
     );
-  } else if (doc === "terminar" || doc === "firmar") {
+  } else if (doc === "terminar" || doc === "no_aplica") {
     ventana = <EtapaAvance doc={doc} ot={otElegida} proyecto={contexto.proyecto || null} etapas={etapas} divisiones={divisiones} onListo={listo} onClose={cerrar} />;
   }
 

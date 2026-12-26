@@ -60,7 +60,7 @@ test("normalizarChecklist — sin vacíos ni repetidos, hasta 20", () => {
   assert.deepEqual(normalizarChecklist("no es lista"), []);
 });
 
-test("filasTablero — columnas por ruta, estados, por firmar y orden por entrega", () => {
+test("filasTablero — columnas por ruta, estados, cerradas y orden por entrega", () => {
   const filas = filasTablero([
     { id: 1, ot: "7500", division: "muebles", fecha_entrega: "2026-11-30" },
     { id: 2, ot: "7495", division: "MUEBLES", fecha_entrega: "2026-10-10", liberada_at: "2026-10-01T10:00:00Z" },
@@ -73,8 +73,8 @@ test("filasTablero — columnas por ruta, estados, por firmar y orden por entreg
   assert.deepEqual(filas.map((f) => f.proyecto.ot), ["7495", "7500", "7510"], "sin fecha va al final");
   const [a, b, c] = filas;
   assert.deepEqual(a.celdas.map((x) => x.estado), ["aprobada", "terminada", "en_curso"]);
-  assert.equal(a.porFirmar, 1);
-  assert.equal(a.cerradas, 1);
+  assert.equal(a.porFirmar, undefined, "26/12: ya no hay etapas por firmar");
+  assert.equal(a.cerradas, 2, "terminada y firmada (de antes) cuentan como cerradas");
   assert.equal(a.liberada, true);
   assert.equal(a.semaforo, "rojo");
   assert.deepEqual(b.celdas.map((x) => x.estado), ["pendiente", "pendiente", "pendiente"]);
@@ -123,7 +123,7 @@ function operario(tareaActiva, proyectos = [{ ot: "7495", cliente: "Siciliano", 
   );
 }
 
-test("Terminé esta etapa — avisa que espera la firma y muestra los puntos críticos", async () => {
+test("Terminé esta etapa — avisa que quedó terminada y muestra los puntos críticos", async () => {
   const enviados = [];
   global.fetch = async (url, opts) => {
     enviados.push({ url: String(url), body: JSON.parse(opts.body) });
@@ -135,7 +135,7 @@ test("Terminé esta etapa — avisa que espera la firma y muestra los puntos cr�
   await waitFor(() => assert.equal(enviados.length, 1));
   assert.match(enviados[0].url, /\/api\/avance$/);
   assert.deepEqual(enviados[0].body, { accion: "terminar", ot: "7495", etapa: 2 });
-  await waitFor(() => assert.ok(screen.getByText(/esperando la firma del responsable/)));
+  await waitFor(() => assert.ok(screen.getByText(/la etapa quedó terminada/)));
 });
 
 test("Terminé esta etapa — no aparece estando parado", () => {
@@ -162,22 +162,24 @@ function mockTablero({ avance = [], horas = [], respuestaAvance }) {
   return pedidos;
 }
 
-test("tablero — el responsable firma una etapa terminada", async () => {
+test("tablero — sin firma: la oficina marca una etapa como terminada y no hay \"por firmar\"", async () => {
   const pedidos = mockTablero({
-    avance: [{ ot: "7495", etapa: 2, estado: "terminada", terminada_at: "2026-10-12T15:00:00Z" }],
-    respuestaAvance: () => ({ ok: true, avance: { estado: "aprobada", aprobada_at: "2026-10-13T10:00:00Z" } }),
+    avance: [{ ot: "7495", etapa: 1, estado: "terminada", terminada_at: "2026-10-12T15:00:00Z" }],
+    respuestaAvance: () => ({ ok: true, avance: { estado: "terminada", terminada_at: "2026-10-13T10:00:00Z" } }),
   });
   render(<TableroOt proyectos={[{ id: 1, ot: "7495", cliente: "Siciliano", division: "muebles", fecha_entrega: "2026-10-30" }]}
     empresaId={E} etapas={ETAPAS} divisiones={DIVISIONES} checklist={[]} />);
-  await waitFor(() => assert.ok(screen.getByText(/1 etapa por firmar/)));
-  fireEvent.click(screen.getByLabelText("Canteado de la OT 7495: Terminada, falta la firma"));
-  fireEvent.click(screen.getByText(/Firmar el cierre/));
+  await waitFor(() => screen.getByLabelText(/OT 7495: Terminada$/));
+  assert.equal(screen.queryByText(/por firmar/i), null);
+  assert.equal(screen.queryByText(/Firmar/), null);
+  fireEvent.click(screen.getByLabelText("Canteado de la OT 7495: Pendiente"));
+  fireEvent.click(screen.getByText(/Marcar como terminada/));
   await waitFor(() => assert.equal(pedidos.length, 1));
-  assert.deepEqual(pedidos[0], { accion: "aprobar", ot: "7495", etapa: 2 });
-  await waitFor(() => assert.ok(screen.getByLabelText("Canteado de la OT 7495: Firmada")));
+  assert.deepEqual(pedidos[0], { accion: "terminar", ot: "7495", etapa: 2 });
+  await waitFor(() => assert.ok(screen.getByLabelText("Canteado de la OT 7495: Terminada")));
 });
 
-test("tablero — la condición de cierre de la etapa se ve antes de firmar", async () => {
+test("tablero — la condición de cierre de la etapa se ve antes de darla por terminada", async () => {
   mockTablero({ respuestaAvance: () => ({ ok: true }) });
   render(<TableroOt proyectos={[{ id: 1, ot: "7495", division: "muebles" }]} empresaId={E} etapas={ETAPAS} divisiones={DIVISIONES} checklist={[]} />);
   await waitFor(() => screen.getByLabelText("Armado de la OT 7495: Pendiente"));

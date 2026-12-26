@@ -624,8 +624,8 @@ export function htmlReporteDiario({ empresa, slug, reporte: r }) {
     : nada("No se escanearon piezas.");
 
   const cerradas = r.etapasCerradas.length
-    ? tabla(r.etapasCerradas.slice(0, MAX).map((x) => fila(`${ot(x)} · ${escapeHtml(x.nombre)}`, x.que === "firmada" ? "Firmada" : "Terminada, falta la firma")).join(""))
-    : nada("Ninguna etapa se marcó ni se firmó.");
+    ? tabla(r.etapasCerradas.slice(0, MAX).map((x) => fila(`${ot(x)} · ${escapeHtml(x.nombre)}`, "Terminada")).join(""))
+    : nada("Ninguna etapa se marcó como terminada.");
 
   const instalacion = r.instalaciones.length
     ? r.instalaciones.map((i) =>
