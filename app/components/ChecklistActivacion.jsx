@@ -3,6 +3,7 @@
 // alta, el dueño ve qué le falta para que Gypi funcione en su planta.
 import { useEffect, useState } from "react";
 import { sb } from "../lib/supabase";
+import { moduloApagado } from "../lib/modulos";
 import { pasosActivacion, mostrarChecklist, diasRestantes } from "../lib/onboarding";
 
 const claveCerrado = (empresaId) => `gypi_checklist_cerrado_${empresaId}`;
@@ -31,12 +32,13 @@ export default function ChecklistActivacion({ empresa, goto, cargar = estadoActi
   });
   const enPeriodo = mostrarChecklist({ creadaEl: empresa?.created_at, cerrado, pasos: [{ hecho: false }] });
 
+  const sinFichaje = moduloApagado(empresa, "fichaje");
   useEffect(() => {
     if (!enPeriodo) return;
     let vivo = true;
-    cargar().then((hay) => { if (vivo) setPasos(pasosActivacion(hay)); });
+    cargar().then((hay) => { if (vivo) setPasos(pasosActivacion(hay, { sinFichaje })); });
     return () => { vivo = false; };
-  }, [enPeriodo, cargar]);
+  }, [enPeriodo, cargar, sinFichaje]);
 
   if (!pasos || !mostrarChecklist({ creadaEl: empresa?.created_at, cerrado, pasos })) return null;
 

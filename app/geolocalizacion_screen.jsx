@@ -17,6 +17,7 @@ import PlantasPanel from "./components/PlantasPanel";
 import { ordenarPlantas, nombrePlanta } from "./lib/plantas";
 import { MODOS_GEO, modoGeo, configParaModo, resumenGeo, avisoGeo } from "./lib/geoConfig";
 import { useEscape } from "./hooks/useEscape";
+import { useApagado } from "./hooks/useApagado";
 // Link de Maps, coordenadas y Plus Code: en app/lib/ubicacion.js (Logística los usa también)
 import { parseMapsInput, decodePlusCode } from "./lib/ubicacion";
 
@@ -426,7 +427,20 @@ function ModoGeoSelector({ valor, onChange }) {
 }
 
 /* ═══ COMPONENTE PRINCIPAL ═══ */
+// Con el Fichaje apagado quedan solo las plantas: los puntos y el control de
+// ubicación son para fichar (N14, auditoría 25/12). Lo cargado no se borra.
 export default function GeolocalizacionScreen({ empresaId }) {
+  if (useApagado("fichaje")) {
+    return (
+      <section aria-label="Plantas" className="font-body flex-1 overflow-y-auto px-[18px] pb-[110px]">
+        <PlantasPanel />
+      </section>
+    );
+  }
+  return <UbicacionesDeFichaje empresaId={empresaId} />;
+}
+
+function UbicacionesDeFichaje({ empresaId }) {
   const { divisiones: divisionesCtx, plantas: plantasCtx } = useAuth();
   const plantas = ordenarPlantas(plantasCtx);
   const DIVISIONES = getDivisionesConTodos(divisionesCtx);

@@ -137,7 +137,7 @@ export default function HomeContent() {
     if (destino === actual) return;
     router.push(destino, { scroll: false });
   };
-  const setScreen = (pantalla) => navegar(pantalla, null);
+  const setScreen = (pantalla) => { setHistorialLegajo(null); navegar(pantalla, null); };
 
   // ─── Carga de una OT desde el QR de un bulto (?carga=OT) y acta de
   // instalación (?acta=OT, se llega desde la carga firmada) ───
@@ -237,10 +237,10 @@ export default function HomeContent() {
   // pasos y el tablero); la sección va en la dirección (?sec=, ver navegar).
   const irA = (destino, legajo) => {
     const { pantalla, seccion } = partirDestino(destino);
-    if (legajo) setHistorialLegajo(legajo);
+    setHistorialLegajo(legajo || null);
     navegar(pantalla, seccion);
   };
-  const setSeccionMas = (seccion) => navegar(screen, seccion);
+  const setSeccionMas = (seccion) => { setHistorialLegajo(null); navegar(screen, seccion); };
 
   // ─── Carga de datos de la app ───
   const loadData = useCallback(async () => {
@@ -292,7 +292,7 @@ export default function HomeContent() {
         if (snap) setCtx((c) => ({ ...c, fichadaHoy: snap.fichadaHoy, fichadaAbierta: snap.fichadaAbierta }));
         const sinRed = typeof navigator !== "undefined" && navigator.onLine === false;
         setLoadError(sinRed
-          ? "Sin conexión: podés fichar y cargar tareas, se envían solas cuando vuelva la señal."
+          ? "Sin conexión: podés seguir cargando, se envía solo cuando vuelva la señal."
           : "No se pudieron cargar los datos. Tocá para reintentar.");
       }
       setReady(true);
@@ -348,7 +348,7 @@ export default function HomeContent() {
 
   const pend = (ctx.solicitudes || []).filter(s => s.estado === "pendiente").length;
   // Pantallas que son de un módulo (ítem 36): sin el módulo se ve el aviso en vez de la pantalla
-  const MODULO_PANTALLA = { chat: ["chat"], actividad: ["actividad", "obra"], "ger-actividad": ["actividad"] };
+  const MODULO_PANTALLA = { chat: ["chat"], actividad: ["actividad", "obra"], "ger-actividad": ["actividad"], "historial-fichajes": ["fichaje"] };
   const moduloFaltante = (MODULO_PANTALLA[screen] && !MODULO_PANTALLA[screen].some((m) => tieneModulo(empresa, m)))
     ? MODULO_PANTALLA[screen][0] : null;
   const isChat = screen === "chat" && !moduloFaltante;
@@ -358,7 +358,7 @@ export default function HomeContent() {
       const subtitles = { "ger-actividad": "Tareas del equipo", config: "Ajustes de la empresa", proyectos: "Órdenes de trabajo y reportes", presupuestos: "Presupuestos y clientes", inventario: "Stock y compras", mantenimiento: "Flota vehicular y maquinaria", finanzas: "Solo para el dueño", equipo: "Personas, horarios y reportes", solicitudes: "Permisos, vacaciones y avisos", "historial-fichajes": "Control de asistencia" };
       return subtitles[screen] || empresa?.nombre_corto || "Gypi";
     }
-    const subtitles = { cuenta: "Horario, fichadas y documentos", instalaciones: "El reporte del día", mantenimiento: "Flota vehicular y maquinaria", actividad: "Lo que hacés en la jornada", "mis-sols": "Permisos, vacaciones y avisos", "historial-fichajes": "Mi asistencia", documentos: "Mi documentación" };
+    const subtitles = { cuenta: tieneModulo(empresa, "fichaje") ? "Horario, fichadas y documentos" : "Horario y documentos", instalaciones: "El reporte del día", mantenimiento: "Flota vehicular y maquinaria", actividad: "Lo que hacés en la jornada", "mis-sols": "Permisos, vacaciones y avisos", "historial-fichajes": "Mi asistencia", documentos: "Mi documentación" };
     return subtitles[screen] || empresa?.nombre_corto || "Gypi";
   };
 
@@ -511,7 +511,7 @@ export default function HomeContent() {
           {!uIsGer && screen === "mantenimiento" && u?.es_mantenimiento && <BotonGestionScreen key={`mantenimiento:${seccionMas || ""}`} boton="mantenimiento" empresa={empresa} usuario={u} seccion={seccionMas} onSeccion={setSeccionMas} onVerPlanes={() => setShowBilling(true)} />}
           {uIsGer && screen === "historial-fichajes" && <HistorialFichajesScreen usuario={u} ctx={ctx} reglas={empresa?.reglas_asistencia} legajoVer={historialLegajo} onBack={() => setScreen("home")} />}
           {uIsGer && screen === "solicitudes" && <InboxScreen ctx={ctx} reload={loadData} usuario={u} />}
-          {uIsGer && screen === "equipo" && <EquipoScreen key={seccionMas || "equipo"} empresa={empresa} usuario={u} seccion={seccionMas} onSeccion={setSeccionMas} onVerPlanes={() => setShowBilling(true)} />}
+          {uIsGer && screen === "equipo" && <EquipoScreen key={`${seccionMas || "equipo"}:${historialLegajo || ""}`} empresa={empresa} usuario={u} seccion={seccionMas} buscar={(historialLegajo && ctx.empleados?.find((e) => e.legajo === historialLegajo)?.nombre) || ""} onSeccion={setSeccionMas} onVerPlanes={() => setShowBilling(true)} />}
           {uIsGer && screen === "ger-actividad" && <GerenciaActividadScreen empresaId={empresa?.id} />}
           {uIsGer && BOTONES.has(screen) && <BotonGestionScreen key={`${screen}:${seccionMas || ""}`} boton={screen} empresa={empresa} usuario={u} seccion={seccionMas} onSeccion={setSeccionMas} onVerPlanes={() => setShowBilling(true)} onIr={irA} />}
           {uIsGer && screen === "config" && (

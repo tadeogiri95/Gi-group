@@ -13,5 +13,5 @@ test("/api/og — el título con dos partes va en un div con display flex", () =
   assert.ok(i > 0);
   const div = src.slice(src.lastIndexOf("<div", i), i);
   assert.match(div, /display: 'flex'/);
-  assert.match(div, /<span>Tu equipo ficha,&nbsp;<\/span>/);
+  assert.match(div, /<span>Tu planta trabaja,&nbsp;<\/span>/);
 });

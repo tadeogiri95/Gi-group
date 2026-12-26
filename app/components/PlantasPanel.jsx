@@ -8,6 +8,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "./ui/Toast";
 import { useConfirm } from "./ui/ConfirmDialog";
 import { ordenarPlantas } from "../lib/plantas";
+import { useApagado } from "../hooks/useApagado";
 
 async function enviar(url, opts) {
   const res = await apiFetch(url, opts);
@@ -20,6 +21,8 @@ export default function PlantasPanel() {
   const { plantas: plantasCtx, recargarConfig, usuario } = useAuth();
   const plantas = ordenarPlantas(plantasCtx);
   const toast = useToast();
+  // Con el Fichaje apagado no se habla de dónde fichar (N14, auditoría 25/12)
+  const sinFichaje = useApagado("fichaje");
   const [confirmar, ConfirmDialog] = useConfirm();
   // editando: null | { id?: string, nombre: string } — sin id es una planta nueva
   const [editando, setEditando] = useState(null);
@@ -38,7 +41,7 @@ export default function PlantasPanel() {
         toast.success("Nombre actualizado");
       } else {
         await enviar("/api/config-empresa", { method: "POST", body: JSON.stringify({ action: "add_planta", nombre }) });
-        toast.success(`Listo: "${nombre}" agregada. Ahora podés asignarle personas y puntos de fichaje.`);
+        toast.success(`Listo: "${nombre}" agregada. Ahora podés asignarle personas${sinFichaje ? "" : " y puntos de fichaje"}.`);
       }
       setEditando(null);
       await recargarConfig?.();
@@ -52,7 +55,7 @@ export default function PlantasPanel() {
   const quitar = async (planta) => {
     const principal = plantas.find((p) => p.principal);
     const ok = await confirmar(
-      `Las personas y los puntos de fichaje de "${planta.nombre}" pasan a "${principal?.nombre}".`,
+      `Las personas${sinFichaje ? "" : " y los puntos de fichaje"} de "${planta.nombre}" pasan a "${principal?.nombre}".`,
       { title: `¿Quitar ${planta.nombre}?`, confirmLabel: "Quitar planta", destructive: true }
     );
     if (!ok) return;
@@ -123,7 +126,7 @@ export default function PlantasPanel() {
 
       <p className="text-[12px] text-gypi-dim mt-2 mb-0 leading-relaxed">
         {plantas.length > 1
-          ? "Cada persona ficha en los puntos de su planta. La planta de cada uno se elige en Personal."
+          ? `${sinFichaje ? "" : "Cada persona ficha en los puntos de su planta. "}La planta de cada uno se elige en ${sinFichaje ? "Equipo" : "Personal"}.`
           : "¿Trabajan en más de un lugar? Agregá otra planta y elegí dónde trabaja cada persona."}
       </p>
       {ConfirmDialog}

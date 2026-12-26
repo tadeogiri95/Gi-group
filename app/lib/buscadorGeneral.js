@@ -61,9 +61,10 @@ export function pantallasDelMenu(grupos = [], secciones = []) {
  * Resultados agrupados para lo escrito. Cada resultado:
  *   { id, tipo, icono, titulo, detalle, accion }
  * accion: { ir: "pantalla:sección", legajo? } o { param: "qr" | "articulo", valor }.
+ * sinFichaje: la empresa apagó el Fichaje; la persona se abre en Equipo (N14).
  * Con menos de 2 letras no busca nada (salvo números de OT).
  */
-export function resultadosBusqueda(texto, { ots = [], articulos = [], proveedores = [], empleados = [], pantallas = [] } = {}) {
+export function resultadosBusqueda(texto, { ots = [], articulos = [], proveedores = [], empleados = [], pantallas = [], sinFichaje = false } = {}) {
   const q = normalizar(texto);
   if (!q || (q.length < 2 && !/\d/.test(q))) return [];
   const qOt = numeroOt(q);
@@ -107,7 +108,7 @@ export function resultadosBusqueda(texto, { ots = [], articulos = [], proveedore
       titulo: "Personas",
       items: mejores(empleados, ["nombre", "apodo", (e, qq) => (String(e?.legajo ?? "") === qq ? 4 : 0)], q, (e) => ({
         id: `persona:${e.legajo}`, tipo: "persona", icono: "👤", titulo: e.apodo || e.nombre || `Legajo ${e.legajo}`,
-        detalle: [`Legajo ${e.legajo}`, e.division].filter(Boolean).join(" · "), accion: { ir: "historial-fichajes", legajo: e.legajo },
+        detalle: [`Legajo ${e.legajo}`, e.division].filter(Boolean).join(" · "), accion: { ir: sinFichaje ? "equipo" : "historial-fichajes", legajo: e.legajo },
       })),
     },
   ];

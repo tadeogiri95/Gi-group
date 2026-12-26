@@ -2,6 +2,7 @@
 // Interruptor del resumen semanal por email (D10, ítem 31).
 import { useState } from "react";
 import { apiFetch } from "../lib/supabase";
+import { moduloApagado } from "../lib/modulos";
 
 export default function ResumenSemanalSwitch({ empresa, onUpdate }) {
   // Sin la columna (migración 077 sin correr) vale como activado: es el default.
@@ -21,6 +22,10 @@ export default function ResumenSemanalSwitch({ empresa, onUpdate }) {
     }
     setGuardando(false);
   };
+
+  // El resumen es de horas fichadas, llegadas tarde y faltas: sin fichaje no
+  // hay nada que mandar (N14, auditoría 25/12)
+  if (moduloApagado(empresa, "fichaje")) return null;
 
   return (
     <div className="g-card mt-3.5">

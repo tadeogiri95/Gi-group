@@ -167,7 +167,7 @@ export default function UnirseScreen() {
         <>
           {saludo}
           <p className="text-[15px] mt-2 mb-5 leading-relaxed">
-            Elegí un <b>PIN de 4 números</b>. Con tu legajo <b>{empleado?.legajo}</b> y este PIN entrás a la app y fichás en el kiosco.
+            Elegí un <b>PIN de 4 números</b>. Con tu legajo <b>{empleado?.legajo}</b> y este PIN entrás a Gypi.
           </p>
           <Field label="Tu PIN">
             <input id="pin" type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]*" maxLength={4}

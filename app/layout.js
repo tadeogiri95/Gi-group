@@ -9,7 +9,7 @@ import Confirmador from './components/ui/Confirmador';
 const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://gypi.app';
 const SITE_NAME = 'Gypi';
 const TITLE = 'Gypi — Gestión y productividad industrial';
-const DESCRIPTION = 'Fichaje digital, seguimiento de obra y reportes en tiempo real. Todo desde el celular, sin instalar nada. Probá gratis.';
+const DESCRIPTION = 'Producción, materiales, finanzas y equipo en tiempo real. Todo desde el celular, sin instalar nada. Probá gratis.';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),

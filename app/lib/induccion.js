@@ -75,9 +75,9 @@ export function pasosDePuesto(puesto) {
     .filter((p) => p.id !== "pu_" && !vistos.has(p.id) && vistos.add(p.id));
 }
 
-/** Todos los pasos de una plantilla: los comunes, los del puesto (y los de su puesto del catálogo) y el manual. */
-export function pasosDe(plantilla, extra = []) {
-  return [...COMUNES, ...(PLANTILLAS[plantilla]?.pasos || []), ...extra, MANUAL];
+/** Todos los pasos de una plantilla: los comunes (sin "fichar" si la empresa apagó el Fichaje), los del puesto (y los de su puesto del catálogo) y el manual. */
+export function pasosDe(plantilla, extra = [], { sinFichaje = false } = {}) {
+  return [...COMUNES.filter((p) => !(sinFichaje && p.id === "fichar")), ...(PLANTILLAS[plantilla]?.pasos || []), ...extra, MANUAL];
 }
 
 /**
@@ -99,8 +99,8 @@ export function plantillaPropuesta(emp = {}, { area = "", puesto = "" } = {}) {
 }
 
 /** Cuánto lleva: hechos de total, y si ya la firmó el jefe. */
-export function avance(fila, plantilla, extra = []) {
-  const pasos = pasosDe(plantilla, extra);
+export function avance(fila, plantilla, extra = [], opciones = {}) {
+  const pasos = pasosDe(plantilla, extra, opciones);
   const hechos = pasos.filter((p) => fila?.pasos?.[p.id]).length;
   return { hechos, total: pasos.length, completa: hechos === pasos.length, firmada: !!fila?.firmada_at };
 }

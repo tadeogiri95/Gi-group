@@ -11,6 +11,7 @@ import { isUUID, safeErrorMessage } from "../../lib/validate";
 import { sbGet, sbHeaders } from "../../lib/sbHelpers";
 import { logger } from "../../lib/logger";
 import { ID_PLANTILLAS, avance, pasosDe, pasosDePuesto, plantillaPropuesta } from "../../lib/induccion";
+import { getModulosEmpresa } from "../../lib/planEnforcement";
 import { nombreEmpleado } from "../../lib/comprasRecepcion";
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -78,7 +79,9 @@ export async function POST(req) {
     }
     if (d.plantilla !== undefined && d.plantilla !== actual?.plantilla) firma = { firmada_por_nombre: null, firmada_at: null };
     if (d.firmar) {
-      if (!avance({ pasos }, plantilla, extra).completa) return NextResponse.json({ error: "Faltan pasos: tildá todo lo que ya sabe antes de firmar" }, { status: 409 });
+      // Con el Fichaje apagado ese paso no se muestra: tampoco se exige
+      const sinFichaje = (await getModulosEmpresa(e)).apagados.includes("fichaje");
+      if (!avance({ pasos }, plantilla, extra, { sinFichaje }).completa) return NextResponse.json({ error: "Faltan pasos: tildá todo lo que ya sabe antes de firmar" }, { status: 409 });
       firma = { firmada_por_nombre: quien || "Gerencia", firmada_at: new Date().toISOString() };
     }
     const fila = { empresa_id: e, empleado_id: emp.id, plantilla, pasos, ...firma, updated_at: new Date().toISOString() };
