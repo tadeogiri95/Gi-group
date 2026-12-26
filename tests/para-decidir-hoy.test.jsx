@@ -101,3 +101,45 @@ test("K2 — la tarjeta del Dueño suma lo que espera revisión (sin etapas por 
   assert.ok(within(t).getByText("2 pedidos de material esperando orden de compra"));
   assert.ok(!pedidos.some((p) => String(p).startsWith("avance_etapas?estado=eq.terminada")));
 });
+
+// 26/12 (Tadeo): cada renglón abre su pantalla ya filtrada en lo que hay que corregir
+const { pedirFiltro, tomarFiltro } = await import("../app/lib/filtroPendiente.js");
+const { filtrarArticulos } = await import("../app/lib/stock.js");
+
+test("26/12 — cada renglón lleva el filtro de su pantalla", () => {
+  const items = itemsParaDecidir({
+    atrasadas: 51, faltantes: 2, noConformes: 1, pedidos: 3, negativos: 4, sinContar: 1, sinOt: 5, ingresosPlanilla: 1,
+    finanzas: [{ id: "sin_factura", ir: "inventario:compras", texto: "1 orden de compra recibida sin factura", tono: "ambar" }],
+  });
+  const de = Object.fromEntries(items.map((i) => [i.id, [i.ir, i.filtro]]));
+  assert.deepEqual(de.ot_atrasadas, ["proyectos:ot", "ot:atrasadas"]);
+  assert.deepEqual(de.faltantes, ["inventario:stock", "stock:faltan"]);
+  assert.deepEqual(de.no_conformes, ["proyectos:ot", "ot:calidad"]);
+  assert.deepEqual(de.pedidos, ["inventario:compras", "compras:pedidos"]);
+  assert.deepEqual(de.negativos, ["inventario:stock-a-revisar", "revisar:negativos"]);
+  assert.deepEqual(de["sin-ot"], ["inventario:stock-a-revisar", "revisar:sin-ot"]);
+  // Antes iba a "finanzas:inventario:compras" (la portada de Finanzas): ahora a Compras, en las órdenes sin factura
+  assert.deepEqual(de.fin_sin_factura, ["inventario:compras", "compras:sin-factura"]);
+});
+
+test("26/12 — filtroPendiente: cada pantalla toma solo el suyo y una sola vez", () => {
+  pedirFiltro("ot:atrasadas");
+  assert.equal(tomarFiltro("stock"), null, "otra pantalla no lo toma");
+  assert.equal(tomarFiltro("ot"), "atrasadas");
+  assert.equal(tomarFiltro("ot"), null, "se usa una sola vez");
+  pedirFiltro(null);
+  assert.equal(tomarFiltro("ot"), null);
+});
+
+test("26/12 — tocar el renglón de OT atrasadas deja pedido el filtro antes de ir", async () => {
+  const { destinos } = tarjeta();
+  const t = await screen.findByRole("region", { name: "Para decidir hoy" });
+  fireEvent.click(within(t).getByText("2 OT pasaron su semana del Plan sin terminar"));
+  assert.deepEqual(destinos, ["proyectos:ot"]);
+  assert.equal(tomarFiltro("ot"), "atrasadas");
+});
+
+test("26/12 — Stock: el filtro 'no alcanza' es el disponible en negativo", () => {
+  const arts = [{ sku: "A", disponible: -2, stock: 5 }, { sku: "B", disponible: 3, stock: -1 }, { sku: "C", disponible: null }];
+  assert.deepEqual(filtrarArticulos(arts, { faltan: true }).map((a) => a.sku), ["A"]);
+});

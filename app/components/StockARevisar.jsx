@@ -19,6 +19,7 @@ import { Chip } from "./ui";
 import { confirmar } from "./ui/Confirmador";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { CAUSAS, ORDEN_CAUSAS } from "../lib/stockARevisar";
+import { tomarFiltro } from "../lib/filtroPendiente";
 import { textoUltimoIngreso } from "../lib/avisoSinStock";
 
 const ConteoStock = dynamic(() => import("./ConteoStock"), { ssr: false });
@@ -75,6 +76,10 @@ export default function StockARevisar({ usuario }) {
   const [pasando, setPasando] = useState(false);
   const [aviso, setAviso] = useState(null);
   const [historial, setHistorial] = useState(null);
+  // 26/12: el renglón de "Para decidir hoy" que trajo hasta acá (negativos,
+  // salud, sin-ot o ingresos): esa parte queda a la vista y abierta
+  const [foco, setFoco] = useState(null);
+  useEffect(() => { const f = tomarFiltro("revisar"); if (f) setFoco(f); }, []);
   const [juntos, setJuntos] = useState(false);
 
   const cargar = useCallback(async () => {
@@ -89,6 +94,13 @@ export default function StockARevisar({ usuario }) {
     }
   }, []);
   useEffect(() => { cargar(); }, [cargar]);
+  // Las partes de arriba cargan solas: se baja recién con la lista ya leída
+  useEffect(() => {
+    if (!foco || !datos) return;
+    const id = foco === "sin-ot" ? "salud" : foco;
+    const t = setTimeout(() => document.getElementById(`revisar-${id}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 300);
+    return () => clearTimeout(t);
+  }, [foco, datos]);
 
   const lista = useMemo(() => (datos?.negativos || []).filter((r) => !filtro || r.causa === filtro), [datos, filtro]);
 
@@ -118,9 +130,9 @@ export default function StockARevisar({ usuario }) {
 
   return (
     <div className="text-gypi-text">
-      <SaludInventario />
-      <IngresosSoloGypi usuario={usuario} onCargarIngreso={() => setIngreso({})} />
-      <div className="text-[13px] text-gypi-dim mb-3">
+      <div id="revisar-salud" className="scroll-mt-3"><SaludInventario abrirSinOt={foco === "sin-ot"} /></div>
+      <div id="revisar-ingresos" className="scroll-mt-3"><IngresosSoloGypi usuario={usuario} onCargarIngreso={() => setIngreso({})} /></div>
+      <div id="revisar-negativos" className="scroll-mt-3 text-[13px] text-gypi-dim mb-3">
         Un stock en negativo no existe en el estante: siempre es algo mal cargado o que falta cargar. Acá está cada uno con su causa más probable y cómo arreglarlo.
       </div>
       {error && <div role="alert" className="text-[13px] text-gypi-red mb-2">{error}</div>}

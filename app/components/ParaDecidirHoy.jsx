@@ -12,6 +12,8 @@ import { apiFetch, sb } from "../lib/supabase";
 import { conBoton, opcionesBoton } from "../lib/menuGestion";
 import { moduloApagado, tieneModulo } from "../lib/modulos";
 import { itemsParaDecidir, contarPorAcomodar } from "../lib/paraDecidirHoy";
+// 26/12 (Tadeo): el toque abre la pantalla ya filtrada en lo que hay que corregir
+import { pedirFiltro } from "../lib/filtroPendiente";
 
 const TONO = {
   rojo: "border-gypi-red/40 bg-gypi-red/10 text-gypi-red-ink",
@@ -88,7 +90,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
         <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
           {items.map((it) => (
             <li key={it.id}>
-              <button type="button" onClick={() => goto?.(it.ir)}
+              <button type="button" onClick={() => { pedirFiltro(it.filtro); goto?.(it.ir); }}
                 className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl border cursor-pointer text-left ${TONO[it.tono] || TONO.normal}`}>
                 <span aria-hidden="true" className="text-[18px]">{it.icono}</span>
                 <span className="flex-1 min-w-0 text-[14px] font-semibold leading-snug">{it.texto}</span>

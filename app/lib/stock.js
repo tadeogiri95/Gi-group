@@ -245,6 +245,11 @@ export function nivelSemaforo(texto) {
 const ORDEN_NIVEL = { rojo: 0, amarillo: 1 };
 
 /** ¿La planilla tiene stock negativo? Es un dato a revisar, no algo que falte comprar. */
+/** Disponible (stock menos lo comprometido para las OT) en negativo. */
+export function noAlcanza(a) {
+  return a?.disponible != null && a.disponible !== "" && Number(a.disponible) < 0;
+}
+
 export function stockNegativo(a) {
   return a?.stock != null && a.stock !== "" && Number(a.stock) < 0;
 }
@@ -255,7 +260,7 @@ export function stockNegativo(a) {
  * @param {{ texto?: string, division?: string, urgentes?: boolean, negativos?: boolean }} filtro
  *   texto: palabras que tienen que estar en el nombre, el SKU o la familia
  */
-export function filtrarArticulos(lista, { texto = "", division = "", urgentes = false, negativos = false, foto = "" } = {}) {
+export function filtrarArticulos(lista, { texto = "", division = "", urgentes = false, negativos = false, faltan = false, foto = "" } = {}) {
   const palabras = normalizarTitulo(texto).split(" ").filter(Boolean);
   return (Array.isArray(lista) ? lista : [])
     .filter((a) => a && a.activo !== false)
@@ -264,6 +269,8 @@ export function filtrarArticulos(lista, { texto = "", division = "", urgentes = 
     // en la planilla (falta un ingreso o sobra un consumo), no una compra (auditoría 01/11, PR 6)
     .filter((a) => !urgentes || (nivelSemaforo(a.semaforo) === "rojo" && !stockNegativo(a)))
     .filter((a) => !negativos || stockNegativo(a))
+    // 26/12: lo que no alcanza para las OT (disponible en negativo), como cuenta "Para decidir hoy"
+    .filter((a) => !faltan || noAlcanza(a))
     // Con o sin foto (27/11): para ir cargando la foto de cada artículo
     .filter((a) => !foto || (foto === "con") === Boolean(a.foto_url))
     .filter((a) => {

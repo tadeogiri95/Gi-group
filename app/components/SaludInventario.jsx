@@ -39,12 +39,12 @@ function ListaSinOt({ titulo, filas }) {
 }
 
 /** P3: los consumos sin OT de la semana, por motivo y por persona. */
-export function SinOtSemana({ semana }) {
+export function SinOtSemana({ semana, abierto = false }) {
   const d = semana?.sin_ot;
   if (!d || !d.total) return null;
   const arriba = d.pct !== null && d.pct > META_SIN_OT;
   return (
-    <details className="text-[13px] mb-1" aria-label="Consumos sin OT de la semana">
+    <details open={abierto || undefined} className="text-[13px] mb-1" aria-label="Consumos sin OT de la semana">
       <summary className="cursor-pointer font-semibold min-h-[44px] flex items-center gap-1 flex-wrap">
         📋 Consumos sin OT de la semana: {d.total} ({d.pct}%)
         <span className={arriba ? "text-gypi-red" : "text-gypi-green"}>{arriba ? `· meta: ${META_SIN_OT}% o menos` : "· dentro de la meta"}</span>
@@ -63,7 +63,7 @@ export function semanaDeReferencia(semanas = []) {
   return [...semanas].reverse().find((s) => s.movimientos || s.conteos || s.negativos !== null) || semanas[semanas.length - 1] || null;
 }
 
-export default function SaludInventario() {
+export default function SaludInventario({ abrirSinOt = false } = {}) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
 
@@ -103,7 +103,7 @@ export default function SaludInventario() {
           {d.consejos.map((c) => <li key={c}>{c}</li>)}
         </ul>
       )}
-      <SinOtSemana semana={s} />
+      <SinOtSemana semana={s} abierto={abrirSinOt} />
       <details className="text-[13px]">
         <summary className="cursor-pointer font-semibold min-h-[44px] flex items-center">Semana a semana y quiénes cargan</summary>
         <div className="overflow-x-auto">
