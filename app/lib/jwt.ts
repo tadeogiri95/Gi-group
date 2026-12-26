@@ -65,6 +65,21 @@ export async function signKioscoToken(input: { empresaId: string; activadoPor: s
   return { token, jti };
 }
 
+// Celular fijo de un puesto (U9, 25/12): identifica un celular de la planta que
+// solo puede escanear piezas en UNA etapa. Quién escanea se elige en la
+// pantalla. Tampoco es una sesión: solo lo acepta lib/puestoFijo.js.
+export async function signPuestoToken(input: { empresaId: string; activadoPor: string; etapa: number }): Promise<TokenResult> {
+  const jti = generateJti();
+  const token = await new SignJWT({ sub: input.activadoPor, eid: input.empresaId, type: "puesto", etapa: input.etapa, jti })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("365d")
+    .setIssuer("gypi")
+    .setAudience(audiencia("puesto"))
+    .sign(getSecret());
+  return { token, jti };
+}
+
 export async function signImpersonateToken(input: AccessTokenInput): Promise<TokenResult> {
   const jti = generateJti();
   const token = await new SignJWT({ sub: input.empleadoId, eid: input.empresaId, leg: input.legajo, rol: input.rol, jti, imp: true })
@@ -83,7 +98,7 @@ export async function signImpersonateToken(input: AccessTokenInput): Promise<Tok
 // un tipo nunca pasa por otro (por ejemplo, un link de reseteo de contraseña
 // como sesión). La impersonación es una sesión más: usa "acceso".
 export type TipoToken =
-  | "acceso" | "refresh" | "kiosco" | "password_reset" | "reactivar_empresa"
+  | "acceso" | "refresh" | "kiosco" | "puesto" | "password_reset" | "reactivar_empresa"
   | "oauth_state" | "oauth_exchange" | "impersonate_code" | "admin";
 
 const audiencia = (tipo: TipoToken): string => `gypi:${tipo}`;

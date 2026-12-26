@@ -26,6 +26,9 @@
 // que el operario tiene en la máquina ("2|GRAFITO") y anota el lado de ESE
 // canto en la primera unidad que lo tiene pendiente; si no hay, o si no se
 // eligió y la pieza lleva varios, responde elegirCanto para que pregunte.
+// Celular fijo de un puesto (25/12, U9): sin sesión, el pedido trae
+// puesto_empleado_id (quién se eligió en la pantalla) y vale la cookie del
+// celular, solo para la etapa de ese puesto (lib/puestoFijo.js).
 // Con RLS_RUTAS=on todo va con el pase del usuario ({ sesion }).
 import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "../../../lib/auth";
@@ -34,6 +37,7 @@ import { pasoPiezaBody } from "../../../lib/schemas";
 import { sbGet, sbPost, sbDelete, sbHeaders } from "../../../lib/sbHelpers";
 import { ROLES_GESTION } from "../../../lib/dataPolicy";
 import { broadcastRefresh } from "../../../lib/broadcast";
+import { sesionDePuesto } from "../../../lib/puestoFijo";
 import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { leerQrPieza, leerQrModulo, etapasSalteadas, etapaPorLados, columnasDeTexto, escaneosPorPieza } from "../../../lib/piezas";
@@ -510,20 +514,44 @@ async function deshacer(sesion, datos) {
   return NextResponse.json({ ok: true });
 }
 
+/** El celular de un puesto no lee la lista de OT: la respuesta trae la obra, el cliente y la descripción. */
+async function conDatosOt(sesion, res) {
+  const datos = await res.json();
+  const ot = datos.pieza?.ot || datos.modulo?.ot;
+  const [proyecto] = (ot && await sbGet(`proyectos?empresa_id=eq.${sesion.empresa_id}&ot=eq.${encodeURIComponent(ot)}&select=ot,cliente,obra,descripcion&limit=1`, { sesion, silent: true })) || [];
+  return NextResponse.json(proyecto ? { ...datos, proyecto } : datos, { status: res.status });
+}
+
 export async function POST(request) {
   try {
-    const sesion = await validarToken(request);
-    if (!sesion?.empresa_id) return respuestaNoAutorizado();
-    const raw = await request.json().catch(() => null);
+    let raw = await request.json().catch(() => null);
+    let sesion;
+    const dePuesto = raw?.puesto_empleado_id !== undefined;
+    if (dePuesto) {
+      const { puesto_empleado_id: quien, ...resto } = raw;
+      raw = resto;
+      const r = await sesionDePuesto(request, quien);
+      if (r.response) return r.response;
+      sesion = r.sesion;
+    } else {
+      sesion = await validarToken(request);
+      if (!sesion?.empresa_id) return respuestaNoAutorizado();
+    }
     const parsed = validateBody(pasoPiezaBody, raw);
     if (parsed.response) return parsed.response;
+    if (dePuesto && Number(parsed.data.etapa) !== sesion.etapa_puesto) {
+      return NextResponse.json({ error: "Este celular está fijo en otro puesto." }, { status: 403 });
+    }
     const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
     if (sinPlan) return sinPlan;
     const sinModulo = await requireModuloSesion(sesion, "actividad");
     if (sinModulo) return sinModulo;
     try {
       const { accion } = parsed.data;
-      if (accion === "escanear") return await escanear(sesion, parsed.data);
+      if (accion === "escanear") {
+        const res = await escanear(sesion, parsed.data);
+        return dePuesto ? await conDatosOt(sesion, res) : res;
+      }
       if (accion === "deshacer_modulo") return await deshacerModulo(sesion, parsed.data);
       return await deshacer(sesion, parsed.data);
     } catch (err) {

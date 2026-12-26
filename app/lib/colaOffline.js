@@ -34,6 +34,11 @@ export function pendientes(empleadoId) {
   return leer(CLAVE).filter((op) => op.empleado_id === empleadoId);
 }
 
+/** De quiénes hay operaciones sin enviar (el celular de un puesto lo usan varios). */
+export function empleadosConPendientes() {
+  return [...new Set(leer(CLAVE).map((op) => op.empleado_id))];
+}
+
 /** Operaciones que el servidor rechazó al enviarlas (para mostrarle al empleado). */
 export function fallidas(empleadoId) {
   return leer(CLAVE_FALLIDAS).filter((op) => op.empleado_id === empleadoId);

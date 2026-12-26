@@ -64,8 +64,8 @@ export async function leerUso(e, hoy, sesion = null) {
   ]);
 
   const entradas = [
-    // El kiosco queda a nombre de quien lo activó: no es que esa persona entró
-    ...sesiones.filter((s) => !String(s.device_info || "").startsWith("kiosco:"))
+    // El kiosco y el celular de un puesto quedan a nombre de quien los activó: no es que esa persona entró
+    ...sesiones.filter((s) => !/^(kiosco|puesto):/.test(String(s.device_info || "")))
       .flatMap((s) => [s.created_at, s.rotado_en].filter(Boolean).map((at) => ({ empleado_id: s.empleado_id, at }))),
     ...ingresos,
   ];

@@ -20,6 +20,7 @@ import CargarVacaciones from "./components/CargarVacaciones";
 import { nombreArea, textoPuestos } from "./lib/puestosTrabajo";
 import { ROLES, AMBER, GREEN, RED, CYAN, parseEmpleadosCSV, capitalizarNombre, generarApodo, legajoProvisorio } from "./components/personal/comun";
 import ModalEmpleado from "./components/personal/ModalEmpleado";
+import CelularesPuesto from "./components/personal/CelularesPuesto";
 import { ModalCSVPreview, ModalConfirmarBaja, ModalCodigos, ModalPin } from "./components/personal/ModalesPersonal";
 
 export default function GestionPersonalScreen({ empresaId }) {
@@ -474,6 +475,7 @@ export default function GestionPersonalScreen({ empresaId }) {
           >
             Imprimir tarjetas QR
           </button>
+          {tieneModulo(empresa, "actividad") && <CelularesPuesto slug={empresa?.slug} etapas={etapasCtx} />}
           {/* Sin fichaje (Más → Módulos) no hay kiosco de fichaje */}
           {tieneModulo(empresa, "fichaje") && <div className="g-card !p-3 flex items-center justify-between gap-2">
             <div className="text-xs text-gypi-dim">

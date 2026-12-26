@@ -12,6 +12,9 @@
 // Sin señal, el escaneo se guarda y se manda solo cuando vuelve la conexión.
 // Desde el 04/11, cada pieza escaneada muestra 📄 para abrir el PDF de su OT,
 // y desde el 26/11 📋 para ver las piezas de la OT con cuántas van escaneadas.
+// puesto (25/12, U9): el celular fijo de un puesto (screens/PuestoScreen.jsx).
+// Sin sesión: la etapa es la del celular, no hay PDF ni lista de piezas, y cada
+// escaneo va a nombre de quien se eligió: { etapa, empleadoId, nombre, alUsar }.
 // codigoInicial: el QR leído con la cámara del celular (link ?qr=, ver
 // QrAbierto.jsx); queda esperando que el operario elija la etapa y confirme.
 // Desde el 27/11 (Tadeo: se anotó el canto de una OT que no se trabajaba):
@@ -29,6 +32,7 @@ import { enviarOEncolar } from "../lib/colaOffline";
 import Modal from "./ui/Modal";
 import EscanerCodigo, { escanerDisponible } from "./EscanerCodigo";
 import { reglasPieza, nombresEtapas, mensajeEscaneo, otsDelCodigo, esDeOtraOt, otCanonica } from "../lib/piezas";
+import { mapaOts } from "../lib/nombreOt";
 import { useOts } from "../hooks/useOts";
 import { usePdfsOt } from "../hooks/usePdfsOt";
 import { indicePdfs } from "../lib/pdfOt";
@@ -66,13 +70,15 @@ function etapaInicial(etapas, botones, tareaActiva) {
   } catch { return null; }
 }
 
-export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = null, codigoInicial = null, onClose }) {
-  const porOt = useOts();
-  const archivosPdf = usePdfsOt();
+export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = null, codigoInicial = null, puesto = null, onClose }) {
+  const porOt = useOts(!puesto);
+  const archivosPdf = usePdfsOt(!puesto);
+  const quien = puesto?.empleadoId || usuario?.id;
+  const dePuesto = puesto ? { puesto_empleado_id: puesto.empleadoId } : {};
   const indicePdf = useMemo(() => indicePdfs(archivosPdf), [archivosPdf]);
   const botones = reglasPieza(etapas);
   const nombres = nombresEtapas(etapas);
-  const [etapa, setEtapa] = useState(() => etapaInicial(etapas, botones, tareaActiva));
+  const [etapa, setEtapa] = useState(() => (puesto ? puesto.etapa : etapaInicial(etapas, botones, tareaActiva)));
   const [resultados, setResultados] = useState([]);
   const [numero, setNumero] = useState("");
   const [leido, setLeido] = useState(codigoInicial);
@@ -110,7 +116,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
 
   // Los cantos de la OT en curso, para los botones (de la planilla pegada)
   useEffect(() => {
-    if (!porLados || !otEnCurso) return undefined;
+    if (!porLados || !otEnCurso || puesto) return undefined;
     let vivo = true;
     sbGetAll(`piezas_ot?ot=eq.${encodeURIComponent(otEnCurso)}&select=cantos`, { maxFilas: 5000 })
       .then((r) => {
@@ -120,7 +126,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
       })
       .catch(() => { /* sin los botones de la OT: quedan los que traen los escaneos */ });
     return () => { vivo = false; };
-  }, [porLados, otEnCurso]);
+  }, [porLados, otEnCurso, puesto]);
 
   // Los cantos que traen los escaneos se suman a los botones (de la OT de la pieza)
   const sumarTipos = (tipos, ot) => {
@@ -136,6 +142,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
   // 03/12 (parte 3): cada resultado suena y vibra distinto (verde, amarillo, rojo)
   const agregar = (r) => {
     sonarResultado(r.tono);
+    puesto?.alUsar?.();
     setResultados((prev) => [{ ...r, key: ++contador.current }, ...prev].slice(0, MAX_RESULTADOS));
   };
 
@@ -163,8 +170,8 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
     }
     try {
       const r = await enviarOEncolar({
-        empleadoId: usuario?.id, tipo: "paso_pieza", url: "/api/piezas/paso",
-        body: { accion: "escanear", codigo: texto, etapa, ...(porLados && (cantoElegido || canto) ? { canto: cantoElegido || canto } : {}) },
+        empleadoId: quien, tipo: "paso_pieza", url: "/api/piezas/paso",
+        body: { ...dePuesto, accion: "escanear", codigo: texto, etapa, ...(porLados && (cantoElegido || canto) ? { canto: cantoElegido || canto } : {}) },
       });
       if (r.encolado) {
         agregar({ tono: "pendiente", texto: "Sin señal: la pieza quedó guardada y se manda sola cuando vuelva la conexión.", detalle: null });
@@ -191,7 +198,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
         return;
       }
       if (data.lados?.tipos) sumarTipos(data.lados.tipos, data.pieza?.ot);
-      const m = mensajeEscaneo({ ...data, ok: r.status === 200 && data.ok }, nombres, porOt);
+      const m = mensajeEscaneo({ ...data, ok: r.status === 200 && data.ok }, nombres, data.proyecto ? mapaOts([data.proyecto]) : porOt);
       const ok = m.tono !== "rojo" && !data.ya;
       const deshacer = !ok ? null
         : data.modulo ? { accion: "deshacer_modulo", ot: data.modulo.ot, modulo: data.modulo.nombre, etapa: data.etapa }
@@ -211,7 +218,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
 
   const deshacer = async (item) => {
     try {
-      const r = await apiFetch("/api/piezas/paso", { method: "POST", body: JSON.stringify(item.deshacer) });
+      const r = await apiFetch("/api/piezas/paso", { method: "POST", body: JSON.stringify({ ...dePuesto, ...item.deshacer }) });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "No se pudo deshacer");
       vistos.current.clear();
@@ -249,8 +256,13 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
   const nombreEtapa = nombres[etapa];
 
   return (
-    <Modal open onClose={onClose} title="Escanear piezas">
+    <Modal open onClose={onClose} title={puesto ? `${nombreEtapa || "Escanear"} · ${puesto.nombre}` : "Escanear piezas"}>
       <div className="p-4 overflow-y-auto text-gypi-text">
+        {puesto ? (
+          <button onClick={onClose} className="g-btn g-btn-secondary w-full min-h-[48px] mb-3 text-[15px] font-bold">
+            No soy {puesto.nombre}: cambiar de persona
+          </button>
+        ) : (<>
         <div className="text-[13px] font-bold text-gypi-dim mb-1.5" id="etapa-piezas">¿En qué etapa estás?</div>
         <div className="grid grid-cols-2 gap-1.5 mb-3" role="group" aria-labelledby="etapa-piezas">
           {botones.map((e) => (
@@ -260,6 +272,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
             </button>
           ))}
         </div>
+        </>)}
 
         {!botones.length ? (
           <div className="text-[14px] text-gypi-dim">Todavía no hay etapas que se escaneen por pieza. Se marcan en Más → Producción → Etapas.</div>
@@ -340,7 +353,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
                     {r.detalle && <div className="text-[12px] mt-0.5 opacity-90">{r.detalle}</div>}
                   </div>
                   {r.ot && <LinkPdfOt ot={r.ot} indice={indicePdf} />}
-                  {r.ot && (
+                  {r.ot && !puesto && (
                     <button onClick={() => setVerOt(r.ot)} aria-label={`Ver las piezas de la OT ${r.ot}`}
                       className="min-w-[44px] min-h-[44px] bg-transparent border-none text-[18px] cursor-pointer">📋</button>
                   )}
