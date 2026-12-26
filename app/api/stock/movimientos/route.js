@@ -19,6 +19,8 @@
 //               comprobante ya entró, salvo forzar); hasta 200 renglones. Se
 //               revisa todo antes y se guardan todos o ninguno. Con OT, cada
 //               uno suma al costo de esa OT (costoMaterialesServidor).
+//               25/12 (I2): un ingreso puede traer cierra_pedidos, los pedidos
+//               de compra que llegaron con esa factura (pedidosDeFactura.js).
 //   consumir_ot → (27/11, 213) { ot, renglones: [{ sku, cantidad }],
 //               necesidades: [{ sku, cantidad }], motivo?, fecha? }: los
 //               herrajes y accesorios de una OT en tanda; si cambió la
@@ -47,6 +49,7 @@ import { puedeCargar, puedeAnular, fechaDelMovimiento, movimientoCorregido, falt
 import { entradaCorreccion, conEntrada } from "../../../lib/historialCambios";
 import { logger } from "../../../lib/logger";
 import { avisoIngresoRepetido, buscarIngresoRepetido } from "../../../lib/stockIngresos";
+import { cerrarPedidosConIngreso } from "../../../lib/pedidosDeFacturaServidor";
 import { avisoFaltaProveedor, proveedorDeLista } from "../../../lib/elegirDeLista";
 
 function faltaMigracion(err) {
@@ -133,8 +136,11 @@ async function registrarVarios(sesion, datos) {
   if (dia.error) return NextResponse.json({ error: dia.error }, { status: 400 });
   // B3: la misma tanda que llega otra vez no se graba dos veces
   const opIds = opIdsTanda(datos.op_id, datos.renglones.length);
-  if (opIds.length && (await movimientosConOpId(sesion, opIds)).length) {
-    return NextResponse.json({ ok: true, ya: true, cargados: datos.renglones.length });
+  const cerrarPedidos = (filas) => (datos.tipo === "ingreso" && datos.cierra_pedidos?.length
+    ? cerrarPedidosConIngreso(sesion, { claves: datos.cierra_pedidos, filas, opId: datos.op_id }) : {});
+  const previos = await movimientosConOpId(sesion, opIds);
+  if (previos.length) {
+    return NextResponse.json({ ok: true, ya: true, cargados: datos.renglones.length, ...(await cerrarPedidos(previos)) });
   }
   const skus = datos.renglones.map((r) => r.sku);
   // El ingreso no lleva OT (22/11: los ingresos también van por tanda)
@@ -201,8 +207,7 @@ async function registrarVarios(sesion, datos) {
   });
   // S1: el motor graba todo o nada; si otro pedido con la misma tanda llegó primero, ya está
   const r = await registrarMovimientos(sesion, filas, { opIds });
-  if (r.ya) return NextResponse.json({ ok: true, ya: true, cargados: filas.length });
-  return NextResponse.json({ ok: true, cargados: filas.length });
+  return NextResponse.json({ ok: true, ...(r.ya ? { ya: true } : {}), cargados: filas.length, ...(await cerrarPedidos(r.filas)) });
 }
 
 /** Sin la migración 213 no está la tabla de cambios de necesidad. */

@@ -487,6 +487,8 @@ export const movimientoStockBody = z.discriminatedUnion("accion", [
     // 30/11 (A2): el motivo de los renglones de retiro que van sin OT
     motivo_sin_ot: textoSuelto(60),
     fecha: fechaMovimiento,
+    // 25/12 (I2): los pedidos de compra que llegaron con esta factura ("p12" pedido, "i5" renglón de una orden)
+    cierra_pedidos: z.array(z.string().regex(/^[pi]\d{1,15}$/)).max(500).optional(),
     // Cargar igual los ingresos cuyo comprobante ya entró
     forzar: z.boolean().optional(),
     // B3 (auditoría 04/12, 227): número de operación del celular; si llega dos veces, se graba una

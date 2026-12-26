@@ -5,6 +5,10 @@ import { sbGet, sbGetAll } from "./sbHelpers";
 import { hoyAr } from "./finanzasOperaciones";
 import { ORIGEN_SOS } from "./finanzasSos";
 import { mismoNombre } from "./finanzasComprobantes";
+import { requireModuloSesion } from "./accesosServidor";
+import { pedidosAbiertos } from "./pedidosDeFactura";
+import { leerPedidosSinCerrar } from "./pedidosDeFacturaServidor";
+import { logger } from "./logger";
 import { proveedorDeLista } from "./elegirDeLista";
 import { CLAVE_INGRESOS_SOLO_GYPI, desdeSoloGypi } from "./ingresosSoloGypi";
 import {
@@ -12,6 +16,16 @@ import {
 } from "./facturasAlStock";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data || []);
+
+/** Los pedidos de compra sin cerrar (I2). Si no se pueden leer, la factura se carga igual, sin ofrecerlos. */
+async function pedidosSinCerrar(sesion) {
+  try {
+    return (await requireModuloSesion(sesion, "compras")) ? {} : await leerPedidosSinCerrar(sesion);
+  } catch (err) {
+    logger.error("[facturas al stock] pedidos", err);
+    return {};
+  }
+}
 
 /**
  * Las facturas de materiales del S.O.S que no entraron al stock.
@@ -57,6 +71,7 @@ export async function leerFacturasAlStock(sesion, { conSugeridos = true, hoy = h
     ...precios.map((p) => ({ ...p, precio: p.precio_ars })),
     ...ingresos.map((m) => ({ ...m, precio: m.precio_unitario, fecha: m.fecha || m.created_at })),
   ];
+  const sinCerrar = await pedidosSinCerrar(sesion);
   const porProveedor = new Map();
   for (const f of facturas) {
     if (!porProveedor.has(f.proveedor_id)) {
@@ -64,6 +79,7 @@ export async function leerFacturasAlStock(sesion, { conSugeridos = true, hoy = h
       porProveedor.set(f.proveedor_id, articulosSugeridos(suyas, articulos));
     }
     f.sugeridos = porProveedor.get(f.proveedor_id);
+    f.pedidos = pedidosAbiertos({ ...sinCerrar, proveedor: { id: f.proveedor_id, nombre: f.proveedor } });
   }
   return { desde, facturas };
 }

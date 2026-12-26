@@ -5,15 +5,20 @@
 // se pone cuánto entró y va al stock con su precio, por el mismo camino que
 // 📥 Ingreso (/api/stock/movimientos). Se ve al terminar de importar el CSV y
 // al abrir 📄 Importar S.O.S (app/components/FinanzasSos.jsx).
+// Si había un pedido de compra de ese artículo, lo ofrece para darlo por
+// recibido (I2; app/lib/pedidosDeFactura.js).
 // Datos de /api/finanzas/sos/stock; reglas en app/lib/facturasAlStock.js.
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
-import { hoyMovimiento } from "../lib/movimientosStock";
+import { hoyMovimiento, leerCantidadMovimiento } from "../lib/movimientosStock";
 import { conOpId, olvidarOp } from "../lib/operacionUnica";
 import { cargaEnCompra, renglonTanda, renglonesParaGuardar } from "../lib/tandaMovimientos";
-import { textoAlStock } from "../lib/unidadesCompra";
+import { cantidadAStock, textoAlStock } from "../lib/unidadesCompra";
 import { textoFacturasAlStock, totalCargado } from "../lib/facturasAlStock";
+import { destinoDelPedido, repartirEntrePedidos, textoPedidoAbierto } from "../lib/pedidosDeFactura";
+import { otCompleta, textoOt } from "../lib/nombreOt";
+import { useOts } from "../hooks/useOts";
 import { useUnidadesCompra } from "../hooks/useUnidadesCompra";
 import { enfocarLuego } from "../hooks/useTecladoLista";
 import BuscadorArticulo from "./ui/BuscadorArticulo";
@@ -41,13 +46,34 @@ export async function pedirFacturasAlStock() {
   }
 }
 
+/** Los pedidos de compra que cierra lo que entró de un artículo. */
+function PedidosQueCierra({ nombre, reparto, porOt, onElegir }) {
+  if (!reparto.length) return null;
+  return (
+    <fieldset className="col-span-2 m-0 p-0 border-none flex flex-col gap-1">
+      <legend className="p-0 text-[12px] font-semibold text-gypi-dim">Había {reparto.length === 1 ? "un pedido" : `${reparto.length} pedidos`} de {nombre}. Tildá lo que llegó:</legend>
+      {reparto.map((x) => (
+        <label key={x.pedido.clave} className="flex items-start gap-2 min-h-[44px] py-1 text-[13px] cursor-pointer">
+          <input type="checkbox" className="mt-0.5 w-5 h-5 shrink-0" checked={x.marcado} disabled={x.pedido.de_orden && !x.llego} onChange={(e) => onElegir(x.pedido.clave, e.target.checked)} />
+          <span className="min-w-0">{textoPedidoAbierto(x.pedido)}
+            {x.pedido.ot && <span className="block" data-ot-completa>{textoOt(otCompleta(x.pedido.ot, porOt))}</span>}
+            <span className={`block text-[12px] ${x.marcado ? "text-gypi-green" : "text-gypi-dim"}`}>{destinoDelPedido(x)}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Una factura abierta: qué artículos entraron y cuánto de cada uno. */
-function CargarFactura({ factura, articulos, onGuardada, onCancelar }) {
+function CargarFactura({ factura, pedidos, articulos, onGuardada, onCancelar }) {
   const [renglones, setRenglones] = useState([]);
   const [fecha, setFecha] = useState(factura.fecha);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
+  const [elegidos, setElegidos] = useState({});
   const { equivalencia } = useUnidadesCompra();
+  const porOt = useOts(pedidos.some((p) => p.ot));
   const sugeridos = factura.sugeridos || [];
   const ultimoPrecio = new Map(sugeridos.map((s) => [s.sku, s.precio]));
   const puestos = new Set(renglones.map((r) => r.articulo.sku));
@@ -63,6 +89,13 @@ function CargarFactura({ factura, articulos, onGuardada, onCancelar }) {
   const cambiar = (id, campo, valor) => setRenglones((rs) => rs.map((r) => (r.id === id ? { ...r, [campo]: valor } : r)));
   const { renglones: listos, error: falta } = renglonesParaGuardar({ tipo: "ingreso", renglones }, equivalencia);
   const suma = totalCargado(listos);
+  // Lo que entró de cada artículo, repartido entre sus pedidos
+  const repartos = new Map(renglones.map((r) => {
+    const cantidad = leerCantidadMovimiento(r.cantidad) || 0;
+    const eq = cargaEnCompra(r, equivalencia);
+    return [r.id, repartirEntrePedidos(pedidos.filter((p) => p.sku === r.articulo.sku), eq ? cantidadAStock(cantidad, eq) : cantidad, elegidos)];
+  }));
+  const cierra = [...repartos.values()].flat().filter((x) => x.marcado).map((x) => x.pedido.clave);
 
   async function guardar(forzar = false) {
     if (!renglones.length) { setError("Tocá al menos un artículo de los que entraron"); return; }
@@ -71,7 +104,7 @@ function CargarFactura({ factura, articulos, onGuardada, onCancelar }) {
     setOcupado(true);
     try {
       const x = await enviar("/api/stock/movimientos", conOpId("factura-stock", {
-        accion: "registrar_varios", tipo: "ingreso", renglones: listos, notas: "Factura del S.O.S", fecha, ...(forzar ? { forzar: true } : {}),
+        accion: "registrar_varios", tipo: "ingreso", renglones: listos, notas: "Factura del S.O.S", fecha, ...(cierra.length ? { cierra_pedidos: cierra } : {}), ...(forzar ? { forzar: true } : {}),
       }));
       if (x.repetido) {
         setOcupado(false);
@@ -80,7 +113,7 @@ function CargarFactura({ factura, articulos, onGuardada, onCancelar }) {
         return;
       }
       olvidarOp("factura-stock");
-      onGuardada(listos.length);
+      onGuardada(listos.length, x.pedidos_cerrados || 0, cierra, x.aviso_pedidos);
     } catch (e) {
       setError(e.message);
       setOcupado(false);
@@ -115,6 +148,7 @@ function CargarFactura({ factura, articulos, onGuardada, onCancelar }) {
                 <label className="min-w-0 flex flex-col gap-1 text-[12px] font-semibold text-gypi-dim">Precio{unidad ? ` por ${unidad}` : ""} (sin IVA)
                   <input aria-label={`Precio de ${nombre}`} className="g-input w-full" inputMode="decimal" value={r.precio} onChange={(e) => cambiar(r.id, "precio", e.target.value)} placeholder="Opcional" />
                 </label>
+                <PedidosQueCierra nombre={nombre} reparto={repartos.get(r.id)} porOt={porOt} onElegir={(clave, si) => setElegidos((x) => ({ ...x, [clave]: si }))} />
               </li>
             );
           })}
@@ -149,6 +183,8 @@ export default function FacturasAlStock({ iniciales = null }) {
   const [respondidas, setRespondidas] = useState({});
   const [articulos, setArticulos] = useState(null);
   const [error, setError] = useState(null);
+  // Los pedidos que ya cerró otra factura de la lista no se vuelven a ofrecer
+  const [yaCerrados, setYaCerrados] = useState([]);
   const propias = Boolean(iniciales);
 
   useEffect(() => {
@@ -202,8 +238,12 @@ export default function FacturasAlStock({ iniciales = null }) {
               )}
             </div>
             {abierta === f.id && !r && (
-              <CargarFactura factura={f} articulos={articulos || []} onCancelar={() => setAbierta(null)}
-                onGuardada={(n) => responder(f.id, `Sumado al stock (${n === 1 ? "1 artículo" : `${n} artículos`})`)} />
+              <CargarFactura factura={f} pedidos={(f.pedidos || []).filter((p) => !yaCerrados.includes(p.clave))} articulos={articulos || []} onCancelar={() => setAbierta(null)}
+                onGuardada={(n, cerrados, claves, avisoPedidos) => {
+                  setYaCerrados((c) => [...c, ...claves]);
+                  setError(avisoPedidos || null);
+                  responder(f.id, `Sumado al stock (${n === 1 ? "1 artículo" : `${n} artículos`})${cerrados ? ` y ${cerrados === 1 ? "1 pedido recibido" : `${cerrados} pedidos recibidos`}` : ""}`);
+                }} />
             )}
           </li>
         );

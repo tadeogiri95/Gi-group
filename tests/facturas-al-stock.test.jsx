@@ -113,6 +113,9 @@ function mockApi({ config = [], ingresos = [], stockApagado = false, fallaRecepc
     { match: (u) => u.includes("/rest/v1/recepciones_compra"), respond: () => (fallaRecepciones ? { status: 500, body: { message: "timeout" } } : { status: 200, body: [{ remito: "R-1", ordenes_compra: { proveedor_nombre: "PERFILES DOS", factura_numero: null } }] }) },
     { match: (u) => u.includes("/rest/v1/v_precios_articulos"), respond: ok([{ sku: "P1", proveedor: "MADERAS UNO S.A.", comprobante: "77", fecha: "2026-12-01", precio_ars: 900, origen: "mrp" }]) },
     { match: (u) => u.includes("/rest/v1/articulos_stock"), respond: ok([{ sku: "P1", nombre: "Placa", unidad: "UN" }]) },
+    // I2: los pedidos de compra sin cerrar
+    { match: (u) => u.includes("/rest/v1/pedidos_compra?"), respond: ok([{ id: 4, sku: "P1", cantidad: 2, unidad: "UN", estado: "pendiente", created_at: `${HOY}T12:00:00Z` }]) },
+    { match: (u) => u.includes("/rest/v1/ordenes_compra_items"), respond: ok([]) },
   ]);
   return { pedidas, escrito };
 }
@@ -124,6 +127,7 @@ test("GET /api/finanzas/sos/stock — las pendientes con lo que ya se le compró
   const d = await res.json();
   assert.equal(d.desde, HOY);
   assert.deepEqual(d.facturas.map((f) => [f.id, f.proveedor, f.sugeridos.map((s) => s.sku)]), [[2, "Perfiles Dos SRL", []], [1, "Maderas Uno", ["P1"]]]);
+  assert.deepEqual(d.facturas.map((f) => f.pedidos.map((p) => p.clave)), [["p4"], ["p4"]]);
   const q = pedidas.find((u) => u.includes("fin_operaciones"));
   assert.ok(q.includes(`cuenta_debe=in.(${MP})`) && q.includes(`fecha=gte.${HOY}`) && q.includes("anulada_at=is.null") && q.includes(`empresa_id=eq.${E}`));
 });
