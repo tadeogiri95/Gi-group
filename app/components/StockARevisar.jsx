@@ -7,6 +7,7 @@
 //   ✂️ canto      → cargar el ingreso de canto
 //   📭 sin ingreso→ cargar el ingreso, o contar
 //   📉 consumo    → contar
+// "Corregir varios juntos" (I3, 25/12) pone la lista con un casillero en cada uno.
 // 📜 Historial abre el kardex del artículo (parte 4). Contar abre 🔢 Contar stock con el artículo; cargar el ingreso abre la carga
 // por tanda con el artículo puesto. Reglas en app/lib/stockARevisar.js; datos
 // de /api/stock/a-revisar.
@@ -21,6 +22,7 @@ import { CAUSAS, ORDEN_CAUSAS } from "../lib/stockARevisar";
 import { textoUltimoIngreso } from "../lib/avisoSinStock";
 
 const ConteoStock = dynamic(() => import("./ConteoStock"), { ssr: false });
+const CorregirNegativos = dynamic(() => import("./CorregirNegativos"), { ssr: false });
 const MovimientosStock = dynamic(() => import("./MovimientosStock"), { ssr: false });
 const HistorialArticulo = dynamic(() => import("./HistorialArticulo"), { ssr: false });
 // 16/12 (parte 6): arriba, la salud del inventario
@@ -73,6 +75,7 @@ export default function StockARevisar({ usuario }) {
   const [pasando, setPasando] = useState(false);
   const [aviso, setAviso] = useState(null);
   const [historial, setHistorial] = useState(null);
+  const [juntos, setJuntos] = useState(false);
 
   const cargar = useCallback(async () => {
     setError(null);
@@ -109,6 +112,8 @@ export default function StockARevisar({ usuario }) {
     setPasando(false);
   };
 
+  if (juntos) return <div className="text-gypi-text"><CorregirNegativos lista={lista} onGuardado={cargar} onVolver={() => setJuntos(false)} /></div>;
+
   const total = datos?.negativos?.length || 0;
 
   return (
@@ -131,6 +136,9 @@ export default function StockARevisar({ usuario }) {
               <Chip key={c} active={filtro === c} onClick={() => setFiltro(c)}>{CAUSAS[c].icono} {CAUSAS[c].nombre} ({datos.causas[c]})</Chip>
             ))}
           </div>
+          {lista.length > 1 && (
+            <button type="button" onClick={() => { setAviso(null); setJuntos(true); }} className="g-btn g-btn-primary w-full min-h-[52px] mb-3">🔢 Corregir varios juntos ({lista.length})</button>
+          )}
           <ul aria-label="Artículos en negativo" className="list-none p-0 m-0 flex flex-col gap-2">
             {lista.map((r) => (
               <Renglon key={r.sku} r={r} pasando={pasando} onPasar={pasar}
