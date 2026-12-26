@@ -109,7 +109,7 @@ const { filtrarArticulos } = await import("../app/lib/stock.js");
 test("26/12 — cada renglón lleva el filtro de su pantalla", () => {
   const items = itemsParaDecidir({
     atrasadas: 51, faltantes: 2, noConformes: 1, pedidos: 3, negativos: 4, sinContar: 1, sinOt: 5, ingresosPlanilla: 1,
-    finanzas: [{ id: "sin_factura", ir: "inventario:compras", texto: "1 orden de compra recibida sin factura", tono: "ambar" }],
+    finanzas: [{ id: "sin_factura", ir: "inventario:compras", filtro: "compras:sin-factura", texto: "1 orden de compra recibida sin factura", tono: "ambar" }],
   });
   const de = Object.fromEntries(items.map((i) => [i.id, [i.ir, i.filtro]]));
   assert.deepEqual(de.ot_atrasadas, ["proyectos:ot", "ot:atrasadas"]);
@@ -142,4 +142,31 @@ test("26/12 — tocar el renglón de OT atrasadas deja pedido el filtro antes de
 test("26/12 — Stock: el filtro 'no alcanza' es el disponible en negativo", () => {
   const arts = [{ sku: "A", disponible: -2, stock: 5 }, { sku: "B", disponible: 3, stock: -1 }, { sku: "C", disponible: null }];
   assert.deepEqual(filtrarArticulos(arts, { faltan: true }).map((a) => a.sku), ["A"]);
+});
+
+// Parte 2 (26/12): los pendientes de Finanzas traen su filtro desde el servidor
+const { pendientesFinanzas } = await import("../app/lib/finanzasInicio.js");
+
+test("26/12 parte 2 — cada pendiente de Finanzas lleva el filtro de su pantalla", () => {
+  const hoy = "2026-12-26";
+  const ps = pendientesFinanzas({
+    hoy,
+    revisar: [{ id: 1, origen: "mi_caja" }, { id: 2, origen: "entrega_estimada", total: 10 }, { id: 3, origen: "sos" }],
+    cheques: [
+      { clase: "propio", estado: "pendiente", fecha_pago: "2026-12-28", importe: 5 },
+      { clase: "tercero", estado: "en_cartera", fecha_pago: "2026-12-20", importe: 7 },
+    ],
+    plazosVencidos: 1, paraOrdenar: 2, pagosDirectos: 1, repetidosLibro: 3, costos: 1, costosTotal: 9, sinFactura: 1,
+  });
+  const f = Object.fromEntries(ps.map((p) => [p.id, p.filtro]));
+  assert.deepEqual(f, {
+    cheques_propios: "cheques:propios", cheques_terceros: "cheques:cartera", plazos: "plazos:vencidos",
+    mi_caja: "tesoreria:mi-caja", estimadas: "tesoreria:revisar", para_ordenar: "deveng:para-ordenar",
+    pagos_directos: "deveng:para-ordenar", repetidos_libro: "deveng:repetidos", revisar: "tesoreria:revisar",
+    sin_factura: "compras:sin-factura", costos: "tesoreria:costos",
+  });
+  // Y la tarjeta del Inicio los pasa tal cual
+  const items = itemsParaDecidir({ finanzas: ps });
+  assert.equal(items.find((i) => i.id === "fin_plazos").filtro, "plazos:vencidos");
+  assert.equal(items.find((i) => i.id === "fin_sin_factura").ir, "inventario:compras");
 });

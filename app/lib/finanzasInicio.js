@@ -56,7 +56,8 @@ const sumarDias = (fecha, n) => { const d = new Date(`${fecha}T12:00:00Z`); d.se
 /**
  * Lo que hay que hacer, de lo más urgente a lo menos. Cada uno lleva a su
  * pantalla (ir) y dice cuántos son y por cuánto.
- * @returns {{ id, texto, ir, cantidad, importe?, tono: "rojo"|"ambar"|"normal" }[]}
+ * filtro (26/12): lo que la pantalla muestra ya filtrado al llegar (app/lib/filtroPendiente.js).
+ * @returns {{ id, texto, ir, filtro?, cantidad, importe?, tono: "rojo"|"ambar"|"normal" }[]}
  */
 export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = [], costos = 0, costosTotal = 0, plazosVencidos = 0, feriados = null, sinFactura = 0, libroManual = 0, cuentasSinPlan = [], paraOrdenar = 0, pagosDirectos = 0, repetidosLibro = 0, facturasAlStock = 0 }) {
   const out = [];
@@ -71,14 +72,14 @@ export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = 
   const vencidosPropios = propios.filter((c) => (fechaDebito(c.fecha_pago, feriados) || c.fecha_pago) < hoy);
   if (propios.length) {
     out.push({
-      id: "cheques_propios", ir: "fin-cheques", cantidad: propios.length, importe: centavos(propios.reduce((s, c) => s + Number(c.importe || 0), 0)), tono: vencidosPropios.length ? "rojo" : "ambar",
+      id: "cheques_propios", ir: "fin-cheques", filtro: "cheques:propios", cantidad: propios.length, importe: centavos(propios.reduce((s, c) => s + Number(c.importe || 0), 0)), tono: vencidosPropios.length ? "rojo" : "ambar",
       texto: plural(propios.length, "1 e-cheq o cheque propio se debita esta semana: que haya plata en el banco", "N e-cheq o cheques propios se debitan esta semana: que haya plata en el banco"),
     });
   }
   const terceros = cheques.filter((c) => c.clase === "tercero" && c.estado === "en_cartera" && c.fecha_pago <= hoy);
   if (terceros.length) {
     out.push({
-      id: "cheques_terceros", ir: "fin-cheques", cantidad: terceros.length, importe: centavos(terceros.reduce((s, c) => s + Number(c.importe || 0), 0)), tono: "ambar",
+      id: "cheques_terceros", ir: "fin-cheques", filtro: "cheques:cartera", cantidad: terceros.length, importe: centavos(terceros.reduce((s, c) => s + Number(c.importe || 0), 0)), tono: "ambar",
       texto: plural(terceros.length, "1 cheque de terceros ya se puede depositar", "N cheques de terceros ya se pueden depositar"),
     });
   }
@@ -99,14 +100,14 @@ export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = 
     });
   }
   if (plazosVencidos > 0) {
-    out.push({ id: "plazos", ir: "fin-inversiones", cantidad: plazosVencidos, tono: "ambar", texto: plural(plazosVencidos, "1 plazo fijo venció: registrar que volvió al banco", "N plazos fijos vencieron: registrar que volvieron al banco") });
+    out.push({ id: "plazos", ir: "fin-inversiones", filtro: "plazos:vencidos", cantidad: plazosVencidos, tono: "ambar", texto: plural(plazosVencidos, "1 plazo fijo venció: registrar que volvió al banco", "N plazos fijos vencieron: registrar que volvieron al banco") });
   }
   if (miCaja.length) {
-    out.push({ id: "mi_caja", ir: "fin-tesoreria", cantidad: miCaja.length, tono: "normal", texto: plural(miCaja.length, "1 movimiento de Mi caja para revisar", "N movimientos de Mi caja para revisar") });
+    out.push({ id: "mi_caja", ir: "fin-tesoreria", filtro: "tesoreria:mi-caja", cantidad: miCaja.length, tono: "normal", texto: plural(miCaja.length, "1 movimiento de Mi caja para revisar", "N movimientos de Mi caja para revisar") });
   }
   if (estimadas.length) {
     out.push({
-      id: "estimadas", ir: "fin-tesoreria", cantidad: estimadas.length, importe: centavos(estimadas.reduce((s, o) => s + Number(o.total || 0), 0)), tono: "normal",
+      id: "estimadas", ir: "fin-tesoreria", filtro: "tesoreria:revisar", cantidad: estimadas.length, importe: centavos(estimadas.reduce((s, o) => s + Number(o.total || 0), 0)), tono: "normal",
       texto: plural(estimadas.length, "1 OT entregada sin precio en el Plan: confirmá su entrega estimada en Movimientos (Solo para revisar)", "N OT entregadas sin precio en el Plan: confirmá sus entregas estimadas en Movimientos (Solo para revisar)"),
     });
   }
@@ -125,28 +126,28 @@ export function pendientesFinanzas({ hoy, revisar = [], ordenes = [], cheques = 
   }
   // A3 (17/12): pagos a proveedores sin factura devengada → 📆 Devengamiento (arriba)
   if (paraOrdenar > 0) {
-    out.push({ id: "para_ordenar", ir: "fin-devengamiento", cantidad: paraOrdenar, tono: "ambar", texto: textoParaOrdenar(paraOrdenar) });
+    out.push({ id: "para_ordenar", ir: "fin-devengamiento", filtro: "deveng:para-ordenar", cantidad: paraOrdenar, tono: "ambar", texto: textoParaOrdenar(paraOrdenar) });
   }
   // A2 (17/12): luz, honorarios… pagados directo de la caja → la misma bandeja
   if (pagosDirectos > 0) {
-    out.push({ id: "pagos_directos", ir: "fin-devengamiento", cantidad: pagosDirectos, tono: "ambar", texto: textoDirectos(pagosDirectos) });
+    out.push({ id: "pagos_directos", ir: "fin-devengamiento", filtro: "deveng:para-ordenar", cantidad: pagosDirectos, tono: "ambar", texto: textoDirectos(pagosDirectos) });
   }
   // A6 (17/12): cargado en el libro y también en Gypi → la misma bandeja
   if (repetidosLibro > 0) {
-    out.push({ id: "repetidos_libro", ir: "fin-devengamiento", cantidad: repetidosLibro, tono: "ambar", texto: textoRepetidosLibro(repetidosLibro) });
+    out.push({ id: "repetidos_libro", ir: "fin-devengamiento", filtro: "deveng:repetidos", cantidad: repetidosLibro, tono: "ambar", texto: textoRepetidosLibro(repetidosLibro) });
   }
   // I1 (25/12): facturas de materiales del S.O.S que no sumaron al stock → 📄 S.O.S
   if (facturasAlStock > 0) {
     out.push({ id: "facturas_stock", ir: "fin-sos", cantidad: facturasAlStock, tono: "normal", texto: textoFacturasAlStock(facturasAlStock) });
   }
   if (otras.length) {
-    out.push({ id: "revisar", ir: "fin-tesoreria", cantidad: otras.length, tono: "normal", texto: plural(otras.length, "1 operación para revisar", "N operaciones para revisar") });
+    out.push({ id: "revisar", ir: "fin-tesoreria", filtro: "tesoreria:revisar", cantidad: otras.length, tono: "normal", texto: plural(otras.length, "1 operación para revisar", "N operaciones para revisar") });
   }
   if (sinFactura > 0) {
-    out.push({ id: "sin_factura", ir: "inventario:compras", cantidad: sinFactura, tono: "ambar", texto: plural(sinFactura, "1 orden de compra recibida sin factura: cargala en Compras para que entre a Finanzas", "N órdenes de compra recibidas sin factura: cargalas en Compras para que entren a Finanzas") });
+    out.push({ id: "sin_factura", ir: "inventario:compras", filtro: "compras:sin-factura", cantidad: sinFactura, tono: "ambar", texto: plural(sinFactura, "1 orden de compra recibida sin factura: cargala en Compras para que entre a Finanzas", "N órdenes de compra recibidas sin factura: cargalas en Compras para que entren a Finanzas") });
   }
   if (costos > 0) {
-    out.push({ id: "costos", ir: "fin-tesoreria", cantidad: costos, importe: centavos(costosTotal), tono: "normal", texto: plural(costos, "1 costo de Flota o Maquinaria para pasar a Finanzas", "N costos de Flota y Maquinaria para pasar a Finanzas") });
+    out.push({ id: "costos", ir: "fin-tesoreria", filtro: "tesoreria:costos", cantidad: costos, importe: centavos(costosTotal), tono: "normal", texto: plural(costos, "1 costo de Flota o Maquinaria para pasar a Finanzas", "N costos de Flota y Maquinaria para pasar a Finanzas") });
   }
   return out;
 }

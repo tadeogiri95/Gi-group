@@ -37,9 +37,9 @@ function useIntegracion() {
 }
 
 /** El aviso en Movimientos y la lista de costos para pasar a Finanzas. */
-export function CostosMantenimiento({ datosGasto, onCargado }) {
+export function CostosMantenimiento({ datosGasto, onCargado, abrir = false }) {
   const { datos, cargar } = useIntegracion();
-  const [abierto, setAbierto] = useState(false);
+  const [abierto, setAbierto] = useState(abrir);
   const [item, setItem] = useState(null);
   const [verQuitados, setVerQuitados] = useState(false);
   const [cambiando, setCambiando] = useState(null);

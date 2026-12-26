@@ -27,6 +27,7 @@ import BotonCargar from "./FinanzasCargar";
 import FinanzasParaOrdenar from "./FinanzasParaOrdenar";
 import FinanzasRepetidosLibro from "./FinanzasRepetidosLibro";
 import { AvisoMesAnterior, CierreGuiado } from "./FinanzasCierreGuiado";
+import { tomarFiltro } from "../lib/filtroPendiente";
 
 const pesos = (n) => plata(n, "ARS");
 const BOTON = { gasto: "＋ Cargar gasto", asiento: "＋ Asiento", sueldos: "👷 Ir a Sueldos", sos: "📄 Subir S.O.S", ventas: "📄 Subir S.O.S ventas" };
@@ -167,6 +168,14 @@ export default function FinanzasDevengamiento({ onIr = null }) {
     }
   }, [mes]);
   useEffect(() => { cargar(); }, [cargar]);
+  // 26/12: desde "Para decidir hoy" baja a lo que hay que ordenar o a los repetidos del libro
+  const [foco, setFoco] = useState(null);
+  useEffect(() => { const f = tomarFiltro("deveng"); if (f) setFoco(f); }, []);
+  useEffect(() => {
+    if (!foco || !datos) return;
+    const t = setTimeout(() => { document.getElementById(`deveng-${foco}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" }); setFoco(null); }, 600);
+    return () => clearTimeout(t);
+  }, [foco, datos]);
 
   const porId = useMemo(() => new Map((datos?.items || []).map((i) => [i.id, i])), [datos]);
 
@@ -248,9 +257,9 @@ export default function FinanzasDevengamiento({ onIr = null }) {
       {datos.cierre && <AvisoMesAnterior mes={mes} hoy={datos.hoy} onIrAlMes={setMes} />}
 
       {/* A3 (17/12): pagos a proveedores sin factura devengada, para ordenar */}
-      <FinanzasParaOrdenar onCambio={cargar} />
+      <div id="deveng-para-ordenar" className="scroll-mt-3"><FinanzasParaOrdenar onCambio={cargar} /></div>
       {/* A6 (17/12): lo cargado en el libro de Google y también en Gypi */}
-      <FinanzasRepetidosLibro onCambio={cargar} />
+      <div id="deveng-repetidos" className="scroll-mt-3"><FinanzasRepetidosLibro onCambio={cargar} /></div>
 
       <section aria-label="Falta este mes" className={`rounded-lg border p-3 ${datos.falta.length ? "border-gypi-amber/40 bg-gypi-amber/10" : "border-gypi-green/30 bg-gypi-green/10"}`}>
         <b>{datos.falta.length ? `⚠ Falta este mes (${datos.falta.length})` : `✅ No falta nada de lo que se carga todos los meses en ${datos.nombre}`}</b>

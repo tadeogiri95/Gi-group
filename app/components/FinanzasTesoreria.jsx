@@ -27,7 +27,7 @@
 // 15/11: ➕ Nueva caja (el código lo pone Gypi) y, con una caja elegida, 🗑
 // Eliminar caja: se borra si nunca se usó, si no se archiva (FinanzasCajaAlta.jsx).
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EliminarCaja, NuevaCaja, reactivarCaja } from "./FinanzasCajaAlta";
 import { apiFetch } from "../lib/supabase";
 import { hoyAr, numero, plata } from "../lib/finanzasOperaciones";
@@ -45,6 +45,7 @@ import SeleccionarTodos from "./ui/SeleccionarTodos";
 import { ControlSaldoBanco } from "./FinanzasSaldoDiario";
 import ArqueoCaja from "./FinanzasArqueo";
 import { AvisoContable, useContable } from "./FinanzasContable";
+import { tomarFiltro } from "../lib/filtroPendiente";
 
 const fechaCorta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "");
 const normal = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -390,6 +391,18 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
   const saldos = useMemo(() => (datos ? saldosTesoreria(datos.operaciones, datos.tesoreria) : []), [datos]);
   const totales = useMemo(() => totalesTesoreria(saldos), [saldos]);
   const pendientes = useMemo(() => paraRevisarMiCaja(datos?.operaciones), [datos]);
+  // 26/12: desde "Para decidir hoy": lo de Mi caja abre su revisión; "para revisar" y
+  // los costos de Flota y Maquinaria dejan los movimientos de abajo ya en eso
+  const [foco, setFoco] = useState(null);
+  useEffect(() => { const f = tomarFiltro("tesoreria"); if (f) setFoco(f); }, []);
+  const bajado = useRef(false);
+  useEffect(() => {
+    if (!foco || !datos || bajado.current) return;
+    bajado.current = true;
+    if (foco === "mi-caja") { if (pendientes.length) setVerRevisar(true); return; }
+    setTimeout(() => document.getElementById("tesoreria-movimientos")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 300);
+  }, [foco, datos, pendientes.length]);
+  const revisarDesde = useMemo(() => (foco === "revisar" ? (datos?.operaciones || []).filter((o) => o.estado === "para_revisar" && !o.anulada_at).map((o) => String(o.fecha || "").slice(0, 10)).filter(Boolean).sort()[0] || hoyAr() : null), [foco, datos]);
   const porCaja = useMemo(() => (datos ? repetidosPorCaja(datos.operaciones, datos.tesoreria) : []), [datos]);
   const nRepetidos = porCaja.reduce((n, x) => n + x.grupos.length, 0);
   const una = elegidas.length === 1 ? saldos.find((s) => s.cuenta === elegidas[0]) || null : null;
@@ -477,7 +490,7 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
         )}
       </section>
 
-      <section aria-label="Movimientos" className="mb-4 border-t border-gypi-border pt-3">
+      <section id="tesoreria-movimientos" aria-label="Movimientos" className="mb-4 border-t border-gypi-border pt-3 scroll-mt-3">
         <h2 className="m-0 mb-2 text-[15px] font-bold text-gypi-text">
           {una ? <>Movimientos de {una.nombre} · <span className={`font-mono ${una.saldo < 0 ? "text-gypi-red" : ""}`}>{plata(una.saldo, una.moneda)}</span></>
             : elegidasVivas.length > 1 ? <>Movimientos de {elegidasVivas.length} cajas{sumaElegidas && <> · {Object.entries(sumaElegidas).map(([m, v]) => <span key={m} className="font-mono"> {plata(v, m)}</span>)}</>}</>
@@ -485,7 +498,7 @@ export default function FinanzasTesoreria({ onIr = null } = {}) {
         </h2>
         {una?.tipo === "banco" && <ControlSaldoBanco key={una.cuenta} cuenta={una.cuenta} moneda={una.moneda} version={datos} />}
         {una?.tipo === "caja" && una.activa !== false && !contable && <ArqueoCaja key={una.cuenta} caja={una} version={datos} onAjuste={cambioAca} />}
-        <FinanzasMovimientos cajas={elegidasVivas} saldos={saldoRenglon} cajaNueva={una?.activa !== false ? una?.cuenta || "" : ""} onCambio={cargar} recargar={version}
+        <FinanzasMovimientos key={foco || "todos"} revisarDesde={revisarDesde} abrirCostos={foco === "costos"} cajas={elegidasVivas} saldos={saldoRenglon} cajaNueva={una?.activa !== false ? una?.cuenta || "" : ""} onCambio={cargar} recargar={version}
           acciones={una ? (
             <>
               {/* N10 (24/12): el extracto se sube en 🏛 Banco (un solo lugar); Administración contable no tiene Banco y lo sube acá */}

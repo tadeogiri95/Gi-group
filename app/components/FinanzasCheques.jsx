@@ -27,6 +27,7 @@ import { informeCheques } from "../lib/finanzasInformesSueltos";
 import FiltrosFinanzas from "./FiltrosFinanzas";
 import { FILTROS_VACIOS, filtrarFilas } from "../lib/filtrosFinanzas";
 import BotonCargar from "./FinanzasCargar";
+import { tomarFiltro } from "../lib/filtroPendiente";
 
 /** Lo que ofrece ➕ Cargar en Cheques: los dos cheques, y el pago o el cobro que pueden traer uno. */
 export const DOCUMENTOS_CHEQUES = ["cheque_propio", "cheque_tercero", "pago", "cobro"];
@@ -702,6 +703,8 @@ export function CorregirCheque({ chequeId, onCerrar, onHecho }) {
   return <Detalle ch={ch} datos={datos} onCerrar={onCerrar} onCambiado={() => { onHecho?.(); }} />;
 }
 
+const sumarDiasIso = (fecha, n) => { const d = new Date(`${fecha}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
 export default function FinanzasCheques() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -717,6 +720,12 @@ export default function FinanzasCheques() {
   const [verSinPago, setVerSinPago] = useState(false);
   const [verCuenta, setVerCuenta] = useState(false);
   const hoy = hoyAr();
+  // 26/12: desde "Para decidir hoy", los propios que se debitan esta semana o los de terceros para depositar
+  useEffect(() => {
+    const f = tomarFiltro("cheques");
+    if (f === "propios") { setVista("propios"); setFiltros({ ...FILTROS_VACIOS, hasta: sumarDiasIso(hoy, 7) }); }
+    else if (f === "cartera") { setVista("cartera"); setFiltros({ ...FILTROS_VACIOS, hasta: hoy }); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cargar = useCallback(async () => {
     try {

@@ -15,6 +15,7 @@ import { DETALLE_FINANZAS, GRUPOS_FINANZAS } from "../lib/finanzasInicio";
 import { ICONO_GESTION } from "../lib/menuGestion";
 import { Spinner } from "./ui";
 import BotonCargar from "./FinanzasCargar";
+import { pedirFiltro } from "../lib/filtroPendiente";
 
 const TONO = {
   rojo: "border-gypi-red/40 bg-gypi-red/10 text-gypi-red-ink",
@@ -102,7 +103,7 @@ export default function FinanzasInicio({ opciones = [], onIr, conCompras = false
               <ul className="list-none m-0 p-0 flex flex-col gap-1.5">
                 {d.pendientes.map((p) => (
                   <li key={p.id}>
-                    <button type="button" onClick={() => onIr(p.ir)} className={`w-full min-h-[48px] px-3 py-2 rounded-lg border text-left text-[14px] font-semibold cursor-pointer flex items-center gap-2 ${TONO[p.tono] || TONO.normal}`}>
+                    <button type="button" onClick={() => { pedirFiltro(p.filtro); onIr(p.ir); }} className={`w-full min-h-[48px] px-3 py-2 rounded-lg border text-left text-[14px] font-semibold cursor-pointer flex items-center gap-2 ${TONO[p.tono] || TONO.normal}`}>
                       <span className="flex-1">{p.texto}</span>
                       {p.importe > 0 && <span className="font-mono">{plata(p.importe)}</span>}
                       <span aria-hidden="true">›</span>

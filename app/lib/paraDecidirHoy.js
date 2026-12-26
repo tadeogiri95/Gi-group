@@ -6,9 +6,6 @@
 // y un toque que lleva a la pantalla. Funciones puras: los datos los trae
 // app/components/ParaDecidirHoy.jsx.
 
-// 26/12 (Tadeo): de Finanzas, los que llevan a otra pantalla ya filtrada
-const FILTRO_FINANZAS = { sin_factura: "compras:sin-factura" };
-
 const plural = (n, uno, varios) => (n === 1 ? uno : varios.replace("N", String(n)));
 
 /**
@@ -63,7 +60,7 @@ export function itemsParaDecidir({ permisos = 0, atrasadas = null, negativos = n
   for (const p of finanzas || []) {
     if (!p?.texto || !p?.ir) continue;
     const ir = String(p.ir).includes(":") ? p.ir : `finanzas:${p.ir}`;
-    out.push({ id: `fin_${p.id}`, icono: "💰", ir, filtro: FILTRO_FINANZAS[p.id] || null, tono: p.tono || "normal", texto: p.texto, cantidad: Number(p.cantidad) || null });
+    out.push({ id: `fin_${p.id}`, icono: "💰", ir, filtro: p.filtro || null, tono: p.tono || "normal", texto: p.texto, cantidad: Number(p.cantidad) || null });
   }
   const orden = { rojo: 0, ambar: 1, normal: 2 };
   return out.map((x, i) => ({ x, i })).sort((a, b) => (orden[a.x.tono] ?? 2) - (orden[b.x.tono] ?? 2) || a.i - b.i).map((r) => r.x);
