@@ -230,7 +230,7 @@ export default function ActividadScreen({
     }
   };
 
-  // "Terminé esta etapa" (OP parte 5): queda esperando la firma del responsable
+  // "Terminé esta etapa" (OP parte 5): la etapa queda terminada (26/12: sin firma)
   const terminarEtapa = async () => {
     if (!tareaActiva?.codigo_proyecto || !(tareaActiva.etapa > 0)) return;
     setSaving(true);
@@ -246,9 +246,9 @@ export default function ActividadScreen({
       // El aviso es de esta tarea: al cambiar de tarea vuelve el botón
       setAvanceMsg({
         tareaId: tareaActiva.id,
-        texto: data.avance?.estado === "aprobada"
-          ? "Esta etapa ya estaba firmada."
-          : "Listo: queda esperando la firma del responsable. Podés cambiar de tarea.",
+        texto: data.avance?.estado === "no_aplica"
+          ? "Esta etapa está marcada como que no aplica."
+          : "Listo: la etapa quedó terminada. Podés cambiar de tarea.",
       });
     } catch (e) { setErrorMsg(e?.message || "No se pudo marcar la etapa. Intentá de nuevo."); }
     setSaving(false);

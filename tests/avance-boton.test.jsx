@@ -20,19 +20,20 @@ const ETAPAS = [
   { codigo: 9, nombre: "Control de calidad" },
 ];
 
-test("avance — el operario escanea o avisa que terminó; gestión además firma", () => {
+test("avance — el operario escanea o avisa que terminó; gestión además marca \"no aplica\" (26/12: sin firma)", () => {
   assert.deepEqual(documentosAvance("empleado"), ["escanear", "terminar"]);
   assert.deepEqual(documentosAvance("gerencial"), ORDEN_AVANCE);
-  assert.deepEqual(documentosAvance("administrativo", ["firmar"]), ["firmar"]);
+  assert.deepEqual(documentosAvance("administrativo", ["no_aplica"]), ["no_aplica"]);
+  assert.ok(!ORDEN_AVANCE.includes("firmar"));
   for (const id of ORDEN_AVANCE) assert.ok(DOCUMENTOS_AVANCE[id].nombre && DOCUMENTOS_AVANCE[id].icono && DOCUMENTOS_AVANCE[id].detalle, id);
 });
 
 test("avance — las etapas de la OT, sin Control; el cuerpo y el aviso", () => {
   assert.deepEqual(etapasParaAvance({ ot: "M-1" }, ETAPAS).map((e) => e.codigo), [1, 2]);
   assert.deepEqual(cuerpoAvance("terminar", { ot: 7408, etapa: "2" }), { accion: "terminar", ot: "7408", etapa: 2 });
-  assert.deepEqual(cuerpoAvance("firmar", { ot: "M-1", etapa: 1 }), { accion: "aprobar", ot: "M-1", etapa: 1 });
-  assert.equal(cuerpoAvance("firmar", { ot: "M-1", etapa: 1, noAplica: true }).accion, "no_aplica");
-  assert.match(textoHecho("terminar", "Corte", "M-1"), /esperando la firma/);
+  assert.deepEqual(cuerpoAvance("no_aplica", { ot: "M-1", etapa: 1 }), { accion: "no_aplica", ot: "M-1", etapa: 1 });
+  assert.equal(textoHecho("terminar", "Corte", "M-1"), "Listo: Corte de la OT M-1 quedó terminada");
+  assert.doesNotMatch(textoHecho("terminar", "Corte", "M-1"), /firma/);
 });
 
 test("avance — el catálogo elige una forma", () => {
@@ -55,13 +56,12 @@ test("avance — terminar una etapa manda al registro único", async () => {
   assert.deepEqual(llamadas, [{ url: "/api/avance", body: { accion: "terminar", ot: "M-1", etapa: 2 } }]);
 });
 
-test("avance — firmar puede marcar que no aplica", async () => {
+test("avance — gestión marca que una etapa no aplica", async () => {
   const llamadas = [];
   global.fetch = async (url, o) => { llamadas.push(JSON.parse(o.body)); return new Response("{}", { status: 200 }); };
   let listo = false;
-  render(<EtapaAvance doc="firmar" ot="M-1" etapas={ETAPAS} onListo={() => { listo = true; }} onClose={() => {}} />);
+  render(<EtapaAvance doc="no_aplica" ot="M-1" etapas={ETAPAS} onListo={() => { listo = true; }} onClose={() => {}} />);
   fireEvent.click(screen.getByRole("radio", { name: /Corte/ }));
-  fireEvent.click(screen.getByLabelText(/no aplica/));
   fireEvent.click(screen.getByText("Marcar que no aplica"));
   await waitFor(() => assert.ok(listo));
   assert.deepEqual(llamadas, [{ accion: "no_aplica", ot: "M-1", etapa: 1 }]);

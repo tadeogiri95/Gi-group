@@ -3,7 +3,7 @@
 // Inicio de gerencia (auditoría 04/12, C3): permisos, OT atrasadas,
 // faltantes de stock, Por acomodar (placas, cerrados, canto) y, para el
 // Dueño, los pendientes de Finanzas. Desde K2 (07/12, bandeja única de
-// aprobaciones) también las etapas por firmar, las piezas no conformes, los
+// aprobaciones) también las piezas no conformes, los
 // remitos con foto para revisar y los pedidos esperando orden de compra. Cada renglón lleva a su pantalla. Si no
 // hay nada, dice "Nada esperando" en una línea. Lo que la empresa no usa o
 // el usuario no ve no se consulta.
@@ -43,14 +43,13 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
     const dueno = usuario?.rol === "gerencial" && conBoton("finanzas", empresa, usuario);
     const veProd = (id) => veOpcion("proyectos", id, empresa, usuario);
     const contar = (q) => sb.get(q).then((r) => (Array.isArray(r) ? r.length : null)).catch(() => null);
-    const [placas, cerrados, canto, faltantes, fin, porFirmar, noConformes, remitos, pedidos, negativos, salud, ingresosPlanilla] = await Promise.all([
+    const [placas, cerrados, canto, faltantes, fin, noConformes, remitos, pedidos, negativos, salud, ingresosPlanilla] = await Promise.all([
       ve("placas-por-asignar") ? leerJson("/api/stock/placas").catch(() => null) : null,
       ve("cerrado-sin-consumo") ? leerJson("/api/stock/cerrados").catch(() => null) : null,
       ve("canto-usado") ? leerJson("/api/stock/canto").catch(() => null) : null,
       ve("stock") ? sb.get("articulos_stock?activo=eq.true&disponible=lt.0&select=sku&limit=1000").catch(() => null) : null,
       dueno ? leerJson("/api/finanzas/inicio").catch(() => null) : null,
-      // K2 (07/12): etapas por firmar, no conformes, remitos y pedidos, en la misma bandeja
-      veProd("ot") ? contar("avance_etapas?estado=eq.terminada&select=ot&limit=2000") : null,
+      // K2 (07/12): no conformes, remitos y pedidos, en la misma bandeja (26/12: sin etapas por firmar)
       veProd("ot") && !moduloApagado(empresa, "no_conformes") ? contar("no_conformidades?decision=is.null&select=id&limit=2000") : null,
       ve("movimientos") && esOficina(usuario) ? leerJson("/api/stock/remitos").then((r) => (Array.isArray(r?.pendientes) ? r.pendientes.length : null)).catch(() => null) : null,
       ve("compras") && esOficina(usuario) ? contar("pedidos_compra?estado=eq.pendiente&select=id&limit=2000") : null,
@@ -65,7 +64,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       ...contarPorAcomodar({ placas, cerrados, canto }),
       faltantes: Array.isArray(faltantes) ? faltantes.length : null,
       finanzas: Array.isArray(fin?.pendientes) ? fin.pendientes : [],
-      porFirmar, noConformes, remitos, pedidos, negativos,
+      noConformes, remitos, pedidos, negativos,
       // Sin conteos en 7 días (o nunca) y consumos sin OT de la semana
       sinContar: salud?.ok && (salud.actual?.dias_sin_contar === null || salud.actual?.dias_sin_contar >= 7) ? 1 : null,
       sinOt: salud?.ok ? salud.actual?.sin_ot_7d ?? null : null,

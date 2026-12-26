@@ -65,8 +65,8 @@ function Dato({ label, valor }) {
 // Mismos colores que las celdas del Tablero
 function claseEstado(estado) {
   switch (estado) {
-    case "aprobada": return "bg-gypi-green/15 text-gypi-green";
-    case "terminada": return "bg-gypi-amber/15 text-gypi-amber-ink";
+    case "aprobada":
+    case "terminada": return "bg-gypi-green/15 text-gypi-green";
     case "en_curso": return "bg-gypi-amber/15 text-gypi-amber-ink";
     default: return "bg-gypi-surf-hi text-gypi-dim";
   }
@@ -241,7 +241,7 @@ export default function DetalleOp({ proyecto, empresaId, etapas = [], divisiones
                   <span className={`flex-1 min-w-0 text-[14px] font-bold truncate ${c.estado === "no_aplica" ? "line-through" : ""}`}>{c.etapa.nombre}</span>
                   <span className={`text-[12px] font-bold px-2 py-1 rounded-lg ${claseEstado(c.estado)}`}>
                     {ESTADO_INFO[c.estado]?.nombre || c.estado}
-                    {c.estado === "aprobada" && c.fila?.aprobada_at ? ` el ${fechaCorta(c.fila.aprobada_at.slice(0, 10))}` : ""}
+                    {(c.fila?.terminada_at || c.fila?.aprobada_at) && c.estado !== "no_aplica" ? ` el ${fechaCorta((c.fila.terminada_at || c.fila.aprobada_at).slice(0, 10))}` : ""}
                   </span>
                 </li>
               ))}

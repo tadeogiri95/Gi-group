@@ -732,7 +732,7 @@ function mensajeBase(r, nombres = {}, porOt = null) {
     const m = r.modulo;
     const etapa = nombreEtapa(r.etapa);
     const progreso = r.progreso ? `${etapa}: ${r.progreso.pasaron} de ${r.progreso.total} piezas de la ${deLaOt(m.ot)}.` : null;
-    const terminada = r.etapaTerminada ? ` ✅ Pasaron todas: la etapa ${r.etapaTerminada.nombre} quedó terminada, falta la firma.` : "";
+    const terminada = r.etapaTerminada ? ` ✅ Pasaron todas: la etapa ${r.etapaTerminada.nombre} quedó terminada.` : "";
     const detalle = progreso ? `${progreso}${terminada}` : null;
     if (r.ya) return { tono: "amarillo", texto: `El módulo ${m.nombre} ya estaba escaneado en ${etapa}.`, detalle };
     if (!m.requeridas) return { tono: "amarillo", texto: `El módulo ${m.nombre} quedó anotado en ${etapa}, pero según la planilla sus piezas no pasan por esa etapa.`, detalle };
@@ -742,7 +742,7 @@ function mensajeBase(r, nombres = {}, porOt = null) {
   const cual = `${p.nombre}${p.de > 1 ? ` (${p.unidad} de ${p.de})` : ""}`;
   const etapa = nombreEtapa(r.etapa);
   const progreso = r.progreso ? `${etapa}: ${r.progreso.pasaron} de ${r.progreso.total} piezas de la ${deLaOt(p.ot)}.` : null;
-  const terminada = r.etapaTerminada ? ` ✅ Pasaron todas: la etapa ${r.etapaTerminada.nombre} quedó terminada, falta la firma.` : "";
+  const terminada = r.etapaTerminada ? ` ✅ Pasaron todas: la etapa ${r.etapaTerminada.nombre} quedó terminada.` : "";
   const detalle = progreso ? `${progreso}${terminada}` : null;
   // Etapa que cuenta por lados (25/11): cada escaneo es un lado con canto
   if (r.lados && !r.ya) {
