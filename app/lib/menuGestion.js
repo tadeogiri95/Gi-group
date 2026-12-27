@@ -79,6 +79,8 @@ export const BOTONES_GESTION = {
     detalle: "Viajes, remitos, recorridos y lugares",
     opciones: [
       { id: "log-tablero", label: "Tablero", modulo: "logistica" },
+      // 27/12 (Tadeo, 263): en la reunión de Buenos Días, quién va a cada obra y en qué vehículo
+      { id: "log-reparto", label: "Reparto del día", modulo: "logistica" },
       { id: "log-viajes", label: "Viajes", modulo: "logistica" },
       { id: "log-lugares", label: "Lugares y obras", modulo: "logistica" },
     ],
@@ -173,7 +175,7 @@ export function renglonDe(id) {
 /** El ícono de cada opción (menú de la izquierda y tarjetas del Inicio de Finanzas). */
 export const ICONO_GESTION = {
   vivo: "🟢", ot: "📋", reportes: "📊", panel: "📈", planificacion: "📅", balanceo: "⚖️", minuta: "📝",
-  presupuestar: "🧮", "com-clientes": "🤝", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "stock-a-revisar": "🧯", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-banco": "🏛", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
+  presupuestar: "🧮", "com-clientes": "🤝", stock: "📦", "inventario-valorizado": "💲", movimientos: "📥", "canto-usado": "✂️", "placas-por-asignar": "🪚", "stock-a-revisar": "🧯", "cerrado-sin-consumo": "🔌", compras: "🛒", flota: "🚚", maquinaria: "⚙️", "log-tablero": "📊", "log-reparto": "👷", "log-viajes": "🚚", "log-lugares": "📍", "fin-inicio": "🏠", "fin-movimientos": "📒", "fin-tesoreria": "💰", "fin-banco": "🏛", "fin-cuentas": "📒", "fin-sueldos": "👷", "fin-personas": "📇", "fin-pagos": "💸", "fin-cheques": "🏦", "fin-mayor": "📚", "fin-devengamiento": "📆", "fin-resultados": "📊", "fin-patrimonio": "⚖️", "fin-flujo": "💵", "fin-cxp": "🗂", "fin-reporte": "📑", "fin-informe-tesoreria": "🏧", "fin-cierre": "🔍", "fin-libro": "📗", "fin-config": "🧾", "fin-inversiones": "📈", "fin-cuenta-ot": "📋", "fin-unificados": "🔗", "fin-sos": "📄",
 };
 
 /** Pestañas de un botón para esta empresa: sin lo apagado, lo que pide el

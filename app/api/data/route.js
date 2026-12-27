@@ -83,6 +83,7 @@ const TABLAS_PERMITIDAS = [
   "maquina_fallas", // Maquinaria, parte 35 (134): solo lectura acá; se escribe por /api/maquinaria
   "logistica_lugares", // Logística, parte 1 (203): solo lectura acá; se escribe por /api/logistica
   "logistica_viajes", "logistica_paradas", // Logística, parte 2 (204): ídem
+  "reparto_cuadrillas", // Reparto del día (263): solo lectura acá; se escribe por /api/reparto
   "ajustes_tiempo_ot", // Cambios de tiempo con motivo (145): gestión lee y agrega (no se editan)
   "informes_produccion", // Informe de producción (146): solo lectura acá; lo guarda el cron
   "avance_manual_historial", // Historial del checkeo manual (146): gestión lee y agrega
@@ -102,7 +103,7 @@ const TABLAS_COMPRAS = ["proveedores", "pedidos_compra", "pedidos_compra_cambios
 // por /api/documentos/upload (valida tipo/tamaño de archivo server-side antes
 // de escribir la fila). Sin esto, un POST directo podría crear filas con
 // storage_path arbitrario sin que exista el archivo.
-const TABLAS_SOLO_LECTURA = ["v_resumen_diario", "v_scores_empleados", "documentos_empleado", "avance_etapas", "no_conformidades", "sueltos_ot", "bultos_ot", "cargas_ot", "actas_ot", "pendientes_obra", "articulos_stock", "movimientos_stock", "necesidades_stock", "necesidades_cambios", "piezas_ot", "destinos_ot", "pasos_pieza", "lados_pieza", "v_avance_piezas", "piezas_plan_resumen", "precios_ot", "precios_articulos", "v_precios_articulos", "informes_produccion", "logistica_lugares", "logistica_viajes", "logistica_paradas", ...TABLAS_COMPRAS, ...TABLAS_FLOTA, ...TABLAS_MAQUINARIA];
+const TABLAS_SOLO_LECTURA = ["v_resumen_diario", "v_scores_empleados", "documentos_empleado", "avance_etapas", "no_conformidades", "sueltos_ot", "bultos_ot", "cargas_ot", "actas_ot", "pendientes_obra", "articulos_stock", "movimientos_stock", "necesidades_stock", "necesidades_cambios", "piezas_ot", "destinos_ot", "pasos_pieza", "lados_pieza", "v_avance_piezas", "piezas_plan_resumen", "precios_ot", "precios_articulos", "v_precios_articulos", "informes_produccion", "logistica_lugares", "logistica_viajes", "logistica_paradas", "reparto_cuadrillas", ...TABLAS_COMPRAS, ...TABLAS_FLOTA, ...TABLAS_MAQUINARIA];
 
 // Con RLS_API_DATA=on la consulta principal va con el pase del usuario y la
 // base aplica la RLS. Las dos vistas de resumen necesitan además la migración
@@ -178,7 +179,7 @@ const TABLAS_CON_EMPRESA = [
   // S1 (auditoría 12/12): Compras, Flota, Maquinaria y Logística también llevan
   // el filtro por empresa acá, además de la RLS de la base (dos barreras)
   ...TABLAS_COMPRAS, ...TABLAS_FLOTA, ...TABLAS_MAQUINARIA,
-  "logistica_lugares", "logistica_viajes", "logistica_paradas",
+  "logistica_lugares", "logistica_viajes", "logistica_paradas", "reparto_cuadrillas",
 ];
 
 function validarPath(path) {

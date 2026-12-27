@@ -839,6 +839,19 @@ export const planInstalacionBody = z.object({
   }).strict()).max(20000),
 }).strict();
 
+// ── /api/reparto (263): reparto del día, quién va a cada obra y en qué vehículo ─
+export const repartoBody = z.object({
+  fecha,
+  cuadrillas: z.array(z.object({
+    vehiculo_id: z.number().int().positive().nullable(),
+    chofer_id: z.string().uuid().nullable(),
+    personas: z.array(z.string().uuid()).max(30),
+    ots: z.array(otSuelto).max(50),
+    notas: z.string().trim().max(300).nullable().optional().transform((v) => v || null),
+    orden: z.number().int().min(0).max(1000),
+  }).strict()).max(200),
+}).strict();
+
 // ── /api/costo-hora (102): costo de la hora de mano de obra, solo el dueño ─
 const pesosHora = z.number().min(0).max(99999999).transform((n) => Math.round(n * 100) / 100);
 // Parte 10 de la auditoría del 12/11: la hora se carga en tres partes (la suma es el costo de la hora)
