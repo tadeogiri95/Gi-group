@@ -33,7 +33,8 @@ export const OPCIONES_EQUIPO = [
   { id: "uso", label: "Uso de Gypi", soloDueno: true },
 ];
 
-export default function EquipoScreen({ empresa, usuario, onVerPlanes, seccion = null, onSeccion = null }) {
+export default function EquipoScreen({ empresa, usuario, onVerPlanes, seccion = null, onSeccion = null, buscar = "" }) {
+  // buscar: a quién mostrar en Personas (lo manda el buscador general)
   // seccion: la pestaña con la que abre (los primeros pasos mandan "horarios")
   // Lo que la empresa apagó en Más → Módulos no aparece (Calendario, Reportes)
   const opciones = OPCIONES_EQUIPO.filter((o) => !seccionApagada(o.id, empresa) && (!o.soloDueno || usuario?.rol === "gerencial"));
@@ -50,7 +51,7 @@ export default function EquipoScreen({ empresa, usuario, onVerPlanes, seccion = 
       <Pestanas label="Equipo" opciones={opciones} actual={actual.id} onElegir={setOpcion} bloqueada={(o) => seccionBloqueada(o.id, empresa)} />
       <div role="tabpanel" aria-label={actual.label} className="flex-1 overflow-hidden flex flex-col">
         {bloqueado && <ModuloBloqueado modulo={MODULO_SECCION_GESTION[actual.id]} empresa={empresa} rol={usuario?.rol} onVerPlanes={onVerPlanes} />}
-        {!bloqueado && actual.id === "personas" && <GestionPersonalScreen empresaId={empresaId} />}
+        {!bloqueado && actual.id === "personas" && <GestionPersonalScreen empresaId={empresaId} buscar={buscar} />}
         {!bloqueado && actual.id === "horarios" && <GrillaHorarioScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "calendario" && <CalendarioScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "reportes" && <ReportesScreen grupo="personal" />}

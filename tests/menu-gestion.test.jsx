@@ -224,7 +224,7 @@ test("Equipo — Personas, Horarios, Calendario, Reportes y Documentos; abre en 
   assert.deepEqual(pestanas, ["Personas", "Horarios", "Calendario 🔒", "Reportes 🔒", "Documentos", "Inducción", "Uso de Gypi"]);
   assert.equal(screen.getByRole("tab", { name: "Calendario 🔒" }).getAttribute("aria-selected"), "true");
   const home = readFileSync(new URL("../app/[slug]/HomeContent.jsx", import.meta.url), "utf8");
-  assert.match(home, /<EquipoScreen key=\{seccionMas \|\| "equipo"\} empresa=\{empresa\} usuario=\{u\} seccion=\{seccionMas\}/);
+  assert.match(home, /<EquipoScreen key=\{`\$\{seccionMas \|\| "equipo"\}:\$\{historialLegajo \|\| ""\}`\} empresa=\{empresa\} usuario=\{u\} seccion=\{seccionMas\}/);
 });
 
 test("Reportes — Equipo muestra los del personal y Proyectos los de producción", async () => {

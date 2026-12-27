@@ -82,7 +82,7 @@ export async function GET() {
               justifyContent: 'center',
             }}
           >
-            <span>Tu equipo ficha,&nbsp;</span>
+            <span>Tu planta trabaja,&nbsp;</span>
             <span style={{ color: '#F97316' }}>vos controlás</span>
           </div>
 
@@ -96,7 +96,7 @@ export async function GET() {
               lineHeight: 1.4,
             }}
           >
-            Fichaje digital, seguimiento de obra y reportes en tiempo real
+            Producción, materiales y finanzas en un solo lugar, en tiempo real
           </div>
 
           {/* Features pills */}
@@ -107,7 +107,7 @@ export async function GET() {
               marginTop: 40,
             }}
           >
-            {['⏱ Fichaje', '📍 Geo', '📊 Reportes', '🤖 IA', '👥 Multi-empresa'].map(
+            {['🏭 Producción', '📦 Materiales', '💰 Finanzas', '👥 Equipo', '📊 Reportes'].map(
               (f) => (
                 <div
                   key={f}

@@ -9,6 +9,7 @@ import { apiFetch } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import { imprimirTarjetas, linkPersonal } from "../lib/tarjetasQR";
 import { ESTADOS_USO, PASOS_CELULAR, PERIODOS, porArea, textoUltimo, tipoUso } from "../lib/usoEquipo";
+import { useApagado } from "../hooks/useApagado";
 import { Chip, Spinner } from "./ui";
 
 const miles = (n) => Number(n || 0).toLocaleString("es-AR");
@@ -171,6 +172,7 @@ function AvisoEscaneo({ inicial }) {
 }
 
 export default function UsoEquipo() {
+  const sinFichaje = useApagado("fichaje"); // apagado no es "nadie lo usa" (N14)
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [dias, setDias] = useState(PERIODOS[0]);
@@ -202,7 +204,7 @@ export default function UsoEquipo() {
   const estado = elegido || (ESTADOS_USO.find((x) => cuantos(x.id))?.id ?? "nada");
   const grupos = porArea(personas, estado);
   const conUso = usos.filter((u) => u.n > 0);
-  const sinUso = usos.filter((u) => !u.n && !datos.sin_dato.includes(u.tipo));
+  const sinUso = usos.filter((u) => !u.n && !(sinFichaje && u.tipo === "fichar") && !datos.sin_dato.includes(u.tipo));
 
   return (
     <div className="flex-1 overflow-y-auto px-[18px] pb-8">

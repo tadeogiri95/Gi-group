@@ -23,7 +23,7 @@ import ModalEmpleado from "./components/personal/ModalEmpleado";
 import CelularesPuesto from "./components/personal/CelularesPuesto";
 import { ModalCSVPreview, ModalConfirmarBaja, ModalCodigos, ModalPin } from "./components/personal/ModalesPersonal";
 
-export default function GestionPersonalScreen({ empresaId }) {
+export default function GestionPersonalScreen({ empresaId, buscar = "" }) {
   const { divisiones: divisionesCtx, usuario: sesion, empresa, plantas: plantasCtx, etapas: etapasCtx } = useAuth();
   const plantas = ordenarPlantas(plantasCtx);
   // Puestos de la planta (Tadeo, 11/12): todas las etapas de Configuración → Etapas, primero las de la línea
@@ -43,7 +43,7 @@ export default function GestionPersonalScreen({ empresaId }) {
   const DIVISIONES = getDivisionesConSinAsignar(divisionesCtx);
   const [empleados, setEmpleados] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(buscar);
   const [filtroDiv, setFiltroDiv] = useState("todas");
   const [filtroRol, setFiltroRol] = useState("todos");
   const [filtroPlanta, setFiltroPlanta] = useState("todas");
@@ -558,7 +558,7 @@ export default function GestionPersonalScreen({ empresaId }) {
                         onClick={() => darPin(emp)}
                         disabled={saving}
                         className="g-btn g-btn-secondary flex-1 min-w-[120px] text-xs"
-                        title="Le da un PIN de 4 números para fichar en el kiosco o entrar sin contraseña"
+                        title={`Le da un PIN de 4 números para ${tieneModulo(empresa, "fichaje") ? "fichar en el kiosco o " : ""}entrar sin contraseña`}
                       >
                         Dar PIN
                       </button>

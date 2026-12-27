@@ -215,6 +215,8 @@ export function comoDueno(usuario) {
 // Accesos por persona (181): config = es configuración (quien no puede
 // configurar la ve en solo lectura); soloConfigura: solo quien configura;
 // soloTitular: solo el titular de la cuenta.
+// sinFichaje (N14, auditoría 25/12): cómo se llama la sección cuando la empresa
+// apagó el Fichaje; adentro queda solo lo que no es de fichar.
 const SECCIONES = [
   { id: "equipo", pantalla: "equipo", grupo: "personas", icono: "👥", label: "Equipo y horarios", detalle: "Personas, turnos, calendario, reportes y documentos" },
   { id: "permisos", pantalla: "solicitudes", grupo: "personas", icono: "📨", label: "Permisos", detalle: "Vacaciones, faltas y avisos del personal", conPendientes: true },
@@ -225,13 +227,15 @@ const SECCIONES = [
   { id: "minuta", pantalla: "proyectos:minuta", grupo: "personas", icono: "📝", label: "Minuta", detalle: "La reunión de Buenos Días y sus compromisos", soloGerencia: true, conProyectos: true },
   // 21/12 (Tadeo): catálogo de puestos por área y nivel (migración 249)
   { id: "puestos", grupo: "personas", icono: "🪪", label: "Puestos de trabajo", detalle: "Áreas, niveles y la ficha de cada puesto", config: true },
-  { id: "asistencia", grupo: "personas", icono: "⏱️", label: "Reglas de asistencia y permisos", detalle: "Tolerancia, bloqueos y tipos de permiso", config: true },
+  { id: "asistencia", grupo: "personas", icono: "⏱️", label: "Reglas de asistencia y permisos", detalle: "Tolerancia, bloqueos y tipos de permiso", config: true,
+    sinFichaje: { icono: "📨", label: "Tipos de permiso", detalle: "Qué permisos puede pedir el personal" } },
   { id: "proyectos", grupo: "planta", icono: "📋", label: "OT", detalle: "Órdenes de trabajo", soloSinProyectos: true },
   { id: "produccion", grupo: "planta", icono: "🏭", label: "Producción", detalle: "Divisiones, etapas, rutas, paradas, liberación, carga, defectos", config: true },
   { id: "planificacion", grupo: "planta", icono: "📅", label: "Planificación", detalle: "Tiempos, máquinas, feriados y capacidad", conProyectos: true, soloGerencia: true, config: true },
   { id: "planillas", grupo: "planta", icono: "🔗", label: "Planillas conectadas", detalle: "Plan de trabajo, MRP y scripts, todo en un lugar", conProyectos: true, config: true },
-  { id: "admin", grupo: "empresa", icono: "🏢", label: "Datos y apariencia", detalle: "Nombre, logo, colores y resumen semanal", config: true },
-  { id: "ubicaciones", grupo: "empresa", icono: "📍", label: "Ubicaciones y plantas", detalle: "Dónde se puede fichar", config: true },
+  { id: "admin", grupo: "empresa", icono: "🏢", label: "Datos y apariencia", detalle: "Nombre, logo, colores y resumen semanal", config: true, sinFichaje: { detalle: "Nombre, logo y colores" } },
+  { id: "ubicaciones", grupo: "empresa", icono: "📍", label: "Ubicaciones y plantas", detalle: "Dónde se puede fichar", config: true,
+    sinFichaje: { icono: "🏭", label: "Plantas", detalle: "Los lugares donde trabaja la empresa" } },
   { id: "reglas", grupo: "empresa", icono: "💬", label: "Asistente", detalle: "Cómo responde el asistente al equipo", config: true },
   { id: "modulos", grupo: "empresa", icono: "🧩", label: "Módulos", detalle: "Prendé o apagá lo que usa la empresa", soloConfigura: true },
   // Accesos por persona (181): solo el titular de la cuenta
@@ -262,6 +266,7 @@ export function seccionesMas({ empresa, usuario } = {}) {
     .filter((s) => !(s.soloConfigura && !configura))
     .filter((s) => !(s.soloTitular && !esTitular(empresa)))
     .filter((s) => !seccionApagada(s.id, empresa))
+    .map(({ sinFichaje, ...s }) => ({ ...s, ...(moduloApagado(empresa, "fichaje") ? sinFichaje : null) }))
     .map((s) => ({ ...s, bloqueado: seccionBloqueada(s.id, empresa), soloLectura: !!s.config && !configura }));
 }
 

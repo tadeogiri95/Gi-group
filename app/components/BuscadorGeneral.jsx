@@ -12,6 +12,7 @@ import { useTecladoLista, CLASE_MARCADA } from "../hooks/useTecladoLista";
 import { resultadosBusqueda, pantallasDelMenu } from "../lib/buscadorGeneral";
 import { gruposMenu } from "./nav/MenuLateral";
 import { seccionesMas } from "../lib/menuGestion";
+import { moduloApagado } from "../lib/modulos";
 
 // Se leen una vez cada 5 minutos y se comparten entre aperturas
 const VIGENCIA_MS = 5 * 60 * 1000;
@@ -47,10 +48,12 @@ export default function BuscadorGeneral({ open, onClose, onElegir, empresa, usua
     () => pantallasDelMenu(gruposMenu(empresa, usuario, 0, "finanzas"), seccionesMas({ empresa, usuario })),
     [empresa, usuario],
   );
+  // Sin fichaje la persona abre su ficha en Equipo, no su historial de fichadas (N14)
+  const sinFichaje = moduloApagado(empresa, "fichaje");
   const ots = useMemo(() => [...porOt.values()], [porOt]);
   const grupos = useMemo(
-    () => resultadosBusqueda(texto, { ots, articulos, proveedores, empleados, pantallas }),
-    [texto, ots, articulos, proveedores, empleados, pantallas],
+    () => resultadosBusqueda(texto, { ots, articulos, proveedores, empleados, pantallas, sinFichaje }),
+    [texto, ots, articulos, proveedores, empleados, pantallas, sinFichaje],
   );
   const planos = useMemo(() => grupos.flatMap((g) => g.items), [grupos]);
   const elegir = (r) => { onClose?.(); onElegir?.(r); };

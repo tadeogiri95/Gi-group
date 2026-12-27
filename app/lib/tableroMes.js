@@ -48,10 +48,11 @@ const pctTexto = (n) => `${r1(n).toLocaleString("es-AR")} %`;
  *   situacion?: object|null,  situación patrimonial al fin del mes
  *   atrasadas?: number|null,
  *   horas?: { actual: number, anterior: number|null }|null,
+ *   sinFichaje?: boolean,  sin el módulo Fichaje no va el número de horas extra
  * }} d
  * @returns {{ id: string, titulo: string, valor: string, detalle: string, tono: "verde"|"amarillo"|"rojo"|"gris" }[]}
  */
-export function numerosTablero({ meses = [], situacion = null, atrasadas = null, horas = null } = {}) {
+export function numerosTablero({ meses = [], situacion = null, atrasadas = null, horas = null, sinFichaje = false } = {}) {
   const out = [];
   const mes = meses.at(-1) || null;
   const antes = meses.slice(0, -1);
@@ -106,7 +107,7 @@ export function numerosTablero({ meses = [], situacion = null, atrasadas = null,
     const ant = horas.anterior;
     const rel = ant > 0 ? horas.actual / ant : null;
     out.push({ id: "horas", titulo: "Horas extra", valor: `${r1(horas.actual).toLocaleString("es-AR")} h`, detalle: ant == null ? "Del mes" : `${r1(ant).toLocaleString("es-AR")} h el mes anterior`, tono: rel == null ? (horas.actual > 0 ? "amarillo" : "verde") : rel <= 1 ? "verde" : rel <= 1.2 ? "amarillo" : "rojo" });
-  } else out.push(gris("horas", "Horas extra", "Sin fichadas del mes"));
+  } else if (!sinFichaje) out.push(gris("horas", "Horas extra", "Sin fichadas del mes"));
 
   return out;
 }

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb, apiFetch } from "../lib/supabase";
 import { hoyArg } from "../lib/dates";
 import { ID_PLANTILLAS, PLANTILLAS, avance, esNuevo, pasosDe, pasosDePuesto, plantillaPropuesta } from "../lib/induccion";
+import { useApagado } from "../hooks/useApagado";
 import { Chip } from "./ui";
 import { useToast } from "./ui/Toast";
 
@@ -25,7 +26,8 @@ function Persona({ emp, fila, onCambio, abierta, onAbrir, puesto = null }) {
   // Lo de su puesto del catálogo (puestos de trabajo, parte 4) se suma a la plantilla
   const extra = pasosDePuesto(puesto);
   const plantilla = fila?.plantilla || plantillaPropuesta(emp, { puesto: puesto?.nombre });
-  const a = avance(fila, plantilla, extra);
+  const opciones = { sinFichaje: useApagado("fichaje") };
+  const a = avance(fila, plantilla, extra, opciones);
   const hacer = async (body) => {
     setGuardando(true);
     try { onCambio(emp.id, await postInduccion({ empleado_id: emp.id, ...body })); } catch (e) { toast.error(e.message); }
@@ -51,7 +53,7 @@ function Persona({ emp, fila, onCambio, abierta, onAbrir, puesto = null }) {
             </select>
           </label>
           <ul className="list-none p-0 m-0 flex flex-col gap-1">
-            {pasosDe(plantilla, extra).map((p) => {
+            {pasosDe(plantilla, extra, opciones).map((p) => {
               const hecho = fila?.pasos?.[p.id];
               return (
                 <li key={p.id}>

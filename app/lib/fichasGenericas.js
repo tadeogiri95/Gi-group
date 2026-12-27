@@ -46,7 +46,7 @@ const SEG_SUPERVISA = [
 const IND_PLANTA = [
   "Recorrido por la planta: salidas, matafuegos, botiquín, baños y vestuario",
   "Normas de seguridad y entrega de EPP (con firma)",
-  "Cómo fichar y cómo ver \"Qué me toca hoy\" en Gypi",
+  "Cómo entrar a Gypi y ver \"Qué me toca hoy\"",
   "Cómo leer la orden de trabajo y el despiece",
   "Cómo marcar avance de piezas y reportar fallas en Gypi",
   "A quién avisar si falta material o algo sale mal",

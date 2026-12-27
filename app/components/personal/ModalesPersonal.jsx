@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { imprimirTarjetas, linkPersonal } from "../../lib/tarjetasQR";
 import { Tag } from "../ui";
+import { tieneModulo } from "../../lib/modulos";
 import { useEscape } from "../../hooks/useEscape";
 import { AMBER, GREEN, RED, CYAN, capitalizarNombre } from "./comun";
 
@@ -59,7 +60,7 @@ export function ModalConfirmarBaja({ empleado, onClose, onConfirm, saving }) {
         <div className="w-9 h-1 rounded-sm bg-gypi-mute mx-auto mb-4" aria-hidden="true" />
         <h3 className="m-0 mb-2 font-heading text-lg font-bold text-gypi-text">Confirmar baja</h3>
         <p className="text-sm text-gypi-dim mb-4">
-          Dar de baja a <strong className="text-gypi-text">{empleado.nombre}</strong> (L-{empleado.legajo})? Se desactivara su cuenta y no podra fichar.
+          Dar de baja a <strong className="text-gypi-text">{empleado.nombre}</strong> (L-{empleado.legajo})? Se desactiva su cuenta y no va a poder entrar a Gypi.
         </p>
         <div className="flex gap-2">
           <button onClick={onClose} disabled={saving} className="g-btn g-btn-secondary flex-1" style={{ cursor: saving ? "default" : "pointer" }}>Cancelar</button>
@@ -159,6 +160,7 @@ export function ModalCodigos({ codigos, vigencia, empresa, onClose }) {
 export function ModalPin({ datos, empresa, onClose }) {
   useEscape(onClose);
   const [errorQR, setErrorQR] = useState("");
+  const conFichaje = tieneModulo(empresa, "fichaje"); // sin fichaje no hay kiosco (N14)
   const imprimir = () => {
     setErrorQR("");
     imprimirTarjetas({
@@ -168,7 +170,7 @@ export function ModalPin({ datos, empresa, onClose }) {
         nombre: datos.nombre,
         detalle: `Legajo ${datos.legajo} · PIN ${datos.pin}`,
         link: linkPersonal(window.location.origin, empresa?.slug || "", datos.legajo),
-        pie: "Escaneá con el celular o usá el kiosco: legajo + PIN. Guardá esta tarjeta y no la compartas.",
+        pie: `Escaneá con el celular${conFichaje ? " o usá el kiosco" : ""}: legajo + PIN. Guardá esta tarjeta y no la compartas.`,
       }],
     }).catch(e => setErrorQR(e.message));
   };
@@ -183,7 +185,7 @@ export function ModalPin({ datos, empresa, onClose }) {
           {datos.pin}
         </div>
         <p className="text-[14px] text-gypi-text leading-relaxed mt-0 mb-1">
-          Con su <b>legajo y este PIN</b> ficha en el kiosco o entra desde cualquier celular.
+          Con su <b>legajo y este PIN</b> {conFichaje ? "ficha en el kiosco o " : ""}entra desde cualquier celular.
         </p>
         <p className="text-[13px] text-gypi-dim leading-relaxed mt-0 mb-4">
           <b>Anotalo o imprimilo ahora: no se vuelve a mostrar.</b> El PIN anterior ya no sirve.
