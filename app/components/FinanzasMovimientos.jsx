@@ -21,6 +21,7 @@ import { apiFetch } from "../lib/supabase";
 import { textoOt } from "../lib/nombreOt";
 import { nombreTipo } from "../lib/finanzasTipos";
 import { CostosMantenimiento } from "./FinanzasIntegracion";
+import ArreglosRepetidos from "./ArreglosRepetidos";
 import { ORIGEN_GASTO, tiposDeGasto } from "../lib/finanzasGastos";
 import { esDeMantenimiento } from "../lib/finanzasIntegracion";
 import { CAMPOS_CORREGIBLES, MARCA_CORREGIDA, corregirEnOrigen, dondeSeCambia, puedeAnular, puedeConfirmar, puedeCorregir } from "../lib/finanzasCorregir";
@@ -375,6 +376,8 @@ export default function FinanzasMovimientos({ cajas = null, saldos = null, cajaN
         {campo("Hasta", <input type="date" className="g-input" value={periodo.hasta} onChange={(e) => e.target.value && setPeriodo((p) => ({ ...p, hasta: e.target.value }))} />)}
       </div>
       <CostosMantenimiento datosGasto={datos} onCargado={cambio} abrir={abrirCostos} />
+      {/* 27/12 (cambio 5): el previsto de Flota y su factura cargados los dos */}
+      <ArreglosRepetidos onCambio={cambio} />
       {verFiltros && (
       <div className="flex flex-wrap gap-2 mb-2">
         {filtro("tipo", "Tipo", [...new Set((datos.operaciones || []).map((o) => o.tipo))].map((t) => [t, nombreDeTipo(t, datos.tipos)]).sort((a, b) => a[1].localeCompare(b[1], "es")).map(([t, n]) => <option key={t} value={t}>{n}</option>))}

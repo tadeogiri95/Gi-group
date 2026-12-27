@@ -60,15 +60,20 @@ const QUE = { service: "Service", reparacion: "Reparación", arreglo: "Arreglo" 
 export function leerQuitados(valor) {
   const out = {};
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) return out;
-  for (const [k, v] of Object.entries(valor)) if (vinculoValido(k)) out[k] = { at: txt(v?.at, 40) || null, por: txt(v?.por, 120) || null };
+  for (const [k, v] of Object.entries(valor)) {
+    if (!vinculoValido(k)) continue;
+    out[k] = { at: txt(v?.at, 40) || null, por: txt(v?.por, 120) || null };
+    // 27/12 (cambio 5): la factura del taller que reemplazó al previsto
+    if (Number.isInteger(Number(v?.factura_op)) && Number(v.factura_op) > 0) out[k].factura_op = Number(v.factura_op);
+  }
   return out;
 }
 
 /** Suma o saca un vínculo de la lista de quitados (los más viejos se van si pasa de 1000). */
-export function cambiarQuitados(valor, vinculo, quitar, { at, por } = {}) {
+export function cambiarQuitados(valor, vinculo, quitar, { at, por, factura_op = null } = {}) {
   const lista = leerQuitados(valor);
   delete lista[vinculo];
-  if (quitar) lista[vinculo] = { at: at || null, por: por || null };
+  if (quitar) lista[vinculo] = { at: at || null, por: por || null, ...(factura_op ? { factura_op: Number(factura_op) } : {}) };
   const claves = Object.keys(lista);
   return Object.fromEntries(claves.slice(Math.max(0, claves.length - MAX_QUITADOS)).map((k) => [k, lista[k]]));
 }
