@@ -15,6 +15,8 @@ import {
 import { repartoBody } from "../app/lib/schemas.ts";
 import { autorizar } from "../app/lib/dataPolicy.js";
 import { MIGRACIONES } from "../app/lib/esquemaMigraciones.js";
+import { opcionesBoton } from "../app/lib/menuGestion.js";
+import { modulosEfectivos } from "../app/lib/modulos.js";
 
 before(() => {
   if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
@@ -145,6 +147,13 @@ test("problemaReparto y validación — una persona en dos lugares, un vehículo
   assert.equal(repartoBody.safeParse({ fecha: "28/12/2026", cuadrillas: [] }).success, false);
   assert.equal(repartoBody.safeParse({ fecha: "2026-12-28", cuadrillas: [c({ personas: ["x"] })] }).success, false);
   assert.equal(repartoBody.safeParse({ fecha: "2026-12-28", cuadrillas: [c({ extra: 1 })] }).success, false);
+});
+
+test("menú — en Producción, y sigue aunque Logística esté apagado (Gi Group lo apagó el 25/12)", () => {
+  const todos = modulosEfectivos({ plan: "planta_15" });
+  const sinLogistica = { modulos: todos.filter((m) => m !== "logistica"), modulos_apagados: ["logistica"] };
+  assert.ok(opcionesBoton("proyectos", sinLogistica, { rol: "gerencial" }).some((o) => o.id === "log-reparto"));
+  assert.ok(!opcionesBoton("logistica", { modulos: todos }, { rol: "gerencial" }).some((o) => o.id === "log-reparto"));
 });
 
 test("migración 263, lectura por /api/data y chequeo de la base", () => {

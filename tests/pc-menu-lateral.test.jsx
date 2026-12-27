@@ -26,7 +26,7 @@ test("menú — los botones con sus opciones, lo no contratado con candado, y Em
   assert.deepEqual(g.map((x) => x.titulo || x.id), ["inicio", "Producción", "Materiales", "Personal", "Empresa"], "sin Mantenimiento: no tiene flota ni maquinaria");
   const prod = g.find((x) => x.id === "proyectos").items;
   // N3 (auditoría 12/12): Balanceo adentro de Planificación y la Minuta en Más
-  assert.deepEqual(prod.map((i) => i.label), ["Órdenes de trabajo", "Panel de control", "Planificación", "Reportes"]);
+  assert.deepEqual(prod.map((i) => i.label), ["Órdenes de trabajo", "Panel de control", "Planificación", "Reportes", "Reparto del día"]);
   assert.deepEqual(prod.find((i) => i.label === "Planificación").hijos, ["planificacion", "balanceo"]);
   const mat = g.find((x) => x.id === "inventario").items;
   assert.deepEqual(mat.map((i) => [i.label, !!i.bloqueado]), [["Stock", false], ["Inventario valorizado", false], ["Movimientos", false], ["Por acomodar", false], ["Compras", true]]);
@@ -37,7 +37,7 @@ test("menú — los botones con sus opciones, lo no contratado con candado, y Em
   assert.equal(g.find((x) => x.id === "personal").items.find((i) => i.label === "Permisos").badge, 3);
   // Planificación y Minuta son solo del dueño
   const admin = gruposMenu(empresa, { rol: "administrativo" }).find((x) => x.id === "proyectos").items;
-  assert.deepEqual(admin.map((i) => i.label), ["Órdenes de trabajo", "Reportes"]);
+  assert.deepEqual(admin.map((i) => i.label), ["Órdenes de trabajo", "Reportes", "Reparto del día"]);
 });
 
 test("menú — la opción abierta es la elegida o la primera que la empresa tiene", () => {
