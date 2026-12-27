@@ -17,6 +17,11 @@
 //       → 27/12 (cambio 2 del plan de integración): varias formas a la vez; cada
 //       forma paga parte de varios sueldos y cada sueldo se completa con varias
 //       formas. "cliente" = lo paga un cliente que nos debe (app/lib/sueldosFormas.js).
+//   POST { accion: "ligar", op_id, partes: [{ liq, empleado_id, importe }] } y
+//       { accion: "desligar", op_id } → 27/12 (cambio 3, migración 264): un
+//       pago que entró por otro lado (Mi caja, extracto, asiento) queda ligado
+//       a uno o varios empleados (app/lib/sueldosLigar.js). El GET trae esos
+//       movimientos sin ligar con una sugerencia (sin_ligar).
 //   POST { accion: "anular_pago", op_id } → anula un pago de sueldo.
 //   POST { accion: "corregir_pago", op_id, cuenta, importe, fecha } → 06/12:
 //       anula ese pago y carga uno nuevo con lo corregido.
@@ -40,6 +45,7 @@ import {
 import { anticiposPorMes, cuentaAnticipos, descontadosDe, mesDeLiquidacion, operacionDescuentoAnticipos } from "../../../lib/finanzasAnticipos";
 import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import { pagosConFormas } from "../../../lib/sueldosFormas";
+import { faltantes, movimientosSinLigar, sugerencia, validarPartes } from "../../../lib/sueldosLigar";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { clientesConSaldo } from "../../../lib/clientesConSaldoServidor";
 
@@ -91,6 +97,26 @@ async function leerLiquidacion(sesion, id) {
 const opsDeLiquidacion = (sesion, id, origen) =>
   leer(sesion, `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&origen=eq.${origen}&origen_id=like.l${id}:*&select=${COLUMNAS_OP}&order=id.asc`, 20000);
 
+/** 27/12 (264): sin la columna sueldo_partes no hay pagos ligados. */
+const falta264 = (err) => /sueldo_partes/.test(String(err?.message)) && /42703|does not exist|PGRST204|schema cache|column/.test(String(err?.message));
+const FALTA_264 = "Para ligar pagos de sueldo falta correr la migración 264 en Supabase.";
+
+/** 27/12 (264): los movimientos vivos ligados a sueldos ([] si falta la 264). */
+async function ligados(sesion) {
+  try {
+    return (await leer(sesion, `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&sueldo_partes=not.is.null&anulada_at=is.null&select=${COLUMNAS_OP},sueldo_partes&order=fecha.asc,id.asc`, 20000)) || [];
+  } catch (err) {
+    if (falta264(err)) return [];
+    throw err;
+  }
+}
+
+/** Los pagos de una liquidación: los de Sueldos y los ligados (para saber cuánto se pagó). */
+async function pagosDe(sesion, id) {
+  const [propios, otros] = await Promise.all([opsDeLiquidacion(sesion, id, ORIGEN_PAGO_SUELDO), ligados(sesion)]);
+  return [...(propios || []), ...otros.filter((o) => (o.sueldo_partes || []).some((p) => Number(p?.liq) === Number(id)))];
+}
+
 function error(err, donde) {
   if (falta178(err)) return NextResponse.json({ error: FALTA_178, falta_migracion: 178 }, { status: 409 });
   return errorFinanzas(err, donde);
@@ -120,6 +146,28 @@ const leerClientes = (sesion) => leer(sesion, `fin_clientes?empresa_id=eq.${sesi
 const refrescar = (e, ...tablas) => tablas.forEach((t) => broadcastRefresh(e, t));
 const mal = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
 
+/**
+ * 27/12 (cambio 3): los movimientos que bajaron Sueldos A Pagar sin decir de
+ * quién, con la sugerencia de a quién van. Sin la 264 no se pueden ligar.
+ */
+async function bandeja(sesion, { ctx, liquidaciones, pagos }) {
+  const cuentaAPagar = cuentaSueldosAPagar(ctx.cuentas);
+  if (!cuentaAPagar || !liquidaciones.some((l) => l.estado === "confirmada")) return { lista: [], falta_264: false };
+  let ops;
+  let sin264 = false;
+  const base = `fin_operaciones?empresa_id=eq.${sesion.empresa_id}&cuenta_debe=eq.${encodeURIComponent(cuentaAPagar)}&anulada_at=is.null&origen=not.in.(${ORIGEN_PAGO_SUELDO},${ORIGEN_LIQUIDACION})&order=fecha.desc,id.desc`;
+  try {
+    ops = await leer(sesion, `${base}&select=${COLUMNAS_OP},sueldo_partes`, 3000);
+  } catch (err) {
+    if (!falta264(err)) throw err;
+    sin264 = true;
+    ops = await leer(sesion, `${base}&select=${COLUMNAS_OP}`, 3000);
+  }
+  const falta = faltantes({ liquidaciones, conceptos: ctx.config.conceptos, ops: pagos });
+  const lista = movimientosSinLigar(ops || [], { cuentaAPagar, liquidaciones }).map((o) => ({ ...o, sugerencia: sugerencia(o, falta) }));
+  return { lista, falta_264: sin264 && lista.length > 0 };
+}
+
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
   if (response) return response;
@@ -131,6 +179,8 @@ export async function GET(request) {
       leer(sesion, `fin_liquidaciones?empresa_id=eq.${e}${anuladas ? "" : "&estado=neq.anulada"}&select=*&order=fecha.desc,id.desc`, 2000),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_PAGO_SUELDO}&select=${COLUMNAS_OP}&order=fecha.asc,id.asc`, 50000),
     ]);
+    const conLigados = [...(ops || []), ...(await ligados(sesion))];
+    const sinLigar = await bandeja(sesion, { ctx, liquidaciones: liquidaciones || [], pagos: conLigados }).catch(() => ({ lista: [], falta_264: false }));
     const [anticipos, clientes] = await Promise.all([
       anticiposDeCadaUno(sesion, ctx).catch(() => ({})),
       leerClientes(sesion).then((lista) => clientesConSaldo(sesion, { cuentas: ctx.cuentas, clientes: lista })).catch(() => []),
@@ -138,7 +188,8 @@ export async function GET(request) {
     return NextResponse.json({
       conceptos: ctx.config.conceptos, areas: ctx.config.areas, fijos: ctx.config.fijos, anticipos, config_guardada: ctx.config.guardada,
       cuentas: ctx.cuentas, cuentas_area: cuentasDeArea(ctx.cuentas), cuenta_a_pagar: cuentaSueldosAPagar(ctx.cuentas),
-      empleados: ctx.empleados, tesoreria: ctx.tesoreria, liquidaciones: liquidaciones || [], pagos: ops || [], clientes,
+      empleados: ctx.empleados, tesoreria: ctx.tesoreria, liquidaciones: liquidaciones || [], pagos: conLigados, clientes,
+      sin_ligar: sinLigar.lista, falta_264: sinLigar.falta_264,
     });
   } catch (err) {
     return error(err, "sueldos GET");
@@ -195,7 +246,7 @@ async function corregirConfirmada(sesion, l, cambios, ctx) {
   const { ops, errores } = operacionesLiquidacion(nueva, { conceptos: ctx.config.conceptos, areas: ctx.config.areas, cuentaAPagar: cuentaSueldosAPagar(ctx.cuentas) });
   if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
   if (!ops.length) return mal("La liquidación no tiene importes");
-  const pagado = pagadoPorEmpleado(l.id, (await opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO)) || []);
+  const pagado = pagadoPorEmpleado(l.id, await pagosDe(sesion, l.id));
   const { porEmpleado } = totalesLiquidacion(nueva, ctx.config.conceptos);
   const nombreDe = (emp) => (l.renglones || []).find((r) => String(r.empleado_id) === emp)?.nombre || "Un empleado";
   for (const [emp, ya] of Object.entries(pagado)) {
@@ -262,8 +313,8 @@ async function anular(sesion, d) {
   if (!l) return mal("No encontré esa liquidación", 404);
   if (l.estado === "anulada") return mal("Esta liquidación ya está anulada");
   if (l.estado === "confirmada") {
-    const pagos = (await opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO)) || [];
-    if (pagos.some((o) => !o.anulada_at)) return mal("La liquidación tiene pagos. Anulá primero los pagos.");
+    const pagos = await pagosDe(sesion, l.id);
+    if (pagos.some((o) => !o.anulada_at)) return mal("La liquidación tiene pagos. Anulá (o desligá) primero los pagos.");
   }
   const ahora = new Date().toISOString();
   const quien = await nombreEmpleado(sesion);
@@ -286,7 +337,7 @@ async function pagar(sesion, d) {
   const ctx = await contexto(sesion);
   const cuentaAPagar = cuentaSueldosAPagar(ctx.cuentas);
   if (!cuentaAPagar) return mal("Falta la cuenta \"Sueldos A Pagar\" en el plan de cuentas");
-  const ya = (await opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO)) || [];
+  const ya = await pagosDe(sesion, l.id);
   const pagado = pagadoPorEmpleado(l.id, ya);
   const { porEmpleado } = totalesLiquidacion(l, ctx.config.conceptos);
   const lista = (Array.isArray(d.pagos) ? d.pagos : []).slice(0, 1000);
@@ -354,7 +405,7 @@ async function pagarFormas(sesion, d) {
   const ctx = await contexto(sesion);
   const usaCliente = (Array.isArray(d.formas) ? d.formas : []).some((f) => f?.tipo === "cliente");
   const [existentes, clientes] = await Promise.all([
-    opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO).then((x) => x || []),
+    pagosDe(sesion, l.id),
     usaCliente ? leerClientes(sesion) : Promise.resolve([]),
   ]);
   const { ops, errores } = pagosConFormas(d, {
@@ -402,7 +453,7 @@ async function corregirPago(sesion, d) {
   const caja = ctx.tesoreria.find((t) => t.cuenta === String(d.cuenta || "") && t.activa !== false);
   if (!caja) return mal("Elegí la caja o el banco");
   if (caja.moneda && caja.moneda !== "ARS") return mal("Los sueldos se pagan desde una caja o banco en pesos");
-  const todos = (await opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO)) || [];
+  const todos = await pagosDe(sesion, l.id);
   const pagado = pagadoPorEmpleado(l.id, todos.filter((o) => o.id !== op.id));
   const total = totalesLiquidacion(l, ctx.config.conceptos).porEmpleado.find((x) => x.empleado_id === emp)?.total || 0;
   const falta = centavos(total - (pagado[emp] || 0));
@@ -420,6 +471,52 @@ async function corregirPago(sesion, d) {
     await alLibro(sesion, [nueva], quien, true);
   } catch (err) {
     await sbPatch(`fin_operaciones?id=eq.${op.id}&empresa_id=eq.${e}`, { anulada_at: null, anulada_por_nombre: null, updated_at: new Date().toISOString() }, { sesion }).catch(() => {});
+    throw err;
+  }
+  refrescar(e, "fin_operaciones");
+  return NextResponse.json({ ok: true });
+}
+
+/** 27/12 (cambio 3): liga un movimiento a uno o varios empleados de liquidaciones confirmadas. */
+async function ligar(sesion, d) {
+  const e = sesion.empresa_id;
+  const id = Number(d.op_id);
+  if (!Number.isInteger(id) || id <= 0) return mal("Falta el movimiento");
+  const ctx = await contexto(sesion);
+  const cuentaAPagar = cuentaSueldosAPagar(ctx.cuentas);
+  let op;
+  try {
+    [op] = (await leer(sesion, `fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null&select=${COLUMNAS_OP},sueldo_partes&limit=1`)) || [];
+  } catch (err) {
+    if (falta264(err)) return NextResponse.json({ error: FALTA_264, falta_migracion: 264 }, { status: 409 });
+    throw err;
+  }
+  if (!op) return mal("Ese movimiento ya no está (¿lo anularon?)", 404);
+  if (op.cuenta_debe !== cuentaAPagar || op.origen === ORIGEN_PAGO_SUELDO || op.origen === ORIGEN_LIQUIDACION) return mal("Ese movimiento no es un pago de sueldos para ligar");
+  if (op.sueldo_partes) return mal("Ese movimiento ya está ligado. Desligalo primero.", 409);
+  const liqIds = [...new Set((Array.isArray(d.partes) ? d.partes : []).map((p) => Number(p?.liq)).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 20);
+  const liquidaciones = liqIds.length ? (await leer(sesion, `fin_liquidaciones?empresa_id=eq.${e}&id=in.(${liqIds.join(",")})&select=*`)) || [] : [];
+  const pagos = (await Promise.all(liqIds.map((x) => pagosDe(sesion, x)))).flat();
+  const { partes, errores } = validarPartes(op, d.partes, { liquidaciones, conceptos: ctx.config.conceptos, ops: pagos });
+  if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  const [hecha] = (await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&anulada_at=is.null&sueldo_partes=is.null`, {
+    sueldo_partes: partes, updated_at: new Date().toISOString(),
+  }, { sesion })) || [];
+  if (!hecha) return mal("Ese movimiento cambió mientras tanto. Actualizá la pantalla.", 409);
+  refrescar(e, "fin_operaciones");
+  return NextResponse.json({ ok: true, partes });
+}
+
+/** 27/12 (cambio 3): saca el ligado (el movimiento queda como estaba). */
+async function desligar(sesion, d) {
+  const e = sesion.empresa_id;
+  const id = Number(d.op_id);
+  if (!Number.isInteger(id) || id <= 0) return mal("Falta el movimiento");
+  try {
+    const [hecha] = (await sbPatch(`fin_operaciones?id=eq.${id}&empresa_id=eq.${e}&sueldo_partes=not.is.null`, { sueldo_partes: null, updated_at: new Date().toISOString() }, { sesion })) || [];
+    if (!hecha) return mal("Ese movimiento ya no estaba ligado", 404);
+  } catch (err) {
+    if (falta264(err)) return NextResponse.json({ error: FALTA_264, falta_migracion: 264 }, { status: 409 });
     throw err;
   }
   refrescar(e, "fin_operaciones");
@@ -453,6 +550,8 @@ export async function POST(request) {
     if (d?.accion === "anular") return await anular(sesion, d);
     if (d?.accion === "pagar") return await pagar(sesion, d);
     if (d?.accion === "pagar_formas") return await pagarFormas(sesion, d);
+    if (d?.accion === "ligar") return await ligar(sesion, d);
+    if (d?.accion === "desligar") return await desligar(sesion, d);
     if (d?.accion === "anular_pago") return await anularPago(sesion, d);
     if (d?.accion === "corregir_pago") return await corregirPago(sesion, d);
     return mal("Acción desconocida");

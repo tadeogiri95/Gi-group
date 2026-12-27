@@ -164,6 +164,7 @@ export const MIGRACIONES = [
   { n: 255, archivo: "255_avance_piezas_resumen.sql", nombre: "Avance de piezas más rápido", tablas: { avance_piezas_resumen: [] } },
   { n: 260, archivo: "260_piezas_plan_resumen.sql", nombre: "Planificación más rápida (piezas ya sumadas)", tablas: { piezas_plan_resumen: [] } },
   { n: 263, archivo: "263_reparto_dia.sql", nombre: "Reparto del día (instaladores y vehículos por obra)", tablas: { reparto_cuadrillas: [] } },
+  { n: 264, archivo: "264_sueldo_partes.sql", nombre: "Pagos de sueldo ligados a la liquidación", tablas: { fin_operaciones: ["sueldo_partes"] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */
