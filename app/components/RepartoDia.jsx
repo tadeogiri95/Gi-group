@@ -1,5 +1,5 @@
 'use client';
-// app/components/RepartoDia.jsx — Logística → Reparto del día (pedido de
+// app/components/RepartoDia.jsx — Producción → Reparto del día (pedido de
 // Tadeo, 27/12; migración 263).
 // En la reunión de Buenos Días se decide quién va a cada obra y en qué
 // vehículo. Cada vehículo de la Flota es una tarjeta (la cuadrilla del día);
