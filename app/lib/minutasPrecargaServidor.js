@@ -5,6 +5,7 @@
 import { sbGetAll } from "./sbHelpers";
 import { armarPrecarga, habilSiguiente, ventanaAyer } from "./minutasPrecarga";
 import { porcentajeOt } from "./piezas";
+import { repartoPorOt } from "./repartoDia";
 
 // Para no armar consultas enormes: las OT con material que se miran
 const MAX_OTS_MATERIAL = 150;
@@ -45,7 +46,7 @@ export async function precargaMinuta(empresaId, fecha, { sesion } = {}) {
   const opts = { sesion };
   const { desde } = ventanaAyer(fecha);
   const manana = habilSiguiente(fecha);
-  const [proyectos, avancePiezas, pasos, planes, actas, cargas, pendientes] = await Promise.all([
+  const [proyectos, avancePiezas, pasos, planes, actas, cargas, pendientes, cuadrillas] = await Promise.all([
     sbGetAll(`proyectos?empresa_id=eq.${e}&select=ot,estado,terminado_planilla,fecha_entrega&order=id.asc`, opts),
     sbGetAll(`v_avance_piezas?empresa_id=eq.${e}&select=ot,etapa,total,pasaron`, opts).catch(vacio),
     sbGetAll(`pasos_pieza?empresa_id=eq.${e}&created_at=gte.${encodeURIComponent(desde)}&select=ot,created_at&order=id.asc`, { ...opts, maxFilas: 50000 }).catch(vacio),
@@ -53,7 +54,20 @@ export async function precargaMinuta(empresaId, fecha, { sesion } = {}) {
     sbGetAll(`actas_ot?empresa_id=eq.${e}&firmada_at=not.is.null&select=ot,firmada_at`, opts).catch(vacio),
     sbGetAll(`cargas_ot?empresa_id=eq.${e}&firma_carga_at=not.is.null&select=ot,firma_carga_at`, opts).catch(vacio),
     sbGetAll(`pendientes_obra?empresa_id=eq.${e}&resuelto=eq.false&select=id,ot,descripcion,fecha,resuelto,created_at&order=created_at.asc`, opts).catch(vacio),
+    // Reparto del día (263): quién va a cada obra y en qué vehículo; sin la migración, nada
+    sbGetAll(`reparto_cuadrillas?empresa_id=eq.${e}&fecha=eq.${fecha}&select=vehiculo_id,personas,ots`, opts).catch(vacio),
   ]);
+
+  let reparto = new Map();
+  if (cuadrillas.data.length) {
+    const ids = [...new Set(cuadrillas.data.flatMap((c) => c.personas || []))];
+    const vids = [...new Set(cuadrillas.data.map((c) => c.vehiculo_id).filter((v) => v != null))];
+    const [gente, vehiculos] = await Promise.all([
+      ids.length ? sbGetAll(`empleados?empresa_id=eq.${e}&id=in.(${ids.join(",")})&select=id,nombre,apodo`, opts).catch(vacio) : vacio(),
+      vids.length ? sbGetAll(`vehiculos?empresa_id=eq.${e}&id=in.(${vids.join(",")})&select=id,patente,marca,modelo`, opts).catch(vacio) : vacio(),
+    ]);
+    reparto = repartoPorOt(cuadrillas.data, { gente: new Map(gente.data.map((g) => [g.id, g])), vehiculos: vehiculos.data });
+  }
 
   // Lo que el plan confirmado pone hoy y el día hábil siguiente
   const vigentes = planesVigentes(planes.data);
@@ -89,5 +103,6 @@ export async function precargaMinuta(empresaId, fecha, { sesion } = {}) {
     necesidades,
     movimientos,
     articulos,
+    reparto,
   });
 }

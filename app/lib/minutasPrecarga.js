@@ -25,6 +25,7 @@
 // No escribe nada: solo lee.
 import { porcentajeOt } from "./piezas";
 import { faltaPorOt } from "./materialDia";
+import { textoInstaladores } from "./minutas";
 
 const DIA = 86400000;
 const MAX_COMPRAS = 40;
@@ -83,10 +84,11 @@ export function listoParaIniciar({ conPiezas, faltaOt, stock }) {
  *   necesidades?: object[], // necesidades_stock de las OT a iniciar: ot, sku, cantidad
  *   movimientos?: object[], // movimientos_stock de esas OT: ot, sku, cantidad, tipo, anulado
  *   articulos?: object[],   // articulos_stock: sku, nombre, unidad, stock, en_transito
+ *   reparto?: Map<string, { instaladores: string[], vehiculo: string|null }>, // reparto del día por OT (263)
  * }} datos
  * @returns {Record<string, object[]>} por sección: [{ clave, ot, texto, semaforo, fecha_objetivo, datos }]
  */
-export function armarPrecarga({ fecha, proyectos = [], avancePiezas = [], pasos = [], planItems = [], actas = [], cargas = [], pendientes = [], necesidades = [], movimientos = [], articulos = [] }) {
+export function armarPrecarga({ fecha, proyectos = [], avancePiezas = [], pasos = [], planItems = [], actas = [], cargas = [], pendientes = [], necesidades = [], movimientos = [], articulos = [], reparto = new Map() }) {
   const { desde, hasta } = ventanaAyer(fecha);
   const proy = new Map(proyectos.map((p) => [String(p.ot), p]));
 
@@ -137,9 +139,20 @@ export function armarPrecarga({ fecha, proyectos = [], avancePiezas = [], pasos 
   // 2a y 2b: actas firmadas en la ventana; cargadas sin acta firmada
   const firmadas = new Set(actas.filter((a) => a.firmada_at).map((a) => String(a.ot)));
   const instTerminada = porOt(actas.filter((a) => enVentana(a.firmada_at) && proy.has(String(a.ot))).map((a) => ({ ot: String(a.ot) })));
-  const instEnCurso = porOt(cargas
-    .filter((c) => c.firma_carga_at && !firmadas.has(String(c.ot)) && abierta(proy.get(String(c.ot))))
-    .map((c) => ({ ot: String(c.ot), semaforo: "verde" })));
+  // 27/12 (263): también las OT del reparto del día, con quiénes van y en qué vehículo
+  const enObra = new Set([
+    ...cargas.filter((c) => c.firma_carga_at).map((c) => String(c.ot)),
+    ...reparto.keys(),
+  ]);
+  const instEnCurso = porOt([...enObra]
+    .filter((ot) => !firmadas.has(ot) && abierta(proy.get(ot)))
+    .map((ot) => {
+      const r = reparto.get(ot);
+      const datos = {};
+      if (r?.instaladores?.length) datos.instaladores = textoInstaladores(r.instaladores);
+      if (r?.vehiculo) datos.vehiculo = r.vehiculo.slice(0, 120);
+      return { ot, semaforo: "verde", ...(Object.keys(datos).length ? { datos } : {}) };
+    }));
 
   // 2c: pendientes sin resolver, los más viejos primero
   const instPendiente = pendientes

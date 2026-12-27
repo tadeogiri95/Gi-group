@@ -27,6 +27,7 @@ import ChecklistVehiculo from "../ChecklistVehiculo";
 import MiMantenimiento, { useMiMantenimiento } from "../MiMantenimiento";
 import MiCaja, { useMiCaja, detalleMiCaja } from "../MiCaja";
 import MisViajes, { useMisViajes } from "../MisViajes";
+import MiRepartoHoy, { useMiReparto } from "../MiRepartoHoy";
 import { detalleMisViajes } from "../../lib/logistica";
 import AvisarFalla from "../AvisarFalla";
 import PlanSemana from "../PlanSemana";
@@ -112,6 +113,8 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   // 🚚 Mis viajes (Logística, parte 3, 205): solo quien tiene viajes asignados
   const viajes = useMisViajes(usuario?.id, !demo && tieneModulo(empresa, "logistica"));
   const [verViajes, setVerViajes] = useState(false);
+  // 🚐 Reparto del día (27/12, 263): en qué vehículo va hoy, con quién y a qué obra
+  const reparto = useMiReparto(!demo && tieneModulo(empresa, "logistica"));
   // 📐 Mis planillas (parte 50): solo para las arquitectas de Diseño y Técnica
   const planillas = useMisPlanillas(conProyectos);
   const [verPlanillas, setVerPlanillas] = useState(false);
@@ -229,6 +232,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
               puesto), si el material está, y sus avisos (antes "Para hoy") */}
           <QueMeTocaHoy usuario={usuario} etapas={etapas} empresaId={usuario.empresa_id || empresa?.id}
             conPlan={!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos")}>
+            {reparto && <MiRepartoHoy hoy={reparto} />}
             {sinCircular.length > 0 && (
               <div role="alert" className="col-span-2 p-3 rounded-[14px] bg-gypi-red/10 text-[14px] font-semibold text-gypi-red">
                 {sinCircular.map((a) => <div key={a.id}>🔴 {a.patente} no puede circular: {a.descripcion}</div>)}

@@ -267,6 +267,8 @@ test("Ficha — 🔴 no puede circular arriba; resolver un arreglo; historial", 
   global.fetch = async (url, opts = {}) => {
     // El taller se elige de la lista de proveedores (183)
     if (String(url).includes("/api/data") && String(opts.body).includes("proveedores")) return new Response(JSON.stringify({ data: [{ id: 4, nombre: "GOMERÍA SUR SRL" }] }), { status: 200 });
+    // Quién lo usó (reparto del día, 263): solo lee
+    if (String(url).includes("/api/data") && String(opts.body).includes("reparto_cuadrillas")) return new Response(JSON.stringify({ data: [] }), { status: 200 });
     enviados.push(JSON.parse(opts.body));
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   };
