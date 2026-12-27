@@ -8,7 +8,9 @@
 // cuenta contra Sueldos A Pagar; al pagar, SUELDOS desde la caja o el
 // banco de cada empleado, o con "🧩 Varias formas" (27/12): varias cajas,
 // bancos y clientes que pagan, repartidas entre varios empleados. ⚙ Conceptos: sumar conceptos, su cuenta y la cuenta
-// de sueldo del área de cada empleado.
+// de sueldo del área de cada empleado. "🔗 Pagos a empleados sin ligar" (27/12,
+// migración 264): los pagados por Mi caja, el extracto o un asiento se ligan
+// a la liquidación (SueldosSinLigar.jsx) y en el detalle se pueden desligar.
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
@@ -21,6 +23,7 @@ import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import BotonCargar from "./FinanzasCargar";
 import SueldosVariasFormas from "./SueldosVariasFormas";
+import SueldosSinLigar from "./SueldosSinLigar";
 
 const ESTADOS = { borrador: "📝 Borrador", confirmada: "✅ Confirmada", anulada: "🚫 Anulada" };
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -245,7 +248,11 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCo
   const { cajas, bancos } = useMemo(() => cuentasParaPagar(datos.tesoreria), [datos.tesoreria]);
   const lugares = [...bancos, ...cajas];
   const tot = useMemo(() => totalesLiquidacion(liquidacion, datos.conceptos), [liquidacion, datos.conceptos]);
-  const pagos = useMemo(() => (datos.pagos || []).filter((o) => !o.anulada_at && String(o.origen_id).startsWith(`l${liquidacion.id}:`)), [datos.pagos, liquidacion.id]);
+  const pagos = useMemo(() => (datos.pagos || []).filter((o) => !o.anulada_at && !o.sueldo_partes && String(o.origen_id).startsWith(`l${liquidacion.id}:`)), [datos.pagos, liquidacion.id]);
+  // 27/12 (264): los pagos ligados desde la bandeja, con lo que le tocó a cada uno en esta liquidación
+  const ligados = useMemo(() => (datos.pagos || []).filter((o) => !o.anulada_at && Array.isArray(o.sueldo_partes)).flatMap((o) => o.sueldo_partes
+    .filter((p) => Number(p.liq) === Number(liquidacion.id))
+    .map((p) => ({ op: o, nombre: (liquidacion.renglones || []).find((r) => String(r.empleado_id) === String(p.emp))?.nombre || "Empleado", importe: Number(p.importe) || 0 }))), [datos.pagos, liquidacion]);
   const pagado = useMemo(() => pagadoPorEmpleado(liquidacion.id, datos.pagos || []), [datos.pagos, liquidacion.id]);
   const falta = (emp) => Math.round((emp.total - (pagado[emp.empleado_id] || 0)) * 100) / 100;
   const [fecha, setFecha] = useState(hoyAr());
@@ -382,6 +389,23 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCo
           </ul>
         </div>
 
+        {ligados.length > 0 && (
+          <div>
+            <div className="text-[13px] font-semibold mb-1">Pagos ligados (cargados por otro lado)</div>
+            <ul className="list-none m-0 p-0 flex flex-col gap-1" aria-label="Pagos ligados">
+              {ligados.map((x, i) => (
+                <li key={`${x.op.id}:${i}`} className="flex flex-wrap items-center gap-2 text-[13px]">
+                  <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(x.op.fecha)}</span>
+                  <span className="flex-1 min-w-0 truncate">{x.nombre} · {x.op.entidad || x.op.descripcion || "movimiento"} · {nombreLugar(x.op.cuenta_haber)}</span>
+                  <span className="font-mono">{plata(x.importe)}</span>
+                  <button type="button" className="g-btn g-btn-secondary min-h-[44px]" disabled={!!haciendo} aria-label={`Desligar el pago de ${x.nombre}`} title="Vuelve a la bandeja de pagos sin ligar (no se borra)"
+                    onClick={() => hacer("desligar", { op_id: x.op.id }, "Pago desligado")}>🔗✕</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {pagos.length > 0 && (
           <div>
             <div className="text-[13px] font-semibold mb-1">Pagos</div>
@@ -434,7 +458,7 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCo
           <div className="flex flex-wrap gap-2">
             {onCopiar && <button type="button" className="g-btn g-btn-secondary flex-1" onClick={() => onCopiar(liquidacion)}>📄 Copiar como nueva</button>}
             {confirmada && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={!!haciendo} onClick={() => onCorregir(liquidacion)}>✏ Corregir</button>}
-            {confirmada && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={pagos.length > 0} title={pagos.length ? "Anulá primero los pagos" : undefined} onClick={() => setConfirmarAnular(true)}>🚫 Anular</button>}
+            {confirmada && <button type="button" className="g-btn g-btn-secondary flex-1" disabled={pagos.length + ligados.length > 0} title={pagos.length + ligados.length ? "Anulá (o desligá) primero los pagos" : undefined} onClick={() => setConfirmarAnular(true)}>🚫 Anular</button>}
           </div>
         )}
       </div>
@@ -701,6 +725,7 @@ export default function FinanzasSueldos() {
       </div>
       {!datos.cuenta_a_pagar && <p className="m-0 mb-2 text-[13px] text-gypi-amber-ink">⚠ Falta la cuenta “Sueldos A Pagar” en el plan de cuentas: sin ella no se puede confirmar.</p>}
       {!datos.config_guardada && <p className="m-0 mb-2 text-[13px] text-gypi-dim">Antes de la primera, revisá en ⚙ Conceptos la cuenta de cada concepto y el área de cada empleado.</p>}
+      <SueldosSinLigar datos={datos} onHecho={cargar} />
       <div className="flex items-center gap-2 mb-3">
         <label className="flex items-center gap-1 text-[13px] text-gypi-dim">
           <input type="checkbox" checked={anuladas} onChange={(e) => setAnuladas(e.target.checked)} /> Ver anuladas

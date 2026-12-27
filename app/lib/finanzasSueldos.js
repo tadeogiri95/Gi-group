@@ -255,12 +255,31 @@ export function operacionesLiquidacion(liq, { conceptos = [], areas = {}, cuenta
   return { ops, errores: [...new Set(errores)] };
 }
 
-/** Lo pagado a cada empleado de una liquidación (operaciones de pago de sueldos vivas). */
+/**
+ * 27/12 (cambio 3 del plan de integración, migración 264): un pago de sueldo
+ * que entró por otro lado (Mi caja, el extracto, un asiento) se liga a uno o
+ * varios empleados de una liquidación sin tocar su origen: la columna
+ * fin_operaciones.sueldo_partes guarda [{ liq, emp, importe }].
+ * @returns {{ liq: number, emp: string, importe: number }[]}
+ */
+export function partesSueldo(op) {
+  const lista = Array.isArray(op?.sueldo_partes) ? op.sueldo_partes : [];
+  return lista
+    .map((x) => ({ liq: Number(x?.liq), emp: String(x?.emp ?? ""), importe: centavos(x?.importe) }))
+    .filter((x) => Number.isInteger(x.liq) && x.liq > 0 && x.emp && x.importe > 0);
+}
+
+/** Lo pagado a cada empleado de una liquidación (pagos de sueldo vivos y, desde el 27/12, los ligados). */
 export function pagadoPorEmpleado(liqId, ops = []) {
   const pre = `l${liqId}:`;
   const por = {};
   for (const o of ops) {
-    if (o.anulada_at || o.origen !== ORIGEN_PAGO_SUELDO || !String(o.origen_id || "").startsWith(pre)) continue;
+    if (o.anulada_at) continue;
+    if (o.origen !== ORIGEN_PAGO_SUELDO) {
+      for (const p of partesSueldo(o)) if (p.liq === Number(liqId)) por[p.emp] = centavos((por[p.emp] || 0) + p.importe);
+      continue;
+    }
+    if (!String(o.origen_id || "").startsWith(pre)) continue;
     const emp = String(o.origen_id).slice(pre.length).split(":")[0];
     por[emp] = centavos((por[emp] || 0) + (Number(o.total_ars ?? o.total) || 0));
   }
