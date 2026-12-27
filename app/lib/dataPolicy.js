@@ -93,6 +93,7 @@ export const POLICY = {
   logistica_lugares:            { GET: "all" },   // Logística parte 1 (203): se escribe por /api/logistica
   logistica_viajes:             { GET: "all" },   // Logística parte 2 (204): el chofer va a ver los suyos; se escribe por /api/logistica
   logistica_paradas:            { GET: "all" },   // Logística parte 2 (204): ídem
+  reparto_cuadrillas:           { GET: "all" },   // Reparto del día (263): cada instalador ve el suyo; se escribe por /api/reparto
   necesidades_stock:            { GET: "all" },   // la copia la sincronización de la planilla MRP (Stock parte 16)
   necesidades_cambios:          { GET: "all" },   // cambios de necesidad con quién y cuándo (213); se escribe por /api/stock/movimientos
   bultos_ot:                    { GET: "all" },   // se escribe por /api/carga (OP parte 10)
