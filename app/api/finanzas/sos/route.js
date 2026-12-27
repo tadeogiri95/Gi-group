@@ -11,6 +11,9 @@
 //       01/12: cuentas { clave: código } corrige la cuenta de cada renglón
 //       antes de cargar (entra confirmada); recordar [claves] además la
 //       guarda como la cuenta de ese proveedor para la próxima.
+//       27/12 (cambio 5): la factura de un taller que ya tiene su costo
+//       previsto de Flota o Maquinaria viene con reemplaza; con reemplazar
+//       [claves] el previsto se anula al cargarla (un solo gasto).
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -23,6 +26,8 @@ import {
 import { ORIGEN_SOS, TIPO_COMPRA_SOS, compararSos, leerCsvSos, operacionSos } from "../../../lib/finanzasSos";
 import { registrarOperaciones } from "../../../lib/finanzasMotor";
 import { confirmarComprasConCuenta } from "../../../lib/finanzasConfirmarCompras";
+import { previstoDeFactura } from "../../../lib/arreglosConFactura";
+import { leerPrevistos, reemplazarPrevisto } from "../../../lib/arreglosConFacturaServidor";
 
 const MAX_TEXTO = 3_000_000;
 const COLUMNAS = "id,fecha,tipo,proveedor_id,entidad,total_ars,cuenta_debe,cuenta_haber,referencia,origen,origen_id,anulada_at";
@@ -41,7 +46,7 @@ async function leerTodo(sesion) {
     sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_CUENTAS_PROV}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }),
   ]);
   const prov = [...cuentasProveedores(cuentas)];
-  const [operaciones, conComprobante, delSos] = await Promise.all([
+  const [operaciones, conComprobante, delSos, previstos] = await Promise.all([
     prov.length
       ? leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&or=(cuenta_debe.in.(${prov.join(",")}),cuenta_haber.in.(${prov.join(",")}))&select=${COLUMNAS}&order=fecha.asc,id.asc`, 100000)
       : [],
@@ -49,10 +54,11 @@ async function leerTodo(sesion) {
     // 06/12: todo lo importado del S.O.S, también lo anulado o corregido en
     // Gypi (puede no tocar más Proveedores): el mismo CSV no lo repite
     leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_SOS}&select=${COLUMNAS}&order=fecha.asc,id.asc`, 100000),
+    leerPrevistos(sesion).catch(() => []),
   ]);
   const yaLeidas = new Set(operaciones.map((o) => o.id));
   for (const op of delSos) if (!yaLeidas.has(op.id)) operaciones.push(op);
-  return { cuentas, proveedores, tesoreria, tipos, guardadas: leerCuentasProveedores(cfg?.[0]?.valor), prov, operaciones, conComprobante };
+  return { cuentas, proveedores, tesoreria, tipos, guardadas: leerCuentasProveedores(cfg?.[0]?.valor), prov, operaciones, conComprobante, previstos };
 }
 
 /** Los renglones del CSV con su estado y la cuenta que van a llevar. */
@@ -75,6 +81,16 @@ function plan(texto, datos) {
     const cuenta = delProveedor || porNombre.get(sinAcentos(f.cuenta_sos)) || defecto;
     return { ...f, cuenta, cuenta_nombre: cuenta ? nombreDe.get(cuenta) || cuenta : null, de_proveedor: Boolean(delProveedor) };
   });
+  // 27/12 (cambio 5): la factura del taller de un service o arreglo que ya está como costo previsto
+  const libresPrev = [...(datos.previstos || [])];
+  for (const f of conCuenta) {
+    if (!["nueva", "dudosa"].includes(f.estado) || f.signo < 0) continue;
+    const factura = { fecha: f.fecha, total_ars: f.moneda === "USD" ? f.total * (f.tipo_cambio || 0) : f.total, proveedor_id: f.proveedor_id, nombre: f.nombre };
+    const prev = libresPrev.find((x) => f.estado === "dudosa" && Number(x.id) === Number(f.op_id)) || previstoDeFactura(factura, libresPrev, datos.proveedores);
+    if (!prev) continue;
+    libresPrev.splice(libresPrev.indexOf(prev), 1);
+    f.reemplaza = { op_id: prev.id, fecha: prev.fecha, total: Number(prev.total_ars ?? prev.total) || 0, descripcion: prev.descripcion || "" };
+  }
   // Las que se pueden elegir a mano: activas, sin Proveedores ni cajas o bancos
   const cajas = new Set(datos.tesoreria.map((t) => t.cuenta));
   const opciones = activas.filter((c) => !cajas.has(c.codigo) && !String(c.codigo).startsWith("01.01.01.")).map((c) => ({ codigo: c.codigo, nombre: c.nombre }));
@@ -145,12 +161,23 @@ export async function POST(request) {
     // H2d (07/12): por el motor único (forma, guardado y aviso a las pantallas)
     const g = await registrarOperaciones(sesion, filas, { quien: "Gypi (CSV del S.O.S)" });
     if (g.respuesta) return g.respuesta;
+    // 27/12 (cambio 5): la factura reemplaza al costo previsto del service o arreglo
+    const reemplazar = new Set(Array.isArray(d.reemplazar) ? d.reemplazar.map(String).slice(0, 5000) : []);
+    let reemplazados = 0;
+    for (const f of elegidas) {
+      if (!f.reemplaza || !reemplazar.has(f.clave)) continue;
+      const nueva = (g.filas || []).find((o) => o.origen_id === f.clave);
+      const previsto = datos.previstos.find((x) => Number(x.id) === Number(f.reemplaza.op_id));
+      if (!nueva || !previsto) continue;
+      const r = await reemplazarPrevisto(sesion, { previsto, facturaOpId: nueva.id, quien: "Gypi (CSV del S.O.S)" }).catch(() => ({ error: "no" }));
+      if (r.ok) reemplazados += 1;
+    }
     // 14/12: con "Recordar", la cuenta ya es la del proveedor: esas compras no quedan para revisar
     const confirmadas = recordadas
       ? await confirmarComprasConCuenta(sesion, { cuentas: { ...datos.guardadas, ...nuevasCuentas }, proveedorIds: Object.keys(nuevasCuentas).map((k) => Number(k.slice(1))) })
       : 0;
     return NextResponse.json({
-      ok: true, cargadas: filas.length, proveedores_nuevos: creados, ...(recordadas ? { cuentas_recordadas: recordadas } : {}),
+      ok: true, cargadas: filas.length, proveedores_nuevos: creados, ...(recordadas ? { cuentas_recordadas: recordadas } : {}), ...(reemplazados ? { previstos_reemplazados: reemplazados } : {}),
       para_revisar: Math.max(0, filas.filter((f) => f.estado === "para_revisar").length - confirmadas),
     });
   } catch (err) {

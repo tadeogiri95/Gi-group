@@ -50,6 +50,8 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
   const [alStock, setAlStock] = useState(null);
+  // 27/12 (cambio 5): las facturas de taller que NO reemplazan su costo previsto (se destildó)
+  const [sinReemplazo, setSinReemplazo] = useState(new Set());
 
   async function abrir(file) {
     if (!file) return;
@@ -63,6 +65,7 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
       setTildadas(new Set(x.filas.filter((f) => f.estado === "nueva" && f.cuenta).map((f) => f.clave)));
       setCambiadas({});
       setRecordar(new Set());
+      setSinReemplazo(new Set());
       setVista(x.filas.some((f) => f.estado === "nueva") ? "nueva" : "ya_esta");
     } catch (e) {
       setError(e.message);
@@ -76,8 +79,9 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
     setOcupado(true);
     try {
       const cuentas = Object.fromEntries(Object.entries(cambiadas).filter(([k]) => tildadas.has(k)));
-      const x = await pedir({ accion: "importar", texto, claves: [...tildadas], cuentas, recordar: [...recordar].filter((k) => cuentas[k]) });
-      toast.success(`Listo: ${x.cargadas} comprobantes cargados${x.proveedores_nuevos ? `, ${x.proveedores_nuevos} proveedores nuevos` : ""}${x.cuentas_recordadas ? `, ${x.cuentas_recordadas} cuentas recordadas` : ""}`);
+      const reemplazar = (d?.filas || []).filter((f) => f.reemplaza && tildadas.has(f.clave) && !sinReemplazo.has(f.clave)).map((f) => f.clave);
+      const x = await pedir({ accion: "importar", texto, claves: [...tildadas], cuentas, recordar: [...recordar].filter((k) => cuentas[k]), reemplazar });
+      toast.success(`Listo: ${x.cargadas} comprobantes cargados${x.proveedores_nuevos ? `, ${x.proveedores_nuevos} proveedores nuevos` : ""}${x.cuentas_recordadas ? `, ${x.cuentas_recordadas} cuentas recordadas` : ""}${x.previstos_reemplazados ? `, ${x.previstos_reemplazados} costos de service reemplazados` : ""}`);
       const cargadas = (await pedirFacturasAlStock()).filter((f) => tildadas.has(f.clave));
       if (cargadas.length) { setAlStock(cargadas); setOcupado(false); } else onImportado();
     } catch (e) {
@@ -175,6 +179,13 @@ export default function FinanzasSos({ onCerrar, onImportado }) {
                         {conSelector ? (
                           <>
                             {f.estado === "dudosa" && <span className="block text-gypi-dim">Parecida a: {f.op_nombre || "—"} {fechaCorta(f.op_fecha)}</span>}
+                            {f.reemplaza && (
+                              <label className="flex items-start gap-1 text-gypi-text">
+                                <input type="checkbox" className="mt-0.5" aria-label={`Reemplaza el costo previsto (${f.comprobante})`} checked={!sinReemplazo.has(f.clave)}
+                                  onChange={() => setSinReemplazo((x) => { const n = new Set(x); if (n.has(f.clave)) n.delete(f.clave); else n.add(f.clave); return n; })} />
+                                <span>🔧 Es la factura de: {f.reemplaza.descripcion || "un arreglo"} ({fechaCorta(f.reemplaza.fecha)}, {plata(f.reemplaza.total)}). Reemplaza ese costo previsto.</span>
+                              </label>
+                            )}
                             <SelectBuscable className="g-input w-full text-[12px]" aria-label={`Cuenta de ${f.comprobante}`} value={cuentaDe(f) || ""} avanzar={false} onChange={(e) => cambiar(f, e.target.value)}>
                               <option value="">Elegí la cuenta…</option>
                               {(d.opciones || []).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre} · {c.codigo}</option>)}
