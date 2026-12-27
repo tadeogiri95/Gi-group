@@ -30,7 +30,7 @@ export async function GET(request) {
   try {
     const sesion = await validarToken(request);
     if (!sesion?.empresa_id) return respuestaNoAutorizado();
-    const sinModulo = await requireModuloSesion(sesion, "proyectos");
+    const sinModulo = await requireModuloSesion(sesion, "logistica");
     if (sinModulo) return sinModulo;
     const yo = sesion.empleado_id;
     if (!yo) return json({ ok: true, hoy: null });
@@ -70,7 +70,7 @@ export async function POST(request) {
   try {
     const sesion = await validarToken(request);
     if (!sesion?.empresa_id) return respuestaNoAutorizado();
-    const sinModulo = await requireModuloSesion(sesion, "proyectos");
+    const sinModulo = await requireModuloSesion(sesion, "logistica");
     if (sinModulo) return sinModulo;
     if (!puedeGestionarLogistica(sesion.rol)) return json({ error: "El reparto del día lo arma gerencia o administración" }, 403);
     const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);

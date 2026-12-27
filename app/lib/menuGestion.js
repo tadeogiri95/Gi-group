@@ -33,9 +33,6 @@ export const BOTONES_GESTION = {
       // Simulador de balanceo de línea (Tadeo, 03/12): probar puestos y tiempos sin tocar el plan
       { id: "balanceo", label: "Balanceo", modulo: "proyectos", soloGerencia: true },
       { id: "reportes", label: "Reportes", modulo: "actividad" },
-      // 27/12 (Tadeo, 263): en la reunión de Buenos Días, quién va a cada obra y en
-      // qué vehículo. Va en Producción (no en Logística): anda aunque Logística esté apagado
-      { id: "log-reparto", label: "Reparto del día", modulo: "proyectos", soloOficina: true },
       // Minuta de la reunión de Buenos Días (Minuta, parte M1, 150): Dueño y supervisores
       // N3 (auditoría 12/12): la Minuta es una reunión, no producción: se abre
       // desde Más → Personas. Sigue acá (enMenu: false) para enlaces y avisos.
@@ -82,6 +79,10 @@ export const BOTONES_GESTION = {
     detalle: "Viajes, remitos, recorridos y lugares",
     opciones: [
       { id: "log-tablero", label: "Tablero", modulo: "logistica" },
+      // 27/12 (Tadeo, 263): en la reunión de Buenos Días, quién va a cada obra y en
+      // qué vehículo. Estuvo en Producción mientras Logística estuvo apagado; Tadeo
+      // lo volvió a prender y pidió tenerlo acá (27/12). Solo la oficina lo arma.
+      { id: "log-reparto", label: "Reparto del día", modulo: "logistica", soloOficina: true },
       { id: "log-viajes", label: "Viajes", modulo: "logistica" },
       { id: "log-lugares", label: "Lugares y obras", modulo: "logistica" },
     ],

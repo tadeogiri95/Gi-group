@@ -114,7 +114,7 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   const viajes = useMisViajes(usuario?.id, !demo && tieneModulo(empresa, "logistica"));
   const [verViajes, setVerViajes] = useState(false);
   // 🚐 Reparto del día (27/12, 263): en qué vehículo va hoy, con quién y a qué obra
-  const reparto = useMiReparto(!demo && tieneModulo(empresa, "proyectos"));
+  const reparto = useMiReparto(!demo && tieneModulo(empresa, "logistica"));
   // 📐 Mis planillas (parte 50): solo para las arquitectas de Diseño y Técnica
   const planillas = useMisPlanillas(conProyectos);
   const [verPlanillas, setVerPlanillas] = useState(false);
