@@ -149,11 +149,11 @@ test("problemaReparto y validación — una persona en dos lugares, un vehículo
   assert.equal(repartoBody.safeParse({ fecha: "2026-12-28", cuadrillas: [c({ extra: 1 })] }).success, false);
 });
 
-test("menú — en Producción, y sigue aunque Logística esté apagado (Gi Group lo apagó el 25/12)", () => {
+test("menú — en Logística, segunda pestaña, solo para la oficina (Tadeo, 27/12)", () => {
   const todos = modulosEfectivos({ plan: "planta_15" });
-  const sinLogistica = { modulos: todos.filter((m) => m !== "logistica"), modulos_apagados: ["logistica"] };
-  assert.ok(opcionesBoton("proyectos", sinLogistica, { rol: "gerencial" }).some((o) => o.id === "log-reparto"));
-  assert.ok(!opcionesBoton("logistica", { modulos: todos }, { rol: "gerencial" }).some((o) => o.id === "log-reparto"));
+  assert.deepEqual(opcionesBoton("logistica", { modulos: todos }, { rol: "gerencial" }).map((o) => o.id).slice(0, 2), ["log-tablero", "log-reparto"]);
+  assert.ok(!opcionesBoton("proyectos", { modulos: todos }, { rol: "gerencial" }).some((o) => o.id === "log-reparto"));
+  assert.ok(!opcionesBoton("logistica", { modulos: todos }, { rol: "empleado" }).some((o) => o.id === "log-reparto"));
 });
 
 test("migración 263, lectura por /api/data y chequeo de la base", () => {

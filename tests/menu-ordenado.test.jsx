@@ -54,7 +54,7 @@ test("Finanzas en el celular: sin pestañas en su Inicio; afuera, Inicio y las d
   assert.equal(pestanasCelular("finanzas", ops, "fin-cuenta-ot").find((o) => o.id === "fin-cuenta-ot")?.label, "Cuenta por OT");
   const prod = opcionesBoton("proyectos", empresa, dueno);
   // N3 (auditoría 12/12): Producción con 5 pestañas; Balanceo adentro de Planificación
-  assert.deepEqual(pestanasCelular("proyectos", prod, "ot").map((o) => o.label), ["Órdenes de trabajo", "Panel de control", "Planificación", "Reportes", "Reparto del día"]);
+  assert.deepEqual(pestanasCelular("proyectos", prod, "ot").map((o) => o.label), ["Órdenes de trabajo", "Panel de control", "Planificación", "Reportes"]);
   assert.equal(pestanasCelular("proyectos", prod, "balanceo").find((o) => o.label === "Planificación").id, "balanceo", "queda marcada con Balanceo abierto");
   assert.ok(pestanasCelular("proyectos", prod, "minuta").some((o) => o.id === "minuta"), "la Minuta se ve como pestaña solo mientras está abierta");
 });
