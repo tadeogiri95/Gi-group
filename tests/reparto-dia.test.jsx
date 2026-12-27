@@ -240,7 +240,7 @@ test("/api/reparto — reemplaza el día entero; gente y vehículos de la empres
 
 // ─── Pantalla ───
 
-function mockPantalla({ guardadas = [], anteriores = [], plan = [] } = {}) {
+function mockPantalla({ guardadas = [], anteriores = [], plan = [], extra = {} } = {}) {
   const enviados = [];
   const D = {
     vehiculos: VEHICULOS,
@@ -250,6 +250,7 @@ function mockPantalla({ guardadas = [], anteriores = [], plan = [] } = {}) {
       { id: LUIS, nombre: "Luis Ruiz", es_instalador: false },
     ],
     proyectos: [...PROYECTOS.values()].map((p, i) => ({ id: i + 1, estado: "activo", ...p })),
+    ...extra,
   };
   global.fetch = async (url, opts = {}) => {
     const body = opts.body ? JSON.parse(opts.body) : null;
@@ -315,7 +316,8 @@ test("pantalla — arranca con el plan del día; tocar y 'Pasar acá' mueve gent
 test("pantalla — copia lo del último día guardado; arrastrar a 'Sin asignar' saca; el operario solo mira", async () => {
   mockPantalla({ anteriores: [{ id: 1, fecha: "2026-12-20", vehiculo_id: 7, chofer_id: PEDRO, personas: [PEDRO, JUAN], ots: ["7801"] }] });
   render(<RepartoDia empresaId={E} usuario={{ rol: "gerencial" }} />);
-  fireEvent.click(await screen.findByRole("button", { name: "↩ Copiar del 20/12" }));
+  await screen.findByRole("region", { name: "Renault Kangoo · AB123CD" }); // que el tablero ya esté armado antes de copiar
+  fireEvent.click(screen.getByRole("button", { name: "↩ Copiar del 20/12" }));
   const kangoo = screen.getByRole("region", { name: "Renault Kangoo · AB123CD" });
   assert.match(kangoo.textContent, /Juan Pérez/);
   assert.ok(screen.getByText("Hay cambios sin guardar."));
@@ -435,4 +437,81 @@ test("ficha del vehículo — quién lo usó cada día", async () => {
   render(<UsosVehiculo vehiculoId={7} empleados={[{ id: PEDRO, nombre: "Pedro Gómez" }, { id: JUAN, nombre: "Juan Pérez" }]} />);
   const s = await screen.findByRole("region", { name: "Quién lo usó" });
   await waitFor(() => assert.match(s.textContent, /28\/12 · manejó Pedro Gómez · iban Pedro Gómez, Juan Pérez · Casa Maipú/));
+});
+
+// ─── Parte 3: avisos y WhatsApp ───
+
+const { avisosReparto, mensajeWhatsapp, problemasVehiculos } = await import("../app/lib/repartoAvisos.js");
+const GENTE3 = new Map([[JUAN, { id: JUAN, nombre: "Juan Pérez" }], [PEDRO, { id: PEDRO, nombre: "Pedro Gómez" }], [LUIS, { id: LUIS, nombre: "Luis Ruiz" }]]);
+const DIA3 = "2027-01-05";
+const VAC = { id: 1, empleado_id: JUAN, tipo: "vacaciones", estado: "aprobado", fecha: "2027-01-04", fecha_hasta: "2027-01-08" };
+const ARR = { id: 3, vehiculo_id: 8, descripcion: "Freno trasero", prioridad: "no_circula", estado: "pendiente" };
+const SEGURO_VENCIDO = { id: 4, vehiculo_id: 7, tipo: "seguro", vencimiento: "2027-01-01", created_at: "2026-01-01" };
+
+test("avisosReparto — vacaciones, vehículo que no circula, viaje de Logística y obra del plan sin nadie", () => {
+  const cs = armarTablero({ vehiculos: VEHICULOS, guardadas: [
+    { vehiculo_id: 7, chofer_id: PEDRO, personas: [PEDRO, JUAN], ots: ["7801"] },
+    { vehiculo_id: null, personas: [LUIS], ots: [] },
+  ] });
+  const avisos = avisosReparto(cs, {
+    fecha: DIA3, vacaciones: [VAC, { ...VAC, id: 2, empleado_id: LUIS, fecha: "2027-01-06", fecha_hasta: "2027-01-07" }],
+    arreglos: [ARR, { ...ARR, id: 5, vehiculo_id: 7, prioridad: "normal" }], papeles: [],
+    viajes: [{ id: 10, numero: 12, fecha: DIA3, estado: "planificado", vehiculo_id: 7, chofer_id: null },
+      { id: 11, numero: 13, fecha: DIA3, estado: "planificado", vehiculo_id: 9, chofer_id: PEDRO },
+      { id: 12, numero: 14, fecha: DIA3, estado: "cancelado", vehiculo_id: 7, chofer_id: JUAN }],
+    planItems: [{ fecha: DIA3, ots: ["7801", "7802"] }, { fecha: DIA3, ots: ["7900"] }, { fecha: "2027-01-06", ots: ["7999"] }],
+    gente: GENTE3, vehiculos: VEHICULOS, proyectos: PROYECTOS,
+  });
+  const t = avisos.map((a) => [a.nivel, a.cuadrilla, !!a.libre, a.texto]);
+  assert.deepEqual(t, [
+    ["rojo", "v7", false, "Juan Pérez está de vacaciones (4/1 al 8/1)"],
+    ["amarillo", "v7", false, "Renault Kangoo · AB123CD también tiene el viaje N° 12 de Logística ese día"],
+    ["rojo", "v8", true, "Renault Master · AC999ZZ: arreglo que no lo deja circular: Freno trasero"],
+    ["amarillo", "v7", false, "Pedro Gómez también maneja el viaje N° 13 de Logística ese día"],
+    ["amarillo", null, false, "La obra Torre Norte (OT 7900) está en el plan y no va nadie"],
+  ], "Luis vuelve a salir de vacaciones el 6; la 7802 va con la 7801 en la misma obra; el viaje cancelado no cuenta");
+});
+
+test("problemasVehiculos — papeles vencidos a la fecha del reparto", () => {
+  const m = problemasVehiculos([KANGOO], { papeles: [SEGURO_VENCIDO], fecha: DIA3 });
+  assert.equal(m.size, 1);
+  assert.match(m.get(7)[0], /vencido$/);
+  assert.equal(problemasVehiculos([KANGOO], { papeles: [{ ...SEGURO_VENCIDO, vencimiento: "2027-12-31" }], fecha: DIA3 }).size, 0);
+});
+
+test("mensajeWhatsapp — título, una línea por vehículo y la nota", () => {
+  const cs = armarTablero({ vehiculos: VEHICULOS, guardadas: [
+    { vehiculo_id: 7, chofer_id: PEDRO, personas: [PEDRO, JUAN], ots: ["7801", "7802"], notas: "Pasa por el corralón" },
+  ] });
+  assert.equal(mensajeWhatsapp(cs, { titulo: "Reparto del martes 5 de enero", vehiculos: VEHICULOS, gente: GENTE3, proyectos: PROYECTOS }),
+    "👷 *Reparto del martes 5 de enero*\n\n🚐 Renault Kangoo · AB123CD (maneja Pedro Gómez): Pedro Gómez, Juan Pérez → Casa Maipú (OT 7801, 7802)\n   📝 Pasa por el corralón");
+  assert.match(mensajeWhatsapp([], {}), /Todavía no hay nadie asignado/);
+});
+
+test("pantalla — muestra los avisos arriba y en la tarjeta, y el botón de WhatsApp con el reparto", async () => {
+  mockPantalla({
+    guardadas: [{ id: 1, fecha: hoy(), vehiculo_id: 7, chofer_id: PEDRO, personas: [PEDRO, JUAN], ots: ["7801"], orden: 0 }],
+    extra: { solicitudes: [{ ...VAC, fecha: hoy(), fecha_hasta: hoy() }], vehiculo_arreglos: [ARR] },
+  });
+  render(<RepartoDia empresaId={E} usuario={{ rol: "gerencial" }} />);
+  const arriba = await screen.findByRole("region", { name: "Avisos del reparto" });
+  assert.match(arriba.textContent, /Juan Pérez está de vacaciones/);
+  assert.doesNotMatch(arriba.textContent, /Freno trasero/, "la Master no se usa: el aviso va solo en su tarjeta");
+  assert.match(screen.getByRole("region", { name: "Renault Master · AC999ZZ" }).textContent, /no lo deja circular: Freno trasero/);
+  assert.match(screen.getByRole("region", { name: "Renault Kangoo · AB123CD" }).textContent, /Juan Pérez está de vacaciones/);
+  const wa = screen.getByRole("link", { name: /Mandar por WhatsApp/ });
+  const texto = decodeURIComponent(wa.getAttribute("href").replace("https://wa.me/?text=", ""));
+  assert.match(texto, /^👷 \*Reparto del /);
+  assert.match(texto, /Renault Kangoo · AB123CD \(maneja Pedro Gómez\): Pedro Gómez, Juan Pérez → Casa Maipú \(OT 7801\)/);
+});
+
+test("pantalla — el que solo mira no ve avisos ni WhatsApp", async () => {
+  mockPantalla({
+    guardadas: [{ id: 1, fecha: hoy(), vehiculo_id: 7, chofer_id: PEDRO, personas: [PEDRO, JUAN], ots: ["7801"], orden: 0 }],
+    extra: { solicitudes: [{ ...VAC, fecha: hoy(), fecha_hasta: hoy() }] },
+  });
+  render(<RepartoDia empresaId={E} usuario={{ rol: "operario" }} />);
+  await screen.findByRole("region", { name: "Renault Kangoo · AB123CD" });
+  assert.equal(screen.queryByRole("region", { name: "Avisos del reparto" }), null);
+  assert.equal(screen.queryByRole("link", { name: /WhatsApp/ }), null);
 });
