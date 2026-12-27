@@ -259,3 +259,59 @@ export function problemaReparto(cuadrillas = []) {
   if (sinVehiculo > 1) return "Hay más de una cuadrilla sin vehículo";
   return null;
 }
+
+/**
+ * Por OT, quiénes van y en qué vehículo (para la Minuta: "En curso" llega
+ * con los instaladores del reparto del día).
+ * @param {object[]} cuadrillas guardadas del día
+ * @param {{ gente?: Map<string, object>, vehiculos?: object[] }} a
+ * @returns {Map<string, { instaladores: string[], vehiculo: string|null }>}
+ */
+export function repartoPorOt(cuadrillas = [], { gente = new Map(), vehiculos = [] } = {}) {
+  const porId = new Map((vehiculos || []).map((v) => [v.id, v]));
+  const m = new Map();
+  for (const c of cuadrillas || []) {
+    const nombres = (c.personas || []).map((p) => gente.get(p)).filter(Boolean).map(nombreInstalador);
+    const vehiculo = c.vehiculo_id != null && porId.get(c.vehiculo_id) ? nombreVehiculo(porId.get(c.vehiculo_id)) : null;
+    for (const ot of c.ots || []) m.set(String(ot), { instaladores: nombres, vehiculo });
+  }
+  return m;
+}
+
+/**
+ * Lo que le toca a una persona ese día: su cuadrilla, con quién va, quién
+ * maneja y a qué obras (Inicio del instalador).
+ * @returns {null | { vehiculo: string|null, maneja: string|null, yoManejo: boolean, con: string[], obras: object[], notas: string|null }}
+ */
+export function miReparto(cuadrillas = [], yo, { gente = new Map(), vehiculos = [], proyectos = new Map() } = {}) {
+  const c = (cuadrillas || []).find((x) => (x.personas || []).includes(yo));
+  if (!c) return null;
+  const v = c.vehiculo_id != null ? (vehiculos || []).find((x) => x.id === c.vehiculo_id) : null;
+  const nombre = (id) => (gente.get(id) ? nombreInstalador(gente.get(id)) : null);
+  return {
+    vehiculo: c.vehiculo_id != null ? nombreVehiculo(v) : null,
+    maneja: c.chofer_id && c.chofer_id !== yo ? nombre(c.chofer_id) : null,
+    yoManejo: c.chofer_id === yo,
+    con: (c.personas || []).filter((p) => p !== yo).map(nombre).filter(Boolean),
+    obras: obrasDe((c.ots || []).map(String), proyectos),
+    notas: c.notas || null,
+  };
+}
+
+/**
+ * Quién usó el vehículo cada día (ficha del vehículo en Flota): para saber
+ * quién manejaba ante una multa o un golpe.
+ * @returns {{ fecha, maneja: string|null, personas: string[], obras: string[] }[]} el más nuevo primero
+ */
+export function usosDelVehiculo(cuadrillas = [], vehiculoId, { gente = new Map(), proyectos = new Map() } = {}) {
+  const nombre = (id) => (gente.get(id) ? nombreInstalador(gente.get(id)) : "Persona");
+  return (cuadrillas || [])
+    .filter((c) => c.vehiculo_id === vehiculoId && ((c.personas || []).length || (c.ots || []).length))
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
+    .map((c) => ({
+      fecha: c.fecha,
+      maneja: c.chofer_id ? nombre(c.chofer_id) : null,
+      personas: (c.personas || []).map(nombre),
+      obras: obrasDe((c.ots || []).map(String), proyectos).map((o) => o.nombre),
+    }));
+}

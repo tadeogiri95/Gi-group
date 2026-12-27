@@ -327,3 +327,103 @@ test("pantalla — copia lo del último día guardado; arrastrar a 'Sin asignar'
   assert.equal(screen.queryByRole("button", { name: /Guardar el reparto/ }), null);
   assert.equal(within(k).queryByRole("button"), null, "no se mueve nada");
 });
+
+// ─── Parte 2: el Inicio de cada uno, la Minuta y la ficha del vehículo ───
+
+const { armarPrecarga } = await import("../app/lib/minutasPrecarga.js");
+const { repartoPorOt, miReparto, usosDelVehiculo } = await import("../app/lib/repartoDia.js");
+const { default: MiRepartoHoy, textoVehiculo } = await import("../app/components/MiRepartoHoy.jsx");
+const { default: UsosVehiculo } = await import("../app/components/UsosVehiculo.jsx");
+const GENTE = new Map([[JUAN, { nombre: "Juan Pérez" }], [PEDRO, { nombre: "Pedro Gómez" }], [LUIS, { nombre: "Luis Ruiz" }]]);
+const DIA = [
+  { fecha: "2026-12-28", vehiculo_id: 7, chofer_id: PEDRO, personas: [PEDRO, JUAN], ots: ["7801", "7802"], notas: "Pasa por el corralón" },
+  { fecha: "2026-12-28", vehiculo_id: null, chofer_id: null, personas: [LUIS], ots: ["7900"] },
+];
+
+test("miReparto — en qué va, quién maneja, con quién y a qué obra; si no está en ninguna, nada", () => {
+  const juan = miReparto(DIA, JUAN, { gente: GENTE, vehiculos: VEHICULOS, proyectos: PROYECTOS });
+  assert.deepEqual([juan.vehiculo, juan.maneja, juan.yoManejo, juan.con, juan.notas], ["Renault Kangoo · AB123CD", "Pedro Gómez", false, ["Pedro Gómez"], "Pasa por el corralón"]);
+  assert.deepEqual(juan.obras.map((o) => [o.nombre, o.ots]), [["Casa Maipú", ["7801", "7802"]]]);
+  assert.equal(textoVehiculo(juan), "Hoy vas en Renault Kangoo · AB123CD, maneja Pedro Gómez");
+  const pedro = miReparto(DIA, PEDRO, { gente: GENTE, vehiculos: VEHICULOS, proyectos: PROYECTOS });
+  assert.equal(textoVehiculo(pedro), "Hoy vas en Renault Kangoo · AB123CD, manejás vos");
+  const luis = miReparto(DIA, LUIS, { gente: GENTE, vehiculos: VEHICULOS, proyectos: PROYECTOS });
+  assert.equal(textoVehiculo(luis), "Hoy vas sin vehículo de la empresa");
+  assert.equal(miReparto(DIA, "otro", {}), null);
+});
+
+test("Minuta — 'En curso' trae las OT del reparto con sus instaladores y el vehículo; las firmadas o cerradas no", () => {
+  const reparto = repartoPorOt(DIA, { gente: GENTE, vehiculos: VEHICULOS });
+  assert.deepEqual(reparto.get("7801"), { instaladores: ["Pedro Gómez", "Juan Pérez"], vehiculo: "Renault Kangoo · AB123CD" });
+  const s = armarPrecarga({
+    fecha: "2026-12-28",
+    proyectos: [{ ot: "7801", estado: "activo" }, { ot: "7802", estado: "activo" }, { ot: "7900", estado: "cerrado" }, { ot: "7000", estado: "activo" }],
+    actas: [{ ot: "7802", firmada_at: "2026-12-20T10:00:00Z" }],
+    cargas: [{ ot: "7000", firma_carga_at: "2026-12-20T10:00:00Z" }],
+    reparto,
+  });
+  assert.deepEqual(s.inst_en_curso.map((x) => x.ot), ["7000", "7801"]);
+  const r = s.inst_en_curso.find((x) => x.ot === "7801");
+  assert.deepEqual(r.datos, { instaladores: "Pedro Gómez, Juan Pérez", vehiculo: "Renault Kangoo · AB123CD" });
+  assert.equal(s.inst_en_curso[0].datos, undefined, "la que viene de la carga, sin reparto, igual que antes");
+});
+
+test("usosDelVehiculo — quién lo manejó cada día, el más nuevo primero", () => {
+  const u = usosDelVehiculo([...DIA, { fecha: "2026-12-29", vehiculo_id: 7, chofer_id: JUAN, personas: [JUAN], ots: ["7900"] }], 7, { gente: GENTE, proyectos: PROYECTOS });
+  assert.deepEqual(u.map((x) => [x.fecha, x.maneja, x.obras]), [["2026-12-29", "Juan Pérez", ["Torre Norte"]], ["2026-12-28", "Pedro Gómez", ["Casa Maipú"]]]);
+});
+
+test("/api/reparto?mio=1 — lo de hoy de quien pregunta, con los nombres y la dirección de la obra", async () => {
+  let pedido = null;
+  global.fetch = createFetchMock([
+    ...authPassHandlers(),
+    { match: (u) => u.includes("/rest/v1/empresa?id=eq."), respond: () => ({ status: 200, body: [{ plan_activo: "pro", plan_vence: "2099-01-01" }] }) },
+    { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
+    { match: (u) => u.includes("/rest/v1/reparto_cuadrillas"), respond: (u) => { pedido = u; return { status: 200, body: [DIA[0]] }; } },
+    { match: (u) => u.includes("/rest/v1/empleados"), respond: () => ({ status: 200, body: [{ id: PEDRO, nombre: "Pedro Gómez" }, { id: JUAN, nombre: "Juan Pérez" }] }) },
+    { match: (u) => u.includes("/rest/v1/vehiculos"), respond: () => ({ status: 200, body: [KANGOO] }) },
+    { match: (u) => u.includes("/rest/v1/proyectos"), respond: () => ({ status: 200, body: [{ ot: "7801", obra: "Casa Maipú", cliente: "Pérez", direccion: "Maipú 100" }, { ot: "7802", obra: "Casa Maipú", cliente: "Pérez" }] }) },
+  ]);
+  const t = await token("operativo");
+  const res = await api.GET(new Request("http://localhost/api/reparto?mio=1", { headers: { Authorization: `Bearer ${t}` } }));
+  assert.equal(res.status, 200);
+  const d = await res.json();
+  assert.match(pedido, new RegExp(`personas=cs\\.\\{${JUAN}\\}`));
+  assert.equal(d.hoy.maneja, "Pedro Gómez");
+  assert.equal(d.hoy.obras[0].direccion, "Maipú 100");
+
+  global.fetch = createFetchMock([
+    ...authPassHandlers(),
+    { match: (u) => u.includes("/rest/v1/empresa?id=eq."), respond: () => ({ status: 200, body: [{ plan_activo: "pro", plan_vence: "2099-01-01" }] }) },
+    { match: (u) => u.includes("/rest/v1/empresa_modulos"), respond: () => ({ status: 200, body: [] }) },
+    { match: (u) => u.includes("/rest/v1/reparto_cuadrillas"), respond: () => ({ status: 200, body: [] }) },
+  ]);
+  const vacio = await (await api.GET(new Request("http://localhost/api/reparto?mio=1", { headers: { Authorization: `Bearer ${t}` } }))).json();
+  assert.equal(vacio.hoy, null);
+});
+
+test("Inicio — la tarjeta del reparto con el vehículo, los compañeros y el mapa de la obra", () => {
+  const hoy = { ...miReparto(DIA, JUAN, { gente: GENTE, vehiculos: VEHICULOS, proyectos: PROYECTOS }) };
+  hoy.obras = hoy.obras.map((o) => ({ ...o, direccion: "Maipú 100" }));
+  render(<MiRepartoHoy hoy={hoy} />);
+  const t = screen.getByRole("region", { name: "Tu reparto de hoy" });
+  assert.match(t.textContent, /Hoy vas en Renault Kangoo · AB123CD, maneja Pedro Gómez/);
+  assert.match(t.textContent, /Con Pedro Gómez/);
+  assert.match(t.textContent, /Casa Maipú/);
+  assert.match(screen.getByRole("link", { name: "Cómo llegar a Casa Maipú" }).getAttribute("href"), /Maip%C3%BA%20100/);
+  cleanup();
+  const { container } = render(<MiRepartoHoy hoy={null} />);
+  assert.equal(container.textContent, "");
+});
+
+test("ficha del vehículo — quién lo usó cada día", async () => {
+  global.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    const tabla = String(body?.path || url).split("?")[0];
+    const D = { reparto_cuadrillas: [DIA[0]], proyectos: [...PROYECTOS.values()] };
+    return new Response(JSON.stringify({ data: D[tabla] || [] }), { status: 200 });
+  };
+  render(<UsosVehiculo vehiculoId={7} empleados={[{ id: PEDRO, nombre: "Pedro Gómez" }, { id: JUAN, nombre: "Juan Pérez" }]} />);
+  const s = await screen.findByRole("region", { name: "Quién lo usó" });
+  await waitFor(() => assert.match(s.textContent, /28\/12 · manejó Pedro Gómez · iban Pedro Gómez, Juan Pérez · Casa Maipú/));
+});

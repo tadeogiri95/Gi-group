@@ -50,6 +50,9 @@ export function detalleSugerencia(x, s, hoy) {
     x.datos?.avance != null ? `${x.datos.avance} %` : "",
     x.datos?.arranca ? (x.datos.arranca === hoy ? "arranca hoy" : `arranca el ${fechaCorta(x.datos.arranca)}`) : "",
     x.datos?.listo ? LISTO.find((l) => l.id === x.datos.listo)?.label : "",
+    // Reparto del día (263): quiénes van y en qué vehículo
+    x.datos?.instaladores ? `🔧 ${x.datos.instaladores}` : "",
+    x.datos?.vehiculo ? `🚐 ${x.datos.vehiculo}` : "",
     x.texto || "",
     x.fecha_objetivo ? `${s.id === "prod_a_iniciar" ? "entrega" : "fecha"} ${fechaCorta(x.fecha_objetivo)}` : "",
   ].filter(Boolean).join(" · ");

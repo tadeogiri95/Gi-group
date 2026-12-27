@@ -1,5 +1,8 @@
 // /api/reparto — Reparto del día (pedido de Tadeo, 27/12; migración 263).
 //
+//   GET ?mio=1  → (parte 2) lo que le toca hoy a quien pregunta: en qué
+//        vehículo va, quién maneja, con quién y a qué obras. Cualquiera del
+//        equipo (el operario no lee los nombres de los demás por /api/data).
 //   POST { fecha, cuadrillas } → guarda el reparto de ese día (quién va en
 //        cada vehículo, quién maneja y qué OT atienden) y reemplaza lo que
 //        había. Lo guardan quienes gestionan Logística (Dueño, supervisores y
@@ -16,11 +19,52 @@ import { broadcastRefresh } from "../../lib/broadcast";
 import { rechazarSiSinPlan } from "../../lib/planEnforcement";
 import { requireModuloSesion } from "../../lib/accesosServidor";
 import { puedeGestionarLogistica } from "../../lib/logistica";
-import { AVISO_MIGRACION_REPARTO, problemaReparto } from "../../lib/repartoDia";
+import { AVISO_MIGRACION_REPARTO, problemaReparto, miReparto } from "../../lib/repartoDia";
+import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 const faltaMigracion = (err) => /reparto_cuadrillas/.test(String(err?.message)) && /does not exist|42P01|PGRST205|schema cache/.test(String(err?.message));
+
+export async function GET(request) {
+  try {
+    const sesion = await validarToken(request);
+    if (!sesion?.empresa_id) return respuestaNoAutorizado();
+    const sinModulo = await requireModuloSesion(sesion, "logistica");
+    if (sinModulo) return sinModulo;
+    const yo = sesion.empleado_id;
+    if (!yo) return json({ ok: true, hoy: null });
+    const e = sesion.empresa_id;
+    const opts = { sesion };
+    const fecha = hoyArg();
+    let cuadrillas;
+    try {
+      cuadrillas = (await sbGet(`reparto_cuadrillas?empresa_id=eq.${e}&fecha=eq.${fecha}&personas=cs.{${yo}}&select=vehiculo_id,chofer_id,personas,ots,notas&limit=1`, opts)) || [];
+    } catch (err) {
+      if (faltaMigracion(err)) return json({ ok: true, hoy: null, falta_migracion: true });
+      throw err;
+    }
+    if (!cuadrillas.length) return json({ ok: true, fecha, hoy: null });
+    const c = cuadrillas[0];
+    const ots = (c.ots || []).map((o) => `"${String(o).replace(/"/g, "")}"`);
+    const [gente, vehiculos, proyectos] = await Promise.all([
+      sbGet(`empleados?empresa_id=eq.${e}&id=in.(${c.personas.join(",")})&select=id,nombre,apodo`, opts),
+      c.vehiculo_id != null ? sbGet(`vehiculos?empresa_id=eq.${e}&id=eq.${c.vehiculo_id}&select=id,patente,marca,modelo`, opts) : [],
+      ots.length ? sbGet(`proyectos?empresa_id=eq.${e}&ot=in.(${ots.join(",")})&select=ot,cliente,obra,direccion,lat,lng`, opts) : [],
+    ]);
+    const porOt = new Map((proyectos || []).map((p) => [String(p.ot), p]));
+    const hoy = miReparto(cuadrillas, yo, { gente: new Map((gente || []).map((g) => [g.id, g])), vehiculos: vehiculos || [], proyectos: porOt });
+    // La dirección de cada obra (la primera OT que la tenga), para abrir el mapa
+    if (hoy) hoy.obras = hoy.obras.map((o) => {
+      const p = o.ots.map((ot) => porOt.get(ot)).find((x) => x && (x.direccion || (x.lat != null && x.lng != null)));
+      return p ? { ...o, direccion: p.direccion || null, lat: p.lat ?? null, lng: p.lng ?? null } : o;
+    });
+    return json({ ok: true, fecha, hoy });
+  } catch (err) {
+    logger.error("[reparto] error", err);
+    return json({ error: safeErrorMessage(err) }, 500);
+  }
+}
 
 export async function POST(request) {
   try {

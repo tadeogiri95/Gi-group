@@ -19,6 +19,7 @@ import { FRECUENCIAS, alertasVehiculo } from "../lib/alertasFlota";
 import { historialVehiculo, noCircula, pendientes } from "../lib/arreglosFlota";
 import { FormArreglo, FormMantenimiento, Historial, ListaArreglos } from "./ArreglosVehiculo";
 import GastosImputados from "./GastosImputados";
+import UsosVehiculo from "./UsosVehiculo";
 import AsignarMantenimiento from "./AsignarMantenimiento";
 import { CAMPOS_VEHICULO, conResponsables } from "../lib/mantenimiento";
 
@@ -613,6 +614,8 @@ export default function FichaVehiculo({ vehiculo, papeles, empleados, divisiones
       </ul>
 
       <GastosImputados tipo="vehiculo" id={vehiculo.id} usuario={usuario} />
+      {/* 27/12 (263): quién lo usó cada día según el reparto de la reunión */}
+      <UsosVehiculo vehiculoId={vehiculo.id} empleados={empleados} />
       <div className="text-[13px] font-bold uppercase tracking-wide text-gypi-dim mb-1.5">Historial</div>
       <Historial eventos={historialVehiculo({ checklists, arreglos, mantenimientos, papeles, nombrePapel })} editable={oficina} onVerChecklist={setVerChecklist} onCambio={onCambio} />
 
