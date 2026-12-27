@@ -34,6 +34,7 @@ import { sigueInvertido } from "./finanzasPlazosFijos";
 import { contextoInversiones } from "./finanzasInversiones";
 import { cuentasDeudores } from "./finanzasClientes";
 import { cuentasProveedores } from "./finanzasProveedores";
+import { cuentaSueldosAPagar } from "./finanzasSueldos";
 
 export const CLAVE_FLUJO = "finanzas_flujo";
 export const DESARROLLISMO = "INVERSIONES DESARROLLISMO";
@@ -508,8 +509,8 @@ export function ordenEnPlata(o) {
 
 /**
  * 04/12: las operaciones sin movimiento de fondos de los meses (NIC 7): lo que
- * un cliente le pagó directo a un proveedor y las compensaciones entre
- * cliente y proveedor. Son las que van de Proveedores a Deudores por Ventas
+ * un cliente le pagó directo a un proveedor (o, desde el 27/12, a un empleado
+ * por su sueldo) y las compensaciones entre cliente y proveedor. Son las que van de Proveedores a Deudores por Ventas
  * (una cuenta de cada lado), en pesos.
  * @returns {{ filas: { id, fecha, tipo, descripcion, importe }[], total: number, porTipo: { tipo: string, importe: number, cantidad: number }[] }}
  */
@@ -518,6 +519,8 @@ export function operacionesSinFondos({ ops = [], cuentas = [], meses = [] }) {
   if (!meses.length) return vacio;
   const deu = cuentasDeudores(cuentas);
   const prov = cuentasProveedores(cuentas);
+  // 27/12: también el sueldo que un cliente le paga directo a un empleado (Sueldos A Pagar contra Deudores)
+  const sueldos = cuentaSueldosAPagar(cuentas);
   if (!deu.size || !prov.size) return vacio;
   const desde = `${meses[0]}-01`;
   const hasta = `${meses[meses.length - 1]}-31`;
@@ -525,7 +528,8 @@ export function operacionesSinFondos({ ops = [], cuentas = [], meses = [] }) {
   const por = new Map();
   for (const op of ops) {
     if (op.anulada_at || op.estado === "para_revisar" || !op.fecha || op.fecha < desde || op.fecha > hasta) continue;
-    const cruza = (prov.has(op.cuenta_debe) && deu.has(op.cuenta_haber)) || (deu.has(op.cuenta_debe) && prov.has(op.cuenta_haber));
+    const cruza = (prov.has(op.cuenta_debe) && deu.has(op.cuenta_haber)) || (deu.has(op.cuenta_debe) && prov.has(op.cuenta_haber))
+      || (sueldos && op.cuenta_debe === sueldos && deu.has(op.cuenta_haber));
     if (!cruza) continue;
     const importe = centavos(op.total_ars ?? op.total);
     if (!importe) continue;

@@ -6,7 +6,8 @@
 // un renglón por empleado y una columna por concepto (se puede pegar desde
 // Excel). Al confirmarla cada importe va al libro como SUELDOS en su
 // cuenta contra Sueldos A Pagar; al pagar, SUELDOS desde la caja o el
-// banco de cada empleado. ⚙ Conceptos: sumar conceptos, su cuenta y la cuenta
+// banco de cada empleado, o con "🧩 Varias formas" (27/12): varias cajas,
+// bancos y clientes que pagan, repartidas entre varios empleados. ⚙ Conceptos: sumar conceptos, su cuenta y la cuenta
 // de sueldo del área de cada empleado.
 // Solo el rol Dueño (la pantalla ni aparece para los demás).
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -19,6 +20,7 @@ import { Chip, Modal, SelectBuscable, Spinner } from "./ui";
 import { useToast } from "./ui/Toast";
 import SeleccionarTodos from "./ui/SeleccionarTodos";
 import BotonCargar from "./FinanzasCargar";
+import SueldosVariasFormas from "./SueldosVariasFormas";
 
 const ESTADOS = { borrador: "📝 Borrador", confirmada: "✅ Confirmada", anulada: "🚫 Anulada" };
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -261,9 +263,11 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCo
   const [error, setError] = useState(null);
   const [haciendo, setHaciendo] = useState(null);
   const [confirmarAnular, setConfirmarAnular] = useState(false);
+  // 27/12 (cambio 2 del plan de integración): pagar con varias formas a la vez
+  const [variasFormas, setVariasFormas] = useState(false);
   // ✏ Corregir un pago (06/12): { id, fecha, importe, cuenta }
   const [pagoEditado, setPagoEditado] = useState(() => {
-    const o = pagoAlAbrir ? (datos.pagos || []).find((x) => Number(x.id) === Number(pagoAlAbrir) && !x.anulada_at && /^l\d+:[^:]+:\d+$/.test(String(x.origen_id))) : null;
+    const o = pagoAlAbrir ? (datos.pagos || []).find((x) => Number(x.id) === Number(pagoAlAbrir) && !x.anulada_at && !x.cliente_id && /^l\d+:[^:]+:\d+$/.test(String(x.origen_id))) : null;
     return o ? { id: o.id, nombre: o.entidad, fecha: o.fecha, importe: textoNumero(o.total_ars ?? o.total), cuenta: o.cuenta_haber } : null;
   });
   const confirmada = liquidacion.estado === "confirmada";
@@ -275,6 +279,7 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCo
     return { ...x, [e.empleado_id]: { ...x[e.empleado_id], descontar: v, importe: textoNumero(Math.round((falta(e) - (v ? ant : 0)) * 100) / 100) } };
   });
   const nombreLugar = (c) => datos.tesoreria.find((t) => t.cuenta === c)?.nombre || c;
+  const deDonde = (o) => (o.cliente_id ? `lo paga ${(datos.clientes || []).find((c) => Number(c.id) === Number(o.cliente_id))?.nombre || "un cliente"}` : nombreLugar(o.cuenta_haber));
 
   const cambiar = (emp, k, v) => setFilas((x) => ({ ...x, [emp]: { ...x[emp], [k]: v } }));
 
@@ -308,9 +313,16 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCo
         <p className="m-0 text-[22px] font-bold font-mono">{plata(tot.total)}</p>
         {liquidacion.notas && <p className="m-0 text-[13px]">📝 {liquidacion.notas}</p>}
 
-        {confirmada && pendientes.length > 0 && (
+        {confirmada && pendientes.length > 0 && variasFormas && (
+          <SueldosVariasFormas datos={datos} liquidacion={liquidacion} pendientes={pendientes.map((e) => ({ empleado_id: e.empleado_id, nombre: e.nombre, falta: falta(e) }))}
+            onCancelar={() => setVariasFormas(false)} onHecho={() => { setVariasFormas(false); onCambio(liquidacion.id); }} />
+        )}
+        {confirmada && pendientes.length > 0 && !variasFormas && (
           <fieldset className="border border-gypi-border rounded-lg p-2 m-0 flex flex-col gap-2">
             <legend className="text-[13px] font-semibold px-1">💸 Pagar</legend>
+            <button type="button" className="g-btn g-btn-secondary min-h-[44px] self-start" onClick={() => setVariasFormas(true)}>
+              🧩 Varias formas (transferencia, efectivo, lo paga un cliente…)
+            </button>
             <div className="flex flex-wrap gap-2 items-end">
               {campo("Fecha del pago", <input type="date" className="g-input" aria-label="Fecha del pago" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} />)}
               <div className="flex-1 min-w-[200px]">
@@ -377,9 +389,9 @@ function Detalle({ datos, liquidacion, onCerrar, onCambio, onCopiar = null, onCo
               {pagos.map((o) => (
                 <li key={o.id} className="flex flex-wrap items-center gap-2 text-[13px]">
                   <span className="font-mono text-[12px] text-gypi-dim">{fechaCorta(o.fecha)}</span>
-                  <span className="flex-1 min-w-0 truncate">{o.entidad} · {nombreLugar(o.cuenta_haber)}</span>
+                  <span className="flex-1 min-w-0 truncate">{o.entidad} · {deDonde(o)}</span>
                   <span className="font-mono">{plata(o.total_ars ?? o.total)}</span>
-                  {/^l\d+:[^:]+:\d+$/.test(String(o.origen_id)) && (
+                  {!o.cliente_id && /^l\d+:[^:]+:\d+$/.test(String(o.origen_id)) && (
                     <button type="button" className="g-btn g-btn-secondary min-h-[44px]" disabled={!!haciendo} aria-label={`Corregir el pago a ${o.entidad}`}
                       onClick={() => setPagoEditado({ id: o.id, nombre: o.entidad, fecha: o.fecha, importe: textoNumero(o.total_ars ?? o.total), cuenta: o.cuenta_haber })}>✏</button>
                   )}

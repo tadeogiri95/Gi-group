@@ -13,6 +13,10 @@
 //       se puede si tiene pagos vivos (se anulan antes).
 //   POST { accion: "pagar", id, pagos: [{ empleado_id, cuenta, importe, fecha }] }
 //       → una operación SUELDOS (pago) por empleado, desde la caja o el banco elegido.
+//   POST { accion: "pagar_formas", id, fecha, formas: [{ tipo: "caja"|"cliente", cuenta?, cliente_id?, montos: { empleado_id: importe } }] }
+//       → 27/12 (cambio 2 del plan de integración): varias formas a la vez; cada
+//       forma paga parte de varios sueldos y cada sueldo se completa con varias
+//       formas. "cliente" = lo paga un cliente que nos debe (app/lib/sueldosFormas.js).
 //   POST { accion: "anular_pago", op_id } → anula un pago de sueldo.
 //   POST { accion: "corregir_pago", op_id, cuenta, importe, fecha } → 06/12:
 //       anula ese pago y carga uno nuevo con lo corregido.
@@ -35,10 +39,13 @@ import {
 } from "../../../lib/finanzasSueldos";
 import { anticiposPorMes, cuentaAnticipos, descontadosDe, mesDeLiquidacion, operacionDescuentoAnticipos } from "../../../lib/finanzasAnticipos";
 import { registrarOperaciones } from "../../../lib/finanzasMotor";
+import { pagosConFormas } from "../../../lib/sueldosFormas";
+import { cuentasDeudores } from "../../../lib/finanzasClientes";
+import { clientesConSaldo } from "../../../lib/clientesConSaldoServidor";
 
 const FALTA_178 = "Para los sueldos falta correr la migración 178 en Supabase.";
 const falta178 = (err) => /fin_liquidaciones/.test(String(err?.message)) && /does not exist|42P01|PGRST20[05]|schema cache/.test(String(err?.message));
-const COLUMNAS_OP = "id,fecha,tipo,entidad,total,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,origen_id,anulada_at";
+const COLUMNAS_OP = "id,fecha,tipo,entidad,total,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,origen_id,anulada_at,cliente_id";
 
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data);
 const centavos = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -107,6 +114,9 @@ async function anticiposDeCadaUno(sesion, ctx) {
   return out;
 }
 
+/** 27/12: los clientes (para "Lo paga un cliente"); sin la 177 no hay y la forma no se ofrece. */
+const leerClientes = (sesion) => leer(sesion, `fin_clientes?empresa_id=eq.${sesion.empresa_id}&select=id,nombre,activo,unido_a&order=nombre.asc,id.asc`, 20000).catch(() => []);
+
 const refrescar = (e, ...tablas) => tablas.forEach((t) => broadcastRefresh(e, t));
 const mal = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
 
@@ -121,11 +131,14 @@ export async function GET(request) {
       leer(sesion, `fin_liquidaciones?empresa_id=eq.${e}${anuladas ? "" : "&estado=neq.anulada"}&select=*&order=fecha.desc,id.desc`, 2000),
       leer(sesion, `fin_operaciones?empresa_id=eq.${e}&origen=eq.${ORIGEN_PAGO_SUELDO}&select=${COLUMNAS_OP}&order=fecha.asc,id.asc`, 50000),
     ]);
-    const anticipos = await anticiposDeCadaUno(sesion, ctx).catch(() => ({}));
+    const [anticipos, clientes] = await Promise.all([
+      anticiposDeCadaUno(sesion, ctx).catch(() => ({})),
+      leerClientes(sesion).then((lista) => clientesConSaldo(sesion, { cuentas: ctx.cuentas, clientes: lista })).catch(() => []),
+    ]);
     return NextResponse.json({
       conceptos: ctx.config.conceptos, areas: ctx.config.areas, fijos: ctx.config.fijos, anticipos, config_guardada: ctx.config.guardada,
       cuentas: ctx.cuentas, cuentas_area: cuentasDeArea(ctx.cuentas), cuenta_a_pagar: cuentaSueldosAPagar(ctx.cuentas),
-      empleados: ctx.empleados, tesoreria: ctx.tesoreria, liquidaciones: liquidaciones || [], pagos: ops || [],
+      empleados: ctx.empleados, tesoreria: ctx.tesoreria, liquidaciones: liquidaciones || [], pagos: ops || [], clientes,
     });
   } catch (err) {
     return error(err, "sueldos GET");
@@ -329,6 +342,38 @@ async function pagar(sesion, d) {
 }
 
 /**
+ * 27/12 (cambio 2 del plan de integración): pagar con varias formas a la vez.
+ * Cada casillero de la grilla (empleado × forma) es un pago del empleado. Se
+ * graba todo junto o nada.
+ */
+async function pagarFormas(sesion, d) {
+  const e = sesion.empresa_id;
+  const l = await leerLiquidacion(sesion, Number(d.id));
+  if (!l) return mal("No encontré esa liquidación", 404);
+  if (l.estado !== "confirmada") return mal("Solo se paga una liquidación confirmada");
+  const ctx = await contexto(sesion);
+  const usaCliente = (Array.isArray(d.formas) ? d.formas : []).some((f) => f?.tipo === "cliente");
+  const [existentes, clientes] = await Promise.all([
+    opsDeLiquidacion(sesion, l.id, ORIGEN_PAGO_SUELDO).then((x) => x || []),
+    usaCliente ? leerClientes(sesion) : Promise.resolve([]),
+  ]);
+  const { ops, errores } = pagosConFormas(d, {
+    liq: l, porEmpleado: totalesLiquidacion(l, ctx.config.conceptos).porEmpleado, pagado: pagadoPorEmpleado(l.id, existentes), existentes,
+    tesoreria: ctx.tesoreria, clientes: clientes || [], cuentaAPagar: cuentaSueldosAPagar(ctx.cuentas), cuentaDeudores: [...cuentasDeudores(ctx.cuentas.filter((c) => c.activa !== false))][0] || null,
+  });
+  if (errores.length) return NextResponse.json({ error: errores[0], errores }, { status: 400 });
+  const quien = await nombreEmpleado(sesion);
+  try {
+    await alLibro(sesion, ops, quien);
+  } catch (err) {
+    if (/23505|duplicate key/.test(String(err?.message))) return mal("Ese pago ya se estaba cargando. Actualizá la pantalla.", 409);
+    throw err;
+  }
+  refrescar(e, "fin_operaciones");
+  return NextResponse.json({ ok: true, pagos: ops.length });
+}
+
+/**
  * ✏ Corregir un pago de sueldo (06/12): otra fecha, importe o caja. Se anula
  * el pago de antes y entra uno nuevo con lo corregido; nunca más de lo que le
  * falta cobrar al empleado contando lo que ya tenía este pago.
@@ -341,6 +386,7 @@ async function corregirPago(sesion, d) {
   if (!op) return mal("Ese pago ya no está (¿lo anularon?)", 404);
   const m = String(op.origen_id || "").match(/^l(\d+):([^:]+):(\d+)$/);
   if (!m) return mal("Este renglón es un descuento de anticipos: anulalo y volvé a pagar.");
+  if (op.cliente_id) return mal("Este pago lo hizo un cliente: anulalo y volvé a cargarlo.");
   const l = await leerLiquidacion(sesion, Number(m[1]));
   if (!l || l.estado !== "confirmada") return mal("La liquidación de este pago ya no está confirmada");
   const emp = m[2];
@@ -406,6 +452,7 @@ export async function POST(request) {
     if (d?.accion === "confirmar") return await confirmar(sesion, d);
     if (d?.accion === "anular") return await anular(sesion, d);
     if (d?.accion === "pagar") return await pagar(sesion, d);
+    if (d?.accion === "pagar_formas") return await pagarFormas(sesion, d);
     if (d?.accion === "anular_pago") return await anularPago(sesion, d);
     if (d?.accion === "corregir_pago") return await corregirPago(sesion, d);
     return mal("Acción desconocida");
