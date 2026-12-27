@@ -14,12 +14,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, sbGetAll } from "../lib/supabase";
 import { faltaTabla } from "../lib/compras";
 import { hoyArg } from "../lib/dates";
-import { puedeGestionarLogistica } from "../lib/logistica";
+import { linkWhatsapp, puedeGestionarLogistica } from "../lib/logistica";
 import { nombreInstalador } from "../lib/planInstalacion";
 import {
   AVISO_MIGRACION_REPARTO, armarTablero, copiarDia, desdePlan, elegirChofer, mismoReparto, moverOts, moverPersona,
   nombreVehiculo, obrasDe, paraGuardar, resumenReparto,
 } from "../lib/repartoDia";
+import { avisosReparto, mensajeWhatsapp } from "../lib/repartoAvisos";
 import ElegirOtCarga from "./ElegirOtCarga";
 
 const sumarDias = (f, n) => {
@@ -67,7 +68,21 @@ function useSoltar(onSoltar) {
   };
 }
 
-function Tarjeta({ c, vehiculo, gente, proyectos, puede, elegido, nombreElegido, onElegir, onPasar, onChofer, onNota }) {
+/** Los avisos de una tarjeta o del día (vacaciones, vehículo que no circula, viajes, obras sin nadie). */
+function ListaAvisos({ avisos, chico = false }) {
+  if (!avisos.length) return null;
+  return (
+    <ul className={`m-0 p-0 list-none ${chico ? "mb-2" : ""}`}>
+      {avisos.map((a) => (
+        <li key={a.clave} className={`text-[13px] ${a.nivel === "rojo" ? "text-gypi-red" : "text-gypi-amber-ink"}`}>
+          {a.nivel === "rojo" ? "⛔" : "⚠️"} {a.texto}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Tarjeta({ c, vehiculo, gente, proyectos, puede, elegido, nombreElegido, onElegir, onPasar, onChofer, onNota, avisos = [] }) {
   const { encima, props } = useSoltar(puede ? onPasar : null);
   const obras = obrasDe(c.ots, proyectos);
   const vacia = !c.personas.length && !c.ots.length;
@@ -81,6 +96,7 @@ function Tarjeta({ c, vehiculo, gente, proyectos, puede, elegido, nombreElegido,
         {vehiculo?.activo === false && <span className="text-[12px] text-gypi-red">dado de baja</span>}
       </div>
       {c.vehiculo_id == null && <p className="m-0 mb-2 text-[12px] text-gypi-dim">Van por su cuenta o ya están en la obra.</p>}
+      <ListaAvisos avisos={avisos} chico />
       {puede && elegido && (
         <button type="button" onClick={() => onPasar(elegido)} className="g-btn g-btn-secondary w-full mb-2">⬇ Pasar acá {nombreElegido}</button>
       )}
@@ -130,7 +146,7 @@ function Tarjeta({ c, vehiculo, gente, proyectos, puede, elegido, nombreElegido,
   );
 }
 
-export default function RepartoDia({ empresaId, usuario = null }) {
+export default function RepartoDia({ empresaId, usuario = null, conLogistica = false }) {
   const [fecha, setFecha] = useState(hoyArg());
   const [base, setBase] = useState(null); // { vehiculos, empleados, proyectos, planItems }
   const [guardadas, setGuardadas] = useState(null); // las del día, como están en la base
@@ -144,6 +160,7 @@ export default function RepartoDia({ empresaId, usuario = null }) {
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const [delDia, setDelDia] = useState({ vacaciones: [], viajes: [] }); // para los avisos
   const puede = puedeGestionarLogistica(usuario?.rol);
 
   // Lo que no cambia con el día: Flota, equipo, OT y el plan de instalación
@@ -157,11 +174,15 @@ export default function RepartoDia({ empresaId, usuario = null }) {
         .catch(() => ({ data: [] })),
       sbGetAll("proyectos?select=id,ot,cliente,obra,estado&order=id.desc", { maxFilas: 20000 }).catch(() => ({ data: [] })),
       apiFetch("/api/plan-instalacion").then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ]).then(([ve, em, pr, plan]) => {
+      // Para los avisos: arreglos pendientes y papeles de la Flota
+      sbGetAll("vehiculo_arreglos?estado=eq.pendiente&select=id,vehiculo_id,descripcion,prioridad,estado", { maxFilas: 2000 }).catch(() => ({ data: [] })),
+      sbGetAll("vehiculo_papeles?order=created_at.desc,id.desc", { maxFilas: 20000 }).catch(() => ({ data: [] })),
+    ]).then(([ve, em, pr, plan, ar, pa]) => {
       if (!vivo) return;
       setBase({
         vehiculos: ve.data || [], empleados: em.data || [], proyectos: pr.data || [],
         planItems: (plan?.planes || []).flatMap((p) => p.items || []),
+        arreglos: ar.data || [], papeles: pa.data || [],
       });
     });
     return () => { vivo = false; };
@@ -186,6 +207,19 @@ export default function RepartoDia({ empresaId, usuario = null }) {
     }
   }, [empresaId, fecha]);
   useEffect(() => { setGuardadas(null); setElegido(null); setExtrasOts([]); setExtrasGente([]); setAviso(null); cargarDia(); }, [cargarDia]);
+
+  // Vacaciones aprobadas que caen ese día y viajes de Logística (si está prendido)
+  useEffect(() => {
+    if (!empresaId || !puede) return;
+    let vivo = true;
+    Promise.all([
+      sbGetAll(`solicitudes?tipo=eq.vacaciones&estado=eq.aprobado&fecha=lte.${fecha}&or=(fecha_hasta.gte.${fecha},fecha.eq.${fecha})&select=id,empleado_id,nombre_empleado,tipo,estado,fecha,fecha_hasta,motivo`, { maxFilas: 500 }).catch(() => ({ data: [] })),
+      conLogistica
+        ? sbGetAll(`logistica_viajes?fecha=eq.${fecha}&select=id,numero,fecha,estado,vehiculo_id,chofer_id`, { maxFilas: 200 }).catch(() => ({ data: [] }))
+        : Promise.resolve({ data: [] }),
+    ]).then(([va, vi]) => { if (vivo) setDelDia({ vacaciones: va.data || [], viajes: vi.data || [] }); });
+    return () => { vivo = false; };
+  }, [empresaId, puede, fecha, conLogistica]);
 
   const planDelDia = useMemo(() => (base?.planItems || []).filter((i) => i.fecha === fecha), [base, fecha]);
 
@@ -213,6 +247,10 @@ export default function RepartoDia({ empresaId, usuario = null }) {
     return obrasDe(ots, proyectos);
   }, [planDelDia, extrasOts, proyectos]);
 
+  const avisos = useMemo(() => (base && puede ? avisosReparto(cuadrillas, {
+    fecha, vacaciones: delDia.vacaciones, viajes: delDia.viajes, arreglos: base.arreglos, papeles: base.papeles,
+    planItems: planDelDia, gente, vehiculos: base.vehiculos, proyectos,
+  }) : []), [base, puede, cuadrillas, fecha, delDia, planDelDia, gente, proyectos]);
   const resumen = useMemo(() => resumenReparto(cuadrillas, { instaladores, obrasDelDia }), [cuadrillas, instaladores, obrasDelDia]);
   const guardadoTablero = useMemo(() => (base && guardadas ? armarTablero({ vehiculos: base.vehiculos, guardadas }) : []), [base, guardadas]);
   const hayCambios = guardadas !== null && !mismoReparto(cuadrillas, guardadoTablero);
@@ -268,7 +306,8 @@ export default function RepartoDia({ empresaId, usuario = null }) {
     <Tarjeta key={c.clave} c={c} vehiculo={c.vehiculo_id != null ? vehiculos.get(c.vehiculo_id) : null} gente={gente} proyectos={proyectos} puede={puede}
       elegido={elegido} nombreElegido={nombreDe(elegido)} onElegir={tocar} onPasar={(d) => pasar(d, c.clave)}
       onChofer={(p) => setCuadrillas((cs) => elegirChofer(cs, c.clave, p))}
-      onNota={(t) => setCuadrillas((cs) => cs.map((x) => (x.clave === c.clave ? { ...x, notas: t } : x)))} />
+      onNota={(t) => setCuadrillas((cs) => cs.map((x) => (x.clave === c.clave ? { ...x, notas: t } : x)))}
+      avisos={avisos.filter((a) => a.cuadrilla === c.clave)} />
   );
 
   return (
@@ -297,11 +336,24 @@ export default function RepartoDia({ empresaId, usuario = null }) {
         ))}
       </div>
 
+      {avisos.some((a) => !a.libre) && (
+        <section aria-label="Avisos del reparto" className="p-3 mb-3 rounded-[12px] border-2 border-gypi-amber bg-gypi-surface">
+          <h3 className="m-0 mb-1 text-[15px] font-bold">⚠️ Revisá antes de guardar</h3>
+          <ListaAvisos avisos={avisos.filter((a) => !a.libre)} />
+        </section>
+      )}
+
       {puede && (
         <div className="flex flex-wrap gap-2 mb-3">
           {planDelDia.length > 0 && origen !== "plan" && <button type="button" className="g-btn g-btn-secondary" onClick={traerPlan}>📋 Traer del plan de instalación</button>}
           {anterior && <button type="button" className="g-btn g-btn-secondary" onClick={copiarAnterior}>↩ Copiar del {fechaCorta(anterior.fecha)}</button>}
           <button type="button" className="g-btn g-btn-secondary" onClick={() => setAgregarOt(true)}>＋ Agregar obra</button>
+          {usadas.length > 0 && (
+            <a className="g-btn g-btn-secondary" target="_blank" rel="noopener noreferrer"
+              href={linkWhatsapp(mensajeWhatsapp(cuadrillas, { titulo: `Reparto del ${fechaLarga(fecha)}`, vehiculos: base.vehiculos, gente, proyectos }))}>
+              💬 Mandar por WhatsApp
+            </a>
+          )}
         </div>
       )}
 
@@ -356,6 +408,7 @@ export default function RepartoDia({ empresaId, usuario = null }) {
           <button type="button" className="g-btn g-btn-primary w-full" disabled={guardando || !hayCambios} onClick={guardar}>
             {guardando ? "Guardando…" : `💾 Guardar el reparto del ${fechaCorta(fecha)}`}
           </button>
+
         </div>
       )}
 
