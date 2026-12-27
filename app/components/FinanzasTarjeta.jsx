@@ -7,7 +7,9 @@
 // de consumos (una hoja por titular). Gypi muestra cada consumo con la cuenta
 // sugerida y si ya está cargado; la cuenta se puede cambiar (se copia a los
 // demás consumos del mismo comercio) y recordar para la próxima. Al cargar,
-// cada consumo queda Debe la cuenta, Haber la tarjeta.
+// cada consumo queda Debe la cuenta, Haber la tarjeta. 27/12 (cambio 6): el
+// que ya tiene su factura de proveedor ("🧾 Ya tiene factura") va como pago de
+// esa factura (Debe Proveedores), no como otro gasto.
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { plata } from "../lib/finanzasOperaciones";
@@ -53,6 +55,8 @@ export default function FinanzasTarjeta({ cuentaInicial = "", onCerrar, onImport
   const [recordar, setRecordar] = useState(new Set());
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
+  // 27/12 (cambio 6): los consumos con factura que NO van como pago de esa factura (se destildó)
+  const [sinPago, setSinPago] = useState(new Set());
 
   useEffect(() => {
     pedir({ accion: "tarjetas" })
@@ -72,7 +76,8 @@ export default function FinanzasTarjeta({ cuentaInicial = "", onCerrar, onImport
     try {
       const x = await pedir({ accion: "ver", cuenta: c, hojas: h });
       setD(x);
-      setTildadas(new Set(x.filas.filter((f) => f.estado === "nueva" && f.cuenta).map((f) => f.clave)));
+      setTildadas(new Set(x.filas.filter((f) => f.estado === "nueva" && (f.cuenta || f.paga)).map((f) => f.clave)));
+      setSinPago(new Set());
       setCambiadas({});
       setRecordar(new Set());
       setTitular("");
@@ -103,8 +108,9 @@ export default function FinanzasTarjeta({ cuentaInicial = "", onCerrar, onImport
     try {
       const cuentas = Object.fromEntries(Object.entries(cambiadas).filter(([k]) => tildadas.has(k)));
       const conRecordar = (d.filas || []).filter((f) => cuentas[f.clave] && recordar.has(f.clave_comercio)).map((f) => f.clave);
-      const x = await pedir({ accion: "importar", cuenta, hojas, claves: [...tildadas], cuentas, recordar: conRecordar });
-      toast.success(`Listo: ${x.cargadas} consumos cargados por ${plata(x.total)}${x.cuentas_recordadas ? `, ${x.cuentas_recordadas} comercios recordados` : ""}`);
+      const pagar = (d.filas || []).filter((f) => f.paga && tildadas.has(f.clave) && !sinPago.has(f.clave)).map((f) => f.clave);
+      const x = await pedir({ accion: "importar", cuenta, hojas, claves: [...tildadas], cuentas, recordar: conRecordar, pagar });
+      toast.success(`Listo: ${x.cargadas} consumos cargados por ${plata(x.total)}${x.cuentas_recordadas ? `, ${x.cuentas_recordadas} comercios recordados` : ""}${x.pagos_de_factura ? `, ${x.pagos_de_factura} como pago de su factura` : ""}`);
       onImportado?.();
     } catch (e) {
       setError(e.message);
@@ -121,7 +127,8 @@ export default function FinanzasTarjeta({ cuentaInicial = "", onCerrar, onImport
   const titulares = useMemo(() => [...new Set(filas.map((f) => f.titular).filter(Boolean))], [filas]);
   const lista = filas.filter((f) => f.estado === vista && (!titular || f.titular === titular));
   const cuentaDe = (f) => cambiadas[f.clave] || f.cuenta;
-  const elegible = (f) => (f.estado === "nueva" || f.estado === "dudosa") && cuentaDe(f);
+  const pagaFactura = (f) => Boolean(f.paga && !sinPago.has(f.clave));
+  const elegible = (f) => (f.estado === "nueva" || f.estado === "dudosa") && (cuentaDe(f) || pagaFactura(f));
   const tildar = (clave) => setTildadas((s) => { const n = new Set(s); if (n.has(clave)) n.delete(clave); else n.add(clave); return n; });
   // Cambiar la cuenta de un consumo cambia también la de los otros del mismo comercio (los que no se tocaron)
   const cambiar = (f, codigo) => {
@@ -217,12 +224,21 @@ export default function FinanzasTarjeta({ cuentaInicial = "", onCerrar, onImport
                         {conSelector ? (
                           <>
                             {f.estado === "dudosa" && <span className="block text-gypi-dim">Parecido a: {f.op_descripcion || "—"} {fechaCorta(f.op_fecha)}</span>}
+                            {f.paga && (
+                              <label className="flex items-start gap-1 text-gypi-text mb-1">
+                                <input type="checkbox" className="mt-0.5" aria-label={`Paga la factura (${f.descripcion_planilla})`} checked={!sinPago.has(f.clave)}
+                                  onChange={() => setSinPago((x) => { const n = new Set(x); if (n.has(f.clave)) n.delete(f.clave); else n.add(f.clave); return n; })} />
+                                <span>🧾 Ya tiene factura: {f.paga.proveedor}{f.paga.referencia ? ` ${f.paga.referencia}` : ""} ({fechaCorta(f.paga.fecha)}, {plata(f.paga.total)}). Va como pago de esa factura, no como otro gasto.</span>
+                              </label>
+                            )}
+                            {!pagaFactura(f) && (
                             <SelectBuscable className="g-input w-full text-[12px]" aria-label={`Cuenta de ${f.descripcion_planilla}`} value={cuentaDe(f) || ""} avanzar={false} onChange={(e) => cambiar(f, e.target.value)}>
                               <option value="">Elegí la cuenta…</option>
                               {(d.opciones || []).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre} · {c.codigo}</option>)}
                             </SelectBuscable>
-                            {!cuentaDe(f) && <span className="text-gypi-red">Sin cuenta</span>}
-                            {cuentaDe(f) && !cambiadas[f.clave] && f.sugerida_por && <span className="text-gypi-dim">{POR[f.sugerida_por]}</span>}
+                            )}
+                            {!cuentaDe(f) && !pagaFactura(f) && <span className="text-gypi-red">Sin cuenta</span>}
+                            {cuentaDe(f) && !pagaFactura(f) && !cambiadas[f.clave] && f.sugerida_por && <span className="text-gypi-dim">{POR[f.sugerida_por]}</span>}
                             {cambiadas[f.clave] && f.clave_comercio && (
                               <label className="flex items-center gap-1 text-gypi-dim">
                                 <input type="checkbox" checked={recordar.has(f.clave_comercio)} onChange={() => alternar(f.clave_comercio)} />
