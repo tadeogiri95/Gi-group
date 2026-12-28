@@ -28,6 +28,11 @@ export const METAS_BASE = {
   margen: { bien: 53.3, atencion: 45 },
   // K3: horas reales ÷ presupuestadas; más es peor
   horas: { bien: 110, atencion: 125, menor: true },
+  // K4 (Finanzas; indicadoresFinanzas.js). tope: hasta cuánto se puede poner
+  equilibrio: { bien: 110, atencion: 100, tope: 300 },
+  mc: { bien: 53.3, atencion: 45 },
+  neto: { bien: 14.7, atencion: 7 },
+  fijos: { bien: 105, atencion: 115, menor: true },
 };
 
 export const INDICADORES = {
@@ -35,10 +40,20 @@ export const INDICADORES = {
   plan: { titulo: "Plan cumplido", pregunta: "¿Hicimos lo que planificamos?", unidad: "%", destino: "proyectos:panel" },
   margen: { titulo: "Margen de contribución por OT", pregunta: "¿Cada OT deja lo presupuestado para pagar la estructura?", unidad: "%", destino: "proyectos:reportes" },
   horas: { titulo: "Horas reales contra presupuestadas", pregunta: "¿La gente tarda lo que presupuestamos? 100 % es justo lo presupuestado.", unidad: "%", destino: "proyectos:reportes" },
+  equilibrio: { titulo: "Avance contra el punto de equilibrio", pregunta: "¿Este mes vamos a entregar lo que hace falta para no perder? 100 % es justo el equilibrio.", unidad: "%", destino: "finanzas:fin-resultados" },
+  mc: { titulo: "Margen de contribución del mes", pregunta: "¿Cuánto deja cada peso entregado para pagar los gastos fijos?", unidad: "%", destino: "finanzas:fin-resultados" },
+  neto: { titulo: "Resultado neto", pregunta: "¿Cuánto ganamos sobre lo entregado, después de todo?", unidad: "%", destino: "finanzas:fin-resultados" },
+  fijos: { titulo: "Gastos fijos contra lo esperado", pregunta: "¿Los gastos fijos se fueron de lo esperado? 100 % es justo lo esperado.", unidad: "%", destino: "finanzas:fin-resultados" },
 };
+
+/** Los indicadores de cada sección del Inicio. */
+export const GRUPO_FINANZAS = ["equilibrio", "mc", "neto", "fijos"];
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const redondear = (n, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
+
+/** Hasta cuánto se puede poner una meta (en %). */
+export const topeMeta = (m) => m?.tope ?? (m?.menor ? 300 : 100);
 
 /** Las metas guardadas, limpias, encima de las de base. */
 export function metasDe(guardadas) {
@@ -46,7 +61,8 @@ export function metasDe(guardadas) {
   for (const [id, base] of Object.entries(METAS_BASE)) {
     const g = guardadas && typeof guardadas === "object" ? guardadas[id] : null;
     const bien = num(g?.bien), atencion = num(g?.atencion);
-    out[id] = bien != null && atencion != null && bien >= 0 && bien <= (base.menor ? 300 : 100) && atencion >= 0 && atencion <= (base.menor ? 300 : 100) && (base.menor ? atencion >= bien : atencion <= bien)
+    const tope = topeMeta(base);
+    out[id] = bien != null && atencion != null && bien >= 0 && bien <= tope && atencion >= 0 && atencion <= tope && (base.menor ? atencion >= bien : atencion <= bien)
       ? { ...base, bien, atencion } : { ...base };
   }
   return out;
