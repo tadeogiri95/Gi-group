@@ -17,11 +17,11 @@
 //   const { usuario, empresa, login, logout, isGer, divisiones, etapas } = useAuth();
 // ═══════════════════════════════════════════════════════════
 
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
-import { setToken, getToken, clearToken, onUnauthorized, setEmpresaId, setRefreshToken } from "../lib/supabase";
-import { setColoresEmpresa } from "../lib/theme";
+import { setToken, getToken, clearToken, onUnauthorized, setEmpresaId, setRefreshToken, apiFetch } from "../lib/supabase";
+import { setColoresEmpresa, resetColores, conTemaPersonal, esTemaValido } from "../lib/theme";
 
 import { recordarEmpresa } from "../lib/ultimaEmpresa";
 import { restaurarSesion } from "../lib/restaurarSesion";
@@ -245,6 +245,48 @@ export function AuthProvider({ children }) {
     if (usuario?.empresa_id) loadConfigEmpresa(usuario.empresa_id);
   }, [usuario, loadConfigEmpresa]);
 
+  // ─── Tema por persona (28/12, cambio 16; migración 267) ───
+  // Se recuerda en el aparato para no parpadear y se confirma con el servidor.
+  const [temaPersonal, setTemaPersonalEstado] = useState(null);
+  const temaAplicado = useRef(false);
+  const usuarioId = usuario?.id || null;
+  useEffect(() => {
+    if (!usuarioId) { setTemaPersonalEstado(null); return; }
+    let vivo = true;
+    try { const t = localStorage.getItem(`gi-tema-${usuarioId}`); if (esTemaValido(t)) setTemaPersonalEstado(t); } catch {}
+    apiFetch("/api/mi-tema")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!vivo || !d || d.sin_267) return;
+        const t = esTemaValido(d.tema) ? d.tema : null;
+        setTemaPersonalEstado(t);
+        try { if (t) localStorage.setItem(`gi-tema-${usuarioId}`, t); else localStorage.removeItem(`gi-tema-${usuarioId}`); } catch {}
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [usuarioId]);
+  useEffect(() => {
+    if (!empresa) return;
+    if (temaPersonal) {
+      resetColores();
+      setColoresEmpresa(conTemaPersonal(empresa, temaPersonal));
+      temaAplicado.current = true;
+    } else if (temaAplicado.current) {
+      resetColores();
+      setColoresEmpresa(empresa);
+      temaAplicado.current = false;
+    }
+  }, [empresa, temaPersonal]);
+  /** Lo elige la persona en Mi cuenta (null = el de la empresa). Devuelve el error, si hubo. */
+  const elegirTema = useCallback(async (tema) => {
+    const r = await apiFetch("/api/mi-tema", { method: "POST", body: JSON.stringify({ tema }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) return d.error || "No se pudo guardar el tema";
+    setTemaPersonalEstado(tema);
+    try { if (tema) localStorage.setItem(`gi-tema-${usuarioId}`, tema); else localStorage.removeItem(`gi-tema-${usuarioId}`); } catch {}
+    return null;
+  }, [usuarioId]);
+
   const isGer = usuario && (usuario.rol === "gerencial" || usuario.rol === "administrativo");
 
   return (
@@ -274,6 +316,8 @@ export function AuthProvider({ children }) {
       loadConfigEmpresa,
       recargarConfig: () => loadConfigEmpresa(usuario?.empresa_id),
       cargarEmpresa,
+      temaPersonal,
+      elegirTema,
     }}>
       {children}
     </AuthContext.Provider>

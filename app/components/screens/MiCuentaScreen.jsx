@@ -12,6 +12,7 @@ import { useConfirm } from "../ui/ConfirmDialog";
 import PinCard from "../PinCard";
 import { BotonInstalar } from "../InstalarApp";
 import { tieneModulo } from "../../lib/modulos";
+import MisColores from "../MisColores";
 
 const DIAS_G = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"];
 const DIAS_LABEL = { lun: "Lunes", mar: "Martes", mie: "Miércoles", jue: "Jueves", vie: "Viernes", sab: "Sábado", dom: "Domingo" };
@@ -91,6 +92,8 @@ export default function MiCuentaScreen({ usuario, ctx, goto, logout, onPinCambia
 
       {/* PIN para entrar rápido (F4-06) */}
       {usuario.rol === "operativo" && <PinCard tienePin={!!usuario.tiene_pin} onCambio={onPinCambiado} demo={demo} />}
+
+      {!demo && <MisColores />}
 
       {!demo && <div className="mb-2"><BotonInstalar /></div>}
 

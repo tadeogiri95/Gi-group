@@ -27,6 +27,7 @@ const PlanillasConectadas = perezosa(() => import("../PlanillasConectadas"));
 const ParametrosPlanificacion = perezosa(() => import("../PlanificacionScreen").then((m) => m.ParametrosPlanificacion));
 import CerrarSesion from "../CerrarSesion";
 import { BotonInstalar } from "../InstalarApp";
+import MisColores from "../MisColores";
 
 // Gypi no muestra publicidad (D20): solo usa lo necesario para la sesión.
 function PrivacidadPanel({ usuario, empresa }) {
@@ -127,6 +128,7 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
           </div>
         )}
         {GRUPOS.filter((g) => g.id === "cuenta").map((g) => grupo(g, diario.filter((x) => x.grupo === g.id)))}
+        <MisColores />
         <BotonInstalar />
         <CerrarSesion usuario={usuario} />
       </nav>

@@ -284,3 +284,20 @@ export const fmtDate = d => d.toLocaleDateString("es-AR", { weekday:"long", day:
 export const fmtDateLong = d => d.toLocaleDateString("es-AR", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
 
 export const DIAS_KEY = ["dom","lun","mar","mie","jue","vie","sab"];
+
+// ═══ Tema por persona (28/12, cambio 16; migración 267; /api/mi-tema) ═══
+// Cada persona puede ver Gypi con otro tema: cambia el fondo y el texto, pero
+// el color de la marca sigue siendo el de la empresa. Sin tema propio, o con
+// uno que ya no existe, queda el de la empresa tal cual.
+export const esTemaValido = (tema) => typeof tema === "string" && Object.prototype.hasOwnProperty.call(THEME_PRESETS, tema);
+
+export function conTemaPersonal(empresa, tema) {
+  const e = empresa || {};
+  if (!esTemaValido(tema)) return e;
+  const p = THEME_PRESETS[tema];
+  const marca = THEME_PRESETS[e.theme_preset] || THEME_PRESETS.default;
+  return {
+    ...e, theme_preset: tema, color_fondo: p.bg, color_texto: p.text,
+    color_primario: e.color_primario || marca.primary, color_secundario: e.color_secundario || marca.secondary,
+  };
+}
