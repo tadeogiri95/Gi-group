@@ -15,7 +15,7 @@ const SIN = { txt: "text-gypi-dim", caja: "bg-gypi-surface border-gypi-border", 
 const fmt = (v) => (v == null ? "—" : v.toLocaleString("es-AR", { maximumFractionDigits: 1 }));
 
 /** La línea de las últimas semanas (SVG con atributos, sin estilos sueltos). */
-export function Tendencia({ serie = [], meta, clase }) {
+export function Tendencia({ serie = [], meta, clase, periodo = "semana" }) {
   const W = 100, H = 28;
   const n = serie.length;
   if (n < 2) return null;
@@ -23,7 +23,7 @@ export function Tendencia({ serie = [], meta, clase }) {
   const y = (v) => H - 2 - (Math.max(0, Math.min(100, v)) / 100) * (H - 4);
   const puntos = serie.map((s, i) => (s.valor == null ? null : `${x(i).toFixed(1)},${y(s.valor).toFixed(1)}`)).filter(Boolean);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-7 block" role="img" aria-label={`Últimas ${n} semanas: ${serie.map((s) => fmt(s.valor)).join(", ")}`}>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-7 block" role="img" aria-label={`Últim${periodo === "mes" ? "os" : "as"} ${n} ${periodo === "mes" ? "meses" : "semanas"}: ${serie.map((s) => fmt(s.valor)).join(", ")}`}>
       {meta && <line x1="0" x2={W} y1={y(meta.bien)} y2={y(meta.bien)} className="stroke-gypi-border" strokeWidth="1" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />}
       {puntos.length > 1 && <polyline points={puntos.join(" ")} fill="none" className={clase} strokeWidth="2" vectorEffect="non-scaling-stroke" />}
     </svg>
@@ -34,7 +34,7 @@ export function Tendencia({ serie = [], meta, clase }) {
 export default function IndicadorTarjeta({ ind, goto }) {
   const [abierta, setAbierta] = useState(false);
   const t = TONO[ind.color] || SIN;
-  const cambio = textoCambio(ind.cambio, ind.meta);
+  const cambio = textoCambio(ind.cambio, ind.meta, ind.periodo);
   const unidad = ind.unidad === "%" ? " %" : ind.unidad ? ` ${ind.unidad}` : "";
   return (
     <li className={`rounded-xl border ${t.caja}`}>
@@ -43,7 +43,8 @@ export default function IndicadorTarjeta({ ind, goto }) {
         <span className={`mt-1 font-heading text-[26px] font-extrabold leading-none tabular-nums ${t.txt}`}>{fmt(ind.valor)}{ind.valor == null ? "" : unidad}</span>
         <span className={`text-[12px] font-bold ${t.txt}`}>{t.palabra}</span>
         <span className="text-[12px] text-gypi-dim">Meta {ind.meta?.menor ? "hasta" : ""} {fmt(ind.meta?.bien)}{unidad}{ind.meta?.menor ? "" : " o más"}</span>
-        <Tendencia serie={ind.serie} meta={ind.meta} clase={t.linea} />
+        <Tendencia serie={ind.serie} meta={ind.meta} clase={t.linea} periodo={ind.periodo} />
+        {ind.periodoTexto && <span className="text-[12px] text-gypi-dim">{ind.periodoTexto}</span>}
         {cambio && <span className={`text-[12px] ${cambio.mejor == null ? "text-gypi-dim" : cambio.mejor ? "text-gypi-green-ink" : "text-gypi-red-ink"}`}>{cambio.texto}</span>}
       </button>
       {abierta && (

@@ -9,7 +9,6 @@ import { INDICADORES } from "../lib/indicadores";
 import IndicadorTarjeta from "./IndicadorTarjeta";
 import { useToast } from "./ui/Toast";
 
-const corta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
 
 /** @param {{ goto?: Function, puedeMetas?: boolean, vuelta?: number, apagado?: boolean, children?: any }} props */
 export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0, apagado = false, children = null }) {
@@ -44,7 +43,6 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
       </section>
     );
   }
-  const semana = d.produccion[0].semana;
   return (
     <section aria-label="Producción" className="card-hover g-card mb-4">
       <div className="flex items-center justify-between gap-2 mb-1">
@@ -54,7 +52,7 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
             className="bg-transparent border-none p-0 cursor-pointer text-[12px] font-bold text-gypi-dim underline font-body">Cambiar metas</button>
         )}
       </div>
-      <p className="m-0 mb-2.5 text-[12px] text-gypi-dim">Semana del {corta(semana.desde)} al {corta(semana.hasta)} · la línea muestra las últimas semanas. Tocá uno para ver qué lo empuja.</p>
+      <p className="m-0 mb-2.5 text-[12px] text-gypi-dim">La línea muestra cómo viene cada uno. Tocá uno para ver qué lo empuja.</p>
       {editando ? (
         <div className="flex flex-col gap-2">
           {Object.keys(editando).map((id) => (
@@ -63,7 +61,7 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
               <div className="flex gap-2">
                 {[["bien", "Verde desde (%)"], ["atencion", "Amarillo desde (%)"]].map(([campo, texto]) => (
                   <label key={campo} className="flex-1 text-[12px] text-gypi-dim">{texto}
-                    <input type="number" min="0" max="100" value={editando[id][campo]} onChange={(e) => setEditando((x) => ({ ...x, [id]: { ...x[id], [campo]: e.target.value } }))} className="g-input text-[13px] w-full" />
+                    <input type="number" min="0" max="100" step="0.1" value={editando[id][campo]} onChange={(e) => setEditando((x) => ({ ...x, [id]: { ...x[id], [campo]: e.target.value } }))} className="g-input text-[13px] w-full" />
                   </label>
                 ))}
               </div>
@@ -75,7 +73,7 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
           </div>
         </div>
       ) : (
-        <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-3 gap-2">
           {d.produccion.map((ind) => <IndicadorTarjeta key={ind.id} ind={ind} goto={goto} />)}
         </ul>
       )}

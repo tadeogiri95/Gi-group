@@ -1,8 +1,11 @@
 // app/api/indicadores — Indicadores de gestión, K1 (28/12; reglas en
 // app/lib/indicadores.js).
 //
-//   GET  → { metas, produccion: [tarjeta] } de la semana pasada (la última
-//          completa) y las 4 anteriores. Gerencial y administrativo, con OT.
+//   GET  → { metas, produccion: [tarjeta] }: producción a tiempo y plan
+//          cumplido de la semana pasada (la última completa) y las 4
+//          anteriores; para el Dueño y el Supervisor, primero el margen de
+//          contribución por OT de los últimos 6 meses (K2). Gerencial y
+//          administrativo, con OT.
 //   POST { metas } → guarda las metas (solo el Dueño con permiso de
 //          configurar) en config_sistema "indicadores_metas"; sin migración.
 import { NextResponse } from "next/server";
@@ -13,7 +16,9 @@ import { sbGet, sbPatch, sbPost } from "../../lib/sbHelpers";
 import { safeErrorMessage } from "../../lib/validate";
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
-import { CLAVE_METAS, fechaSemanaPasada, indicadoresProduccion, metasDe, metasParaGuardar } from "../../lib/indicadores";
+import { CLAVE_METAS, fechaSemanaPasada, indicadorMargen, indicadoresProduccion, metasDe, metasParaGuardar } from "../../lib/indicadores";
+import { margenDeEmpresa } from "../../lib/margenContribucionServidor";
+import { comoDueno } from "../../lib/alcance";
 
 const ROLES = new Set(["gerencial", "administrativo"]);
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -26,12 +31,16 @@ export async function GET(request) {
     if (!ROLES.has(sesion.rol)) return json({ error: "Solo gerencia y administración ven los indicadores" }, 403);
     const sinModulo = await requireModuloSesion(sesion, "proyectos");
     if (sinModulo) return sinModulo;
-    const [fila, panel] = await Promise.all([
+    // K2: el margen solo para quien ve costos y precios (Dueño y Supervisor)
+    const conCostos = await comoDueno(sesion);
+    const [fila, panel, meses] = await Promise.all([
       leerFila(sesion),
       panelDeEmpresa(sesion.empresa_id, fechaSemanaPasada(hoyArg()), { sesion, conPrecios: false }),
+      conCostos ? margenDeEmpresa(sesion.empresa_id, hoyArg()).catch((err) => { logger.warn(`[indicadores] margen: ${err?.message}`); return []; }) : [],
     ]);
     const metas = metasDe(fila?.valor?.metas);
-    return json({ ok: true, metas, produccion: indicadoresProduccion(panel, metas) });
+    const margen = conCostos ? indicadorMargen(meses, metas) : null;
+    return json({ ok: true, metas, produccion: [...(margen ? [margen] : []), ...indicadoresProduccion(panel, metas)] });
   } catch (err) {
     logger.error("[indicadores] error", err);
     return json({ error: safeErrorMessage(err) }, 500);

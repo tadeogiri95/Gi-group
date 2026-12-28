@@ -13,6 +13,8 @@
 //   P2 Producción a tiempo   OT que terminaron fábrica hasta su límite.
 //   P4 Plan cumplido         lo planificado que se hizo.
 // (Tadeo, 28/12: sin P5 a P8.)
+// K2 suma P1, margen de contribución por OT, por mes (margenContribucion.js;
+// solo Dueño y Supervisor, que ven costos y precios).
 import { semaforo } from "./panelProduccion";
 
 export const CLAVE_METAS = "indicadores_metas";
@@ -21,11 +23,13 @@ export const CLAVE_METAS = "indicadores_metas";
 export const METAS_BASE = {
   entregas: { bien: 90, atencion: 75 },
   plan: { bien: 90, atencion: 75 },
+  margen: { bien: 53.3, atencion: 45 },
 };
 
 export const INDICADORES = {
   entregas: { titulo: "Producción a tiempo", pregunta: "¿Terminamos de fabricar antes del límite?", unidad: "%", destino: "proyectos:panel" },
   plan: { titulo: "Plan cumplido", pregunta: "¿Hicimos lo que planificamos?", unidad: "%", destino: "proyectos:panel" },
+  margen: { titulo: "Margen de contribución por OT", pregunta: "¿Cada OT deja lo presupuestado para pagar la estructura?", unidad: "%", destino: "proyectos:reportes" },
 };
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -81,7 +85,7 @@ export function indicadoresProduccion(panel, metas = METAS_BASE) {
   if (!semanas.length) return [];
   const ultima = semanas[semanas.length - 1];
   const m = metasDe(metas);
-  return Object.keys(INDICADORES).map((id) => {
+  return ["entregas", "plan"].map((id) => {
     const serie = semanas.map((s) => ({ desde: s.desde, valor: valorDe[id](s) }));
     const valor = serie[serie.length - 1].valor;
     const anterior = [...serie.slice(0, -1)].reverse().find((x) => x.valor != null)?.valor ?? null;
@@ -89,8 +93,35 @@ export function indicadoresProduccion(panel, metas = METAS_BASE) {
       id, ...INDICADORES[id], valor, meta: m[id], color: semaforo(valor, m[id]), serie,
       cambio: valor != null && anterior != null ? redondear(valor - anterior) : null,
       base: baseDe[id](ultima), culpables: culpablesDe[id](ultima), semana: { desde: ultima.desde, hasta: ultima.hasta },
+      periodo: "semana", periodoTexto: `Semana del ${corta(ultima.desde)} al ${corta(ultima.hasta)}`,
     };
   });
+}
+
+const corta = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : "");
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const nombreMes = (m) => MESES[Number(m.slice(5, 7)) - 1] || m;
+
+/**
+ * P1 (K2): la tarjeta del margen de contribución desde margenPorMes. Se
+ * muestra el último mes con OT cerradas con precio.
+ */
+export function indicadorMargen(meses = [], metas = METAS_BASE) {
+  if (!meses.length) return null;
+  const m = metasDe(metas).margen;
+  const serie = meses.map((x) => ({ desde: x.mes, valor: x.valor }));
+  const i = meses.map((x) => x.valor != null).lastIndexOf(true);
+  const ultimo = i >= 0 ? meses[i] : meses[meses.length - 1];
+  const valor = i >= 0 ? meses[i].valor : null;
+  const anterior = i > 0 ? [...meses.slice(0, i)].reverse().find((x) => x.valor != null)?.valor ?? null : null;
+  const afuera = ultimo.sinPrecio ? ` · ${ultimo.sinPrecio} sin PRECIO en el Plan quedan afuera` : "";
+  return {
+    id: "margen", ...INDICADORES.margen, valor, meta: m, color: semaforo(valor, m), serie,
+    cambio: valor != null && anterior != null ? redondear(valor - anterior) : null,
+    base: ultimo.conPrecio ? `${ultimo.conPrecio} OT cerradas con precio${afuera}. Se restan materiales, terceros, gastos de la OT y 3,2 % de impuestos y comisiones; la mano de obra no` : `Ninguna OT cerrada con precio${afuera}`,
+    culpables: ultimo.peores.map((o) => ({ texto: `OT ${o.ot}${o.cliente ? ` · ${o.cliente}` : ""}`, detalle: `${o.pct.toLocaleString("es-AR")} %` })),
+    periodo: "mes", periodoTexto: `${nombreMes(ultimo.mes)[0].toUpperCase()}${nombreMes(ultimo.mes).slice(1)} ${ultimo.mes.slice(0, 4)}`,
+  };
 }
 
 /** La fecha para pedir el panel: un día de la semana pasada (la última completa). */
@@ -99,9 +130,10 @@ export function fechaSemanaPasada(hoy) {
 }
 
 /** "▲ 5,0" / "▼ 2,5" / "= igual" (mejor o peor según la meta). */
-export function textoCambio(cambio, meta) {
+export function textoCambio(cambio, meta, periodo = "semana") {
   if (cambio == null) return null;
-  if (cambio === 0) return { texto: "= igual que la semana anterior", mejor: null };
+  const antes = periodo === "mes" ? "el mes anterior" : "la semana anterior";
+  if (cambio === 0) return { texto: `= igual que ${antes}`, mejor: null };
   const sube = cambio > 0;
-  return { texto: `${sube ? "▲" : "▼"} ${Math.abs(cambio).toLocaleString("es-AR")} puntos contra la semana anterior`, mejor: meta?.menor ? !sube : sube };
+  return { texto: `${sube ? "▲" : "▼"} ${Math.abs(cambio).toLocaleString("es-AR")} puntos contra ${antes}`, mejor: meta?.menor ? !sube : sube };
 }
