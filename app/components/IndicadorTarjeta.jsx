@@ -36,7 +36,7 @@ export function Tendencia({ serie = [], meta, clase, periodo = "semana" }) {
 export default function IndicadorTarjeta({ ind, goto }) {
   const [abierta, setAbierta] = useState(false);
   const t = TONO[ind.color] || SIN;
-  const cambio = textoCambio(ind.cambio, ind.meta, ind.periodo);
+  const cambio = textoCambio(ind.cambio, ind.meta, ind.periodo, ind.unidad);
   const unidad = ind.unidad === "%" ? " %" : ind.unidad ? ` ${ind.unidad}` : "";
   return (
     <li className={`rounded-xl border ${t.caja}`}>

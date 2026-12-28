@@ -6,6 +6,9 @@
 //       posición de liquidez a "hasta" (por defecto, hoy) y los orígenes y
 //       aplicaciones de fondos entre "desde" (por defecto, el 1 de enero de
 //       ese año) y "hasta".
+//   GET ?cortes=AAAA-MM-DD,… (hasta 12; K5, 28/12) → solo los saldos de los
+//       rubros a cada fecha (cortes: [{ hasta, rubros: { codigo: saldo } }]),
+//       con una sola lectura: para los días de caja, cobro, pago y stock.
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -26,7 +29,8 @@ export async function GET(request) {
   if (response) return response;
   const e = sesion.empresa_id;
   const q = new URL(request.url).searchParams;
-  const hasta = FECHA.test(q.get("hasta") || "") ? q.get("hasta") : hoyAr();
+  const cortes = [...new Set(String(q.get("cortes") || "").split(",").filter((f) => FECHA.test(f)))].sort().slice(-12);
+  const hasta = cortes.length ? cortes[cortes.length - 1] : FECHA.test(q.get("hasta") || "") ? q.get("hasta") : hoyAr();
   const desde = FECHA.test(q.get("desde") || "") ? q.get("desde") : `${hasta.slice(0, 4)}-01-01`;
   if (desde > hasta) return NextResponse.json({ error: "La fecha desde es posterior a la fecha hasta" }, { status: 400 });
   try {
@@ -38,6 +42,12 @@ export async function GET(request) {
     const ctx = { cuentas: listas.cuentas || [], tipos: listas.tipos || [] };
     const cajasCc = leerCajasCc(filaCc?.valor) || [];
     const filas = ops.data || [];
+    if (cortes.length) {
+      return NextResponse.json({
+        truncado: !!ops.truncado,
+        cortes: cortes.map((c) => ({ hasta: c, rubros: Object.fromEntries(situacionPatrimonial(saldosHasta(filas, c, ctx), cajasCc).secciones.flatMap((x) => (x.rubros || []).map((r) => [r.codigo, r.saldo]))) })),
+      });
+    }
     const fin = saldosHasta(filas, hasta, ctx);
     const situacion = situacionPatrimonial(fin, cajasCc);
     return NextResponse.json({

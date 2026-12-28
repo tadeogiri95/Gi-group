@@ -108,6 +108,15 @@ test("/api/finanzas/patrimonio — solo el Dueño; situación, liquidez y oríge
   assert.deepEqual([d.desde, d.hasta, d.situacion.activo, d.situacion.cuadra, d.liquidez.corriente, d.origenes.variacion], ["2026-01-01", "2026-03-31", 1800000, true, 8, -300000]);
   assert.match(pedidos[0], /anulada_at=is\.null&fecha=lte\.2026-03-31/);
   assert.equal((await get("gerencial", "?hasta=2026-01-01&desde=2026-03-01")).status, 400);
+  // K5 (28/12): los saldos de los rubros a varias fechas, con una sola lectura
+  const p2 = mockApi();
+  const c = await (await get("gerencial", "?cortes=2026-03-31,2026-01-31,mal")).json();
+  assert.deepEqual(c.cortes.map((x) => x.hasta), ["2026-01-31", "2026-03-31"]);
+  const fin = situacionPatrimonial(saldosHasta(OPS, "2026-03-31"));
+  const caja = fin.secciones.flatMap((x) => x.rubros).find((r) => r.codigo === "01.01.01");
+  assert.equal(c.cortes[1].rubros["01.01.01"], caja.saldo);
+  assert.equal(p2.length, 1);
+  assert.match(p2[0], /fecha=lte\.2026-03-31/);
 });
 
 test("pantalla — las tres vistas", async () => {

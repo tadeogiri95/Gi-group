@@ -91,3 +91,43 @@ test("tarjeta — se ve el número y al tocar, qué lo empuja y el botón al Est
   fireEvent.click(screen.getByRole("button", { name: "Ver el detalle" }));
   assert.deepEqual(destinos, ["finanzas:fin-resultados"]);
 });
+
+// K5 (28/12): días de caja, cobro, pago, stock y ciclo de caja
+test("días — saldos a cada fin de mes contra el mes promedio; primera semana en rojo", async () => {
+  const { cortesDe, indicadoresCaja } = await import("../app/lib/indicadoresCaja.js");
+  const cortes = cortesDe(meses, HOY);
+  assert.deepEqual(cortes.slice(-2), ["2026-11-30", "2026-12-15"]);
+  // Hoy: caja 70 M; los clientes deben 100 M; a proveedores 40 M; stock 60 M
+  const rubros = { "01.01.01": 70 * M, "01.01.02": 100 * M, "02.01.02": -40 * M, "01.01.04": 60 * M };
+  const pat = cortes.map((hasta) => ({ hasta, rubros }));
+  const previsto = { semanas: ["2026-12-14", "2026-12-21", "2026-12-28"], saldo: [50 * M, -5 * M, 10 * M] };
+  const t = indicadoresCaja({ res: RES, cortes: pat, previsto, hoy: HOY });
+  assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "stock", "ciclo"]);
+  const [caja, cobro, pago, stock, ciclo] = t;
+  // Mes promedio sep–nov: entregas 200, variables 80, gastos (80 + 70) = 150
+  assert.equal(caja.valor, 14);
+  assert.equal(caja.color, "mal");
+  assert.deepEqual(caja.culpables[1], { texto: "Primera semana en rojo", detalle: "la del 21/12 ($ -5 M)" });
+  assert.equal(cobro.valor, 15);
+  assert.equal(cobro.color, "bien");
+  assert.equal(pago.valor, 15);
+  assert.equal(pago.color, "mal");
+  assert.equal(stock.valor, 23);
+  assert.equal(ciclo.valor, 23);
+  assert.equal(ciclo.meta.menor, true);
+  assert.equal(caja.unidad, "días");
+  assert.match(caja.periodoTexto, /Hoy, 15\/12/);
+  assert.deepEqual(indicadoresCaja({ res: RES, cortes: [], hoy: HOY }), []);
+});
+
+test("días — la tarjeta dice días, no puntos", async () => {
+  const { indicadoresCaja } = await import("../app/lib/indicadoresCaja.js");
+  const { textoCambio } = await import("../app/lib/indicadores.js");
+  assert.equal(textoCambio(-3, METAS_BASE.cobro, "mes", "días").texto, "▼ 3 días contra el mes anterior");
+  assert.equal(textoCambio(-3, METAS_BASE.cobro, "mes", "días").mejor, true);
+  const rubros = { "01.01.01": 300 * M, "01.01.02": 100 * M, "02.01.02": -40 * M };
+  const t = indicadoresCaja({ res: RES, cortes: [{ hasta: "2026-12-15", rubros }], hoy: HOY });
+  assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "ciclo"], "sin stock valuado no hay días de stock");
+  render(<ul><IndicadorTarjeta ind={t[0]} /></ul>);
+  assert.ok(screen.getByText(/60 días/));
+});
