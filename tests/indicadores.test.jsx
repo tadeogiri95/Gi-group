@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { createFetchMock, authPassHandlers } from "./helpers/mockFetch.js";
-import { METAS_BASE, disponibilidad, fechaSemanaPasada, indicadoresProduccion, metasDe, metasParaGuardar, textoCambio } from "../app/lib/indicadores.js";
+import { METAS_BASE, fechaSemanaPasada, indicadoresProduccion, metasDe, metasParaGuardar, textoCambio } from "../app/lib/indicadores.js";
 
 if (!process.env.JWT_SECRET) process.env.JWT_SECRET = "test_secret_de_al_menos_32_caracteres_ok";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
@@ -36,7 +36,9 @@ const PANEL = { semanas: [
 ] };
 
 test("indicadores — valor, color según la meta, tendencia, cambio y culpables de la última semana completa", () => {
-  const [ent, plan, maq] = indicadoresProduccion(PANEL);
+  const lista = indicadoresProduccion(PANEL);
+  assert.deepEqual(lista.map((x) => x.id), ["entregas", "plan"], "sin máquinas (Tadeo: sin P5 a P8)");
+  const [ent, plan] = lista;
   assert.equal(ent.valor, 60);
   assert.equal(ent.color, "mal");
   assert.equal(ent.cambio, -25, "contra la última semana con dato");
@@ -45,22 +47,17 @@ test("indicadores — valor, color según la meta, tendencia, cambio y culpables
   assert.equal(ent.base, "3 de 5 OT");
   assert.equal(plan.valor, 80);
   assert.equal(plan.color, "atencion");
-  assert.equal(maq.valor, 95, "16,8 h paradas de 2 × 168 h");
-  assert.equal(maq.color, "atencion");
-  assert.deepEqual(maq.culpables, [{ texto: "CNC · Router", detalle: "16.8 h parada" }]);
   // metas propias
   const [ent2] = indicadoresProduccion(PANEL, { entregas: { bien: 60, atencion: 50 } });
   assert.equal(ent2.color, "bien");
   assert.deepEqual(indicadoresProduccion({ semanas: [] }), []);
 });
 
-test("metas — limpias encima de la base; se guarda solo lo cambiado; disponibilidad y fechas", () => {
+test("metas — limpias encima de la base; se guarda solo lo cambiado; fechas", () => {
   assert.deepEqual(metasDe(null), METAS_BASE);
   assert.deepEqual(metasDe({ entregas: { bien: 80, atencion: 85 } }).entregas, METAS_BASE.entregas, "amarillo arriba del verde no vale");
   assert.deepEqual(metasDe({ plan: { bien: 85, atencion: 70 }, raro: { bien: 1, atencion: 0 } }).plan, { bien: 85, atencion: 70 });
   assert.deepEqual(metasParaGuardar({ plan: { bien: 85, atencion: 70 }, entregas: { bien: 90, atencion: 75 } }), { plan: { bien: 85, atencion: 70 } });
-  assert.equal(disponibilidad({ maquinas: 0, horasParada: 0 }), null);
-  assert.equal(disponibilidad({ maquinas: 1, horasParada: 168 }), 0);
   assert.equal(fechaSemanaPasada("2026-12-28"), "2026-12-21");
   assert.equal(textoCambio(null), null);
   assert.equal(textoCambio(-3, METAS_BASE.plan).mejor, false);
@@ -95,7 +92,7 @@ test("/api/indicadores — el Dueño guarda solo las metas cambiadas en config_s
   assert.equal(res.status, 403);
 });
 
-test("/api/indicadores GET — con la base vacía arma las tres tarjetas sin romperse", async () => {
+test("/api/indicadores GET — con la base vacía arma las dos tarjetas sin romperse", async () => {
   global.fetch = createFetchMock([
     ...authPassHandlers(),
     { match: (u) => u.includes("/rest/v1/empresa?"), respond: () => ({ status: 200, body: [{ plan_activo: "planta_15", plan_vence: "2099-01-01" }] }) },
@@ -104,7 +101,7 @@ test("/api/indicadores GET — con la base vacía arma las tres tarjetas sin rom
   const res = await api.GET(await req("gerencial"));
   const d = await res.json();
   assert.equal(res.status, 200, d.error);
-  assert.deepEqual(d.produccion.map((x) => x.id), ["entregas", "plan", "maquinas"]);
+  assert.deepEqual(d.produccion.map((x) => x.id), ["entregas", "plan"]);
   assert.equal(d.produccion[0].serie.length, 5);
 });
 

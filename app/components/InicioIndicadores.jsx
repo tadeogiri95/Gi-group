@@ -75,7 +75,7 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
           </div>
         </div>
       ) : (
-        <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-2 gap-2">
           {d.produccion.map((ind) => <IndicadorTarjeta key={ind.id} ind={ind} goto={goto} />)}
         </ul>
       )}

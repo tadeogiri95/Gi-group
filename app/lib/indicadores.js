@@ -7,12 +7,12 @@
 // cada uno con dónde mirarlo). Las metas quedan en config_sistema
 // "indicadores_metas", sin migración.
 //
-// K1 trae al Inicio tres que ya calculaba el Panel de control
+// K1 trae al Inicio dos que ya calculaba el Panel de control
 // (panelProduccion.js), sobre semanas COMPLETAS (la semana en curso todavía no
 // dice nada):
 //   P2 Producción a tiempo   OT que terminaron fábrica hasta su límite.
 //   P4 Plan cumplido         lo planificado que se hizo.
-//   P8 Máquinas disponibles  horas sin falla ÷ horas de la semana.
+// (Tadeo, 28/12: sin P5 a P8.)
 import { semaforo } from "./panelProduccion";
 
 export const CLAVE_METAS = "indicadores_metas";
@@ -21,13 +21,11 @@ export const CLAVE_METAS = "indicadores_metas";
 export const METAS_BASE = {
   entregas: { bien: 90, atencion: 75 },
   plan: { bien: 90, atencion: 75 },
-  maquinas: { bien: 97, atencion: 93 },
 };
 
 export const INDICADORES = {
   entregas: { titulo: "Producción a tiempo", pregunta: "¿Terminamos de fabricar antes del límite?", unidad: "%", destino: "proyectos:panel" },
   plan: { titulo: "Plan cumplido", pregunta: "¿Hicimos lo que planificamos?", unidad: "%", destino: "proyectos:panel" },
-  maquinas: { titulo: "Máquinas disponibles", pregunta: "¿Las fallas frenan la planta?", unidad: "%", destino: "proyectos:panel" },
 };
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -53,17 +51,9 @@ export function metasParaGuardar(metas) {
   return out;
 }
 
-/** Horas de la semana sin falla, en %, para todas las máquinas juntas. */
-export function disponibilidad(maq) {
-  if (!maq?.maquinas) return null;
-  const total = maq.maquinas * 7 * 24;
-  return redondear(Math.max(0, 100 - (maq.horasParada / total) * 100));
-}
-
 const valorDe = {
   entregas: (s) => s.entregas?.produccion?.pct ?? null,
   plan: (s) => s.plan?.cumplimiento ?? null,
-  maquinas: (s) => disponibilidad(s.maquinas),
 };
 
 const culpablesDe = {
@@ -71,7 +61,6 @@ const culpablesDe = {
     texto: `OT ${f.ot}${f.cliente ? ` · ${f.cliente}` : ""}`, detalle: `${f.diasTarde} ${f.diasTarde === 1 ? "día" : "días"} tarde`,
   })),
   plan: () => [],
-  maquinas: (s) => (s.maquinas?.porMaquina || []).slice(0, 3).map((m) => ({ texto: m.codigo ? `${m.codigo} · ${m.nombre}` : m.nombre, detalle: `${m.horas} h parada` })),
 };
 
 const baseDe = {
@@ -80,7 +69,6 @@ const baseDe = {
     return p?.conFecha ? `${p.aTiempo} de ${p.conFecha} OT` : "Ninguna OT terminó fábrica";
   },
   plan: (s) => (s.plan?.procesosPlanificados ? `${s.plan.procesosCumplidos} de ${s.plan.procesosPlanificados} procesos` : "Sin plan confirmado"),
-  maquinas: (s) => (s.maquinas?.maquinas ? `${s.maquinas.horasParada} h paradas en ${s.maquinas.maquinas} máquinas` : "Sin máquinas cargadas"),
 };
 
 /**
