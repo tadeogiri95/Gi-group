@@ -55,6 +55,19 @@ export function armarTermometro({ etapas = [], pasos = null, retiros = null, con
   ];
 }
 
+/**
+ * 28/12 (cambio 10/11 del plan de integración): a dónde lleva cada número del
+ * termómetro, con el filtro de la pantalla si lo hay. Los escaneos se ven en
+ * el mismo Inicio (🧩 Escaneos en vivo): no llevan a otra pantalla.
+ * @returns {{ ir: string, filtro?: string } | null}
+ */
+export function destinoTermometro(id) {
+  if (id === "retiros") return { ir: "inventario:movimientos" };
+  if (id === "conteos") return { ir: "inventario:stock-a-revisar" };
+  if (id === "caja") return { ir: "finanzas:fin-tesoreria" };
+  return null;
+}
+
 // ─── Aviso del mediodía ─────────────────────────────────────────────────────
 
 const puestosDe = (p) => [p.puesto_id, p.puesto_2_id, p.puesto_3_id].filter(Boolean);
