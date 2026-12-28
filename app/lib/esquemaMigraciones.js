@@ -167,6 +167,7 @@ export const MIGRACIONES = [
   { n: 264, archivo: "264_sueldo_partes.sql", nombre: "Pagos de sueldo ligados a la liquidación", tablas: { fin_operaciones: ["sueldo_partes"] } },
   { n: 265, archivo: "265_perfil_nivel.sql", nombre: "Perfil base según el nivel del puesto", tablas: { niveles_puesto: ["perfil"] } },
   { n: 266, archivo: "266_permisos_especiales.sql", nombre: "Permisos especiales por persona", tablas: { accesos_personas: ["permisos"] } },
+  { n: 267, archivo: "267_tema_persona.sql", nombre: "Tema de colores por persona", tablas: { empleados: ["tema"] } },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */
