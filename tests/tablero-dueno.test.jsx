@@ -9,12 +9,11 @@ import "./helpers/domSetup.js";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 
 const { default: DashboardGerencia } = await import("../app/dashboard_gerencia.jsx");
 const { AuthContext } = await import("../app/context/AuthContext.jsx");
 const { modulosEfectivos } = await import("../app/lib/modulos.js");
-const { tomarFiltro } = await import("../app/lib/filtroPendiente.js");
 const { otEnProduccion, escaneosDelDia, escaneosPorOt, inicioDelDiaArg } = await import("../app/lib/inicioGerencia.js");
 
 afterEach(() => cleanup());
@@ -76,10 +75,9 @@ test("panel — 5 bloques arriba y la cadena, Para decidir hoy y Flota en la �
   const regiones = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
   assert.deepEqual(regiones(), ["Producción", "Escaneos de hoy"]);
   const prod = screen.getByRole("region", { name: "Producción" });
-  assert.ok(within(prod).getByText("OT en curso"));
-  assert.ok(within(prod).getByText("Personas activas"));
-  await waitFor(() => assert.match(within(prod).getByRole("button", { name: /^OT en curso/ }).textContent, /OT en curso2$/)); // 7495 y 7800
-  assert.match(within(prod).getByRole("button", { name: /Personas activas/ }).textContent, /2$/);
+  // K1 (28/12): sin los conteos de antes; los indicadores vienen de /api/indicadores
+  assert.equal(within(prod).queryByText("Personas activas"), null);
+  assert.ok(within(prod).getByRole("button", { name: "Ver el equipo y las OT en curso" }));
   // Para decidir hoy cuenta (1 permiso) aunque la campana esté cerrada
   const campana = await screen.findByRole("button", { name: /^Avisos: \d+ para mirar$/ });
   assert.equal(campana.getAttribute("aria-expanded"), "false");
@@ -91,13 +89,11 @@ test("panel — 5 bloques arriba y la cadena, Para decidir hoy y Flota en la �
     assert.equal(screen.queryByRole("region", { name: fuera }), null, fuera);
   }
   assert.equal(screen.queryByLabelText("Cerrar sesion"), null, "cerrar sesión está en Más → Mi cuenta");
-  // Cambio 11: las atrasadas abren la lista de OT ya filtrada; en curso, el detalle acá
-  fireEvent.click(within(prod).getByRole("button", { name: /OT atrasadas/ }));
-  assert.deepEqual(destinos, ["proyectos:ot"]);
-  assert.equal(tomarFiltro("ot"), "atrasadas");
+  // El equipo y las OT en curso siguen a un toque
   assert.equal(screen.queryByRole("region", { name: "OT en curso" }), null);
-  fireEvent.click(within(prod).getByRole("button", { name: /^OT en curso/ }));
+  fireEvent.click(within(prod).getByRole("button", { name: "Ver el equipo y las OT en curso" }));
   assert.ok(await screen.findByRole("region", { name: "OT en curso" }));
+  assert.deepEqual(destinos, []);
 });
 
 test("panel — Equipo cuenta los activos por división (en el detalle de Producción)", async () => {

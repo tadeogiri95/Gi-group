@@ -331,7 +331,7 @@ export function maquinasDeSemana({ s, maquinas = [], fallas = [], ahora = Date.n
     if (propio > 0) porMaquina.push({ codigo: m.codigo, nombre: m.nombre, horas: redondear(propio / 3600000) });
   }
   const nuevas = (fallas || []).filter((f) => f.estado !== "descartada" && Date.parse(f.created_at) >= desde && Date.parse(f.created_at) < hasta).length;
-  return { horasParada: redondear(msParada / 3600000), fallas: nuevas, porMaquina: porMaquina.sort((a, b) => b.horas - a.horas) };
+  return { horasParada: redondear(msParada / 3600000), fallas: nuevas, maquinas: maquinas.length, porMaquina: porMaquina.sort((a, b) => b.horas - a.horas) };
 }
 
 /**
