@@ -35,7 +35,12 @@ function veOpcion(boton, id, empresa, usuario) {
   return !!o && tieneModulo(empresa, o.modulo);
 }
 
-export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasadas = null, goto, vuelta = 0 }) {
+/**
+ * 28/12 (cambio 10): vive en la campana del Inicio. onCantidad avisa cuántos
+ * temas hay (el número de la campana); pedidoFinanzas, si viene, es la lectura
+ * de /api/finanzas/inicio ya hecha por el Inicio (la comparte con 💰 Finanzas).
+ */
+export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasadas = null, goto, vuelta = 0, onCantidad, pedidoFinanzas = null }) {
   const [datos, setDatos] = useState(null);
 
   const cargar = useCallback(async () => {
@@ -48,7 +53,7 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       ve("cerrado-sin-consumo") ? leerJson("/api/stock/cerrados").catch(() => null) : null,
       ve("canto-usado") ? leerJson("/api/stock/canto").catch(() => null) : null,
       ve("stock") ? sb.get("articulos_stock?activo=eq.true&disponible=lt.0&select=sku&limit=1000").catch(() => null) : null,
-      dueno ? leerJson("/api/finanzas/inicio").catch(() => null) : null,
+      dueno ? (pedidoFinanzas || leerJson("/api/finanzas/inicio")).catch(() => null) : null,
       // K2 (07/12): no conformes, remitos y pedidos, en la misma bandeja (26/12: sin etapas por firmar)
       veProd("ot") && !moduloApagado(empresa, "no_conformes") ? contar("no_conformidades?decision=is.null&select=id&limit=2000") : null,
       ve("movimientos") && esOficina(usuario) ? leerJson("/api/stock/remitos").then((r) => (Array.isArray(r?.pendientes) ? r.pendientes.length : null)).catch(() => null) : null,
@@ -70,11 +75,13 @@ export default function ParaDecidirHoy({ empresa, usuario, permisos = 0, atrasad
       sinOt: salud?.ok ? salud.actual?.sin_ot_7d ?? null : null,
       ingresosPlanilla,
     });
-  }, [empresa, usuario]);
+  }, [empresa, usuario, pedidoFinanzas]);
 
   useEffect(() => { cargar(); }, [cargar, vuelta]);
 
   const items = itemsParaDecidir({ permisos, atrasadas, conOrdenes: !moduloApagado(empresa, "ordenes_compra"), ...(datos || {}) });
+  const cantidad = datos ? items.length : null;
+  useEffect(() => { if (cantidad !== null) onCantidad?.(cantidad); }, [cantidad, onCantidad]);
 
   return (
     <section aria-label="Para decidir hoy" className="card-hover g-card mb-4">
