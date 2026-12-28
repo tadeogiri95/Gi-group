@@ -32,6 +32,7 @@ import { avancePorOt } from "./lib/piezas";
 import { apiFetch } from "./lib/supabase";
 import { conBoton } from "./lib/menuGestion";
 import InicioFinanzas from "./components/InicioFinanzas";
+import { pedirFiltro } from "./lib/filtroPendiente";
 
 /* ═══════════════════════════════════════════════════════
    PANEL DE CONTROL (Inicio de gerencia)
@@ -219,6 +220,11 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
     : null
   // eslint-disable-next-line react-hooks/exhaustive-deps -- vuelta: se relee con "Actualizar"
   ), [duenoFinanzas, vuelta]);
+  // Abre el detalle de Producción y baja hasta la parte que se tocó
+  const abrirDetalle = (id) => {
+    setDetalleProd(true);
+    setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
+  };
   const flotaVencidas = alertasFlota ? alertasFlota.filter((a) => a.nivel === "vencido").length : 0;
   const enCampana = decidir + flotaVencidas;
 
@@ -322,12 +328,14 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
           <h3 className="m-0 mb-2.5 font-heading text-[15px] font-bold text-gypi-text">🏭 Producción</h3>
           <ul className="m-0 p-0 list-none grid grid-cols-3 gap-2">
             {[
-              { id: "curso", texto: "OT en curso", valor: otCurso ? otCurso.length : "…", ir: "proyectos:ot" },
-              { id: "atrasadas", texto: "OT atrasadas", valor: atrasadas ?? "…", rojo: atrasadas > 0, ir: "proyectos:ot" },
-              { id: "equipo", texto: "Personas activas", valor: empActivos.length, ir: null },
+              // 28/12 (cambio 11): cada número abre su lista exacta. Las atrasadas, la
+              // lista de OT ya filtrada; en curso y personas, el detalle acá abajo
+              { id: "curso", texto: "OT en curso", valor: otCurso ? otCurso.length : "…", ir: null, bajar: "inicio-ot-curso" },
+              { id: "atrasadas", texto: "OT atrasadas", valor: atrasadas ?? "…", rojo: atrasadas > 0, ir: "proyectos:ot", filtro: "ot:atrasadas" },
+              { id: "equipo", texto: "Personas activas", valor: empActivos.length, ir: null, bajar: "inicio-equipo" },
             ].map((t) => (
               <li key={t.id}>
-                <button type="button" onClick={() => (t.ir ? goto?.(t.ir) : setDetalleProd(true))}
+                <button type="button" onClick={() => { if (t.ir) { pedirFiltro(t.filtro); goto?.(t.ir); } else abrirDetalle(t.bajar); }}
                   className={`w-full h-full flex flex-col gap-0.5 px-3 py-2.5 rounded-xl border text-left cursor-pointer ${t.rojo ? `${TONO.mal.fondo} ${TONO.mal.borde}` : "border-gypi-border bg-gypi-surface"}`}>
                   <span className="text-[12px] font-bold text-gypi-dim leading-tight">{t.texto}</span>
                   <span className={`mt-1 font-heading text-[24px] font-extrabold leading-none tabular-nums ${t.rojo ? TONO.mal.txt : "text-gypi-text"}`}>{t.valor}</span>
@@ -343,7 +351,7 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
       {(detalleProd || !conOt) && (
         <>
       {/* ─── 1. Equipo: con qué personal cuenta la empresa ─── */}
-      <section aria-label="Equipo" className="card-hover g-card mb-4">
+      <section id="inicio-equipo" aria-label="Equipo" className="card-hover g-card mb-4">
         <div className="flex justify-between items-center mb-3.5">
           <Titulo>👥 Equipo</Titulo>
           <Tag color="var(--color-cyan)">{empActivos.length} activos</Tag>
@@ -364,7 +372,7 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
 
       {/* ─── 2. OT en curso en producción: avance real por escaneo o % a mano ─── */}
       {otCurso && (
-        <section aria-label="OT en curso" className="card-hover g-card mb-4">
+        <section id="inicio-ot-curso" aria-label="OT en curso" className="card-hover g-card mb-4">
           <div className="flex justify-between items-center mb-1">
             <Titulo>🏭 OT en curso en producción</Titulo>
             <Tag color={MARCA}>{otCurso.length}</Tag>

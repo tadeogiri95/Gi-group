@@ -14,6 +14,7 @@ import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-li
 const { default: DashboardGerencia } = await import("../app/dashboard_gerencia.jsx");
 const { AuthContext } = await import("../app/context/AuthContext.jsx");
 const { modulosEfectivos } = await import("../app/lib/modulos.js");
+const { tomarFiltro } = await import("../app/lib/filtroPendiente.js");
 const { otEnProduccion, escaneosDelDia, escaneosPorOt, inicioDelDiaArg } = await import("../app/lib/inicioGerencia.js");
 
 afterEach(() => cleanup());
@@ -90,8 +91,13 @@ test("panel — 5 bloques arriba y la cadena, Para decidir hoy y Flota en la �
     assert.equal(screen.queryByRole("region", { name: fuera }), null, fuera);
   }
   assert.equal(screen.queryByLabelText("Cerrar sesion"), null, "cerrar sesión está en Más → Mi cuenta");
+  // Cambio 11: las atrasadas abren la lista de OT ya filtrada; en curso, el detalle acá
   fireEvent.click(within(prod).getByRole("button", { name: /OT atrasadas/ }));
   assert.deepEqual(destinos, ["proyectos:ot"]);
+  assert.equal(tomarFiltro("ot"), "atrasadas");
+  assert.equal(screen.queryByRole("region", { name: "OT en curso" }), null);
+  fireEvent.click(within(prod).getByRole("button", { name: /^OT en curso/ }));
+  assert.ok(await screen.findByRole("region", { name: "OT en curso" }));
 });
 
 test("panel — Equipo cuenta los activos por división (en el detalle de Producción)", async () => {

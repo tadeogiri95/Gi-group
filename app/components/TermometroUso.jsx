@@ -5,7 +5,8 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../lib/supabase";
 import { comoDueno } from "../lib/menuGestion";
-import { estadoTermometro } from "../lib/termometroUso";
+import { destinoTermometro, estadoTermometro } from "../lib/termometroUso";
+import { pedirFiltro } from "../lib/filtroPendiente";
 
 const miles = (n) => Number(n || 0).toLocaleString("es-AR");
 const TONO = {
@@ -36,12 +37,24 @@ export default function TermometroUso({ usuario, goto, vuelta = 0 }) {
       <ul className="m-0 p-0 list-none grid grid-cols-2 sm:grid-cols-4 gap-2">
         {renglones.map((r) => {
           const tono = TONO[estadoTermometro(r)];
-          return (
-            <li key={r.id} className={`flex flex-col gap-0.5 px-3 py-2.5 rounded-xl border ${tono.caja}`}>
+          // 28/12 (cambio 11): el número lleva a la pantalla donde está el detalle
+          const destino = destinoTermometro(r.id);
+          const contenido = (
+            <>
               <span className="text-[12px] font-bold text-gypi-dim leading-tight"><span aria-hidden="true">{r.icono}</span> {r.label}</span>
               <span className="mt-1 font-heading text-[24px] font-extrabold leading-none text-gypi-text tabular-nums">{miles(r.ahora)}</span>
               <span className="text-[12px] text-gypi-dim">Semana pasada: {miles(r.antes)}</span>
               <span className={`text-[12px] font-bold ${tono.tinta}`}>{tono.texto}</span>
+            </>
+          );
+          return (
+            <li key={r.id} className="flex">
+              {destino ? (
+                <button type="button" onClick={() => { pedirFiltro(destino.filtro); goto?.(destino.ir); }}
+                  className={`w-full flex flex-col gap-0.5 px-3 py-2.5 rounded-xl border text-left cursor-pointer ${tono.caja}`}>{contenido}</button>
+              ) : (
+                <div className={`w-full flex flex-col gap-0.5 px-3 py-2.5 rounded-xl border ${tono.caja}`}>{contenido}</div>
+              )}
             </li>
           );
         })}
