@@ -17,6 +17,7 @@
 // solo Dueño y Supervisor, que ven costos y precios). K3 suma P3, horas
 // reales contra presupuestadas de las OT cerradas, por mes (rendimientoHoras.js).
 import { semaforo } from "./panelProduccion";
+import { MARGEN_NECESIDADES, textoMetodo } from "./margenContribucion";
 
 export const CLAVE_METAS = "indicadores_metas";
 
@@ -128,13 +129,14 @@ function mensual(id, meses, metas) {
   };
 }
 
-export function indicadorMargen(meses = [], metas = METAS_BASE) {
+export function indicadorMargen(meses = [], metas = METAS_BASE, metodo = null) {
   if (!meses.length) return null;
   const { ultimo, tarjeta } = mensual("margen", meses, metas);
   const afuera = ultimo.sinPrecio ? ` · ${ultimo.sinPrecio} sin PRECIO en el Plan quedan afuera` : "";
   return {
     ...tarjeta,
-    base: ultimo.conPrecio ? `${ultimo.conPrecio} OT cerradas con precio${afuera}. Se restan materiales, terceros, gastos de la OT y 3,2 % de impuestos y comisiones; la mano de obra no` : `Ninguna OT cerrada con precio${afuera}`,
+    base: (ultimo.conPrecio ? `${ultimo.conPrecio} OT cerradas con precio${afuera}. Se restan materiales, terceros, gastos de la OT y 3,2 % de impuestos y comisiones; la mano de obra no` : `Ninguna OT cerrada con precio${afuera}`)
+      + (metodo ? `. ${textoMetodo(metodo)}${metodo.metodo === MARGEN_NECESIDADES && ultimo.porPct ? ` · ${ultimo.porPct} sin necesidades` : ""}` : ""),
     culpables: ultimo.peores.map((o) => ({ texto: `OT ${o.ot}${o.cliente ? ` · ${o.cliente}` : ""}`, detalle: `${o.pct.toLocaleString("es-AR")} %` })),
   };
 }
