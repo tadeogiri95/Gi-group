@@ -6,7 +6,10 @@ import { sbGetAll } from "./sbHelpers";
 import { logger } from "./logger";
 import { costoMaterialesDeOts } from "./costoMaterialesServidor";
 import { extrasDeOts, preciosYMinimo } from "./costoRealServidor";
-import { costosVariables, margenPorMes, mesesHasta } from "./margenContribucion";
+import { configMateriales } from "./finanzasPctMateriales";
+import { necesidadesYPrecios } from "./finanzasMaterialesOt";
+import { materialesOtEnMes, tieneNecesidades } from "./finanzasMaterialesNecesidades";
+import { MARGEN_NECESIDADES, MARGEN_REAL, costosVariables, margenPorMes, materialesDelMargen, mesesHasta, metodoMargen } from "./margenContribucion";
 
 const lista = (vals) => vals.map((v) => `%22${encodeURIComponent(String(v))}%22`).join(",");
 const trozos = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
@@ -34,18 +37,38 @@ export async function otsCerradas(e, hoy, { meses: n = 6 } = {}) {
   return { meses, mesDe, proyectos };
 }
 
-/** @returns {Promise<ReturnType<typeof margenPorMes>>} los últimos 6 meses */
-export async function margenDeEmpresa(e, hoy, { meses: n = 6, cerradas = null } = {}) {
-  const { meses, mesDe, proyectos } = cerradas || await otsCerradas(e, hoy, { meses: n });
-  if (!proyectos.length) return margenPorMes([], meses);
-  const [materiales, { precios }] = await Promise.all([costoMaterialesDeOts(e, proyectos), preciosYMinimo(e, proyectos.map((p) => String(p.ot)))]);
+/**
+ * Los materiales salen con el método del Estado de Resultados (metodoMargen).
+ * Con necesidades hace falta la sesión (lee como el Estado de Resultados).
+ * @returns {Promise<{ meses: ReturnType<typeof margenPorMes>, metodo: ReturnType<typeof metodoMargen> }>} los últimos 6 meses
+ */
+export async function margenDeEmpresa(e, hoy, { meses: n = 6, cerradas = null, sesion = null } = {}) {
+  const [{ meses, mesDe, proyectos }, config] = await Promise.all([
+    cerradas || otsCerradas(e, hoy, { meses: n }),
+    configMateriales(e).catch(() => ({})),
+  ]);
+  const metodo = metodoMargen(config);
+  if (!proyectos.length) return { meses: margenPorMes([], meses), metodo };
+  const necesitaReal = metodo.metodo === MARGEN_REAL;
+  const [materiales, { precios }, nec] = await Promise.all([
+    necesitaReal ? costoMaterialesDeOts(e, proyectos) : new Map(),
+    preciosYMinimo(e, proyectos.map((p) => String(p.ot))),
+    metodo.metodo === MARGEN_NECESIDADES && sesion ? necesidadesYPrecios(sesion, proyectos) : null,
+  ]);
   const extras = await extrasDeOts(e, proyectos, materiales);
   const filas = proyectos.map((p) => {
     const ot = String(p.ot);
-    return {
-      ot, cliente: p.cliente || null, mes: mesDe.get(ot), precio: precios.get(ot) ?? null,
-      variables: costosVariables({ materiales: materiales.get(ot)?.total || 0, extras: extras.get(ot) || {} }),
-    };
+    const mes = mesDe.get(ot);
+    const precio = precios.get(ot) ?? null;
+    const propias = nec?.necesidades.get(Number(p.id)) || [];
+    const necesidades = nec && tieneNecesidades(propias) ? materialesOtEnMes(propias, nec.precios, mes) : null;
+    const mat = materialesDelMargen(metodo, { precio, real: materiales.get(ot)?.total || 0, necesidades });
+    // Con el % o las necesidades, eso ya son todos los materiales: lo retirado
+    // de más y las compras sin stock no se suman aparte (como el Estado de
+    // Resultados); los terceros y los gastos de la OT sí.
+    const x = extras.get(ot) || {};
+    const ext = necesitaReal ? x : { lustrado: x.lustrado, gastos: x.gastos };
+    return { ot, cliente: p.cliente || null, mes, precio, porPct: mat.porPct, variables: costosVariables({ materiales: mat.total, extras: ext }) };
   });
-  return margenPorMes(filas, meses);
+  return { meses: margenPorMes(filas, meses), metodo };
 }

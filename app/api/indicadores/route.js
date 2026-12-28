@@ -37,10 +37,11 @@ export async function GET(request) {
     const conCostos = await comoDueno(sesion);
     const e = sesion.empresa_id;
     const cerradas = otsCerradas(e, hoyArg()).catch((err) => { logger.warn(`[indicadores] cerradas: ${err?.message}`); return null; });
-    const [fila, panel, meses, horas] = await Promise.all([
+    const [fila, panel, margenRes, horas] = await Promise.all([
       leerFila(sesion),
       panelDeEmpresa(e, fechaSemanaPasada(hoyArg()), { sesion, conPrecios: false }),
-      conCostos ? cerradas.then((c) => (c ? margenDeEmpresa(e, hoyArg(), { cerradas: c }) : [])).catch((err) => { logger.warn(`[indicadores] margen: ${err?.message}`); return []; }) : [],
+      // 28/12: los materiales con el método del Estado de Resultados
+      conCostos ? cerradas.then((c) => (c ? margenDeEmpresa(e, hoyArg(), { cerradas: c, sesion }) : null)).catch((err) => { logger.warn(`[indicadores] margen: ${err?.message}`); return null; }) : null,
       // K3: horas reales contra presupuestadas de las mismas OT cerradas
       cerradas.then(async (c) => {
         if (!c) return [];
@@ -49,7 +50,7 @@ export async function GET(request) {
       }).catch((err) => { logger.warn(`[indicadores] horas: ${err?.message}`); return []; }),
     ]);
     const metas = metasDe(fila?.valor?.metas);
-    const margen = conCostos ? indicadorMargen(meses, metas) : null;
+    const margen = conCostos && margenRes ? indicadorMargen(margenRes.meses, metas, margenRes.metodo) : null;
     const rinde = indicadorHoras(horas, metas);
     return json({ ok: true, metas, produccion: [...(margen ? [margen] : []), ...indicadoresProduccion(panel, metas), ...(rinde ? [rinde] : [])] });
   } catch (err) {

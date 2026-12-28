@@ -63,3 +63,32 @@ test("tarjeta del margen — último mes con dato, meta 53,3 %, cambio contra el
   fireEvent.click(screen.getByRole("button", { name: /Margen de contribución por OT/ }));
   assert.ok(screen.getByText(/OT B/));
 });
+
+// 28/12: Tadeo eligió que los materiales sigan al método del Estado de Resultados
+test("materiales con el método del Estado de Resultados", async () => {
+  const { metodoMargen, materialesDelMargen, textoMetodo, MARGEN_PCT, MARGEN_REAL, MARGEN_NECESIDADES } = await import("../app/lib/margenContribucion.js");
+  assert.deepEqual(metodoMargen({ materiales_pct: 40 }), { metodo: MARGEN_PCT, pct: 40, compras: false });
+  assert.deepEqual(metodoMargen({}), { metodo: MARGEN_PCT, pct: 30, compras: false });
+  assert.equal(metodoMargen({ materiales_pct: 40, materiales_real: true }).metodo, MARGEN_REAL);
+  assert.deepEqual(metodoMargen({ materiales_metodo: "compras" }), { metodo: MARGEN_REAL, pct: 30, compras: true });
+  assert.equal(metodoMargen({ materiales_metodo: "necesidades" }).metodo, MARGEN_NECESIDADES);
+
+  const pct = metodoMargen({ materiales_pct: 40 });
+  assert.deepEqual(materialesDelMargen(pct, { precio: 10000, real: 999 }), { total: 4000, porPct: true });
+  assert.deepEqual(materialesDelMargen(metodoMargen({ materiales_real: true }), { precio: 10000, real: 999 }), { total: 999, porPct: false });
+  const nec = metodoMargen({ materiales_metodo: "necesidades", materiales_pct: 40 });
+  assert.deepEqual(materialesDelMargen(nec, { precio: 10000, real: 999, necesidades: { total: 2500 } }), { total: 2500, porPct: false });
+  assert.deepEqual(materialesDelMargen(nec, { precio: 10000, real: 999, necesidades: null }), { total: 4000, porPct: true });
+
+  assert.match(textoMetodo(pct), /40 % del precio/);
+  assert.match(textoMetodo(metodoMargen({ materiales_metodo: "compras" })), /no se reparte por OT/);
+
+  const meses = margenPorMes([
+    { ot: "A", mes: "2026-12", precio: 10000, variables: 4000, porPct: true },
+    { ot: "B", mes: "2026-12", precio: 10000, variables: 3000 },
+  ], ["2026-12"]);
+  assert.equal(meses[0].porPct, 1);
+  const ind = indicadorMargen(meses, METAS_BASE, nec);
+  assert.match(ind.base, /necesidades del MRP/);
+  assert.match(ind.base, /1 sin necesidades/);
+});
