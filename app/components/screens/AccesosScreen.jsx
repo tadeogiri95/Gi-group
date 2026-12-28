@@ -6,11 +6,13 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../../lib/supabase";
 import { Spinner, Chip } from "../ui";
 import { confirmar } from "../ui/Confirmador";
+import PermisosEspeciales from "../PermisosEspeciales";
 
 const ROL = { gerencial: "Dueño", administrativo: "Administración" };
 const rolDe = (p) => (p.supervisor ? "Supervisor" : ROL[p.rol] || p.rol);
 
-export default function AccesosScreen() {
+/** @param {{ empresa?: object }} props */
+export default function AccesosScreen({ empresa = null }) {
   const [datos, setDatos] = useState(null);
   const [guardando, setGuardando] = useState(null);
   const [error, setError] = useState("");
@@ -133,6 +135,8 @@ export default function AccesosScreen() {
         </section>
       ))}
       {datos.personas.length === 0 && !error && <p className="m-0 text-[13px] text-gypi-dim">Todavía no hay otras personas de la oficina.</p>}
+      {/* Cambio 13 (28/12): permisos por persona y "Ver Gypi como…" */}
+      {!error && <PermisosEspeciales empresa={empresa} />}
     </div>
   );
 }
