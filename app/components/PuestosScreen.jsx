@@ -11,13 +11,14 @@ import { htmlFichaPuesto, htmlManualPuestos, htmlOrganigrama, imprimirHtml } fro
 import { NOMBRE_CAMPO_FICHA, completarFicha, fichasParaCompletar } from "../lib/fichasGenericas";
 import { Button } from "./ui";
 import NuevaEtapaPuesto from "./NuevaEtapaPuesto";
+import PerfilesNivel from "./PerfilesNivel";
 import Modal from "./ui/Modal";
 import Field from "./ui/Field";
 import Pestanas from "./ui/Pestanas";
 import { confirmar } from "./ui/Confirmador";
 import { useToast } from "./ui/Toast";
 
-const PESTANAS = [{ id: "puestos", label: "Puestos" }, { id: "organigrama", label: "Organigrama" }, { id: "areas", label: "Áreas" }, { id: "niveles", label: "Niveles" }];
+const PESTANAS = [{ id: "puestos", label: "Puestos" }, { id: "organigrama", label: "Organigrama" }, { id: "areas", label: "Áreas" }, { id: "niveles", label: "Niveles" }, { id: "perfiles", label: "Perfiles" }];
 
 function imprimir(html, toast) {
   try { imprimirHtml(html); } catch (e) { toast.error(e.message); }
@@ -294,8 +295,11 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
       setCat({ areas: d.areas || [], niveles: d.niveles || [], puestos: d.puestos || [] });
       toast.success(ok(d));
       if (d.pasadas) cargarEmpleados();
+      setTrabajando(false);
+      return true;
     } catch (e) { toast.error(e.message); }
     setTrabajando(false);
+    return false;
   };
   const guardado = () => { setEditando(null); cargar(); };
   // Parte 2: las personas que todavía tienen un área de antes (produccion, diseño…)
@@ -412,7 +416,7 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
             </ul>
           </>)}
           {tab === "niveles" && (<>
-            <p className="text-[13px] text-gypi-dim m-0 mb-2">El nivel dice dónde está el puesto en la organización. No es el permiso: lo que cada persona ve en Gypi se sigue eligiendo en su ficha.</p>
+            <p className="text-[13px] text-gypi-dim m-0 mb-2">El nivel dice dónde está el puesto en la organización. Lo que cada nivel puede hacer en Gypi se arma en la pestaña Perfiles.</p>
             <div className="mb-3"><Button size="sm" onClick={() => setEditando({ tipo: "nivel", fila: { orden: cat.niveles.length + 1 } })}>＋ Nivel</Button></div>
             <ul className="list-none p-0 m-0 flex flex-col gap-1.5">
               {[...cat.niveles].sort((a, b) => b.orden - a.orden).map((n) => (
@@ -421,6 +425,10 @@ export default function PuestosScreen({ etapas: etapasCtx = [], empresa = null, 
               ))}
             </ul>
           </>)}
+          {tab === "perfiles" && (
+            <PerfilesNivel niveles={cat.niveles} trabajando={trabajando}
+              onGuardar={(n, perfil) => accion({ accion: "perfil", id: n.id, perfil }, () => `Perfil de ${n.nombre} guardado`)} />
+          )}
         </div>
       </>)}
       {completar && (

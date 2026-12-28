@@ -8,6 +8,7 @@ import { useEscape } from "../../hooks/useEscape";
 import { leToca } from "../../lib/mantenimiento";
 import { puestosPlanta } from "../../lib/cargaPlanta";
 import { PUESTOS_PERSONA, catalogoPorArea, datosDelPuesto, lugarLibre, nombreArea, pasarPlantaACatalogo, plantaDePuestos, sugeridosPorMatriz, textoNivel, textoPlanta } from "../../lib/puestosTrabajo";
+import { rolCoincide, rolDelPerfil, perfilDe } from "../../lib/perfilNivel";
 import { ROLES, AREAS, AMBER, GREEN, CYAN } from "./comun";
 
 // "Le toca: SEC-01, CNC-01, AB123CD" (parte 34): lo que tiene a cargo como
@@ -49,6 +50,10 @@ export default function ModalEmpleado({ mode, initialData, divisiones, onClose, 
   const sugeridos = conTresPuestos ? sugeridosPorMatriz(form, gradosPuesto, catalogo.puestos) : [];
   const libre = lugarLibre(form);
   const nivelElegido = puestoElegido ? (catalogo.niveles || []).find((n) => n.id === puestoElegido.nivel_id) : null;
+  // Cambio 12 (28/12): el rol que corresponde al perfil del nivel del puesto
+  const rolDelPuesto = nivelElegido ? rolDelPerfil(perfilDe(nivelElegido)) : null;
+  const rolPuestoOk = !rolDelPuesto || !rolesPermitidos.includes(rolDelPuesto.rol) || rolCoincide(puedeMarcarSupervisor ? form : { rol: form.rol }, rolDelPuesto);
+  const usarRolDelPuesto = () => setForm((p) => ({ ...p, rol: rolDelPuesto.rol, ...(p.solo_su_division !== undefined && puedeMarcarSupervisor ? { solo_su_division: rolDelPuesto.supervisor } : {}) }));
   const jefeElegido = puestoElegido?.reporta_a ? catalogo.puestos.find((p) => p.id === puestoElegido.reporta_a) : null;
   const elegirPuesto = (id) => {
     const puesto = catalogo.puestos.find((p) => p.id === id) || null;
@@ -193,6 +198,12 @@ export default function ModalEmpleado({ mode, initialData, divisiones, onClose, 
               <button key={r} onClick={() => set("rol", r)} className="flex-1 py-[9px] rounded-[10px] border-none cursor-pointer text-xs font-bold font-body" style={{ background: form.rol === r ? `color-mix(in srgb, ${AMBER} 13%, transparent)` : "var(--color-surface)", color: form.rol === r ? AMBER : "var(--color-text-dim)" }}>{nombreRol(r)}</button>
             ))}
           </div>
+          {rolDelPuesto && (
+            <div className="mt-1.5 text-xs text-gypi-dim" role="status">
+              Su puesto ({textoNivel(nivelElegido)}) corresponde a <b className="text-gypi-text">{rolDelPuesto.texto}</b>.
+              {!rolPuestoOk && <button type="button" onClick={usarRolDelPuesto} className="ml-1.5 bg-transparent border-none p-0 cursor-pointer text-xs font-bold text-gypi-amber-ink underline font-body">Usar ese rol</button>}
+            </div>
+          )}
         </div>
 
         {/* Supervisor (columna solo_su_division, 075): solo el dueño lo marca.
