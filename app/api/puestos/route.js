@@ -11,6 +11,8 @@
 //        { accion: "pasar_planta", aplicar } → puesto 1°/2°/3° de la planta ↔ puestos del catálogo (migración 252):
 //            completa los puestos del catálogo con lo que ya tenía en la planta y recalcula la etapa de cada
 //            uno desde sus puestos. Sin aplicar, solo muestra los cambios.
+//        { accion: "perfil", id, perfil } → 28/12 (cambio 12, migración 265): el perfil del nivel
+//            (qué puede hacer en Gypi: si / area / permiso / no por cosa; reglas en perfilNivel.js).
 // Lo ve la oficina (Dueño y Administración); cambiarlo, quien puede configurar.
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -22,6 +24,7 @@ import { rechazarSiNoConfigura } from "../../lib/accesosServidor";
 import { PUESTOS_PERSONA, armaCiclo, armarPlantilla, areaNuevaDe, destinoEtapas, limpiar, pasarPlantaACatalogo, puestosDesdeEtapas } from "../../lib/puestosTrabajo";
 import { fichasParaCompletar } from "../../lib/fichasGenericas";
 import { contextoPlanta, plantaPara } from "../../lib/plantaServidor";
+import { limpiarPerfil } from "../../lib/perfilNivel";
 
 const ROLES_OK = new Set(["gerencial", "administrativo"]);
 const TABLA = { area: "areas_trabajo", nivel: "niveles_puesto", puesto: "puestos_trabajo" };
@@ -98,6 +101,23 @@ async function pasarAreasViejas(sesion, areas) {
     pasadas += (filas || []).length;
   }
   return pasadas;
+}
+
+const FALTA_265 = "Para guardar el perfil de cada nivel falta correr la migración 265 en Supabase.";
+
+/** Cambio 12: el perfil del nivel (solo permisos conocidos y valores válidos). */
+async function guardarPerfil(sesion, cat, d) {
+  if (!isUUID(d.id) || !cat.niveles.some((n) => n.id === d.id)) return error("No encontré ese nivel en la empresa", 404);
+  const perfil = limpiarPerfil(d.perfil);
+  try {
+    await sbPatch(`niveles_puesto?id=eq.${d.id}&empresa_id=eq.${sesion.empresa_id}`, { perfil }, { sesion });
+    return NextResponse.json({ ok: true, ...(await catalogo(sesion)) });
+  } catch (err) {
+    if (/perfil/.test(String(err?.message)) && /column|42703|PGRST204|schema cache/.test(String(err?.message))) {
+      return NextResponse.json({ error: FALTA_265, falta_migracion: 265 }, { status: 409 });
+    }
+    throw err;
+  }
 }
 
 async function traerDeEtapas(sesion, cat) {
@@ -240,6 +260,7 @@ export async function POST(req) {
       if (d.accion === "borrar") return await borrar(sesion, cat, d.tipo, d.id);
       if (d.accion === "ordenar") return await ordenar(sesion, cat, d.ids);
       if (d.accion === "completar_fichas") return await completarFichas(sesion, cat, d.ids);
+      if (d.accion === "perfil") return await guardarPerfil(sesion, cat, d);
       if (d.accion === "pasar_areas") return NextResponse.json({ ok: true, pasadas: await pasarAreasViejas(sesion, cat.areas) });
       if (d.accion === "pasar_planta") {
         const r = await revisarPlanta(sesion, cat.puestos, { aplicar: d.aplicar === true });
