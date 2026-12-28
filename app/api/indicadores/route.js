@@ -16,8 +16,10 @@ import { sbGet, sbPatch, sbPost } from "../../lib/sbHelpers";
 import { safeErrorMessage } from "../../lib/validate";
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
-import { CLAVE_METAS, fechaSemanaPasada, indicadorMargen, indicadoresProduccion, metasDe, metasParaGuardar } from "../../lib/indicadores";
-import { margenDeEmpresa } from "../../lib/margenContribucionServidor";
+import { CLAVE_METAS, fechaSemanaPasada, indicadorHoras, indicadorMargen, indicadoresProduccion, metasDe, metasParaGuardar } from "../../lib/indicadores";
+import { margenDeEmpresa, otsCerradas } from "../../lib/margenContribucionServidor";
+import { horasDeOts } from "../../lib/horasOtServidor";
+import { rendimientoPorMes } from "../../lib/rendimientoHoras";
 import { comoDueno } from "../../lib/alcance";
 
 const ROLES = new Set(["gerencial", "administrativo"]);
@@ -33,14 +35,23 @@ export async function GET(request) {
     if (sinModulo) return sinModulo;
     // K2: el margen solo para quien ve costos y precios (Dueño y Supervisor)
     const conCostos = await comoDueno(sesion);
-    const [fila, panel, meses] = await Promise.all([
+    const e = sesion.empresa_id;
+    const cerradas = otsCerradas(e, hoyArg()).catch((err) => { logger.warn(`[indicadores] cerradas: ${err?.message}`); return null; });
+    const [fila, panel, meses, horas] = await Promise.all([
       leerFila(sesion),
-      panelDeEmpresa(sesion.empresa_id, fechaSemanaPasada(hoyArg()), { sesion, conPrecios: false }),
-      conCostos ? margenDeEmpresa(sesion.empresa_id, hoyArg()).catch((err) => { logger.warn(`[indicadores] margen: ${err?.message}`); return []; }) : [],
+      panelDeEmpresa(e, fechaSemanaPasada(hoyArg()), { sesion, conPrecios: false }),
+      conCostos ? cerradas.then((c) => (c ? margenDeEmpresa(e, hoyArg(), { cerradas: c }) : [])).catch((err) => { logger.warn(`[indicadores] margen: ${err?.message}`); return []; }) : [],
+      // K3: horas reales contra presupuestadas de las mismas OT cerradas
+      cerradas.then(async (c) => {
+        if (!c) return [];
+        const h = await horasDeOts(e, c.proyectos);
+        return rendimientoPorMes(c.proyectos.map((p) => ({ ot: String(p.ot), cliente: p.cliente || null, mes: c.mesDe.get(String(p.ot)), horas: h.get(String(p.ot)) || null })), c.meses);
+      }).catch((err) => { logger.warn(`[indicadores] horas: ${err?.message}`); return []; }),
     ]);
     const metas = metasDe(fila?.valor?.metas);
     const margen = conCostos ? indicadorMargen(meses, metas) : null;
-    return json({ ok: true, metas, produccion: [...(margen ? [margen] : []), ...indicadoresProduccion(panel, metas)] });
+    const rinde = indicadorHoras(horas, metas);
+    return json({ ok: true, metas, produccion: [...(margen ? [margen] : []), ...indicadoresProduccion(panel, metas), ...(rinde ? [rinde] : [])] });
   } catch (err) {
     logger.error("[indicadores] error", err);
     return json({ error: safeErrorMessage(err) }, 500);

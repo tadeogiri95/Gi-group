@@ -101,7 +101,7 @@ test("/api/indicadores GET — con la base vacía arma las tarjetas sin romperse
   const res = await api.GET(await req("gerencial"));
   const d = await res.json();
   assert.equal(res.status, 200, d.error);
-  assert.deepEqual(d.produccion.map((x) => x.id), ["margen", "entregas", "plan"], "el Dueño ve también el margen");
+  assert.deepEqual(d.produccion.map((x) => x.id), ["margen", "entregas", "plan", "horas"], "el Dueño ve también el margen; las horas al final");
   assert.equal(d.produccion[0].valor, null);
   assert.equal(d.produccion[0].serie.length, 6);
   assert.equal(d.produccion[1].serie.length, 5);
