@@ -9,6 +9,7 @@ import { avisosVehiculo } from "./flota";
 import { vacacionesVigentes, rangoCorto } from "./vacacionesCargadas";
 import { nombreInstalador } from "./planInstalacion";
 import { nombreVehiculo, obrasDe, textoReparto } from "./repartoDia";
+import { esDelReparto } from "./repartoViajes";
 
 const enUso = (c) => c.personas.length > 0 || c.ots.length > 0;
 
@@ -50,7 +51,8 @@ export function avisosReparto(cuadrillas = [], {
   // Vehículos que no deberían salir
   const problemas = problemasVehiculos(vehiculos, { arreglos, papeles, fecha });
   // Viajes de Logística del mismo día (los cancelados no cuentan)
-  const delDia = (viajes || []).filter((v) => v && v.fecha === fecha && v.estado !== "cancelado");
+  // Los viajes que armó el mismo reparto (cambio 9) no son un choque
+  const delDia = (viajes || []).filter((v) => v && v.fecha === fecha && v.estado !== "cancelado" && !esDelReparto(v));
 
   for (const c of cuadrillas) {
     for (const p of c.personas) {
