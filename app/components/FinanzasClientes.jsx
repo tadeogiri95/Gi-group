@@ -46,6 +46,7 @@ import { saldosClientesSegunOt } from "../lib/finanzasOtClientes";
 import { esDescuento } from "../lib/finanzasDescuentos";
 import Descuento from "./FinanzasDescuento";
 import AjusteVarios from "./FinanzasAjusteVarios";
+import ClientesNombres from "./ClientesNombres";
 import { ContactoCliente, OtsCliente, PresupuestosCliente, useDatosCliente } from "./ClienteFichaPartes";
 
 const MAX_LISTA = 300;
@@ -720,6 +721,7 @@ export default function FinanzasClientes() {
   const [ficha, setFicha] = useState(null);
   const [modal, setModal] = useState(null);
   const [trayendo, setTrayendo] = useState(false);
+  const contableMain = useContable();
 
   const cargar = useCallback(async () => {
     try {
@@ -794,6 +796,8 @@ export default function FinanzasClientes() {
           ? `🧾 Las ventas y entregas de las OT se anotan solas (OT cargadas desde ${fechaCorta(datos.ventas_ot.desde)}).`
           : "🧾 Las ventas de las OT todavía no se anotan solas."}
       </p>
+      {/* 27/12 (cambio 7): siglas, nombres cortados y CUIT repetidos */}
+      {!contableMain && <ClientesNombres datos={datos} saldos={libro} onCambio={recargar} />}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <Chip active={filtro === "deben"} onClick={() => setFiltro("deben")}>Nos deben ({cuantos("deben")})</Chip>
         <Chip active={filtro === "favor"} onClick={() => setFiltro("favor")}>A favor ({cuantos("favor")})</Chip>
