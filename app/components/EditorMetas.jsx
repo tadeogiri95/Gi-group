@@ -30,9 +30,9 @@ export default function EditorMetas({ metas, ids, onCerrar, onGuardado }) {
         <fieldset key={id} className="m-0 p-2 rounded-lg border border-gypi-border">
           <legend className="text-[12px] font-bold text-gypi-text px-1">{INDICADORES[id].titulo}</legend>
           <div className="flex gap-2">
-            {[["bien", `Verde ${metas[id]?.menor ? "hasta" : "desde"} (%)`], ["atencion", `Amarillo ${metas[id]?.menor ? "hasta" : "desde"} (%)`]].map(([campo, texto]) => (
+            {[["bien", "Verde"], ["atencion", "Amarillo"]].map(([c, t]) => [c, `${t} ${metas[id]?.menor ? "hasta" : "desde"} (${INDICADORES[id].unidad === "días" ? "días" : "%"})`]).map(([campo, texto]) => (
               <label key={campo} className="flex-1 text-[12px] text-gypi-dim">{texto}
-                <input type="number" min="0" max={topeMeta(metas[id])} step="0.1" value={editando[id][campo]} onChange={(e) => setEditando((x) => ({ ...x, [id]: { ...x[id], [campo]: e.target.value } }))} className="g-input text-[13px] w-full" />
+                <input type="number" min="0" max={topeMeta(metas[id])} step={INDICADORES[id].unidad === "días" ? "1" : "0.1"} value={editando[id][campo]} onChange={(e) => setEditando((x) => ({ ...x, [id]: { ...x[id], [campo]: e.target.value } }))} className="g-input text-[13px] w-full" />
               </label>
             ))}
           </div>

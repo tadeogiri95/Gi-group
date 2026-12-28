@@ -33,6 +33,12 @@ export const METAS_BASE = {
   mc: { bien: 53.3, atencion: 45 },
   neto: { bien: 14.7, atencion: 7 },
   fijos: { bien: 105, atencion: 115, menor: true },
+  // K5 (indicadoresCaja.js), en días
+  caja: { bien: 30, atencion: 15, tope: 365 },
+  cobro: { bien: 45, atencion: 60, menor: true, tope: 365 },
+  pago: { bien: 45, atencion: 30, tope: 365 },
+  stock: { bien: 30, atencion: 60, menor: true, tope: 365 },
+  ciclo: { bien: 30, atencion: 60, menor: true, tope: 365 },
 };
 
 export const INDICADORES = {
@@ -43,11 +49,16 @@ export const INDICADORES = {
   equilibrio: { titulo: "Avance contra el punto de equilibrio", pregunta: "¿Este mes vamos a entregar lo que hace falta para no perder? 100 % es justo el equilibrio.", unidad: "%", destino: "finanzas:fin-resultados" },
   mc: { titulo: "Margen de contribución del mes", pregunta: "¿Cuánto deja cada peso entregado para pagar los gastos fijos?", unidad: "%", destino: "finanzas:fin-resultados" },
   neto: { titulo: "Resultado neto", pregunta: "¿Cuánto ganamos sobre lo entregado, después de todo?", unidad: "%", destino: "finanzas:fin-resultados" },
+  caja: { titulo: "Días de caja", pregunta: "¿Cuántos días aguanta la plata en caja y bancos sin cobrar nada, al ritmo de gasto de los últimos meses?", unidad: "días", destino: "finanzas:fin-flujo" },
+  cobro: { titulo: "Días de cobro", pregunta: "¿Cuántos días tardan los clientes en pagar lo entregado?", unidad: "días", destino: "finanzas:fin-cuentas" },
+  pago: { titulo: "Días de pago", pregunta: "¿Cuántos días tardamos en pagarles a los proveedores?", unidad: "días", destino: "finanzas:fin-patrimonio" },
+  stock: { titulo: "Días de stock", pregunta: "¿Para cuántos días de producción alcanza el stock valuado?", unidad: "días", destino: "finanzas:fin-patrimonio" },
+  ciclo: { titulo: "Ciclo de caja", pregunta: "¿Cuántos días pasan desde que pagamos los materiales hasta que cobramos? Stock + cobro − pago.", unidad: "días", destino: "finanzas:fin-patrimonio" },
   fijos: { titulo: "Gastos fijos contra lo esperado", pregunta: "¿Los gastos fijos se fueron de lo esperado? 100 % es justo lo esperado.", unidad: "%", destino: "finanzas:fin-resultados" },
 };
 
 /** Los indicadores de cada sección del Inicio. */
-export const GRUPO_FINANZAS = ["equilibrio", "mc", "neto", "fijos"];
+export const GRUPO_FINANZAS = ["equilibrio", "mc", "neto", "fijos", "caja", "cobro", "pago", "stock", "ciclo"];
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const redondear = (n, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
@@ -180,10 +191,11 @@ export function fechaSemanaPasada(hoy) {
 }
 
 /** "▲ 5,0" / "▼ 2,5" / "= igual" (mejor o peor según la meta). */
-export function textoCambio(cambio, meta, periodo = "semana") {
+export function textoCambio(cambio, meta, periodo = "semana", unidad = "%") {
   if (cambio == null) return null;
+  const que = unidad === "días" ? (Math.abs(cambio) === 1 ? "día" : "días") : "puntos";
   const antes = periodo === "mes" ? "el mes anterior" : "la semana anterior";
   if (cambio === 0) return { texto: `= igual que ${antes}`, mejor: null };
   const sube = cambio > 0;
-  return { texto: `${sube ? "▲" : "▼"} ${Math.abs(cambio).toLocaleString("es-AR")} puntos contra ${antes}`, mejor: meta?.menor ? !sube : sube };
+  return { texto: `${sube ? "▲" : "▼"} ${Math.abs(cambio).toLocaleString("es-AR")} ${que} contra ${antes}`, mejor: meta?.menor ? !sube : sube };
 }
