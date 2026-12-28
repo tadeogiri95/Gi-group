@@ -21,6 +21,7 @@ import { margenDeEmpresa, otsCerradas } from "../../lib/margenContribucionServid
 import { horasDeOts } from "../../lib/horasOtServidor";
 import { rendimientoPorMes } from "../../lib/rendimientoHoras";
 import { comoDueno } from "../../lib/alcance";
+import { perfilDeja } from "../../lib/perfilServidor";
 
 const ROLES = new Set(["gerencial", "administrativo"]);
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -36,7 +37,8 @@ export async function GET(request) {
     const sinModulo = await requireModuloSesion(sesion, "proyectos");
     if (sinModulo) return sinModulo;
     // K2: el margen solo para quien ve costos y precios (Dueño y Supervisor)
-    const conCostos = await comoDueno(sesion);
+    // Cambio 14: con el perfil prendido, también su nivel (ver costos y precios)
+    const conCostos = (await comoDueno(sesion)) && (await perfilDeja(sesion, "costos"));
     const e = sesion.empresa_id;
     const cerradas = otsCerradas(e, hoyArg()).catch((err) => { logger.warn(`[indicadores] cerradas: ${err?.message}`); return null; });
     const [fila, panel, margenRes, horas] = await Promise.all([

@@ -7,6 +7,9 @@
 //           permisos tildados. sin_266: falta la migración.
 //   PATCH { empleado_id, permisos: string[] } → los tildes de esa persona
 //           (solo los que su nivel marca como "Permiso").
+//   PATCH { aplicar: boolean } → prende o apaga que el servidor aplique el
+//           perfil (cambio 14; config_sistema perfil_aplicado). GET trae
+//           aplicado y conflictos (alta de proveedor + aprobó/pagó sus OP).
 //
 // accesos_personas solo la usa el servidor con la service key.
 import { NextResponse } from "next/server";
@@ -16,6 +19,7 @@ import { accesoDe, esOficina } from "../../../lib/accesos";
 import { perfilDe } from "../../../lib/perfilNivel";
 import { limpiarPermisos, permisosPosibles } from "../../../lib/permisosEspeciales";
 import { logAudit } from "../../../lib/audit";
+import { CLAVE_PERFIL_APLICADO, conflictosDeEmpresa, invalidarCachePerfil, perfilAplicado } from "../../../lib/perfilServidor";
 import { ipCliente } from "../../../lib/ip";
 import { isUUID, safeErrorMessage } from "../../../lib/validate";
 
@@ -72,7 +76,7 @@ async function permisosGuardados(e) {
 }
 
 async function estado(e) {
-  const [gente, niveles, { filas, titularId }, permisos] = await Promise.all([personal(e), nivelesDePuestos(e), leerAccesos(e), permisosGuardados(e)]);
+  const [gente, niveles, { filas, titularId }, permisos, aplicado] = await Promise.all([personal(e), nivelesDePuestos(e), leerAccesos(e), permisosGuardados(e), perfilAplicado(e)]);
   const personas = gente.map((p) => {
     const nivel = p.puesto_id ? niveles.get(p.puesto_id) || null : null;
     const a = accesoDe({ rol: p.rol, fila: filas.get(p.id) || null, titular: p.id === titularId });
@@ -85,7 +89,8 @@ async function estado(e) {
     };
   });
   personas.sort((x, y) => Number(y.acceso.titular) - Number(x.acceso.titular));
-  return { personas, sin_266: permisos === null };
+  const conflictos = await conflictosDeEmpresa(e, gente).catch(() => []);
+  return { personas, sin_266: permisos === null, aplicado, conflictos };
 }
 
 export async function GET(request) {
@@ -104,6 +109,7 @@ export async function PATCH(request) {
     if (response) return response;
     const e = sesion.empresa_id;
     const body = await request.json().catch(() => null);
+    if (typeof body?.aplicar === "boolean") return await cambiarAplicado(request, sesion, body.aplicar);
     const empleadoId = typeof body?.empleado_id === "string" ? body.empleado_id : "";
     if (!isUUID(empleadoId)) return json({ error: "Persona inválida" }, 400);
     if (empleadoId === sesion.empleado_id) return json({ error: "Como titular ya podés todo: tus permisos no se cambian." }, 400);
@@ -143,4 +149,22 @@ export async function PATCH(request) {
   } catch (err) {
     return json({ error: safeErrorMessage(err) }, 500);
   }
+}
+
+/** Prende o apaga el perfil aplicado por el servidor. */
+async function cambiarAplicado(request, sesion, activo) {
+  const e = sesion.empresa_id;
+  const r = await fetch(`${sb().url}/rest/v1/config_sistema?on_conflict=empresa_id,clave`, {
+    method: "POST",
+    headers: headers({ Prefer: "resolution=merge-duplicates,return=minimal" }),
+    body: JSON.stringify({ empresa_id: e, clave: CLAVE_PERFIL_APLICADO, valor: { activo, por: sesion.empleado_id, desde: new Date().toISOString() } }),
+  });
+  if (!r.ok) throw new Error(`No se pudo guardar (HTTP ${r.status})`);
+  invalidarCachePerfil(e);
+  logAudit({
+    empresa_id: e, actor_id: sesion.empleado_id, actor_legajo: sesion.legajo, actor_rol: sesion.rol,
+    accion: activo ? "perfil_aplicado_prender" : "perfil_aplicado_apagar", entidad: "config_sistema", entidad_id: CLAVE_PERFIL_APLICADO,
+    datos_despues: { activo }, ip: ipCliente(request),
+  });
+  return json({ ok: true, ...(await estado(e)) });
 }

@@ -39,6 +39,7 @@ import { precargaMinuta } from "../../lib/minutasPrecargaServidor";
 import { logger } from "../../lib/logger";
 import { comoDueno } from "../../lib/alcance";
 import { valoresDeOts } from "../../lib/valorOtServidor";
+import { rechazarSiPerfil } from "../../lib/perfilServidor";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 const HISTORIAL = 90;
@@ -60,6 +61,9 @@ async function entrar(request) {
   const sesion = await validarToken(request);
   if (!sesion?.empresa_id) return { response: respuestaNoAutorizado() };
   if (!(await comoDueno(sesion))) return { response: json({ error: "La minuta es del Dueño y los supervisores" }, 403) };
+  // Cambio 14: con el perfil prendido, según su nivel
+  const sinPerfil = await rechazarSiPerfil(sesion, "reparto");
+  if (sinPerfil) return { response: sinPerfil };
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return { response: sinPlan };
   const sinModulo = await requireModuloSesion(sesion, "minutas");

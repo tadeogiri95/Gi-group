@@ -22,7 +22,7 @@ const tipos = await import("../app/api/finanzas/tipos/route.js");
 
 const E = "11111111-1111-1111-1111-111111111111";
 const EMP = "22222222-2222-2222-2222-222222222222";
-const INTERNAS = /\/rest\/v1\/(sesiones|accesos_personas|empresa_modulos)\?|\/rest\/v1\/empresa\?|select=id,solo_su_division/;
+const INTERNAS = /\/rest\/v1\/(sesiones|accesos_personas|empresa_modulos)\?|\/rest\/v1\/empresa\?|select=id,solo_su_division|clave=eq\.perfil_aplicado/; // + el perfil aplicado (cambio 14): lectura interna, como los accesos
 
 beforeEach(() => {
   process.env.SUPABASE_JWT_SECRET = SUPABASE_JWT_SECRET;

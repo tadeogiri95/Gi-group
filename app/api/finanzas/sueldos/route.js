@@ -48,6 +48,7 @@ import { pagosConFormas } from "../../../lib/sueldosFormas";
 import { faltantes, movimientosSinLigar, sugerencia, validarPartes } from "../../../lib/sueldosLigar";
 import { cuentasDeudores } from "../../../lib/finanzasClientes";
 import { clientesConSaldo } from "../../../lib/clientesConSaldoServidor";
+import { rechazarSiPerfil } from "../../../lib/perfilServidor";
 
 const FALTA_178 = "Para los sueldos falta correr la migración 178 en Supabase.";
 const falta178 = (err) => /fin_liquidaciones/.test(String(err?.message)) && /does not exist|42P01|PGRST20[05]|schema cache/.test(String(err?.message));
@@ -170,6 +171,9 @@ async function bandeja(sesion, { ctx, liquidaciones, pagos }) {
 
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
+  // Cambio 14: con el perfil prendido, Sueldos según su nivel
+  const sinPerfil = response ? null : await rechazarSiPerfil(sesion, "sueldos");
+  if (sinPerfil) return sinPerfil;
   if (response) return response;
   const e = sesion.empresa_id;
   const anuladas = new URL(request.url).searchParams.get("anuladas") === "1";
@@ -539,6 +543,9 @@ async function anularPago(sesion, d) {
 
 export async function POST(request) {
   const { sesion, response } = await sesionDueno(request);
+  // Cambio 14: con el perfil prendido, Sueldos según su nivel
+  const sinPerfil = response ? null : await rechazarSiPerfil(sesion, "sueldos");
+  if (sinPerfil) return sinPerfil;
   if (response) return response;
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;

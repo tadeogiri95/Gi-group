@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { validarToken, respuestaNoAutorizado } from "./auth";
 import { safeErrorMessage } from "./validate";
 import { esContableSesion, requireModuloSesion } from "./accesosServidor";
+import { rechazarSiPerfil } from "./perfilServidor";
 import { logger } from "./logger";
 import { esDuenoFinanzas } from "./finanzas";
 import { mesCerradoDeError, textoMesCerrado } from "./finanzasMeses";
@@ -35,8 +36,13 @@ export async function sesionDueno(request) {
   if (!esDuenoFinanzas(sesion)) return { response: NextResponse.json({ error: "Finanzas es solo para el dueño" }, { status: 403 }) };
   const sinModulo = await requireModuloSesion(sesion, "finanzas");
   if (sinModulo) return { response: sinModulo };
+  const sinPerfil = await perfilFinanzas(request, sesion);
+  if (sinPerfil) return { response: sinPerfil };
   return { sesion };
 }
+
+/** Cambio 14 (28/12): con el perfil prendido, ver (GET) o cargar (lo demás) según su nivel. */
+const perfilFinanzas = (request, sesion) => rechazarSiPerfil(sesion, String(request?.method || "GET").toUpperCase() === "GET" ? "finanzas_ver" : "finanzas_cargar");
 
 /**
  * Como sesionDueno, y además deja pasar a Administración contable (P1 del
@@ -49,11 +55,15 @@ export async function sesionFinanzas(request) {
   if (!sesion?.empresa_id) return { response: respuestaNoAutorizado() };
   if (esDuenoFinanzas(sesion)) {
     const sinModulo = await requireModuloSesion(sesion, "finanzas");
-    return sinModulo ? { response: sinModulo } : { sesion };
+    if (sinModulo) return { response: sinModulo };
+    const sinPerfil = await perfilFinanzas(request, sesion);
+    return sinPerfil ? { response: sinPerfil } : { sesion };
   }
   if (!(await esContableSesion(sesion))) return { response: NextResponse.json({ error: "Finanzas es solo para el dueño" }, { status: 403 }) };
   const sinModulo = await requireModuloSesion(sesion, "finanzas");
   if (sinModulo) return { response: sinModulo };
+  const sinPerfil = await perfilFinanzas(request, sesion);
+  if (sinPerfil) return { response: sinPerfil };
   return { sesion: { ...sesion, fin_carga: true } };
 }
 

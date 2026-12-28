@@ -18,6 +18,7 @@ import { faltaMigracionCosto } from "../../lib/costoMaterialesServidor";
 import { costosRealesDeOts, preciosYMinimo } from "../../lib/costoRealServidor";
 import { CLAVE_MARGEN, minimoValido } from "../../lib/margenOt";
 import { filaReporte } from "../../lib/costoReporte";
+import { rechazarSiPerfil } from "../../lib/perfilServidor";
 
 export const maxDuration = 60;
 
@@ -35,6 +36,8 @@ export async function GET(request) {
     const sesion = await validarToken(request);
     if (!sesion?.empresa_id) return respuestaNoAutorizado();
     if (!(await comoDueno(sesion))) return NextResponse.json({ error: "Solo el dueño y los supervisores ven el costo de las OT" }, { status: 403 });
+    const sinPerfil = await rechazarSiPerfil(sesion, "costos");
+    if (sinPerfil) return sinPerfil;
     const params = new URL(request.url).searchParams;
     const desde = params.get("desde") || "";
     const hasta = params.get("hasta") || "";
@@ -88,6 +91,8 @@ export async function POST(request) {
     const sesion = await validarToken(request);
     if (!sesion?.empresa_id) return respuestaNoAutorizado();
     if (!(await comoDueno(sesion))) return NextResponse.json({ error: "Solo el dueño y los supervisores cambian el margen mínimo" }, { status: 403 });
+    const sinPerfil = await rechazarSiPerfil(sesion, "costos");
+    if (sinPerfil) return sinPerfil;
     const d = await request.json().catch(() => null);
     if (d?.accion !== "margen_minimo") return NextResponse.json({ error: "Acción desconocida" }, { status: 400 });
     if (!minimoValido(d.minimo)) return NextResponse.json({ error: "El margen mínimo va de 0 a 100 %" }, { status: 400 });

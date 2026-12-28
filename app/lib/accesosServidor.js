@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { accesoDe, accesoSinMigracion, esOficina, MENSAJE_SIN_CONFIGURAR } from "./accesos";
 import { MODULOS } from "./modulos";
 import { requireModulo } from "./planEnforcement";
+import { rechazarSiPerfil } from "./perfilServidor";
 
 const CACHE_MS = 60 * 1000;
 const cache = new Map(); // empresa_id → { ts, filas, titularId, sinMigracion }
@@ -101,6 +102,7 @@ export async function requireModuloSesion(sesion, modulo) {
 /** 403 si la persona no puede cambiar la configuración; null para seguir. */
 export async function rechazarSiNoConfigura(sesion) {
   const { puede_configurar } = await accesoSesion(sesion);
-  if (puede_configurar) return null;
+  // Cambio 14 (28/12): con el perfil prendido, además lo tiene que dejar su nivel
+  if (puede_configurar) return rechazarSiPerfil(sesion, "configurar");
   return NextResponse.json({ ok: false, error: MENSAJE_SIN_CONFIGURAR, tipo: "sin_configurar" }, { status: 403 });
 }

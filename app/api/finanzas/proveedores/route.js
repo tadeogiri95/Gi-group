@@ -36,6 +36,7 @@ import { ajustarSaldo, ajustarSaldosVarios } from "../../../lib/finanzasAjusteSa
 import { confirmarComprasConCuenta } from "../../../lib/finanzasConfirmarCompras";
 import { FECHA, IVA_CREDITO } from "../../../lib/finanzasOperaciones";
 import { problemaDeForma, registrarOperaciones } from "../../../lib/finanzasMotor";
+import { anotarProveedorNuevo } from "../../../lib/perfilServidor";
 import {
   CLAVE_CUENTAS_PROV, CUENTA_AJUSTE_CAPITAL, ORIGEN_SALDO_INICIAL, cuentasProveedores, emparejarProveedor, leerCuentasProveedores, operacionCompraManual, operacionSaldoInicial, opsDeNombre,
 } from "../../../lib/finanzasProveedores";
@@ -153,6 +154,7 @@ async function juntarNombre(sesion, d) {
     const igual = emparejarProveedor(nombre, proveedores.filter((p) => p.activo !== false));
     proveedorId = igual ? Number(igual.id) : Number(((await sbPost("proveedores", { empresa_id: e, nombre, activo: true, created_at: ahora, updated_at: ahora }, { sesion })) || [])[0]?.id) || null;
     if (!proveedorId) return NextResponse.json({ error: "No se pudo dar de alta el proveedor" }, { status: 500 });
+    if (!igual) anotarProveedorNuevo(sesion, { id: proveedorId, nombre });
     broadcastRefresh(e, "proveedores");
   }
   for (let i = 0; i < ids.length; i += 200) {
