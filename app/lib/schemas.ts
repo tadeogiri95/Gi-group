@@ -927,6 +927,8 @@ const planEtapa = z.object({
   id_plan: z.enum(["corte", "canteado", "mecanizado", "armado"]).nullable(),
   // 13/12: % del tiempo con una 2ª persona (la canteadora); null = no acelera
   pct_dos_personas: z.number().min(10).max(99).nullable().optional(),
+  // 28/12: arranca cuando la etapa anterior hizo este lote de paneles; null = cuando termina
+  lote_paneles: z.number().int().min(1).max(100000).nullable().optional(),
   // 21/12: en qué tipos de OT trabaja (garlopa solo en Puertas); sin tipos, en todas
   tipos_ot: z.array(z.string().max(30)).max(20).optional(),
   tipos_modo: z.enum(["solo", "menos"]).optional(),

@@ -77,10 +77,13 @@ export const PLAN_VACIO = {
   // Tadeo, 13/12: % del tiempo que tarda la máquina con una 2ª persona (la
   // canteadora, 50); vacío = una 2ª persona no la acelera (corte, CNC)
   pct_dos_personas: null,
+  // Tadeo, 28/12: la etapa arranca cuando la anterior hizo este lote de
+  // paneles (un carro), no cuando termina toda la OT; vacío = como antes
+  lote_paneles: null,
 };
 
-const LIMITES = { min_unidad: [0, 1440], puestos: [1, 30], personas_maquina: [1, 10], max_por_ot: [1, 30], ot_a_la_vez: [1, 10], pct_dos_personas: [10, 99] };
-const ENTEROS = new Set(["puestos", "personas_maquina", "max_por_ot", "ot_a_la_vez"]);
+const LIMITES = { min_unidad: [0, 1440], puestos: [1, 30], personas_maquina: [1, 10], max_por_ot: [1, 30], ot_a_la_vez: [1, 10], pct_dos_personas: [10, 99], lote_paneles: [1, 100000] };
+const ENTEROS = new Set(["puestos", "personas_maquina", "max_por_ot", "ot_a_la_vez", "lote_paneles"]);
 
 function numero(v) {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
@@ -140,6 +143,7 @@ export function errorPlanEtapa(plan) {
 const ETIQUETAS = {
   min_unidad: "Tiempo por unidad", puestos: "Cantidad de máquinas", personas_maquina: "Personas por máquina",
   max_por_ot: "Máximo de personas por OT", ot_a_la_vez: "OT a la vez", pct_dos_personas: "Con 2 personas tarda",
+  lote_paneles: "Paneles de la etapa anterior para arrancar",
 };
 
 /** Si una 2ª persona acelera la máquina de la etapa (13/12). */
