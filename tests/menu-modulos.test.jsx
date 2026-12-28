@@ -88,7 +88,7 @@ test("tablero de gestión — el Panel de control no ofrece En planta ni Trabajo
         <DashboardGerencia goto={() => {}} ctx={ctx} reload={() => {}} logout={() => {}} empresa={{ id: "e-1", nombre: "Acme", modulos }} />
       </AuthContext.Provider>
     );
-    await screen.findByRole("region", { name: "Equipo" });
+    await screen.findByRole("region", { name: /^(Producción|Equipo)$/ });
     assert.equal(screen.queryByText("En planta"), null);
     assert.equal(screen.queryByText("Trabajo en campo"), null);
     assert.equal(screen.queryByRole("region", { name: "Asistencia del día" }), null);

@@ -2,11 +2,14 @@
 // Pedido de Tadeo (23/11): solo cuatro bloques y en este orden: Equipo, OT en
 // curso en producción (avance real: escaneo o % a mano), escaneos de piezas de
 // hoy y Flota. La asistencia todavía no corre por Gypi.
+// 28/12 (cambio 10 del plan de integración): 5 bloques (Producción, Finanzas,
+// Lo que se cargó, Escaneos, Sector del mes) y la 🔔 campana con la cadena,
+// Para decidir hoy y la Flota. Equipo y OT en curso, a un toque en Producción.
 import "./helpers/domSetup.js";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 
 const { default: DashboardGerencia } = await import("../app/dashboard_gerencia.jsx");
 const { AuthContext } = await import("../app/context/AuthContext.jsx");
@@ -61,29 +64,49 @@ function panel({ modulos = modulosEfectivos({ plan: "planta_15" }), respuestas =
   return { destinos, pedidos };
 }
 
-// C3 (auditoría 04/12, plan aprobado por Tadeo): arriba de los cuatro bloques
-// va "Para decidir hoy", lo que espera una decisión en un solo lugar
-test("panel — La cadena (N7), Para decidir hoy y después Equipo, OT en curso, Escaneos de hoy y Flota, en ese orden", async () => {
-  panel();
+const abrirCampana = () => fireEvent.click(screen.getByRole("button", { name: /^Avisos:/ }));
+const verDetalle = () => fireEvent.click(screen.getByRole("button", { name: "Ver el equipo y las OT en curso" }));
+
+// Cambio 10: arriba Producción y los escaneos; la cadena, Para decidir hoy y
+// la Flota en la campana, con el número de temas
+test("panel — 5 bloques arriba y la cadena, Para decidir hoy y Flota en la 🔔 campana", async () => {
+  const { destinos } = panel();
   await screen.findByRole("region", { name: "Escaneos de hoy" });
+  const regiones = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+  assert.deepEqual(regiones(), ["Producción", "Escaneos de hoy"]);
+  const prod = screen.getByRole("region", { name: "Producción" });
+  assert.ok(within(prod).getByText("OT en curso"));
+  assert.ok(within(prod).getByText("Personas activas"));
+  await waitFor(() => assert.match(within(prod).getByRole("button", { name: /^OT en curso/ }).textContent, /OT en curso2$/)); // 7495 y 7800
+  assert.match(within(prod).getByRole("button", { name: /Personas activas/ }).textContent, /2$/);
+  // Para decidir hoy cuenta (1 permiso) aunque la campana esté cerrada
+  const campana = await screen.findByRole("button", { name: /^Avisos: \d+ para mirar$/ });
+  assert.equal(campana.getAttribute("aria-expanded"), "false");
+  abrirCampana();
   await screen.findByRole("region", { name: "Flota" });
   await screen.findByRole("region", { name: "La cadena del trabajo" });
-  const regiones = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
-  assert.deepEqual(regiones, ["La cadena del trabajo", "Para decidir hoy", "Equipo", "OT en curso", "Escaneos de hoy", "Flota"]);
+  assert.deepEqual(regiones(), ["Avisos", "La cadena del trabajo", "Para decidir hoy", "Flota", "Producción", "Escaneos de hoy"]);
   for (const fuera of ["Asistencia del día", "Asistencia semanal", "Permisos del personal", "Pedidos de material", "OT atrasadas", "Mantenimiento", "Alertas activas"]) {
     assert.equal(screen.queryByRole("region", { name: fuera }), null, fuera);
   }
   assert.equal(screen.queryByLabelText("Cerrar sesion"), null, "cerrar sesión está en Más → Mi cuenta");
+  fireEvent.click(within(prod).getByRole("button", { name: /OT atrasadas/ }));
+  assert.deepEqual(destinos, ["proyectos:ot"]);
 });
 
-test("panel — Equipo cuenta los activos por división", async () => {
+test("panel — Equipo cuenta los activos por división (en el detalle de Producción)", async () => {
   panel();
+  await screen.findByRole("region", { name: "Producción" });
+  assert.equal(screen.queryByRole("region", { name: "Equipo" }), null);
+  verDetalle();
   const eq = await screen.findByRole("region", { name: "Equipo" });
   assert.ok(within(eq).getByText("2 activos"));
 });
 
 test("panel — OT en curso: solo las que tienen avance real y no llegaron al 100 %", async () => {
   const { destinos } = panel();
+  await screen.findByRole("region", { name: "Producción" });
+  verDetalle();
   const ot = await screen.findByRole("region", { name: "OT en curso" });
   await within(ot).findByText("7495");
   assert.ok(within(ot).getByText("40%"));
@@ -110,8 +133,10 @@ test("panel — escaneos de hoy por puesto: lo último arriba, con pieza, hora y
   assert.match(q, /created_at=gte\.\d{4}-\d{2}-\d{2}T00%3A00%3A00-03%3A00/);
 });
 
-test("panel — Flota: alertas de los vehículos y 'Ir a Flota'", async () => {
+test("panel — Flota: alertas de los vehículos y 'Ir a Flota' (en la campana)", async () => {
   const { destinos } = panel();
+  await screen.findByRole("region", { name: "Producción" });
+  abrirCampana();
   const fl = await screen.findByRole("region", { name: "Flota" });
   await within(fl).findByText("Falta el primer checklist");
   assert.ok(within(fl).getAllByText("AB123CD").length >= 1);
@@ -119,11 +144,13 @@ test("panel — Flota: alertas de los vehículos y 'Ir a Flota'", async () => {
   assert.deepEqual(destinos, ["mantenimiento:flota-alertas"]);
 });
 
-test("panel — sin OT ni Flota contratados, solo quedan Para decidir hoy y Equipo", async () => {
+test("panel — sin OT ni Flota contratados, queda Equipo (y Para decidir hoy en la campana)", async () => {
   panel({ modulos: modulosEfectivos({ plan: "asistencia_15" }) });
   await screen.findByRole("region", { name: "Equipo" });
   await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")), ["Para decidir hoy", "Equipo"]);
+  assert.deepEqual(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")), ["Equipo"]);
+  abrirCampana();
+  assert.deepEqual(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")), ["Avisos", "Para decidir hoy", "Equipo"]);
 });
 
 test("otEnProduccion — avance entre 0 y 100, sin cerradas ni terminadas en la planilla, la más avanzada arriba", () => {
