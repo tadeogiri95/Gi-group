@@ -5,7 +5,9 @@
 //
 // Reglas (Tadeo, 27/10):
 //  - en cada OT un proceso arranca cuando termina el anterior
-//    (Corte → Canteado → Mecanizado → Armado);
+//    (Corte → Canteado → Mecanizado → Armado); desde el 28/12, si la etapa
+//    tiene "lote de paneles", arranca cuando la anterior hizo ese lote y no
+//    termina antes que ella;
 //  - por cada máquina pasa una sola OT a la vez, en el orden de prioridad;
 //  - Armado va de a una OT por vez, con los armadores libres hasta el máximo por OT (crearArmado, 05/11);
 //    desde el 24/11, hasta "OT a la vez en Armado" si sobran armadores;
@@ -21,7 +23,7 @@ const DIA_MS = 86400000;
 const sumarDias = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 const diaSemana = (iso) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 
-import { procesosDe } from "./etapasProduccion";
+import { procesosDe, factorDosPersonas } from "./etapasProduccion";
 
 export const MAQUINAS_PLAN = ["corte", "canteado", "mecanizado"];
 export const ETAPAS_SECUENCIA = [...MAQUINAS_PLAN, "armado"];
@@ -152,7 +154,8 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1, ausentes = 
   };
   const ocupadas = (t) => activas.filter((a) => a.t1 > t + 1e-9);
   const libres = (t) => pool(t) - ocupadas(t).reduce((s, a) => s + a.k, 0);
-  return (listo, G) => {
+  // finMin(k, t0, t1): lo más temprano que puede terminar (arranque por lote, 28/12)
+  return (listo, G, finMin = null) => {
     let t0 = Math.max(listo, ultimoInicio);
     // Espera a que haya lugar (menos de `paralelo` OT) y alguien libre: lo
     // próximo que cambia es que termine una OT o se libere una máquina
@@ -168,7 +171,8 @@ function crearArmado({ armadores, maxPorOt, ayudantes, paralelo = 1, ausentes = 
     const libresNormal = conAusentes ? armadores + deMaquinas(t0) - ocupadas(t0).reduce((s, a) => s + a.k, 0) : libres(t0);
     const k = Math.max(1, Math.min(maxPorOt, libresNormal));
     const piezas = conAusentes ? [] : null;
-    const t1 = conAusentes ? terminar(t0, G, k, piezas) : t0 + G / k;
+    const t1Base = conAusentes ? terminar(t0, G, k, piezas) : t0 + G / k;
+    const t1 = finMin ? Math.max(t1Base, finMin(k, t0, t1Base)) : t1Base;
     activas.push({ t0, t1, k });
     ultimoInicio = t0;
     return { t0, t1, k, piezas };
@@ -215,6 +219,21 @@ function avanzar(t0, G, ritmo, cal) {
   return { t0: inicio ?? t0, t1: t, piezas };
 }
 
+
+/**
+ * Arranque por lote (Tadeo, 28/12: "una vez que está cortado el primer panel
+ * ya puede seguir la secuencia"): horas de reloj que tarda el proceso q en
+ * hacer n paneles, con su gente (máquinas: puestos; gente: las personas que
+ * tomó la OT) y la eficiencia. 0 si la etapa no se calcula por paneles.
+ */
+export function horasDeLote(q, n, params, personas = null) {
+  const min = Number(q?.min_unidad) || 0;
+  if (!(n > 0) || !(min > 0) || q.calculo !== "paneles") return 0;
+  const ef = (Number(params?.eficiencia) || 100) / 100;
+  const k = q.tipo_puesto === "maquina" ? (q.puestos || 1) : Math.max(1, Number(personas) || q.max_por_ot || 1);
+  return (n * min * factorDosPersonas(q)) / 60 / ef / k;
+}
+
 /**
  * Tramos de cada OT, en el orden recibido: Map<clave, [{ etapa, t0, t1, horas, personas, piezas? }]>.
  * piezas (13/12, con vacaciones): los ratos en que de verdad se trabaja,
@@ -249,6 +268,20 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
   const libre = {}; // hasta cuándo está ocupada cada máquina
   const tramos = new Map(ots.map((o) => [o.clave, []]));
   const listoOt = new Map(); // cuándo terminó cada OT su último proceso
+  const previo = new Map(); // el último proceso de cada OT: { q, t0, t1, personas }
+  // Con "Arranca cuando la etapa anterior hizo N paneles" (28/12): desde
+  // cuándo puede empezar la etapa q de la OT y hasta cuándo no puede terminar
+  // (le faltan los últimos N paneles de la anterior). Sin lote, como siempre:
+  // arranca cuando termina el anterior.
+  const lote = (clave, q) => {
+    const fin = listoOt.get(clave) || 0;
+    const ant = previo.get(clave);
+    const n = Number(q.lote_paneles) || 0;
+    if (!ant || !(n > 0)) return { desde: fin, finMin: 0 };
+    const hAnt = horasDeLote(ant.q, n, params, ant.personas);
+    if (!(hAnt > 0)) return { desde: fin, finMin: 0 };
+    return { desde: Math.min(ant.t1, ant.t0 + hAnt), finMin: ant.t1, n };
+  };
   const maquinas = procesos.filter((q) => q.tipo_puesto === "maquina").map((q) => q.id);
   // Armado: el de siempre, o la primera etapa de gente
   const idArmado = (procesos.find((q) => q.id === "armado" && q.tipo_puesto === "gente") || procesos.find((q) => q.tipo_puesto === "gente"))?.id;
@@ -259,13 +292,18 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
       for (const o of enOrden(id)) {
         const h = duracion(id, o.horas[id] || 0, params);
         if (h <= 0) continue;
-        // No antes de lo que diga `inicio`, ni de que termine el anterior de la OT, ni de que se libere la máquina
-        let t0 = Math.max(listoOt.get(o.clave) || 0, libre[id] || 0, inicio(o, id));
+        // No antes de lo que diga `inicio`, ni de que termine el anterior de la OT
+        // (o le llegue el primer lote, 28/12), ni de que se libere la máquina
+        const l = lote(o.clave, q);
+        let t0 = Math.max(l.desde, libre[id] || 0, inicio(o, id));
         let t1 = t0 + h, piezas = null;
         // Con operarios de vacaciones (12/12): cada día la máquina rinde con los que vienen
         if (rinde) ({ t0, t1, piezas } = avanzar(t0, o.horas[id] || 0, rinde, cal));
+        // Con lote: no termina antes de procesar los últimos paneles que le pasa la anterior
+        if (l.n) t1 = Math.max(t1, l.finMin + Math.min(h, horasDeLote(q, l.n, params)));
         libre[id] = t1;
         listoOt.set(o.clave, t1);
+        previo.set(o.clave, { q, t0, t1, personas: null });
         tramos.get(o.clave).push({ etapa: id, t0, t1, horas: t1 - t0, personas: null, ...(piezas ? { piezas } : {}) });
       }
       continue;
@@ -289,9 +327,13 @@ export function secuenciar(ots, { params = null, personal = null, inicio = () =>
       const G = o.horas[id] || 0;
       if (G <= 0) continue;
       const lista = tramos.get(o.clave);
-      const listo = Math.max(listoOt.get(o.clave) || 0, inicio(o, id));
-      const { t0, t1, k, piezas } = armar(listo, G);
+      const l = lote(o.clave, q);
+      const listo = Math.max(l.desde, inicio(o, id));
+      // Con lote (28/12): no termina antes de armar los últimos paneles que le llegan
+      const finMin = l.n ? (k, a, b) => l.finMin + Math.min(b - a, horasDeLote(q, l.n, params, k)) : null;
+      const { t0, t1, k, piezas } = armar(listo, G, finMin);
       listoOt.set(o.clave, t1);
+      previo.set(o.clave, { q, t0, t1, personas: k });
       lista.push({ etapa: id, t0, t1, horas: t1 - t0, personas: personal ? k : null, ...(piezas ? { piezas } : {}) });
     }
   }

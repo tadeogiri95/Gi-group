@@ -48,6 +48,9 @@ export default function PlanEtapaCampos({ plan, onCambio }) {
               <Chip key={p.id} active={plan.paneles === p.id} onClick={() => set("paneles", p.id)}>{p.label}</Chip>
             ))}
           </div>
+          {/* Tadeo, 28/12: no espera a que la etapa anterior termine toda la OT */}
+          <Numero id="plan-etapa-lote" label="Arranca cuando la etapa anterior hizo (paneles)" valor={plan.lote_paneles ?? ""} onCambio={(v) => set("lote_paneles", v)}
+            ayuda="Ej: 30 = un carro. La etapa empieza apenas le llegan esos paneles y no termina antes que la anterior. Vacío = espera a que la anterior termine toda la OT." />
         </>}
         {/* Tadeo, 21/12: garlopa, cepilladora y prensa solo en las OT de Puertas */}
         <div className="g-label mb-1.5">En qué OT trabaja</div>
