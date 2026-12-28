@@ -32,7 +32,7 @@ import { avancePorOt } from "./lib/piezas";
 import { apiFetch } from "./lib/supabase";
 import { conBoton } from "./lib/menuGestion";
 import InicioFinanzas from "./components/InicioFinanzas";
-import { pedirFiltro } from "./lib/filtroPendiente";
+import InicioIndicadores from "./components/InicioIndicadores";
 
 /* ═══════════════════════════════════════════════════════
    PANEL DE CONTROL (Inicio de gerencia)
@@ -42,8 +42,8 @@ import { pedirFiltro } from "./lib/filtroPendiente";
    Arriba de los cuatro, "Para decidir hoy" (auditoría 04/12, C3): lo que
    espera una decisión de la oficina, cada renglón con su pantalla.
    28/12 (cambio 10 del plan de integración, OK de Tadeo): 5 bloques, en este
-   orden: 🏭 Producción (OT en curso, atrasadas y equipo, con el detalle a un
-   toque) · 💰 Finanzas (solo el Dueño) · 🌡️ Lo que se cargó esta semana ·
+   orden: 🏭 Producción (desde K1, 28/12: indicadores con meta, color y
+   tendencia; el equipo y las OT en curso a un toque) · 💰 Finanzas (solo el Dueño) · 🌡️ Lo que se cargó esta semana ·
    🧩 Escaneos en vivo · 🏅 Sector del mes. Para decidir hoy, la cadena y la
    Flota van a la 🔔 campana de arriba, con el número de temas. Mis planillas,
    Avisos al equipo y Mi caja quedan al pie como atajos.
@@ -220,11 +220,6 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
     : null
   // eslint-disable-next-line react-hooks/exhaustive-deps -- vuelta: se relee con "Actualizar"
   ), [duenoFinanzas, vuelta]);
-  // Abre el detalle de Producción y baja hasta la parte que se tocó
-  const abrirDetalle = (id) => {
-    setDetalleProd(true);
-    setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 50);
-  };
   const flotaVencidas = alertasFlota ? alertasFlota.filter((a) => a.nivel === "vencido").length : 0;
   const enCampana = decidir + flotaVencidas;
 
@@ -322,31 +317,14 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
         </section>
       )}
       {showBilling && <BillingScreen onClose={() => setShowBilling(false)} />}
-      {/* ─── 1. 🏭 Producción: los números de la planta, con el detalle a un toque ─── */}
+      {/* ─── 1. 🏭 Producción: indicadores con meta, color y tendencia (K1, 28/12),
+          y el equipo y las OT en curso a un toque ─── */}
       {conOt && (
-        <section aria-label="Producción" className="card-hover g-card mb-4">
-          <h3 className="m-0 mb-2.5 font-heading text-[15px] font-bold text-gypi-text">🏭 Producción</h3>
-          <ul className="m-0 p-0 list-none grid grid-cols-3 gap-2">
-            {[
-              // 28/12 (cambio 11): cada número abre su lista exacta. Las atrasadas, la
-              // lista de OT ya filtrada; en curso y personas, el detalle acá abajo
-              { id: "curso", texto: "OT en curso", valor: otCurso ? otCurso.length : "…", ir: null, bajar: "inicio-ot-curso" },
-              { id: "atrasadas", texto: "OT atrasadas", valor: atrasadas ?? "…", rojo: atrasadas > 0, ir: "proyectos:ot", filtro: "ot:atrasadas" },
-              { id: "equipo", texto: "Personas activas", valor: empActivos.length, ir: null, bajar: "inicio-equipo" },
-            ].map((t) => (
-              <li key={t.id}>
-                <button type="button" onClick={() => { if (t.ir) { pedirFiltro(t.filtro); goto?.(t.ir); } else abrirDetalle(t.bajar); }}
-                  className={`w-full h-full flex flex-col gap-0.5 px-3 py-2.5 rounded-xl border text-left cursor-pointer ${t.rojo ? `${TONO.mal.fondo} ${TONO.mal.borde}` : "border-gypi-border bg-gypi-surface"}`}>
-                  <span className="text-[12px] font-bold text-gypi-dim leading-tight">{t.texto}</span>
-                  <span className={`mt-1 font-heading text-[24px] font-extrabold leading-none tabular-nums ${t.rojo ? TONO.mal.txt : "text-gypi-text"}`}>{t.valor}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        <InicioIndicadores goto={goto} vuelta={vuelta} apagado={isDemo} puedeMetas={usuario?.rol === "gerencial"}>
           <button type="button" onClick={() => setDetalleProd((x) => !x)} aria-expanded={detalleProd} className="g-btn g-btn-secondary w-full mt-2.5">
             {detalleProd ? "Ocultar el detalle" : "Ver el equipo y las OT en curso"}
           </button>
-        </section>
+        </InicioIndicadores>
       )}
       {(detalleProd || !conOt) && (
         <>
