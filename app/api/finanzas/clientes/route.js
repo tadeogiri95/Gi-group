@@ -8,6 +8,9 @@
 //   POST { accion: "traer_de_ot" } → suma los clientes de las OT que faltan.
 //   POST { accion: "unir", a, b } → b pasa a ser otro nombre de a (queda inactivo)
 //       y sus operaciones pasan a a.
+//   POST { accion: "no_es", a, b } → 27/12 (cambio 7): "¿Quién es este
+//       nombre?" no vuelve a proponer ese par (claves "c12" o "eCEVT");
+//       queda en config_sistema clientes_no_es. El GET lo trae en no_es.
 //   POST { accion: "cobrar", cliente_id, fecha, proyecto_id?, notas?, formas: [...] }
 //       → las operaciones del cobro y los cheques recibidos (a la cartera).
 //   POST { accion: "anular_cobro", grupo } → anula todo el cobro (no se borra);
@@ -50,6 +53,7 @@ import { operacionAlta } from "../../../lib/finanzasCheques";
 import {
   ORIGEN_COBRO, armarCobro, clientesNuevosDeOt, cobroParaCorregir, cuentasDeudores, emparejarCliente, operacionSaldoInicialCliente, validarCliente,
 } from "../../../lib/finanzasClientes";
+import { CLAVE_NO_ES, MAX_NO_ES, claveNoEs, leerNoEs } from "../../../lib/clientesNombres";
 import { ajustarSaldo, ajustarSaldosVarios } from "../../../lib/finanzasAjusteSaldoServidor";
 import { cargarDescuento } from "../../../lib/finanzasDescuentosServidor";
 import { opIdsDe, problemaDeForma, registrarOperaciones, yaRegistradas } from "../../../lib/finanzasMotor";
@@ -93,7 +97,8 @@ export async function GET(request) {
     const faltanCuentas = cuentasVentas(cuentas).error || null;
     // La forma de pago con detalle de cada cobro (10/12): dólares con cantidad y cambio, cheques
     const detalles_pago = detallesPorOperacion(operaciones, ctx);
-    return NextResponse.json({ cuentas, clientes, tesoreria, proyectos, operaciones, detalles_pago, cuentas_deudores: deu, ventas_ot: { ...ventasOt, error: faltanCuentas } });
+    const noEs = await leerFilaNoEs(sesion).then((f) => leerNoEs(f?.valor)).catch(() => []);
+    return NextResponse.json({ cuentas, clientes, tesoreria, proyectos, operaciones, detalles_pago, cuentas_deudores: deu, ventas_ot: { ...ventasOt, error: faltanCuentas }, no_es: noEs });
   } catch (err) {
     if (falta177(err)) return NextResponse.json({ error: FALTA_177, falta_migracion: true }, { status: 409 });
     return errorFinanzas(err, "clientes GET");
@@ -132,6 +137,21 @@ async function traerDeOt(sesion) {
     await sbPost("fin_clientes", nuevos.slice(i, i + 500).map((nombre) => ({ empresa_id: e, nombre, created_at: ahora, updated_at: ahora })), { sesion });
   }
   return NextResponse.json({ ok: true, agregados: nuevos.length });
+}
+
+/** 27/12 (cambio 7): los pares que el Dueño dijo que no son el mismo cliente. */
+const leerFilaNoEs = async (sesion) => (await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_NO_ES}&select=valor&limit=1`, { sesion, silent: true, fallback: [] }))?.[0] || null;
+
+async function noEsElMismo(sesion, d) {
+  const e = sesion.empresa_id;
+  const valida = (k) => typeof k === "string" && /^(c\d{1,12}|e[A-Z0-9Ñ]{1,120})$/.test(k);
+  if (!valida(d.a) || !valida(d.b) || d.a === d.b) return NextResponse.json({ error: "Faltan los dos nombres" }, { status: 400 });
+  const fila = await leerFilaNoEs(sesion);
+  const pares = [...leerNoEs(fila?.valor).filter((x) => x !== claveNoEs(d.a, d.b)), claveNoEs(d.a, d.b)].slice(-MAX_NO_ES);
+  const valor = { pares, actualizado_at: new Date().toISOString() };
+  if (fila) await sbPatch(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_NO_ES}`, { valor }, { sesion });
+  else await sbPost("config_sistema", { empresa_id: e, clave: CLAVE_NO_ES, valor }, { sesion });
+  return NextResponse.json({ ok: true });
 }
 
 async function unir(sesion, d) {
@@ -351,6 +371,7 @@ export async function POST(request) {
     if (d.accion === "crear" || d.accion === "editar") return await guardarCliente(sesion, d);
     if (d.accion === "traer_de_ot") return await traerDeOt(sesion);
     if (d.accion === "unir") return await unir(sesion, d);
+    if (d.accion === "no_es") return await noEsElMismo(sesion, d);
     if (d.accion === "cobrar") return await cobrar(sesion, d);
     if (d.accion === "anular_cobro") return await anularCobro(sesion, d);
     if (d.accion === "ver_cobro") return await verCobro(sesion, d);
