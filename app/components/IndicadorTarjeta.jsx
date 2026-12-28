@@ -20,7 +20,9 @@ export function Tendencia({ serie = [], meta, clase, periodo = "semana" }) {
   const n = serie.length;
   if (n < 2) return null;
   const x = (i) => (i / (n - 1)) * W;
-  const y = (v) => H - 2 - (Math.max(0, Math.min(100, v)) / 100) * (H - 4);
+  // De 0 a 100, o hasta el valor más alto si pasa (horas de más)
+  const tope = Math.max(100, meta?.atencion || 0, ...serie.map((s) => s.valor || 0));
+  const y = (v) => H - 2 - (Math.max(0, Math.min(tope, v)) / tope) * (H - 4);
   const puntos = serie.map((s, i) => (s.valor == null ? null : `${x(i).toFixed(1)},${y(s.valor).toFixed(1)}`)).filter(Boolean);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-7 block" role="img" aria-label={`Últim${periodo === "mes" ? "os" : "as"} ${n} ${periodo === "mes" ? "meses" : "semanas"}: ${serie.map((s) => fmt(s.valor)).join(", ")}`}>

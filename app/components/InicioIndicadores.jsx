@@ -59,9 +59,9 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
             <fieldset key={id} className="m-0 p-2 rounded-lg border border-gypi-border">
               <legend className="text-[12px] font-bold text-gypi-text px-1">{INDICADORES[id].titulo}</legend>
               <div className="flex gap-2">
-                {[["bien", "Verde desde (%)"], ["atencion", "Amarillo desde (%)"]].map(([campo, texto]) => (
+                {[["bien", `Verde ${d.metas[id]?.menor ? "hasta" : "desde"} (%)`], ["atencion", `Amarillo ${d.metas[id]?.menor ? "hasta" : "desde"} (%)`]].map(([campo, texto]) => (
                   <label key={campo} className="flex-1 text-[12px] text-gypi-dim">{texto}
-                    <input type="number" min="0" max="100" step="0.1" value={editando[id][campo]} onChange={(e) => setEditando((x) => ({ ...x, [id]: { ...x[id], [campo]: e.target.value } }))} className="g-input text-[13px] w-full" />
+                    <input type="number" min="0" max={d.metas[id]?.menor ? 300 : 100} step="0.1" value={editando[id][campo]} onChange={(e) => setEditando((x) => ({ ...x, [id]: { ...x[id], [campo]: e.target.value } }))} className="g-input text-[13px] w-full" />
                   </label>
                 ))}
               </div>
@@ -73,7 +73,7 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
           </div>
         </div>
       ) : (
-        <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-2 gap-2">
           {d.produccion.map((ind) => <IndicadorTarjeta key={ind.id} ind={ind} goto={goto} />)}
         </ul>
       )}

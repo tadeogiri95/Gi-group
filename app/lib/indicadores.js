@@ -14,7 +14,8 @@
 //   P4 Plan cumplido         lo planificado que se hizo.
 // (Tadeo, 28/12: sin P5 a P8.)
 // K2 suma P1, margen de contribución por OT, por mes (margenContribucion.js;
-// solo Dueño y Supervisor, que ven costos y precios).
+// solo Dueño y Supervisor, que ven costos y precios). K3 suma P3, horas
+// reales contra presupuestadas de las OT cerradas, por mes (rendimientoHoras.js).
 import { semaforo } from "./panelProduccion";
 
 export const CLAVE_METAS = "indicadores_metas";
@@ -24,12 +25,15 @@ export const METAS_BASE = {
   entregas: { bien: 90, atencion: 75 },
   plan: { bien: 90, atencion: 75 },
   margen: { bien: 53.3, atencion: 45 },
+  // K3: horas reales ÷ presupuestadas; más es peor
+  horas: { bien: 110, atencion: 125, menor: true },
 };
 
 export const INDICADORES = {
   entregas: { titulo: "Producción a tiempo", pregunta: "¿Terminamos de fabricar antes del límite?", unidad: "%", destino: "proyectos:panel" },
   plan: { titulo: "Plan cumplido", pregunta: "¿Hicimos lo que planificamos?", unidad: "%", destino: "proyectos:panel" },
   margen: { titulo: "Margen de contribución por OT", pregunta: "¿Cada OT deja lo presupuestado para pagar la estructura?", unidad: "%", destino: "proyectos:reportes" },
+  horas: { titulo: "Horas reales contra presupuestadas", pregunta: "¿La gente tarda lo que presupuestamos? 100 % es justo lo presupuestado.", unidad: "%", destino: "proyectos:reportes" },
 };
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -41,7 +45,7 @@ export function metasDe(guardadas) {
   for (const [id, base] of Object.entries(METAS_BASE)) {
     const g = guardadas && typeof guardadas === "object" ? guardadas[id] : null;
     const bien = num(g?.bien), atencion = num(g?.atencion);
-    out[id] = bien != null && atencion != null && bien >= 0 && bien <= 100 && atencion >= 0 && atencion <= 100 && (base.menor ? atencion >= bien : atencion <= bien)
+    out[id] = bien != null && atencion != null && bien >= 0 && bien <= (base.menor ? 300 : 100) && atencion >= 0 && atencion <= (base.menor ? 300 : 100) && (base.menor ? atencion >= bien : atencion <= bien)
       ? { ...base, bien, atencion } : { ...base };
   }
   return out;
@@ -106,21 +110,49 @@ const nombreMes = (m) => MESES[Number(m.slice(5, 7)) - 1] || m;
  * P1 (K2): la tarjeta del margen de contribución desde margenPorMes. Se
  * muestra el último mes con OT cerradas con precio.
  */
-export function indicadorMargen(meses = [], metas = METAS_BASE) {
-  if (!meses.length) return null;
-  const m = metasDe(metas).margen;
+function mensual(id, meses, metas) {
+  const m = metasDe(metas)[id];
   const serie = meses.map((x) => ({ desde: x.mes, valor: x.valor }));
   const i = meses.map((x) => x.valor != null).lastIndexOf(true);
   const ultimo = i >= 0 ? meses[i] : meses[meses.length - 1];
   const valor = i >= 0 ? meses[i].valor : null;
   const anterior = i > 0 ? [...meses.slice(0, i)].reverse().find((x) => x.valor != null)?.valor ?? null : null;
+  const nombre = nombreMes(ultimo.mes);
+  return {
+    ultimo,
+    tarjeta: {
+      id, ...INDICADORES[id], valor, meta: m, color: semaforo(valor, m), serie,
+      cambio: valor != null && anterior != null ? redondear(valor - anterior) : null,
+      periodo: "mes", periodoTexto: `${nombre[0].toUpperCase()}${nombre.slice(1)} ${ultimo.mes.slice(0, 4)}`,
+    },
+  };
+}
+
+export function indicadorMargen(meses = [], metas = METAS_BASE) {
+  if (!meses.length) return null;
+  const { ultimo, tarjeta } = mensual("margen", meses, metas);
   const afuera = ultimo.sinPrecio ? ` · ${ultimo.sinPrecio} sin PRECIO en el Plan quedan afuera` : "";
   return {
-    id: "margen", ...INDICADORES.margen, valor, meta: m, color: semaforo(valor, m), serie,
-    cambio: valor != null && anterior != null ? redondear(valor - anterior) : null,
+    ...tarjeta,
     base: ultimo.conPrecio ? `${ultimo.conPrecio} OT cerradas con precio${afuera}. Se restan materiales, terceros, gastos de la OT y 3,2 % de impuestos y comisiones; la mano de obra no` : `Ninguna OT cerrada con precio${afuera}`,
     culpables: ultimo.peores.map((o) => ({ texto: `OT ${o.ot}${o.cliente ? ` · ${o.cliente}` : ""}`, detalle: `${o.pct.toLocaleString("es-AR")} %` })),
-    periodo: "mes", periodoTexto: `${nombreMes(ultimo.mes)[0].toUpperCase()}${nombreMes(ultimo.mes).slice(1)} ${ultimo.mes.slice(0, 4)}`,
+  };
+}
+
+const horasTxt = (h) => `${Number(h).toLocaleString("es-AR", { maximumFractionDigits: 1 })} h`;
+
+/** P3 (K3): la tarjeta de horas reales contra presupuestadas desde rendimientoPorMes. */
+export function indicadorHoras(meses = [], metas = METAS_BASE) {
+  if (!meses.length) return null;
+  const { ultimo, tarjeta } = mensual("horas", meses, metas);
+  const afuera = ultimo.sinHoras ? ` · ${ultimo.sinHoras} sin horas presupuestadas o reales quedan afuera` : "";
+  const etapa = ultimo.etapas.find((x) => x.demas > 0);
+  return {
+    ...tarjeta,
+    base: ultimo.conHoras
+      ? `${ultimo.conHoras} OT cerradas: ${horasTxt(ultimo.reales)} reales contra ${horasTxt(ultimo.presupuestadas)} presupuestadas${etapa ? `. La etapa que más se pasó: ${etapa.nombre}, ${horasTxt(etapa.demas)} de más (${etapa.pct} %)` : ""}${afuera}`
+      : `Ninguna OT cerrada con horas${afuera}`,
+    culpables: ultimo.peores.map((o) => ({ texto: `OT ${o.ot}${o.cliente ? ` · ${o.cliente}` : ""}`, detalle: `${horasTxt(o.demas)} de más (${o.pct} %)` })),
   };
 }
 

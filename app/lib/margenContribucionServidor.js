@@ -13,22 +13,31 @@ const trozos = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) 
 /** El mes (AAAA-MM) de una fecha en hora de Argentina. */
 const mesArg = (ts) => new Date(Date.parse(ts) - 3 * 3600000).toISOString().slice(0, 7);
 
-/** @returns {Promise<ReturnType<typeof margenPorMes>>} los últimos 6 meses */
-export async function margenDeEmpresa(e, hoy, { meses: n = 6 } = {}) {
+/**
+ * Las OT cerradas en los últimos n meses (el último cierre de cada una) y el
+ * mes de cierre de cada una. Lo usan el margen (K2) y las horas (K3).
+ * @returns {Promise<{ meses: string[], mesDe: Map<string, string>, proyectos: object[] }>}
+ */
+export async function otsCerradas(e, hoy, { meses: n = 6 } = {}) {
   const meses = mesesHasta(hoy, n);
   const desde = encodeURIComponent(`${meses[0]}-01T00:00:00-03:00`);
-  // El último cierre de cada OT (si se reabrió y se volvió a cerrar, vale el último)
+  // Si se reabrió y se volvió a cerrar, vale el último cierre
   const { data: cierres } = await sbGetAll(`costos_finales_ot?empresa_id=eq.${e}&estado=neq.anulado&cerrada_at=gte.${desde}&select=ot,cerrada_at&order=cerrada_at.desc`, { maxFilas: 5000 })
     .catch((err) => { logger.warn(`[margen] cierres: ${err?.message}`); return { data: [] }; });
   const mesDe = new Map();
   for (const c of cierres || []) if (!mesDe.has(String(c.ot))) mesDe.set(String(c.ot), mesArg(c.cerrada_at));
-  const ots = [...mesDe.keys()];
-  if (!ots.length) return margenPorMes([], meses);
   const proyectos = [];
-  for (const t of trozos(ots, 150)) {
+  for (const t of trozos([...mesDe.keys()], 150)) {
     const { data } = await sbGetAll(`proyectos?empresa_id=eq.${e}&ot=in.(${lista(t)})&estado=eq.cerrado&select=*`);
     proyectos.push(...(data || []));
   }
+  return { meses, mesDe, proyectos };
+}
+
+/** @returns {Promise<ReturnType<typeof margenPorMes>>} los últimos 6 meses */
+export async function margenDeEmpresa(e, hoy, { meses: n = 6, cerradas = null } = {}) {
+  const { meses, mesDe, proyectos } = cerradas || await otsCerradas(e, hoy, { meses: n });
+  if (!proyectos.length) return margenPorMes([], meses);
   const [materiales, { precios }] = await Promise.all([costoMaterialesDeOts(e, proyectos), preciosYMinimo(e, proyectos.map((p) => String(p.ot)))]);
   const extras = await extrasDeOts(e, proyectos, materiales);
   const filas = proyectos.map((p) => {
