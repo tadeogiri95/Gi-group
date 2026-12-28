@@ -38,7 +38,8 @@ import VerPdfOt from "../VerPdfOt";
 import MisPlanillas, { detalleMisPlanillas, useMisPlanillas } from "../MisPlanillas";
 import { usePdfsOt } from "../../hooks/usePdfsOt";
 import { CAMPOS_VEHICULO, conResponsables, detalleMiMantenimiento, resumenMiMantenimiento } from "../../lib/mantenimiento";
-import { sb } from "../../lib/supabase";
+import { sb, apiFetch } from "../../lib/supabase";
+import { botonesDelPuesto } from "../../lib/inicioPorPuesto";
 import { esDeDiseno } from "../../lib/presupuestos";
 // 🧮 Presupuestos (233): solo el área Diseño; se baja recién al abrirlo
 const PresupuestosScreen = dynamic(() => import("../PresupuestosScreen"), { ssr: false });
@@ -122,6 +123,17 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
   const conPresupuestos = !demo && tieneModulo(empresa, "presupuestos") && esDeDiseno(usuario?.area);
   const [verPresupuestos, setVerPresupuestos] = useState(false);
   const [avisarFalla, setAvisarFalla] = useState(false);
+  // Cambio 15 (28/12): primero lo que sirve para su puesto; lo demás atrás de "Ver todas las opciones"
+  const [miPuesto, setMiPuesto] = useState(null);
+  const [verTodo, setVerTodo] = useState(false);
+  useEffect(() => {
+    if (demo) return;
+    let vivo = true;
+    apiFetch("/api/puestos/mio").then((r) => (r.ok ? r.json() : null)).then((d) => { if (vivo && d?.puesto) setMiPuesto(d); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [demo]);
+  const delPuesto = botonesDelPuesto(miPuesto, { es_instalador: !!usuario?.es_instalador });
+  const ve = (id) => verTodo || !delPuesto || delPuesto.has(id);
   const conMiMant = !mant.cargando && (usuario?.es_mantenimiento || mant.items.length > 0);
   const resumenMant = resumenMiMantenimiento(mant.items);
   // Los vehículos de los que es chofer (Mantenimiento, parte 29). Sin la
@@ -251,16 +263,16 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
           {!demo && !usuario?.es_instalador && tieneModulo(empresa, "proyectos") && <PlanSemana divisionUsuario={usuario?.division} />}
           <Seccion titulo="Producción">
             {/* P2 (07/12): el mismo 📈 Avance de la OT y del Tablero, directo a lo que más se usa en planta */}
-            {conTareas && !demo && (
+            {conTareas && !demo && ve("escanear") && (
               <BotonAvance usuario={usuario} etapas={etapas} tareaActiva={tareaActiva} directo="escanear"
                 boton={(abrir) => <BotonAccion icono="🧩" titulo="Escanear piezas" detalle="Marcá por qué etapa pasó cada pieza" destacado ancha onClick={abrir} />} />
             )}
-            {conTareas && !demo && (
+            {conTareas && !demo && ve("terminar") && (
               <BotonAvance usuario={usuario} etapas={etapas} directo="terminar"
                 boton={(abrir) => <BotonAccion icono="✅" titulo="Terminé una etapa" detalle="Avisás que terminaste la etapa" onClick={abrir} />} />
             )}
-            {conTareas && !demo && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Cuántas van escaneadas" onClick={() => setElegirPiezas(true)} />}
-            {conProyectos && pdfsOt && <BotonAccion icono="📄" titulo="Ver PDF de una OT" detalle="Escaneá su QR" onClick={() => setVerPdf(true)} />}
+            {conTareas && !demo && ve("piezas") && <BotonAccion icono="📋" titulo="Piezas de una OT" detalle="Cuántas van escaneadas" onClick={() => setElegirPiezas(true)} />}
+            {conProyectos && pdfsOt && ve("pdf") && <BotonAccion icono="📄" titulo="Ver PDF de una OT" detalle="Escaneá su QR" onClick={() => setVerPdf(true)} />}
             {planillas && <BotonAccion icono="📐" titulo="Mis planillas" detalle={detalleMisPlanillas(planillas)} onClick={() => setVerPlanillas(true)} />}
             {conPresupuestos && <BotonAccion icono="🧮" titulo="Presupuestos" detalle="Presupuestar ítems y materiales" onClick={() => setVerPresupuestos(true)} />}
           </Seccion>
@@ -268,11 +280,11 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
             {/* B5 (auditoría 17/12): si hoy todavía no se contaron 5 artículos, el recordatorio */}
             {conStock && <RecordatorioConteo usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} ancha />}
             {/* S2 (07/12): un solo 📦 Mover stock (retiro, devolución, placas cortadas, material de una OT) */}
-            {conStock && (
+            {conStock && ve("retirar") && (
               <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} directo="retiro"
                 boton={(abrir) => <BotonAccion icono="📦" titulo="Retirar material" detalle="Retiro o devolución (con el QR)" onClick={abrir} />} />
             )}
-            {conStock && (
+            {conStock && ve("placas") && (
               <BotonMoverStock usuario={usuario} empresaId={usuario.empresa_id || empresa?.id} directo="placas"
                 boton={(abrir) => <BotonAccion icono="🪚" titulo="Placas cortadas" detalle="Anotá las placas que cortaste" onClick={abrir} />} />
             )}
@@ -280,12 +292,12 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
           <Seccion titulo="Logística">
             {conViajes && !viajeHoy && botonViajes}
             {/* Acopio y carga: el responsable elige la OT sin depender del QR de un rótulo */}
-            {conTareas && onAbrirCarga && <BotonAccion icono="🏷️" titulo="Carga de una OT" detalle="Bultos, rótulos y camión" onClick={() => setElegirCarga(true)} />}
+            {conTareas && onAbrirCarga && ve("carga") && <BotonAccion icono="🏷️" titulo="Carga de una OT" detalle="Bultos, rótulos y camión" onClick={() => setElegirCarga(true)} />}
           </Seccion>
           <Seccion titulo="Mantenimiento">
             {conMiMant && !mantVencido && botonMant}
             {/* Parte 35 (134): cualquiera avisa que una máquina tiene un problema */}
-            {conMaquinaria && <BotonAccion icono="⚠️" titulo="Avisar una falla" detalle="Una máquina anda mal o se paró" onClick={() => setAvisarFalla(true)} />}
+            {conMaquinaria && ve("falla") && <BotonAccion icono="⚠️" titulo="Avisar una falla" detalle="Una máquina anda mal o se paró" onClick={() => setAvisarFalla(true)} />}
             {misVehiculos.length > 0 && (
               <BotonAccion icono="🚐" titulo="Checklist de mi vehículo" detalle={`${misVehiculos.map((v) => v.patente).join(", ")}: fluidos, neumáticos, luces y papeles`} onClick={() => setChecklist(true)} />
             )}
@@ -293,6 +305,15 @@ export default function HomeEmp({ usuario, ctx, empresa, tareaActiva = null, eta
           <Seccion titulo="Mi caja">
             {miCaja.cajas.length > 0 && !cajaPendiente && botonCaja}
           </Seccion>
+          {delPuesto && (
+            <div className="mb-[18px] flex flex-col items-center gap-1">
+              <button type="button" onClick={() => setVerTodo((v) => !v)} aria-expanded={verTodo}
+                className="min-h-[44px] px-4 rounded-xl border border-gypi-border bg-gypi-surface text-[14px] font-semibold text-gypi-text cursor-pointer font-body">
+                {verTodo ? "Ver solo lo de mi puesto" : "➕ Ver todas las opciones"}
+              </button>
+              <span className="text-[12px] text-gypi-dim">{verTodo ? "Estás viendo todo" : `Ves lo que usa tu puesto: ${miPuesto?.puesto || "instalación"}`}</span>
+            </div>
+          )}
         </>);
       })()}
       {elegirPiezas && (
