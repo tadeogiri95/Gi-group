@@ -92,7 +92,7 @@ test("/api/indicadores — el Dueño guarda solo las metas cambiadas en config_s
   assert.equal(res.status, 403);
 });
 
-test("/api/indicadores GET — con la base vacía arma las dos tarjetas sin romperse", async () => {
+test("/api/indicadores GET — con la base vacía arma las tarjetas sin romperse", async () => {
   global.fetch = createFetchMock([
     ...authPassHandlers(),
     { match: (u) => u.includes("/rest/v1/empresa?"), respond: () => ({ status: 200, body: [{ plan_activo: "planta_15", plan_vence: "2099-01-01" }] }) },
@@ -101,8 +101,10 @@ test("/api/indicadores GET — con la base vacía arma las dos tarjetas sin romp
   const res = await api.GET(await req("gerencial"));
   const d = await res.json();
   assert.equal(res.status, 200, d.error);
-  assert.deepEqual(d.produccion.map((x) => x.id), ["entregas", "plan"]);
-  assert.equal(d.produccion[0].serie.length, 5);
+  assert.deepEqual(d.produccion.map((x) => x.id), ["margen", "entregas", "plan"], "el Dueño ve también el margen");
+  assert.equal(d.produccion[0].valor, null);
+  assert.equal(d.produccion[0].serie.length, 6);
+  assert.equal(d.produccion[1].serie.length, 5);
 });
 
 const RESPUESTA = { ok: true, metas: METAS_BASE, produccion: indicadoresProduccion(PANEL) };
