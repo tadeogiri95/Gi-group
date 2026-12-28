@@ -33,6 +33,7 @@ import { apiFetch } from "./lib/supabase";
 import { conBoton } from "./lib/menuGestion";
 import InicioFinanzas from "./components/InicioFinanzas";
 import InicioIndicadores from "./components/InicioIndicadores";
+import InicioIndicadoresFinanzas from "./components/InicioIndicadoresFinanzas";
 
 /* ═══════════════════════════════════════════════════════
    PANEL DE CONTROL (Inicio de gerencia)
@@ -389,6 +390,7 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
         </>
       )}
       {/* ─── 2. 💰 Finanzas (solo el Dueño) ─── */}
+      {duenoFinanzas && <InicioIndicadoresFinanzas goto={goto} vuelta={vuelta} />}
       {duenoFinanzas && <InicioFinanzas pedido={pedidoFinanzas} goto={goto} />}
       {/* ─── 3. 🌡️ Lo que se cargó esta semana ─── */}
       {!isDemo && <TermometroUso usuario={usuario} goto={goto} vuelta={vuelta} />}

@@ -31,6 +31,8 @@ export async function GET(request) {
     const sesion = await validarToken(request);
     if (!sesion?.empresa_id) return respuestaNoAutorizado();
     if (!ROLES.has(sesion.rol)) return json({ error: "Solo gerencia y administración ven los indicadores" }, 403);
+    // K4: los indicadores de Finanzas se calculan en el Inicio; acá solo sus metas
+    if (new URL(request.url).searchParams.get("solo") === "metas") return json({ ok: true, metas: metasDe((await leerFila(sesion))?.valor?.metas) });
     const sinModulo = await requireModuloSesion(sesion, "proyectos");
     if (sinModulo) return sinModulo;
     // K2: el margen solo para quien ve costos y precios (Dueño y Supervisor)
@@ -67,9 +69,10 @@ export async function POST(request) {
     const sinConfigurar = await rechazarSiNoConfigura(sesion);
     if (sinConfigurar) return sinConfigurar;
     const d = await request.json().catch(() => ({}));
-    const metas = metasParaGuardar(d?.metas);
-    const valor = { metas, actualizado_at: new Date().toISOString() };
     const fila = await leerFila(sesion);
+    // K4: cada sección guarda solo sus metas; las otras quedan como estaban
+    const metas = metasParaGuardar({ ...metasDe(fila?.valor?.metas), ...(d?.metas && typeof d.metas === "object" ? d.metas : {}) });
+    const valor = { metas, actualizado_at: new Date().toISOString() };
     if (fila) await sbPatch(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_METAS}`, { valor }, { sesion });
     else await sbPost("config_sistema", { empresa_id: sesion.empresa_id, clave: CLAVE_METAS, valor }, { sesion });
     return json({ ok: true, metas: metasDe(metas) });
