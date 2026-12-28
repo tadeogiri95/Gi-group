@@ -11,6 +11,9 @@
 //   POST { accion: "no_es", a, b } → 27/12 (cambio 7): "¿Quién es este
 //       nombre?" no vuelve a proponer ese par (claves "c12" o "eCEVT");
 //       queda en config_sistema clientes_no_es. El GET lo trae en no_es.
+//       28/12 (cambio 8): el GET trae también cuits_facturas (CUIT y nombre de
+//       las facturas de venta del S.O.S) para proponer el CUIT que le falta a
+//       un cliente; se guarda con "editar". "No es" de un CUIT: b = "e<CUIT>".
 //   POST { accion: "cobrar", cliente_id, fecha, proyecto_id?, notas?, formas: [...] }
 //       → las operaciones del cobro y los cheques recibidos (a la cartera).
 //   POST { accion: "anular_cobro", grupo } → anula todo el cobro (no se borra);
@@ -54,6 +57,8 @@ import {
   ORIGEN_COBRO, armarCobro, clientesNuevosDeOt, cobroParaCorregir, cuentasDeudores, emparejarCliente, operacionSaldoInicialCliente, validarCliente,
 } from "../../../lib/finanzasClientes";
 import { CLAVE_NO_ES, MAX_NO_ES, claveNoEs, leerNoEs } from "../../../lib/clientesNombres";
+import { facturasConCuit } from "../../../lib/clientesCuit";
+import { CLAVE_SOS_VENTAS } from "../../../lib/finanzasSosVentas";
 import { ajustarSaldo, ajustarSaldosVarios } from "../../../lib/finanzasAjusteSaldoServidor";
 import { cargarDescuento } from "../../../lib/finanzasDescuentosServidor";
 import { opIdsDe, problemaDeForma, registrarOperaciones, yaRegistradas } from "../../../lib/finanzasMotor";
@@ -97,8 +102,13 @@ export async function GET(request) {
     const faltanCuentas = cuentasVentas(cuentas).error || null;
     // La forma de pago con detalle de cada cobro (10/12): dólares con cantidad y cambio, cheques
     const detalles_pago = detallesPorOperacion(operaciones, ctx);
-    const noEs = await leerFilaNoEs(sesion).then((f) => leerNoEs(f?.valor)).catch(() => []);
-    return NextResponse.json({ cuentas, clientes, tesoreria, proyectos, operaciones, detalles_pago, cuentas_deudores: deu, ventas_ot: { ...ventasOt, error: faltanCuentas }, no_es: noEs });
+    const [noEs, cuitsFacturas] = await Promise.all([
+      leerFilaNoEs(sesion).then((f) => leerNoEs(f?.valor)).catch(() => []),
+      // Cambio 8: el CUIT de las facturas de venta del S.O.S, para completar el del cliente
+      sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.${CLAVE_SOS_VENTAS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] })
+        .then((r) => facturasConCuit(r?.[0]?.valor)).catch(() => []),
+    ]);
+    return NextResponse.json({ cuentas, clientes, tesoreria, proyectos, operaciones, detalles_pago, cuentas_deudores: deu, ventas_ot: { ...ventasOt, error: faltanCuentas }, no_es: noEs, cuits_facturas: cuitsFacturas });
   } catch (err) {
     if (falta177(err)) return NextResponse.json({ error: FALTA_177, falta_migracion: true }, { status: 409 });
     return errorFinanzas(err, "clientes GET");
