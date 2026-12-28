@@ -164,7 +164,7 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
         {id === "planificacion" && <ParametrosPlanificacion empresaId={empresaId} />}
         {id === "planillas"     && <PlanillasConectadas empresa={empresa} />}
         {id === "modulos"       && <ModulosScreen onUpdateEmpresa={onUpdateEmpresa} />}
-        {id === "accesos"       && <AccesosScreen />}
+        {id === "accesos"       && <AccesosScreen empresa={empresa} />}
         {id === "privacidad"    && <PrivacidadPanel usuario={usuario} empresa={empresa} />}
         </fieldset>}
       </div>
