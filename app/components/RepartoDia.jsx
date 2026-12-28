@@ -21,6 +21,7 @@ import {
   nombreVehiculo, obrasDe, paraGuardar, resumenReparto,
 } from "../lib/repartoDia";
 import { avisosReparto, mensajeWhatsapp } from "../lib/repartoAvisos";
+import { esDelReparto, textoViajes } from "../lib/repartoViajes";
 import ElegirOtCarga from "./ElegirOtCarga";
 
 const sumarDias = (f, n) => {
@@ -161,6 +162,7 @@ export default function RepartoDia({ empresaId, usuario = null, conLogistica = f
   const [aviso, setAviso] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [delDia, setDelDia] = useState({ vacaciones: [], viajes: [] }); // para los avisos
+  const [vueltaViajes, setVueltaViajes] = useState(0); // relee los viajes después de guardar
   const puede = puedeGestionarLogistica(usuario?.rol);
 
   // Lo que no cambia con el día: Flota, equipo, OT y el plan de instalación
@@ -215,11 +217,11 @@ export default function RepartoDia({ empresaId, usuario = null, conLogistica = f
     Promise.all([
       sbGetAll(`solicitudes?tipo=eq.vacaciones&estado=eq.aprobado&fecha=lte.${fecha}&or=(fecha_hasta.gte.${fecha},fecha.eq.${fecha})&select=id,empleado_id,nombre_empleado,tipo,estado,fecha,fecha_hasta,motivo`, { maxFilas: 500 }).catch(() => ({ data: [] })),
       conLogistica
-        ? sbGetAll(`logistica_viajes?fecha=eq.${fecha}&select=id,numero,fecha,estado,vehiculo_id,chofer_id`, { maxFilas: 200 }).catch(() => ({ data: [] }))
+        ? sbGetAll(`logistica_viajes?fecha=eq.${fecha}&select=id,numero,fecha,estado,vehiculo_id,chofer_id,notas`, { maxFilas: 200 }).catch(() => ({ data: [] }))
         : Promise.resolve({ data: [] }),
     ]).then(([va, vi]) => { if (vivo) setDelDia({ vacaciones: va.data || [], viajes: vi.data || [] }); });
     return () => { vivo = false; };
-  }, [empresaId, puede, fecha, conLogistica]);
+  }, [empresaId, puede, fecha, conLogistica, vueltaViajes]);
 
   const planDelDia = useMemo(() => (base?.planItems || []).filter((i) => i.fecha === fecha), [base, fecha]);
 
@@ -285,7 +287,9 @@ export default function RepartoDia({ empresaId, usuario = null, conLogistica = f
       const r = await apiFetch("/api/reparto", { method: "POST", body: JSON.stringify({ fecha, cuadrillas: paraGuardar(cuadrillas) }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok) throw new Error(d.error || "No se pudo guardar");
-      setAviso(`✅ Reparto del ${fechaCorta(fecha)} guardado.`);
+      setAviso(`✅ Reparto del ${fechaCorta(fecha)} guardado.${textoViajes(d.viajes) ? ` ${textoViajes(d.viajes)}` : ""}`);
+      if (d.viajes?.error) setError(d.viajes.error);
+      setVueltaViajes((n) => n + 1);
       await cargarDia();
     } catch (e) {
       setError(e.message);
@@ -335,6 +339,12 @@ export default function RepartoDia({ empresaId, usuario = null, conLogistica = f
           </div>
         ))}
       </div>
+
+      {delDia.viajes.some((v) => esDelReparto(v) && v.estado !== "cancelado") && (
+        <p role="status" className="m-0 mb-3 text-[13px]">
+          🚚 Ya están en Logística → Viajes: {delDia.viajes.filter((v) => esDelReparto(v) && v.estado !== "cancelado").map((v) => `N° ${v.numero} (${nombreVehiculo(vehiculos.get(v.vehiculo_id))})`).join(", ")}. Se actualizan solos cada vez que guardás.
+        </p>
+      )}
 
       {avisos.some((a) => !a.libre) && (
         <section aria-label="Avisos del reparto" className="p-3 mb-3 rounded-[12px] border-2 border-gypi-amber bg-gypi-surface">

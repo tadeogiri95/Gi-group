@@ -8,6 +8,11 @@
 //        había. Lo guardan quienes gestionan Logística (Dueño, supervisores y
 //        Administración). Una persona va en una sola cuadrilla, un vehículo
 //        una sola vez y el que maneja tiene que ir en el vehículo.
+//        28/12 (cambio 9): si el día es hoy o uno que viene, cada vehículo con
+//        obras queda además como viaje de Logística (repartoViajesServidor):
+//        responde viajes { creados, cambiados, cancelados, salieron } con los
+//        números. Si los viajes fallan, el reparto queda guardado igual
+//        (viajes.error).
 // La lectura va por /api/data (reparto_cuadrillas, solo lectura).
 // Con RLS_RUTAS=on todo va con el pase del usuario ({ sesion }).
 import { NextResponse } from "next/server";
@@ -22,6 +27,7 @@ import { puedeGestionarLogistica } from "../../lib/logistica";
 import { AVISO_MIGRACION_REPARTO, problemaReparto, miReparto } from "../../lib/repartoDia";
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
+import { sincronizarViajes } from "../../lib/repartoViajesServidor";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 const faltaMigracion = (err) => /reparto_cuadrillas/.test(String(err?.message)) && /does not exist|42P01|PGRST205|schema cache/.test(String(err?.message));
@@ -102,7 +108,11 @@ export async function POST(request) {
       }));
       const guardadas = filas.length ? ((await sbPost("reparto_cuadrillas", filas, opts)) || []) : [];
       broadcastRefresh(e, "reparto_cuadrillas");
-      return json({ ok: true, cuadrillas: guardadas });
+      const viajes = await sincronizarViajes(sesion, fecha, cuadrillas).catch((err) => {
+        logger.warn("[reparto] no se pudieron armar los viajes", err);
+        return { error: "El reparto quedó guardado, pero no se pudieron armar los viajes de Logística" };
+      });
+      return json({ ok: true, cuadrillas: guardadas, viajes });
     } catch (err) {
       if (faltaMigracion(err)) return json({ error: AVISO_MIGRACION_REPARTO }, 409);
       throw err;
