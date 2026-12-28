@@ -35,6 +35,18 @@ export default function PermisosEspeciales({ empresa = null }) {
   const perfil = useMemo(() => (persona?.nivel ? perfilEfectivo(persona.nivel.perfil, persona.permisos) : []), [persona]);
   const vista = useMemo(() => (persona ? verComo({ empresa, persona }) : null), [persona, empresa]);
 
+  const cambiarAplicado = async () => {
+    setGuardando(true);
+    setError("");
+    try {
+      const r = await apiFetch("/api/accesos/permisos", { method: "PATCH", body: JSON.stringify({ aplicar: !datos.aplicado }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "No se pudo guardar");
+      setDatos(d);
+    } catch (e) { setError(e.message); }
+    setGuardando(false);
+  };
+
   const alternar = async (id) => {
     const permisos = persona.permisos.includes(id) ? persona.permisos.filter((x) => x !== id) : [...persona.permisos, id];
     setGuardando(true);
@@ -54,6 +66,28 @@ export default function PermisosEspeciales({ empresa = null }) {
       <h3 className="m-0 font-heading text-[15px] font-bold text-gypi-text">🎟 Permisos especiales y 👁 Ver Gypi como…</h3>
       <p className="m-0 text-[13px] text-gypi-dim">Elegí una persona: vas a ver qué puede por el nivel de su puesto, los permisos especiales que le podés tildar y qué ve hoy en Gypi.</p>
       {error && <div role="alert" className="text-[13px] text-gypi-red">{error}</div>}
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-gypi-border p-2.5">
+        <div className="text-[13px]">
+          <b className="text-gypi-text">Aplicar el perfil del puesto</b>
+          <p className="m-0 text-[12px] text-gypi-dim">{datos.aplicado
+            ? "Prendido: Gypi no deja hacer lo que el nivel de su puesto marca \"No\" (o \"Permiso\" sin el tilde), aunque el rol lo deje. A vos no te afecta."
+            : "Apagado: cada uno puede lo que le da su rol. Revisá con \"Ver Gypi como…\" y prendelo cuando esté bien."}</p>
+        </div>
+        <button type="button" role="switch" aria-checked={!!datos.aplicado} aria-label="Aplicar el perfil del puesto" disabled={guardando}
+          onClick={cambiarAplicado}
+          className={`shrink-0 min-h-[44px] px-3 rounded-lg border-none text-[12px] font-bold cursor-pointer ${datos.aplicado ? "bg-gypi-green/15 text-gypi-green-ink" : "bg-gypi-surface text-gypi-dim"}`}>
+          {datos.aplicado ? "✓ Prendido" : "Prender"}
+        </button>
+      </div>
+      {datos.conflictos?.length > 0 && (
+        <div className="rounded-lg border border-gypi-amber/40 bg-gypi-amber/10 p-2.5">
+          <div className="text-[13px] font-bold text-gypi-amber-ink">⚠ Para revisar: dio de alta un proveedor y le aprobó o pagó</div>
+          <p className="m-0 text-[12px] text-gypi-dim">No es un error ni se bloquea: conviene que dar de alta proveedores y aprobar sus pagos lo hagan personas distintas.</p>
+          <ul className="m-0 mt-1 pl-4 text-[13px] text-gypi-text">
+            {datos.conflictos.map((c) => <li key={c.empleado_id}><b>{c.nombre}</b>: {c.proveedores.map((p) => `${p.nombre || "proveedor"} (${p.que})`).join(", ")}</li>)}
+          </ul>
+        </div>
+      )}
       <label className="text-[12px] text-gypi-dim">Persona
         <select value={elegida} onChange={(e) => setElegida(e.target.value)} className="g-input text-[13px] w-full mt-1">
           <option value="">Elegí a alguien…</option>
@@ -83,7 +117,7 @@ export default function PermisosEspeciales({ empresa = null }) {
                 ))}
               </ul>
               {datos.sin_266 && <p className="m-0 mt-1.5 text-[12px] text-gypi-amber-ink">Para tildar permisos falta correr la migración 266 en Supabase.</p>}
-              <p className="m-0 mt-1.5 text-[12px] text-gypi-dim">Los permisos quedan guardados. Lo que ve la persona todavía sale de su rol y de los módulos de arriba: el próximo cambio hace que Gypi aplique este perfil.</p>
+              <p className="m-0 mt-1.5 text-[12px] text-gypi-dim">Los permisos quedan guardados. {datos.aplicado ? "Con el perfil prendido, Gypi ya lo aplica en Finanzas, Sueldos, Mi caja, Reparto y Minuta, costos de OT, pedidos de compra y Configuración." : "Se aplica cuando prendas \"Aplicar el perfil del puesto\" arriba."}</p>
             </div>
           )}
           {vista && (

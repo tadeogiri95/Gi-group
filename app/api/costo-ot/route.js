@@ -20,6 +20,7 @@ import { SKU_VALIDO } from "../../lib/stock";
 import { logger } from "../../lib/logger";
 import { elegirPrecio, fechaCargaOt, filaPrecioFijo } from "../../lib/costoMateriales";
 import { costoMaterialesDeOt, faltaMigracionCosto as faltaMigracion, guardarFijos, preciosDe, proyectoDe } from "../../lib/costoMaterialesServidor";
+import { rechazarSiPerfil } from "../../lib/perfilServidor";
 
 const OT_VALIDA = /^[^"',()\\]{1,40}$/;
 
@@ -29,6 +30,9 @@ async function sesionDueno(request) {
   if (!(await comoDueno(sesion))) {
     return { response: NextResponse.json({ error: "Solo el dueño y los supervisores ven el costo de las OT" }, { status: 403 }) };
   }
+  // Cambio 14: con el perfil prendido, según su nivel
+  const sinPerfil = await rechazarSiPerfil(sesion, "costos");
+  if (sinPerfil) return { response: sinPerfil };
   return { sesion };
 }
 

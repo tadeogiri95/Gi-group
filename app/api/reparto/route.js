@@ -28,6 +28,7 @@ import { AVISO_MIGRACION_REPARTO, problemaReparto, miReparto } from "../../lib/r
 import { hoyArg } from "../../lib/dates";
 import { logger } from "../../lib/logger";
 import { sincronizarViajes } from "../../lib/repartoViajesServidor";
+import { rechazarSiPerfil } from "../../lib/perfilServidor";
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 const faltaMigracion = (err) => /reparto_cuadrillas/.test(String(err?.message)) && /does not exist|42P01|PGRST205|schema cache/.test(String(err?.message));
@@ -79,6 +80,9 @@ export async function POST(request) {
     const sinModulo = await requireModuloSesion(sesion, "logistica");
     if (sinModulo) return sinModulo;
     if (!puedeGestionarLogistica(sesion.rol)) return json({ error: "El reparto del día lo arma gerencia o administración" }, 403);
+    // Cambio 14: con el perfil prendido, según su nivel
+    const sinPerfil = await rechazarSiPerfil(sesion, "reparto");
+    if (sinPerfil) return sinPerfil;
     const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
     if (sinPlan) return sinPlan;
     const parsed = validateBody(repartoBody, await request.json().catch(() => null));

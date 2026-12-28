@@ -75,6 +75,7 @@ import { ipCliente } from "../../lib/ip";
 import { accesoSesion, leerAccesos, requireModuloSesion } from "../../lib/accesosServidor";
 import { CLAVE_PASES, ORIGEN_PASE, cajasQueConfirma, destinosPase, guardarPases, leerPases, operacionDePase, origenesPase, paseIgualPendiente, pasesDe, validarPase, validarRecibido } from "../../lib/finanzasPases";
 import { registrarOperaciones, yaRegistradas } from "../../lib/finanzasMotor";
+import { perfilDeja, rechazarSiPerfil } from "../../lib/perfilServidor";
 
 const COLUMNAS = "id,fecha,tipo,total,moneda,total_ars,cuenta_debe,cuenta_haber,descripcion,origen,estado,anulada_at";
 const sinTabla = (err) => /does not exist|42P01|42703|PGRST20[045]|schema cache/.test(String(err?.message));
@@ -174,6 +175,8 @@ export async function GET(request) {
   const sesion = await validarToken(request);
   if (!sesion?.empresa_id) return respuestaNoAutorizado();
   try {
+    // Cambio 14: con el perfil prendido, sin el permiso no ve su caja
+    if (!(await perfilDeja(sesion, "mi_caja"))) return NextResponse.json({ cajas: [], sin_permiso_perfil: true });
     const cajas = await misCajas(sesion);
     if (!cajas.length) return NextResponse.json({ cajas: [] });
     const e = sesion.empresa_id;
@@ -509,6 +512,8 @@ export async function POST(request) {
   if (!sesion?.empresa_id) return respuestaNoAutorizado();
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
+  const sinPerfil = await rechazarSiPerfil(sesion, "mi_caja");
+  if (sinPerfil) return sinPerfil;
   const d = await request.json().catch(() => null);
   if (!d || typeof d !== "object") return NextResponse.json({ error: "Pedido inválido" }, { status: 400 });
   try {

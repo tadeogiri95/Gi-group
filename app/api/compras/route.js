@@ -70,6 +70,7 @@ import { esComprador, guardarProveedor, unirProveedores, repetidos, bajaProveedo
 import { crearPedido, crearPedidos, anularPedido, editarPedido } from "../../lib/comprasPedidosServidor";
 import { crearOrdenes, guardarOrden, enviarOrden, anularOrden, cerrarOrdenConFaltantes, crearRecepcion, anularRecepcion, corregirRecepcion, facturaOrden, faltaMigracionOtrasFacturas, guardarOtraFactura, anularOtraFactura } from "../../lib/comprasOrdenesServidor";
 import { pedirCotizacion, guardarCotizacion, quitarCotizacion, adjudicarOrden } from "../../lib/comprasCotizacionesServidor";
+import { rechazarSiPerfil } from "../../lib/perfilServidor";
 async function chequeos(sesion) {
   const sinPlan = await rechazarSiSinPlan(sesion.empresa_id);
   if (sinPlan) return sinPlan;
@@ -106,6 +107,11 @@ export async function POST(request) {
     if (bloqueo) return bloqueo;
     const d = parsed.data;
     try {
+      // Cambio 14: con el perfil prendido, pedir compras según su nivel
+      if (["pedido_crear", "pedidos_crear", "pedido_editar"].includes(d.accion)) {
+        const sinPerfil = await rechazarSiPerfil(sesion, "pedir_compras");
+        if (sinPerfil) return sinPerfil;
+      }
       if (d.accion === "pedido_crear") return await crearPedido(sesion, d);
       if (d.accion === "pedidos_crear") return await crearPedidos(sesion, d);
       if (d.accion === "pedido_anular") return await anularPedido(sesion, d.id);

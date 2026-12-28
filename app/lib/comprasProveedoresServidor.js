@@ -10,6 +10,7 @@ import { comoDueno } from "./alcance";
 import { unirProveedoresEnBase } from "./unirServidor";
 
 import { FALTA_183 } from "./comprasMigracionServidor";
+import { anotarProveedorNuevo } from "./perfilServidor";
 
 export async function esComprador(sesion) {
   return puedeComprar(sesion.rol);
@@ -65,6 +66,7 @@ export async function guardarProveedor(sesion, d) {
       return NextResponse.json({ ok: true, proveedor: p });
     }
     const [p] = (await sbPost("proveedores", { ...fila, empresa_id: e }, opts)) || [];
+    anotarProveedorNuevo(sesion, p);
     broadcastRefresh(e, "proveedores");
     return NextResponse.json({ ok: true, proveedor: p || fila });
   } catch (err) {

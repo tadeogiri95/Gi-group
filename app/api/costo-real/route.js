@@ -24,6 +24,7 @@ import { margen } from "../../lib/margenOt";
 import { sbGet, sbHeaders } from "../../lib/sbHelpers";
 import { validarPrecioLustrado, AVISO_MIGRACION_223 } from "../../lib/lustradoOt";
 import { CLAVE_DESGLOSE, leerDesglose } from "../../lib/costoHoraDesglose";
+import { rechazarSiPerfil } from "../../lib/perfilServidor";
 
 export const maxDuration = 30;
 
@@ -34,6 +35,8 @@ export async function GET(request) {
     const sesion = await validarToken(request);
     if (!sesion?.empresa_id) return respuestaNoAutorizado();
     if (!(await comoDueno(sesion))) return NextResponse.json({ error: "Solo el dueño y los supervisores ven el costo de las OT" }, { status: 403 });
+    const sinPerfil = await rechazarSiPerfil(sesion, "costos");
+    if (sinPerfil) return sinPerfil;
     const ot = new URL(request.url).searchParams.get("ot") || "";
     if (!OT_VALIDA.test(ot)) return NextResponse.json({ error: "OT inválida" }, { status: 400 });
     try {
@@ -71,6 +74,8 @@ export async function POST(request) {
     const sesion = await validarToken(request);
     if (!sesion?.empresa_id) return respuestaNoAutorizado();
     if (!(await comoDueno(sesion))) return NextResponse.json({ error: "Solo el dueño y los supervisores cargan el precio del lustrador" }, { status: 403 });
+    const sinPerfil = await rechazarSiPerfil(sesion, "costos");
+    if (sinPerfil) return sinPerfil;
     const body = await request.json().catch(() => null);
     const ot = String(body?.ot || "");
     if (!OT_VALIDA.test(ot)) return NextResponse.json({ error: "OT inválida" }, { status: 400 });
