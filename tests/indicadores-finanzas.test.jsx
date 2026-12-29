@@ -29,8 +29,11 @@ test("meses — se leen 9 hasta el mes en curso; millones cortos", () => {
 
 test("sin presupuesto — equilibrio con los 3 meses anteriores, margen, neto y fijos contra el promedio", () => {
   const t = indicadoresFinanzas({ res: RES, hoy: HOY });
-  assert.deepEqual(t.map((x) => x.id), ["equilibrio", "mc", "neto", "fijos"]);
-  const [eq, mc, neto, fijos] = t;
+  assert.deepEqual(t.map((x) => x.id), ["equilibrio", "mc", "ebitda", "neto", "fijos"]);
+  const [eq, mc, ebitda, neto, fijos] = t;
+  // Sin intereses, ganancias ni amortizaciones, el EBITDA es igual al neto
+  assert.equal(ebitda.valor, 15);
+  assert.deepEqual(ebitda.culpables, []);
   // Equilibrio de sep–nov: fijos promedio 70 ÷ MC (360/600 = 60 %) = 116,7. Proyección dic: 120 ÷ (15/31) = 248
   assert.equal(eq.valor, 212.6);
   assert.equal(eq.color, "bien");
@@ -58,7 +61,7 @@ test("con presupuesto — equilibrio y fijos contra el presupuesto del mes", () 
     { mes, codigo: "CMV_MAT", concepto: "Materiales", monto: 100 * M },
     { mes, codigo: "GO_ADM", concepto: "Administración", monto: 75 * M },
   ]);
-  const [eq, mc, , fijos] = indicadoresFinanzas({ res: RES, renglones, hoy: HOY });
+  const [eq, mc, , , fijos] = indicadoresFinanzas({ res: RES, renglones, hoy: HOY });
   // Equilibrio del presupuesto: 75 ÷ 60 % = 125
   assert.match(eq.base, /\$ 125 M por mes \(del presupuesto\)/);
   assert.match(mc.base, /Presupuesto: 60 %/);
@@ -82,7 +85,7 @@ test("metas — el equilibrio admite más de 100 %; se guardan solo las cambiada
 });
 
 test("tarjeta — se ve el número y al tocar, qué lo empuja y el botón al Estado de Resultados", () => {
-  const [, , , fijos] = indicadoresFinanzas({ res: RES, hoy: HOY });
+  const fijos = indicadoresFinanzas({ res: RES, hoy: HOY }).find((x) => x.id === "fijos");
   const destinos = [];
   render(<ul><IndicadorTarjeta ind={fijos} goto={(d) => destinos.push(d)} /></ul>);
   assert.ok(screen.getByText(/Lejos de la meta/));
@@ -130,4 +133,35 @@ test("días — la tarjeta dice días, no puntos", async () => {
   assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "ciclo"], "sin stock valuado no hay días de stock");
   render(<ul><IndicadorTarjeta ind={t[0]} /></ul>);
   assert.ok(screen.getByText(/60 días/));
+});
+
+test("EBITDA — antes del neto: neto + ganancias + financieros + amortizaciones", () => {
+  const amo = Array(9).fill(5 * M);
+  const fin = Array(9).fill(4 * M);
+  const gan = Array(9).fill(10 * M);
+  const res = { ...RES, filas: [...RES.filas,
+    { ...linea("CMV", "CMV", "CIF", amo), linea: "CMV_CIF_DEP" },
+    { ...linea("FIN", "FIN", "INT", fin), linea: "FIN_INT" },
+    { ...linea("GAN", "IMP", "GAN", gan), linea: "IMP_GAN" },
+  ] };
+  const t = indicadoresFinanzas({ res, hoy: HOY });
+  assert.deepEqual(t.map((x) => x.id), ["equilibrio", "mc", "ebitda", "neto", "fijos"]);
+  const ebitda = t[2];
+  const neto = t[3];
+  // Noviembre: 200 − 80 − 5 − 90 − 4 = 21 antes de ganancias; neto 11 (5,5 %); EBITDA 21 + 4 + 5 = 30 (15 %)
+  assert.equal(neto.valor, 5.5);
+  assert.equal(ebitda.valor, 15);
+  assert.equal(ebitda.color, "atencion");
+  assert.equal(ebitda.periodoTexto, "Noviembre 2026");
+  assert.deepEqual(ebitda.culpables.map((c) => c.texto), ["Amortizaciones", "Intereses y gastos financieros", "Impuesto a las ganancias"]);
+  assert.equal(ebitda.culpables[0].detalle, "2,5 % de lo entregado");
+  // Con presupuesto: 250 − 100 − 75 − 10 (amortizaciones) = 65 antes de ganancias; EBITDA 75 ÷ 250 = 30 %
+  const renglones = meses.flatMap((mes) => [
+    { mes, codigo: "ING_ENT", concepto: "Entregas", monto: 250 * M },
+    { mes, codigo: "CMV_MAT", concepto: "Materiales", monto: 100 * M },
+    { mes, codigo: "CMV_CIF_DEP", concepto: "Amortizaciones", monto: 10 * M },
+    { mes, codigo: "GO_ADM", concepto: "Administración", monto: 75 * M },
+  ]);
+  const conP = indicadoresFinanzas({ res, renglones, hoy: HOY }).find((x) => x.id === "ebitda");
+  assert.match(conP.base, /Presupuesto: 30 %/);
 });
