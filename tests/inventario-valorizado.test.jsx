@@ -225,3 +225,14 @@ test("Movimientos — el 📤 pedido desde Stock abre el formulario una sola vez
   render(<MovimientosScreen usuario={{ rol: "gerencial" }} />);
   assert.ok(screen.getByText("📥 Cargar ingreso"), "volver a la pestaña no reabre el formulario");
 });
+
+// 29/12: los días de stock del Inicio piden varias fechas de una vez
+test("/api/stock/inventario?cortes= — solo los totales a cada fecha, con una lectura de precios", async () => {
+  const urls = mockRuta({ movs: [{ id: 1, sku: "A", tipo: "ingreso", cantidad: 8 }] });
+  const r = new Request("http://localhost/api/stock/inventario?cortes=2026-01-05,nada,2099-01-01", { headers: { Authorization: `Bearer ${await token("gerencial")}` } });
+  const d = await (await api.GET(r)).json();
+  assert.equal(d.cortes.length, 2, "la fecha inválida no cuenta; la futura pasa a hoy");
+  assert.deepEqual(d.cortes[0], { fecha: "2026-01-05", total: 12000, sin_precio: 0, negativos: 0 });
+  assert.equal(d.cortes[1].total, 20000);
+  assert.equal(urls.filter((u) => u.includes("v_precios_articulos")).length, 1);
+});

@@ -13,7 +13,12 @@
 //                     fecha de entrega, menos lo cobrado. Lo que un cliente
 //                     pagó de más (seña de OT sin entregar) va aparte, no resta.
 //   F6 Días de pago   deudas comerciales ÷ variables del mes promedio × 30.
-//   F7 Días de stock  bienes de cambio ÷ variables del mes promedio × 30.
+//   F7 Días de stock  el inventario valorizado de Materiales ÷ los materiales
+//                     de un mes promedio del Estado de Resultados × 30 (29/12,
+//                     pedido de Tadeo: el stock es el de Materiales y el
+//                     consumo, el del método elegido en Resultados: %,
+//                     compras, necesidades o consumo). No el del libro, que
+//                     suma las compras y nunca baja el consumo.
 //   Ciclo de caja     stock + cobro − pago: los días que la plata está afuera.
 import { equilibrio, partidasReales } from "./finanzasEquilibrio";
 import { INDICADORES, metasDe, METAS_BASE } from "./indicadores";
@@ -23,7 +28,6 @@ import { DIAS_MES, finDeMesDe } from "./tableroMes";
 import { factorIva } from "./finanzasOtClientes";
 
 export const CAJA = "01.01.01";
-export const STOCK = "01.01.04";
 export const DEUDAS = "02.01.02";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -55,6 +59,17 @@ export function deudaDeEntregas(clientes = [], hasta = "") {
   return { deben, adelantaron, mayores: lista.sort((a, b) => b.saldo - a.saldo).slice(0, 2) };
 }
 
+/** Los materiales de cada mes del Estado de Resultados (renglones CMV_MAT, con el método elegido). */
+export function materialesPorMes(res) {
+  const n = res?.meses?.length || 0;
+  const out = Array.from({ length: n }, () => 0);
+  for (const f of res?.filas || []) {
+    if (f.tipo !== "linea" || f.origen !== "CMV" || f.grupo !== "MAT") continue;
+    (f.valores || []).forEach((v, i) => { if (i < n) out[i] += Number(v) || 0; });
+  }
+  return out;
+}
+
 /** Lo entregado (con IVA) en un mes promedio de esos meses (AAAA-MM). */
 export function entregasPorMes(clientes = [], meses = []) {
   if (!meses.length) return 0;
@@ -65,12 +80,13 @@ export function entregasPorMes(clientes = [], meses = []) {
 }
 
 /**
- * @param {{ res: object, cortes: { hasta: string, rubros: Record<string, number> }[], clientes?: object[]|null, previsto?: { semanas: string[], saldo: number[] }|null, metas?: object, hoy: string }} d
+ * @param {{ res: object, cortes: { hasta: string, rubros: Record<string, number> }[], clientes?: object[]|null, inventario?: { fecha: string, total: number, sin_precio?: number, negativos?: number }[], previsto?: { semanas: string[], saldo: number[] }|null, metas?: object, hoy: string }} d
  *   res = /api/finanzas/resultados; cortes = /api/finanzas/patrimonio?cortes=…; clientes = los de
- *   /api/finanzas/ot-clientes (sin ellos no hay días de cobro); previsto = el de /api/finanzas/flujo
+ *   /api/finanzas/ot-clientes (sin ellos no hay días de cobro); inventario = /api/stock/inventario?cortes=…
+ *   (sin él no hay días de stock); previsto = el de /api/finanzas/flujo
  * @returns {object[]} caja, cobro, pago, stock y ciclo (los que se pueden calcular)
  */
-export function indicadoresCaja({ res, cortes = [], clientes = null, previsto = null, metas = METAS_BASE, hoy }) {
+export function indicadoresCaja({ res, cortes = [], clientes = null, inventario = [], previsto = null, metas = METAS_BASE, hoy }) {
   const meses = res?.meses || [];
   if (!meses.length || !cortes.length) return [];
   const m = metasDe(metas);
@@ -78,13 +94,15 @@ export function indicadoresCaja({ res, cortes = [], clientes = null, previsto = 
   const actual = String(hoy).slice(0, 7);
   const cerrado = (i) => meses[i] < actual && hay(eq[i].entregas);
   const porMes = new Map(cortes.map((c) => [c.hasta.slice(0, 7), c]));
+  const invMes = new Map((inventario || []).map((x) => [String(x.fecha).slice(0, 7), x]));
+  const mat = materialesPorMes(res);
   // El mes promedio para cada mes: los 3 últimos cerrados hasta ese (sin el mes en curso)
   const promedio = (i) => {
     const ks = [];
     for (let k = meses[i] < actual ? i : i - 1; k >= 0 && ks.length < 3; k--) if (cerrado(k)) ks.push(k);
     if (!ks.length) return null;
     const p = (f) => ks.reduce((s, k) => s + f(eq[k]), 0) / ks.length;
-    return { entregas: p((x) => x.entregas), variables: p((x) => x.variables), gastos: p((x) => x.variables + x.fijos), meses: ks.length, cuales: ks.map((k) => meses[k]) };
+    return { entregas: p((x) => x.entregas), variables: p((x) => x.variables), materiales: ks.reduce((t, k) => t + mat[k], 0) / ks.length, gastos: p((x) => x.variables + x.fijos), meses: ks.length, cuales: ks.map((k) => meses[k]) };
   };
   const dias = (saldo, base) => (base > 0 ? Math.round((saldo / base) * DIAS_MES) : null);
   const puntos = meses.map((mes, i) => {
@@ -98,9 +116,10 @@ export function indicadoresCaja({ res, cortes = [], clientes = null, previsto = 
     const deuda = clientes ? deudaDeEntregas(clientes, c.hasta) : null;
     const cobro = deuda ? dias(deuda.deben, entregado) : null;
     const pago = dias(Math.abs(r(DEUDAS)), pr.variables);
-    const stock = r(STOCK) > 0 ? dias(r(STOCK), pr.variables) : null;
+    const inv = invMes.get(mes) || null;
+    const stock = inv && inv.total > 0 ? dias(inv.total, pr.materiales) : null;
     const ciclo = cobro != null && pago != null ? (stock ?? 0) + cobro - pago : null;
-    return { mes, c, pr, deuda, entregado, v: { caja, cobro, pago, stock, ciclo } };
+    return { mes, c, pr, deuda, entregado, inv, v: { caja, cobro, pago, stock, ciclo } };
   });
   const i = puntos.map((p) => !!(p.c && p.pr)).lastIndexOf(true);
   if (i < 0) return [];
@@ -140,7 +159,14 @@ export function indicadoresCaja({ res, cortes = [], clientes = null, previsto = 
       ],
     }),
     tarjeta("pago", { base: `${base}: ${millones(u.pr.variables)} de costos variables por mes`, culpables: [{ texto: "Se les debe a proveedores", detalle: millones(Math.abs(r(DEUDAS))) }] }),
-    tarjeta("stock", { base: `${base}: ${millones(u.pr.variables)} de costos variables por mes`, culpables: [{ texto: "Stock valuado en Finanzas", detalle: millones(r(STOCK)) }] }),
+    u.inv && tarjeta("stock", {
+      base: `${base}: ${millones(u.pr.materiales)} de materiales por mes, como los calcula el Estado de Resultados. El stock es el inventario valorizado de Materiales`,
+      culpables: [
+        { texto: "Stock en Materiales, valorizado", detalle: millones(u.inv.total) },
+        ...(u.inv.negativos ? [{ texto: "Artículos en negativo (no suman)", detalle: String(u.inv.negativos) }] : []),
+        ...(u.inv.sin_precio ? [{ texto: "Artículos sin precio (no suman)", detalle: String(u.inv.sin_precio) }] : []),
+      ],
+    }),
     tarjeta("ciclo", {
       base: "Días de stock + días de cobro − días de pago",
       culpables: [

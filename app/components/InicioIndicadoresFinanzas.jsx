@@ -23,18 +23,21 @@ export default function InicioIndicadoresFinanzas({ goto, vuelta = 0 }) {
     const meses = mesesFinanzas(hoy);
     const rango = `desde=${meses[0]}&hasta=${meses[meses.length - 1]}`;
     const mes = hoy.slice(0, 7);
-    const [res, ppto, m, pat, flujo, cc] = await Promise.all([
+    const cortes = cortesDe(meses, hoy).join(",");
+    const [res, ppto, m, pat, flujo, cc, inv] = await Promise.all([
       leerJson(`/api/finanzas/resultados?${rango}`), leerJson(`/api/finanzas/presupuesto?${rango}`), leerJson("/api/indicadores?solo=metas"),
       // K5: saldos a cada fin de mes y a hoy; el flujo previsto, para la primera semana en rojo
-      leerJson(`/api/finanzas/patrimonio?cortes=${cortesDe(meses, hoy).join(",")}`), leerJson(`/api/finanzas/flujo?desde=${mes}&hasta=${mes}`),
+      leerJson(`/api/finanzas/patrimonio?cortes=${cortes}`), leerJson(`/api/finanzas/flujo?desde=${mes}&hasta=${mes}`),
       // 29/12: los días de cobro salen de las cuentas corrientes por OT (lo entregado menos lo cobrado)
       leerJson("/api/finanzas/ot-clientes"),
+      // 29/12: los días de stock, con el inventario valorizado de Materiales a cada fecha
+      leerJson(`/api/stock/inventario?cortes=${cortes}`),
     ]);
     if (!res?.meses?.length) { setD({ error: true }); return; }
     const metas = m?.metas;
     setD({ metas, tarjetas: [
       ...indicadoresFinanzas({ res, renglones: ppto?.renglones || [], metas, hoy }),
-      ...indicadoresCaja({ res, cortes: pat?.cortes || [], clientes: cc?.clientes || null, previsto: flujo?.previsto || null, metas, hoy }),
+      ...indicadoresCaja({ res, cortes: pat?.cortes || [], clientes: cc?.clientes || null, inventario: inv?.cortes || [], previsto: flujo?.previsto || null, metas, hoy }),
     ] });
   }, []);
   useEffect(() => { cargar(); }, [cargar, vuelta]);

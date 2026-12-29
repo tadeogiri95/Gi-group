@@ -108,7 +108,9 @@ test("días — saldos a cada fin de mes contra el mes promedio; primera semana 
     { nombre: "A", ots: ["2026-09-10", "2026-10-10", "2026-11-10"].map((fecha) => ({ fecha, valor: 200 * M, entregada: true, lleva_iva: false })), cobros: [{ fecha: "2026-11-20", importe: 500 * M }] },
     { nombre: "B", ots: [{ fecha: "2026-12-01", valor: 90 * M, entregada: false }], cobros: [{ fecha: "2026-12-02", importe: 30 * M }] },
   ];
-  const t = indicadoresCaja({ res: RES, cortes: pat, clientes, previsto, hoy: HOY });
+  // 29/12: el stock es el inventario valorizado de Materiales (60 M), no el del libro
+  const inventario = cortes.map((fecha) => ({ fecha, total: 60 * M, sin_precio: 2, negativos: 0 }));
+  const t = indicadoresCaja({ res: RES, cortes: pat.map((c) => ({ ...c, rubros: { ...c.rubros, "01.01.04": 999 * M } })), clientes, inventario, previsto, hoy: HOY });
   assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "stock", "ciclo"]);
   const [caja, cobro, pago, stock, ciclo] = t;
   // Mes promedio sep–nov: entregas 200, variables 80, gastos (80 + 70) = 150
@@ -125,6 +127,8 @@ test("días — saldos a cada fin de mes contra el mes promedio; primera semana 
   assert.equal(pago.valor, 15);
   assert.equal(pago.color, "mal");
   assert.equal(stock.valor, 23);
+  assert.deepEqual(stock.culpables, [{ texto: "Stock en Materiales, valorizado", detalle: "$ 60 M" }, { texto: "Artículos sin precio (no suman)", detalle: "2" }]);
+  assert.match(stock.base, /\$ 80 M de materiales por mes, como los calcula el Estado de Resultados/);
   assert.equal(ciclo.valor, 23);
   assert.equal(ciclo.meta.menor, true);
   assert.equal(caja.unidad, "días");
