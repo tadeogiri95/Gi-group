@@ -117,6 +117,10 @@ test("/api/finanzas/patrimonio — solo el Dueño; situación, liquidez y oríge
   assert.equal(c.cortes[1].rubros["01.01.01"], caja.saldo);
   assert.equal(p2.length, 1);
   assert.match(p2[0], /fecha=lte\.2026-03-31/);
+  // 29/12: la deuda real con proveedores a cada fecha y lo comprado por mes, para los días de pago
+  assert.deepEqual(Object.keys(c.cortes[1].proveedores).sort(), ["a_favor", "debemos", "favor", "sin_proveedor"]);
+  assert.equal(typeof c.compras_por_mes, "object");
+  assert.match(p2[0], /proveedor_id,entidad/);
 });
 
 test("pantalla — las tres vistas", async () => {

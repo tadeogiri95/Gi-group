@@ -353,3 +353,41 @@ export function opsDeNombre(ops = [], clave, cuentasProv) {
   if (!String(clave || "").startsWith("e")) return [];
   return ops.filter((op) => !op.proveedor_id && !op.anulada_at && claveDe(op) === clave && efectoDeuda(op, cuentasProv)).map((op) => Number(op.id)).filter(Boolean);
 }
+
+/**
+ * 29/12 (días de pago del Inicio, pedido de Tadeo: "que sean pagos reales"):
+ * la deuda con proveedores al día `hasta`, proveedor por proveedor. Lo que
+ * se les debe suma; lo que está a favor nuestro (adelantos, acopio) va
+ * aparte y no resta; los pagos contra Proveedores que no dicen a quién se
+ * cuentan aparte (no bajan la deuda de nadie: hay que asignarlos).
+ * @returns {{ debemos: number, a_favor: number, favor: { nombre: string, saldo: number }[], sin_proveedor: { cantidad: number, total: number } }}
+ */
+export function deudaProveedoresAl(ops, cuentasProv, proveedores = [], hasta = "") {
+  const hastaAhi = (ops || []).filter((op) => !hasta || String(op.fecha) <= hasta);
+  const saldos = saldosProveedores(hastaAhi, cuentasProv, proveedores);
+  const favor = saldos.filter((s) => s.deuda <= -0.01);
+  let cantidad = 0;
+  let total = 0;
+  for (const op of hastaAhi) {
+    const ef = efectoDeuda(op, cuentasProv);
+    if (ef < 0 && !claveDe(op)) { cantidad += 1; total -= ef; }
+  }
+  return {
+    debemos: centavos(saldos.filter((s) => s.deuda >= 0.01).reduce((t, s) => t + s.deuda, 0)),
+    a_favor: centavos(-favor.reduce((t, s) => t + s.deuda, 0)),
+    favor: favor.sort((a, b) => a.deuda - b.deuda).slice(0, 2).map((s) => ({ nombre: s.nombre || "Sin nombre", saldo: centavos(-s.deuda) })),
+    sin_proveedor: { cantidad, total: centavos(total) },
+  };
+}
+
+/** Lo comprado a proveedores (lo que va al haber de Proveedores) en cada mes AAAA-MM. */
+export function comprasPorMes(ops, cuentasProv) {
+  const out = {};
+  for (const op of ops || []) {
+    const ef = efectoDeuda(op, cuentasProv);
+    if (ef <= 0 || op.tipo === TIPO_SALDO_INICIAL) continue;
+    const m = String(op.fecha).slice(0, 7);
+    out[m] = centavos((out[m] || 0) + ef);
+  }
+  return out;
+}

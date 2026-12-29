@@ -12,7 +12,11 @@
 //                     Cuentas corrientes): cada OT entregada con su IVA en su
 //                     fecha de entrega, menos lo cobrado. Lo que un cliente
 //                     pagó de más (seña de OT sin entregar) va aparte, no resta.
-//   F6 Días de pago   deudas comerciales ÷ variables del mes promedio × 30.
+//   F6 Días de pago   lo que se les debe a proveedores ÷ lo comprado en un mes
+//                     promedio × 30 (29/12, pedido de Tadeo: solo deuda real).
+//                     Proveedor por proveedor, como su cuenta corriente: lo que
+//                     está a favor nuestro (adelantos, acopio) va aparte y no
+//                     resta, y los pagos que no dicen a qué proveedor se avisan.
 //   F7 Días de stock  el inventario valorizado de Materiales ÷ los materiales
 //                     de un mes promedio del Estado de Resultados × 30 (29/12,
 //                     pedido de Tadeo: el stock es el de Materiales y el
@@ -28,7 +32,6 @@ import { DIAS_MES, finDeMesDe } from "./tableroMes";
 import { factorIva } from "./finanzasOtClientes";
 
 export const CAJA = "01.01.01";
-export const DEUDAS = "02.01.02";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const nombreMes = (m) => { const n = MESES[Number(String(m).slice(5, 7)) - 1] || m; return `${n[0].toUpperCase()}${n.slice(1)} ${String(m).slice(0, 4)}`; };
@@ -81,12 +84,12 @@ export function entregasPorMes(clientes = [], meses = []) {
 
 /**
  * @param {{ res: object, cortes: { hasta: string, rubros: Record<string, number> }[], clientes?: object[]|null, inventario?: { fecha: string, total: number, sin_precio?: number, negativos?: number }[], previsto?: { semanas: string[], saldo: number[] }|null, metas?: object, hoy: string }} d
- *   res = /api/finanzas/resultados; cortes = /api/finanzas/patrimonio?cortes=…; clientes = los de
+ *   res = /api/finanzas/resultados; cortes y compras = cortes y compras_por_mes de /api/finanzas/patrimonio?cortes=…; clientes = los de
  *   /api/finanzas/ot-clientes (sin ellos no hay días de cobro); inventario = /api/stock/inventario?cortes=…
  *   (sin él no hay días de stock); previsto = el de /api/finanzas/flujo
  * @returns {object[]} caja, cobro, pago, stock y ciclo (los que se pueden calcular)
  */
-export function indicadoresCaja({ res, cortes = [], clientes = null, inventario = [], previsto = null, metas = METAS_BASE, hoy }) {
+export function indicadoresCaja({ res, cortes = [], compras = {}, clientes = null, inventario = [], previsto = null, metas = METAS_BASE, hoy }) {
   const meses = res?.meses || [];
   if (!meses.length || !cortes.length) return [];
   const m = metasDe(metas);
@@ -115,11 +118,13 @@ export function indicadoresCaja({ res, cortes = [], clientes = null, inventario 
     const entregado = clientes ? entregasPorMes(clientes, pr.cuales) : 0;
     const deuda = clientes ? deudaDeEntregas(clientes, c.hasta) : null;
     const cobro = deuda ? dias(deuda.deben, entregado) : null;
-    const pago = dias(Math.abs(r(DEUDAS)), pr.variables);
+    // Días de pago: la deuda real con cada proveedor contra lo comprado por mes
+    const comprado = pr.cuales.reduce((t, k) => t + (Number(compras?.[k]) || 0), 0) / pr.cuales.length;
+    const pago = c.proveedores ? dias(c.proveedores.debemos, comprado) : null;
     const inv = invMes.get(mes) || null;
     const stock = inv && inv.total > 0 ? dias(inv.total, pr.materiales) : null;
     const ciclo = cobro != null && pago != null ? (stock ?? 0) + cobro - pago : null;
-    return { mes, c, pr, deuda, entregado, inv, v: { caja, cobro, pago, stock, ciclo } };
+    return { mes, c, pr, deuda, entregado, inv, comprado, v: { caja, cobro, pago, stock, ciclo } };
   });
   const i = puntos.map((p) => !!(p.c && p.pr)).lastIndexOf(true);
   if (i < 0) return [];
@@ -158,7 +163,15 @@ export function indicadoresCaja({ res, cortes = [], clientes = null, inventario 
         ...(hay(u.deuda.adelantaron) ? [{ texto: "Adelantaron (OT sin entregar o pagado de más), no resta", detalle: millones(u.deuda.adelantaron) }] : []),
       ],
     }),
-    tarjeta("pago", { base: `${base}: ${millones(u.pr.variables)} de costos variables por mes`, culpables: [{ texto: "Se les debe a proveedores", detalle: millones(Math.abs(r(DEUDAS))) }] }),
+    u.c.proveedores && tarjeta("pago", {
+      base: `${base}: ${millones(u.comprado)} comprados a proveedores por mes. Lo que se debe sale de la cuenta de cada proveedor`,
+      culpables: [
+        { texto: "Se les debe a proveedores", detalle: millones(u.c.proveedores.debemos) },
+        ...(hay(u.c.proveedores.a_favor) ? [{ texto: "A favor nuestro (adelantos o acopio), no resta", detalle: millones(u.c.proveedores.a_favor) }] : []),
+        ...u.c.proveedores.favor.map((x) => ({ texto: `${x.nombre} (a favor)`, detalle: millones(x.saldo) })),
+        ...(u.c.proveedores.sin_proveedor?.cantidad ? [{ texto: `Pagos sin proveedor (${u.c.proveedores.sin_proveedor.cantidad}): asignalos para que bajen la deuda`, detalle: millones(u.c.proveedores.sin_proveedor.total) }] : []),
+      ],
+    }),
     u.inv && tarjeta("stock", {
       base: `${base}: ${millones(u.pr.materiales)} de materiales por mes, como los calcula el Estado de Resultados. El stock es el inventario valorizado de Materiales`,
       culpables: [
