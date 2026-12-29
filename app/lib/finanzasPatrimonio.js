@@ -215,3 +215,27 @@ export function origenesAplicaciones(inicio, fin, cajasCc = []) {
     cuadra: Math.abs(totalOrigenes - totalAplicaciones - variacion) < 1,
   };
 }
+
+/**
+ * 29/12 (días de caja del Inicio, pedido de Tadeo: "lo disponible debe ser
+ * lo de caja y bancos"): la plata en las cajas y cuentas de banco de
+ * Tesorería (pesos y dólares, a su valor en pesos del libro), sin FCI, plazos
+ * fijos, títulos ni cheques. Una caja que funciona como cuenta corriente y
+ * está en negativo es una deuda: no resta.
+ * @param {Map<string, number>} saldos de saldosHasta
+ * @param {{ cuenta: string, tipo: string }[]} tesoreria
+ * @param {string[]} [cajasCc]
+ * @returns {{ total: number, cajas: number, bancos: number }}
+ */
+export function cajaYBancos(saldos, tesoreria = [], cajasCc = []) {
+  const cc = new Set(cajasCc);
+  let cajas = 0;
+  let bancos = 0;
+  for (const t of tesoreria || []) {
+    if (t.tipo !== "caja" && t.tipo !== "banco") continue;
+    const s = Number(saldos.get(t.cuenta)) || 0;
+    if (cc.has(t.cuenta) && ladoCajaCc(centavos(s)) === "pasivo") continue;
+    if (t.tipo === "caja") cajas += s; else bancos += s;
+  }
+  return { total: centavos(cajas + bancos), cajas: centavos(cajas), bancos: centavos(bancos) };
+}

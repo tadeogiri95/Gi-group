@@ -104,18 +104,48 @@ test("días — saldos a cada fin de mes contra el mes promedio; primera semana 
   const rubros = { "01.01.01": 70 * M, "01.01.02": 100 * M, "02.01.02": -40 * M, "01.01.04": 60 * M };
   const pat = cortes.map((hasta) => ({ hasta, rubros }));
   const previsto = { semanas: ["2026-12-14", "2026-12-21", "2026-12-28"], saldo: [50 * M, -5 * M, 10 * M] };
-  const t = indicadoresCaja({ res: RES, cortes: pat, previsto, hoy: HOY });
+  // 29/12: el cobro sale de las cuentas corrientes por OT: A tiene 3 OT
+  // entregadas de 200 M (sep, oct, nov) y pagó 500 M → debe 100 M; B pagó una
+  // seña de 30 M de una OT sin entregar (no resta)
+  const clientes = [
+    { nombre: "A", ots: ["2026-09-10", "2026-10-10", "2026-11-10"].map((fecha) => ({ fecha, valor: 200 * M, entregada: true, lleva_iva: false })), cobros: [{ fecha: "2026-11-20", importe: 500 * M }] },
+    { nombre: "B", ots: [{ fecha: "2026-12-01", valor: 90 * M, entregada: false }], cobros: [{ fecha: "2026-12-02", importe: 30 * M }] },
+  ];
+  // 29/12: el stock es el inventario valorizado de Materiales (60 M), no el del libro
+  const inventario = cortes.map((fecha) => ({ fecha, total: 60 * M, sin_precio: 2, negativos: 0 }));
+  // 29/12: el pago, con la deuda de cada proveedor (40 M) contra lo comprado (80 M por mes);
+  // 25 M a favor nuestro y 3 pagos sin proveedor van aparte
+  const proveedores = { debemos: 40 * M, a_favor: 25 * M, favor: [{ nombre: "EXA", saldo: 20 * M }], sin_proveedor: { cantidad: 3, total: 9 * M } };
+  const compras = { "2026-09": 80 * M, "2026-10": 80 * M, "2026-11": 80 * M };
+  // 29/12: la caja es solo caja y bancos (70 M); el rubro tiene además 30 M de títulos
+  const disponible = { total: 70 * M, cajas: 20 * M, bancos: 50 * M };
+  const cortesPat = pat.map((c) => ({ ...c, rubros: { ...c.rubros, "01.01.01": 100 * M, "01.01.04": 999 * M, "02.01.02": 999 * M }, proveedores, disponible }));
+  const t = indicadoresCaja({ res: RES, cortes: cortesPat, compras, clientes, inventario, previsto, hoy: HOY });
   assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "stock", "ciclo"]);
   const [caja, cobro, pago, stock, ciclo] = t;
   // Mes promedio sep–nov: entregas 200, variables 80, gastos (80 + 70) = 150
   assert.equal(caja.valor, 14);
   assert.equal(caja.color, "mal");
-  assert.deepEqual(caja.culpables[1], { texto: "Primera semana en rojo", detalle: "la del 21/12 ($ -5 M)" });
+  assert.deepEqual(caja.culpables, [
+    { texto: "En cajas", detalle: "$ 20 M" }, { texto: "En bancos", detalle: "$ 50 M" },
+    { texto: "Inversiones y cheques (no cuentan)", detalle: "$ 30 M" },
+    { texto: "Primera semana en rojo", detalle: "la del 21/12 ($ -5 M)" },
+  ]);
+  assert.match(caja.base, /^Solo la plata en caja y bancos/);
   assert.equal(cobro.valor, 15);
   assert.equal(cobro.color, "bien");
+  assert.deepEqual(cobro.culpables[0], { texto: "Los clientes deben de lo entregado", detalle: "$ 100 M" });
+  assert.match(cobro.culpables.at(-1).texto, /Adelantaron/);
+  assert.match(cobro.base, /\$ 200 M entregados por mes/);
+  // El saldo del libro ya no cuenta: sin las cuentas por OT no hay días de cobro
+  assert.ok(!indicadoresCaja({ res: RES, cortes: pat, hoy: HOY }).some((x) => x.id === "cobro"));
   assert.equal(pago.valor, 15);
   assert.equal(pago.color, "mal");
+  assert.deepEqual(pago.culpables.map((x) => x.texto), ["Se les debe a proveedores", "A favor nuestro (adelantos o acopio), no resta", "EXA (a favor)", "Pagos sin proveedor (3): asignalos para que bajen la deuda"]);
+  assert.match(pago.base, /\$ 80 M comprados a proveedores por mes/);
   assert.equal(stock.valor, 23);
+  assert.deepEqual(stock.culpables, [{ texto: "Stock en Materiales, valorizado", detalle: "$ 60 M" }, { texto: "Artículos sin precio (no suman)", detalle: "2" }]);
+  assert.match(stock.base, /\$ 80 M de materiales por mes, como los calcula el Estado de Resultados/);
   assert.equal(ciclo.valor, 23);
   assert.equal(ciclo.meta.menor, true);
   assert.equal(caja.unidad, "días");
@@ -129,8 +159,8 @@ test("días — la tarjeta dice días, no puntos", async () => {
   assert.equal(textoCambio(-3, METAS_BASE.cobro, "mes", "días").texto, "▼ 3 días contra el mes anterior");
   assert.equal(textoCambio(-3, METAS_BASE.cobro, "mes", "días").mejor, true);
   const rubros = { "01.01.01": 300 * M, "01.01.02": 100 * M, "02.01.02": -40 * M };
-  const t = indicadoresCaja({ res: RES, cortes: [{ hasta: "2026-12-15", rubros }], hoy: HOY });
-  assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "ciclo"], "sin stock valuado no hay días de stock");
+  const t = indicadoresCaja({ res: RES, cortes: [{ hasta: "2026-12-15", rubros, disponible: { total: 300 * M, cajas: 0, bancos: 300 * M } }], hoy: HOY });
+  assert.deepEqual(t.map((x) => x.id), ["caja"], "sin stock de Materiales, cuentas por OT ni cuentas de proveedores: solo la caja");
   render(<ul><IndicadorTarjeta ind={t[0]} /></ul>);
   assert.ok(screen.getByText(/60 días/));
 });
@@ -164,4 +194,33 @@ test("EBITDA — antes del neto: neto + ganancias + financieros + amortizaciones
   ]);
   const conP = indicadoresFinanzas({ res, renglones, hoy: HOY }).find((x) => x.id === "ebitda");
   assert.match(conP.base, /Presupuesto: 30 %/);
+});
+
+test("días de pago — la deuda real proveedor por proveedor; lo a favor y los pagos sin proveedor, aparte", async () => {
+  const { deudaProveedoresAl, comprasPorMes } = await import("../app/lib/finanzasProveedores.js");
+  const prov = new Set(["02.01.02.001.001"]);
+  const P = "02.01.02.001.001";
+  const ops = [
+    { fecha: "2026-10-01", tipo: "COMPRAS", proveedor_id: 1, total_ars: 100, cuenta_debe: "05", cuenta_haber: P },
+    { fecha: "2026-10-05", tipo: "PAGO A PROVEEDORES", proveedor_id: 1, total_ars: 30, cuenta_debe: P, cuenta_haber: "01" },
+    { fecha: "2026-10-06", tipo: "PAGO A PROVEEDORES", proveedor_id: 2, total_ars: 50, cuenta_debe: P, cuenta_haber: "01" },
+    { fecha: "2026-10-07", tipo: "PAGO A PROVEEDORES", total_ars: 40, cuenta_debe: P, cuenta_haber: "01" },
+    { fecha: "2026-11-01", tipo: "SALDO INICIAL", proveedor_id: 1, total_ars: 10, cuenta_debe: "03", cuenta_haber: P },
+    { fecha: "2026-12-01", tipo: "COMPRAS", proveedor_id: 2, total_ars: 80, cuenta_debe: "05", cuenta_haber: P },
+  ];
+  const d = deudaProveedoresAl(ops, prov, [{ id: 2, nombre: "EXA" }], "2026-11-30");
+  assert.equal(d.debemos, 80, "70 del proveedor 1 más su saldo inicial; el pago sin proveedor no lo baja");
+  assert.equal(d.a_favor, 50);
+  assert.deepEqual(d.favor, [{ nombre: "EXA", saldo: 50 }]);
+  assert.deepEqual(d.sin_proveedor, { cantidad: 1, total: 40 });
+  assert.equal(deudaProveedoresAl(ops, prov, [], "").a_favor, 0, "en diciembre EXA facturó y ya no está a favor");
+  assert.deepEqual(comprasPorMes(ops, prov), { "2026-10": 100, "2026-12": 80 }, "el saldo inicial no es compra");
+});
+
+test("días de caja — solo cajas y bancos de Tesorería; una caja-cuenta corriente en negativo no resta", async () => {
+  const { cajaYBancos } = await import("../app/lib/finanzasPatrimonio.js");
+  const saldos = new Map([["C1", 100], ["C2", -40], ["B1", 500], ["F1", 900], ["P1", 700]]);
+  const tes = [{ cuenta: "C1", tipo: "caja" }, { cuenta: "C2", tipo: "caja" }, { cuenta: "B1", tipo: "banco" }, { cuenta: "F1", tipo: "fci" }, { cuenta: "P1", tipo: "plazo_fijo" }];
+  assert.deepEqual(cajaYBancos(saldos, tes, ["C2"]), { total: 600, cajas: 100, bancos: 500 });
+  assert.deepEqual(cajaYBancos(saldos, tes), { total: 560, cajas: 60, bancos: 500 }, "una caja común en negativo sí resta");
 });
