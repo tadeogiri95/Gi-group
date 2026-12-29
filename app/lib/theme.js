@@ -143,6 +143,13 @@ export const THEME_PRESETS = {
   carbon:      { label: "Carbón",        bg: "#1C1C1E", text: "#F5F5F7", primary: "#0A84FF", secondary: "#BF5AF2" },
   medianoche:  { label: "Medianoche",    bg: "#0D1117", text: "#C9D1D9", primary: "#58A6FF", secondary: "#D2A8FF" },
   industrial:  { label: "Industrial",    bg: "#18181B", text: "#E4E4E7", primary: "#F59E0B", secondary: "#EF4444" },
+  // 28/12 (cambio 17): seis temas pensados por uso; todos pasan la prueba de
+  // contraste (tests/temas-contraste.test.js). Industrial ya estaba.
+  claro:          { label: "Claro",          bg: "#FFFFFF", text: "#111111", primary: "#F97316", secondary: "#7C3AED" },
+  ejecutivo:      { label: "Ejecutivo",      bg: "#F5F7FA", text: "#0F172A", primary: "#1E3A8A", secondary: "#B45309" },
+  formal:         { label: "Formal",         bg: "#FAFAF7", text: "#1C1917", primary: "#7F1D1D", secondary: "#44403C" },
+  nocturno:       { label: "Nocturno",       bg: "#0B1020", text: "#E6E9F2", primary: "#F59E0B", secondary: "#818CF8" },
+  alto_contraste: { label: "Alto contraste", bg: "#000000", text: "#FFFFFF", primary: "#FFD400", secondary: "#00E5FF" },
 };
 
 // ═══ Tipografías disponibles ═══

@@ -116,14 +116,15 @@ function archivos(dir = new URL("../app", import.meta.url).pathname) {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
     if (statSync(p).isDirectory()) return n === "superadmin" ? [] : archivos(p);
-    return /\.(jsx?)$/.test(n) ? [p] : [];
+    // theme.js es donde se definen los temas (los colores de verdad): no cuenta (cambio 17)
+    return /\.(jsx?)$/.test(n) && !p.endsWith(join("lib", "theme.js")) ? [p] : [];
   });
 }
 const cuenta = (re) => archivos().reduce((n, f) => n + (readFileSync(f, "utf8").match(re) || []).length, 0);
 
 // Al migrar una pantalla a components/ui, bajá estos números.
 const MAX_STYLE_SUELTOS = 281;
-const MAX_COLORES_A_MANO = 334;
+const MAX_COLORES_A_MANO = 280; // 28/12: sin contar app/lib/theme.js (antes 334 contándolo)
 
 test("estilos sueltos y colores escritos a mano: no aparecen nuevos", () => {
   const estilos = cuenta(/style=\{\{/g);
