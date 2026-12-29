@@ -8,6 +8,7 @@
 import { seccionBloqueada, seccionApagada, tieneModulo, moduloApagado, conRegistroTareas } from "./modulos";
 import { puedeConfigurar, esTitular, esContable } from "./accesos";
 import { PANTALLAS_CONTABLE } from "./finanzasContable";
+import { OPCIONES_ESENCIALES, SECCIONES_ESENCIALES } from "./modoEsencial";
 
 // Botones de la barra de gestión que agrupan pantallas en pestañas (menú
 // nuevo, parte 32): Proyectos (OT y reportes de producción), Inventario
@@ -188,7 +189,9 @@ export function opcionesBoton(boton, empresa, usuario = null) {
     .filter((o) => !o.soloGerencia || comoDueno(usuario))
     .filter((o) => !o.soloOficina || usuario?.rol === "gerencial" || usuario?.rol === "administrativo")
     // P1 (20/12): Administración contable ve solo las pantallas de carga de Finanzas
-    .filter((o) => !o.soloDueno || usuario?.rol === "gerencial" || (PANTALLAS_CONTABLE.includes(o.id) && esContable(empresa, usuario)));
+    .filter((o) => !o.soloDueno || usuario?.rol === "gerencial" || (PANTALLAS_CONTABLE.includes(o.id) && esContable(empresa, usuario)))
+    // Modo "Lo esencial" (29/12): solo lo de todos los días; lo demás, con "Ver todo"
+    .filter((o) => !usuario?.esencial || OPCIONES_ESENCIALES.has(o.id));
 }
 
 /** ¿Va el botón en la barra? Solo si la empresa tiene alguno de sus módulos
@@ -270,6 +273,7 @@ export function seccionesMas({ empresa, usuario } = {}) {
     .filter((s) => !(s.soloConfigura && !configura))
     .filter((s) => !(s.soloTitular && !esTitular(empresa)))
     .filter((s) => !seccionApagada(s.id, empresa))
+    .filter((s) => !usuario?.esencial || SECCIONES_ESENCIALES.has(s.id))
     .map(({ sinFichaje, ...s }) => ({ ...s, ...(moduloApagado(empresa, "fichaje") ? sinFichaje : null) }))
     .map((s) => ({ ...s, bloqueado: seccionBloqueada(s.id, empresa), soloLectura: !!s.config && !configura }));
 }

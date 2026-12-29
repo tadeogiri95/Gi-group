@@ -10,6 +10,7 @@ import { tieneModulo } from '../../lib/modulos';
 import { BOTONES_GESTION, ICONO_GESTION, conBoton, opcionesBoton, renglonDe } from '../../lib/menuGestion';
 import { GRUPOS_FINANZAS } from '../../lib/finanzasInicio';
 import { claseModulo, identidadModulo } from '../../lib/identidadModulos';
+import ModoEsencial from '../ModoEsencial';
 
 const ICONO = ICONO_GESTION;
 // Finanzas (171) solo aparece para el Dueño
@@ -139,6 +140,8 @@ export default function MenuLateral({ empresa, usuario, pend = 0, screen, seccio
           </div>
         ))}
       </nav>
+      {/* Modo "Lo esencial" (29/12): "Ver todo" a mano, al pie del menú */}
+      <ModoEsencial compacto />
     </aside>
   );
 }

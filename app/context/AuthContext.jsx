@@ -20,6 +20,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
+import { puedeModoEsencial } from "../lib/modoEsencial";
 import { setToken, getToken, clearToken, onUnauthorized, setEmpresaId, setRefreshToken, apiFetch } from "../lib/supabase";
 import { setColoresEmpresa, resetColores, conTemaPersonal, esTemaValido } from "../lib/theme";
 
@@ -287,6 +288,48 @@ export function AuthProvider({ children }) {
     return null;
   }, [usuarioId]);
 
+  // ─── Modo "Lo esencial" (29/12; app/lib/modoEsencial.js) ───
+  // modoEsencial: lo que eligió la persona (se guarda en el servidor y se
+  // recuerda en el aparato). verTodo: "Ver todo" por un rato, hasta cerrar la pestaña.
+  const [modoEsencial, setModoEsencialEstado] = useState(false);
+  const [verTodo, setVerTodoEstado] = useState(false);
+  const oficinaModo = puedeModoEsencial(usuario);
+  useEffect(() => {
+    if (!usuarioId || !oficinaModo) { setModoEsencialEstado(false); return; }
+    let vivo = true;
+    try { setModoEsencialEstado(localStorage.getItem(`gi-esencial-${usuarioId}`) === "1"); } catch {}
+    try { setVerTodoEstado(sessionStorage.getItem("gi-ver-todo") === "1"); } catch {}
+    apiFetch("/api/mi-modo")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!vivo || !d) return;
+        const activo = d.esencial === true;
+        setModoEsencialEstado(activo);
+        try { if (activo) localStorage.setItem(`gi-esencial-${usuarioId}`, "1"); else localStorage.removeItem(`gi-esencial-${usuarioId}`); } catch {}
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [usuarioId, oficinaModo]);
+  /** Lo prende o apaga la persona para sí misma. Devuelve el error, si hubo. */
+  const elegirModoEsencial = useCallback(async (activo) => {
+    const r = await apiFetch("/api/mi-modo", { method: "POST", body: JSON.stringify({ esencial: !!activo }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) return d.error || "No se pudo guardar";
+    setModoEsencialEstado(!!activo);
+    setVerTodoEstado(false);
+    try {
+      if (activo) localStorage.setItem(`gi-esencial-${usuarioId}`, "1"); else localStorage.removeItem(`gi-esencial-${usuarioId}`);
+      sessionStorage.removeItem("gi-ver-todo");
+    } catch {}
+    return null;
+  }, [usuarioId]);
+  const elegirVerTodo = useCallback((v) => {
+    setVerTodoEstado(!!v);
+    try { if (v) sessionStorage.setItem("gi-ver-todo", "1"); else sessionStorage.removeItem("gi-ver-todo"); } catch {}
+  }, []);
+  /** ¿Se esconde ahora lo que no es de todos los días? */
+  const esencial = oficinaModo && modoEsencial && !verTodo;
+
   const isGer = usuario && (usuario.rol === "gerencial" || usuario.rol === "administrativo");
 
   return (
@@ -318,6 +361,11 @@ export function AuthProvider({ children }) {
       cargarEmpresa,
       temaPersonal,
       elegirTema,
+      modoEsencial,
+      elegirModoEsencial,
+      verTodo,
+      elegirVerTodo,
+      esencial,
     }}>
       {children}
     </AuthContext.Provider>

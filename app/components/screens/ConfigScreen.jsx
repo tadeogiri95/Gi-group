@@ -28,6 +28,7 @@ const ParametrosPlanificacion = perezosa(() => import("../PlanificacionScreen").
 import CerrarSesion from "../CerrarSesion";
 import { BotonInstalar } from "../InstalarApp";
 import MisColores from "../MisColores";
+import ModoEsencial from "../ModoEsencial";
 
 // Gypi no muestra publicidad (D20): solo usa lo necesario para la sesión.
 function PrivacidadPanel({ usuario, empresa }) {
@@ -119,6 +120,8 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
     const diario = secciones.filter((x) => !esConfiguracion(x));
     return (
       <nav aria-label="Más opciones" className="flex-1 overflow-y-auto px-[18px] pb-[110px] flex flex-col gap-5">
+        {/* Modo "Lo esencial" (29/12): arriba, para prenderlo o ver todo de un toque */}
+        <ModoEsencial />
         {GRUPOS.filter((g) => g.id !== "cuenta").map((g) => grupo(g, diario.filter((x) => x.grupo === g.id)))}
         {deConfig.length > 0 && (
           <div className="flex flex-col gap-2">

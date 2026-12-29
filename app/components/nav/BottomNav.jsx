@@ -25,25 +25,27 @@ const Icons = {
 // lista de módulos (demo, versión vieja en caché) se muestran todas.
 const tiene = (modulos, ...ids) => !Array.isArray(modulos) || ids.some((m) => modulos.includes(m));
 
-export function getItems(role, pend, modulos, { instalador = false, mantenimiento = false } = {}) {
+export function getItems(role, pend, modulos, { instalador = false, mantenimiento = false, esencial = false } = {}) {
   // Gestión (menú nuevo, parte 32; orden de la auditoría 12/12): Inicio · Comercial ·
   // Producción · Materiales · Logística · Finanzas (solo el Dueño) · Más. Cada botón del medio aparece si la empresa tiene
   // alguno de sus módulos. Permisos y Equipo pasaron a "Más", que lleva el
   // número de permisos pendientes.
   if (role === 'gerencial' || role === 'administrativo') {
     const empresa = { modulos };
+    // Modo "Lo esencial" (29/12): sin los botones que no tienen nada de todos los días
+    const yo = esencial ? { esencial: true } : undefined;
     return [
       { id: 'home',          label: 'Inicio',        icon: Icons.home },
       // N1 (auditoría 12/12): en el orden de la cadena de valor. Primero lo
       // comercial (Presupuestos y Clientes, N2), después Producción, Materiales y Logística.
       // Mantenimiento es un apoyo: pasó a "Más" (pedido de Tadeo, 12/12).
-      conBoton('presupuestos', empresa) && { id: 'presupuestos', label: 'Comercial', icon: Icons.briefcase },
-      conBoton('proyectos', empresa) && { id: 'proyectos', label: 'Producción', icon: Icons.clipboard },
-      conBoton('inventario', empresa) && { id: 'inventario', label: 'Materiales', icon: Icons.box },
+      conBoton('presupuestos', empresa, yo) && { id: 'presupuestos', label: 'Comercial', icon: Icons.briefcase },
+      conBoton('proyectos', empresa, yo) && { id: 'proyectos', label: 'Producción', icon: Icons.clipboard },
+      conBoton('inventario', empresa, yo) && { id: 'inventario', label: 'Materiales', icon: Icons.box },
       // Logística (203): viajes, remitos y lugares
-      conBoton('logistica', empresa) && { id: 'logistica', label: 'Logística', corto: 'Logíst.', icon: Icons.truck },
+      conBoton('logistica', empresa, yo) && { id: 'logistica', label: 'Logística', corto: 'Logíst.', icon: Icons.truck },
       // Finanzas como un módulo más (pedido 10/11): solo el Dueño (rol gerencial)
-      conBoton('finanzas', empresa, { rol: role }) && { id: 'finanzas', label: 'Finanzas', icon: Icons.wallet },
+      conBoton('finanzas', empresa, { rol: role, esencial }) && { id: 'finanzas', label: 'Finanzas', icon: Icons.wallet },
       { id: 'config',        label: 'Más',           icon: Icons.menu, badge: pend },
     ].filter(Boolean);
   }
@@ -62,8 +64,8 @@ export function getItems(role, pend, modulos, { instalador = false, mantenimient
   ].filter(Boolean);
 }
 
-export default function BottomNav({ active, onChange, role, pend, modulos, instalador = false, mantenimiento = false }) {
-  const items = getItems(role, pend, modulos, { instalador, mantenimiento });
+export default function BottomNav({ active, onChange, role, pend, modulos, instalador = false, mantenimiento = false, esencial = false }) {
+  const items = getItems(role, pend, modulos, { instalador, mantenimiento, esencial });
   // El operario tiene pocas pestañas: botones y letra más grandes, fáciles de
   // tocar en la planta (revisión de la interfaz, 2026-10)
   const grande = role !== 'gerencial' && role !== 'administrativo';

@@ -44,7 +44,8 @@
 // ajustes sin salir de la pantalla completa.
 import { pausasAbiertas } from "../lib/pausaOt";
 import { lustradoPorOt, estadoLustrado, lustradoAtrasado, tramoLustrado, fechaCortaLustrado, diasEnLustrador, DIAS_PREVISTOS_LUSTRADO } from "../lib/lustradoOt";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AuthContext } from "../context/AuthContext";
 import { Chip } from "./ui";
 import { useEscape } from "../hooks/useEscape";
 import { pedirPantallaCompleta, salirPantallaCompleta } from "../lib/pantallaCompleta";
@@ -890,10 +891,12 @@ export default function GanttOt(props) {
   const [vivo, setVivo] = useState(null);
   // Diseño y Técnica (parte 49): Producción espera que termine Técnica
   const planDT = usePlanDisenoTecnica({ proyectos: props.proyectos, divisiones: props.divisiones, pausas: props.pausas, empresaId: props.empresaId });
+  // Modo "Lo esencial" (29/12): Diseño y Técnica, solo con "Ver todo" (o si ya está abierto)
+  const esencial = !!useContext(AuthContext)?.esencial;
   return (
     <>
       <div className="flex flex-wrap gap-1.5 mb-2" role="group" aria-label="Qué Gantt ver">
-        <Chip active={tipo === "diseno"} onClick={() => cambiar("diseno")}>📐 Diseño y Técnica</Chip>
+        {(!esencial || tipo === "diseno") && <Chip active={tipo === "diseno"} onClick={() => cambiar("diseno")}>📐 Diseño y Técnica</Chip>}
         <Chip active={tipo === "produccion"} onClick={() => cambiar("produccion")}>🏭 Producción</Chip>
         <Chip active={tipo === "instalacion"} onClick={() => cambiar("instalacion")}>🔧 Instalación</Chip>
       </div>
