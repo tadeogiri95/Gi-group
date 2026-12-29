@@ -7,7 +7,7 @@
 // y el routing de pantallas.
 // ═══════════════════════════════════════════════════════════
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import Image from "next/image";
 import dynamic from "next/dynamic";
@@ -100,6 +100,7 @@ export default function HomeContent() {
     divisiones: divisionesEmpresa, etapas: etapasEmpresa, causasParada, defectos, checklistCarga, checklistInstalacion,
     init, slugInvalido, isGer,
     login, logout, updateEmpresa, cargarEmpresa, actualizarUsuario,
+    esencial,
   } = useAuth();
   // 03/12: la primera pasada en el navegador muestra lo mismo que el servidor
   // (la ruedita de carga); si no, React avisaba que no coincidían y la
@@ -307,6 +308,9 @@ export default function HomeContent() {
 
   const u = isDemo ? (usuario || demoMod?.DEMO_USUARIO_GER) : usuario;
   const uIsGer = isDemo ? (u?.rol === "gerencial" || u?.rol === "administrativo") : isGer;
+  // Modo "Lo esencial" (29/12): el menú y las pestañas leen usuario.esencial.
+  // Los datos, el buscador y lo demás siguen con el usuario de siempre.
+  const uMenu = useMemo(() => (esencial && u && !isDemo ? { ...u, esencial: true } : u), [esencial, u, isDemo]);
   const demoActividad = isDemo && demoMod ? demoMod.getDemoActividades() : null;
 
   // Las tareas propias son del operario: gestión no las baja (app liviana)
@@ -430,7 +434,7 @@ export default function HomeContent() {
   return (
     <div className={`app-shell bg-gypi-bg ${ancho ? "app-shell--ancho" : ""} ${uIsGer ? "app-shell--pc" : ""}`}>
       {/* En la computadora la oficina tiene el menú a la izquierda (auditoría 01/11, PR 5) */}
-      {uIsGer && <MenuLateral empresa={isDemo ? { ...empresa, modulos: undefined } : empresa} usuario={u} pend={pend} screen={screen} seccion={seccionMas} onIr={irA} onBuscar={botonBuscar} />}
+      {uIsGer && <MenuLateral empresa={isDemo ? { ...empresa, modulos: undefined } : empresa} usuario={uMenu} pend={pend} screen={screen} seccion={seccionMas} onIr={irA} onBuscar={botonBuscar} />}
       <div className="columna-app">
       {!isDemo && <PushManager legajo={u.legajo} />}
 
@@ -513,7 +517,7 @@ export default function HomeContent() {
           {uIsGer && screen === "solicitudes" && <InboxScreen ctx={ctx} reload={loadData} usuario={u} />}
           {uIsGer && screen === "equipo" && <EquipoScreen key={`${seccionMas || "equipo"}:${historialLegajo || ""}`} empresa={empresa} usuario={u} seccion={seccionMas} buscar={(historialLegajo && ctx.empleados?.find((e) => e.legajo === historialLegajo)?.nombre) || ""} onSeccion={setSeccionMas} onVerPlanes={() => setShowBilling(true)} />}
           {uIsGer && screen === "ger-actividad" && <GerenciaActividadScreen empresaId={empresa?.id} />}
-          {uIsGer && BOTONES.has(screen) && <BotonGestionScreen key={`${screen}:${seccionMas || ""}`} boton={screen} empresa={empresa} usuario={u} seccion={seccionMas} onSeccion={setSeccionMas} onVerPlanes={() => setShowBilling(true)} onIr={irA} />}
+          {uIsGer && BOTONES.has(screen) && <BotonGestionScreen key={`${screen}:${seccionMas || ""}`} boton={screen} empresa={empresa} usuario={uMenu} seccion={seccionMas} onSeccion={setSeccionMas} onVerPlanes={() => setShowBilling(true)} onIr={irA} />}
           {uIsGer && screen === "config" && (
             <ConfigScreen
               seccion={seccionMas}
@@ -522,7 +526,7 @@ export default function HomeContent() {
               pendientes={pend}
               ctx={ctx}
               reload={loadData}
-              usuario={u}
+              usuario={uMenu}
               empresa={empresa}
               divisiones={divisionesEmpresa}
               etapas={etapasEmpresa}
@@ -538,7 +542,7 @@ export default function HomeContent() {
       {/* Historial y documentos del operario se abren desde "Mi cuenta": esa pestaña queda marcada */}
       {/* Ofrecer instalar Gypi en el celular */}
       {!isDemo && !isChat && <TarjetaInstalar />}
-      {!isChat && <Nav active={!uIsGer && (screen === "historial-fichajes" || screen === "documentos") ? "cuenta" : uIsGer && DESDE_MAS.has(screen) ? "config" : screen} onChange={(s) => setScreen(s)} role={u.rol} pend={pend} modulos={isDemo ? undefined : empresa?.modulos} instalador={!!u.es_instalador} mantenimiento={!!u.es_mantenimiento} />}
+      {!isChat && <Nav active={!uIsGer && (screen === "historial-fichajes" || screen === "documentos") ? "cuenta" : uIsGer && DESDE_MAS.has(screen) ? "config" : screen} onChange={(s) => setScreen(s)} role={u.rol} pend={pend} modulos={isDemo ? undefined : empresa?.modulos} instalador={!!u.es_instalador} mantenimiento={!!u.es_mantenimiento} esencial={!!uMenu?.esencial} />}
       </div>
 
       {paywallInfo && (

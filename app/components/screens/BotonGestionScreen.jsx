@@ -123,8 +123,21 @@ export function pestanasJuntas(opciones, actualId) {
 // N11 (24/12): Cuentas a cobrar y pagar, el Consolidado y el Reporte de Tesorería abren su informe en esa pestaña
 const ALIAS = { instalaciones: "ot", "fin-cheques": "fin-banco", ...INFORME_DE, "fin-clientes": "fin-cuentas", "fin-proveedores": "fin-cuentas", "fin-movimientos": "fin-tesoreria", "flota-alertas": "flota", "maquinaria-alertas": "maquinaria", "fin-cierre-mes": "fin-cierre", "fin-libro-sos": "fin-libro", ...ALIAS_JUNTOS };
 
+/** Modo "Lo esencial" (29/12): si un enlace o un aviso abre una pantalla
+ *  escondida, se muestra igual (sumada a las de todos los días). Si el botón
+ *  entero está escondido (Finanzas, Comercial), se ven todas sus pestañas. */
+export function opcionesConPedida(boton, empresa, usuario, pedida) {
+  const ops = opcionesBoton(boton, empresa, usuario);
+  if (!usuario?.esencial) return ops;
+  const todas = opcionesBoton(boton, empresa, { ...usuario, esencial: false });
+  if (ops.length === 0) return todas;
+  if (!pedida || ops.some((o) => o.id === pedida)) return ops;
+  const extra = todas.find((o) => o.id === pedida);
+  return extra ? todas.filter((o) => o === extra || ops.includes(o)) : ops;
+}
+
 export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlanes, seccion = null, onSeccion = null, onIr = null }) {
-  const OPCIONES = opcionesBoton(boton, empresa, usuario);
+  const OPCIONES = opcionesConPedida(boton, empresa, usuario, ALIAS[seccion] || seccion);
   const primera = OPCIONES.find((o) => tieneModulo(empresa, o.modulo)) || OPCIONES[0];
   // seccion: la pestaña abierta (?sec= en la dirección). Con onSeccion, cambiar
   // de pestaña cambia la dirección y el botón Atrás vuelve a la anterior

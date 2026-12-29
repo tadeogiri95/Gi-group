@@ -11,6 +11,7 @@ import dynamic from "next/dynamic";
 import { tieneModulo, moduloApagado } from "../lib/modulos";
 import { BOTONES_GESTION, comoDueno, RENGLONES_JUNTOS } from "../lib/menuGestion";
 import { Chip, FilaDeslizable, Spinner } from "./ui";
+import { REPORTES_ESENCIALES } from "../lib/modoEsencial";
 
 const cargando = () => <div className="flex-1 flex items-center justify-center py-10"><Spinner /></div>;
 // Cada reporte se baja recién al abrir su pestaña
@@ -47,7 +48,9 @@ export function areasReportes(empresa, usuario) {
     oficina && usa(empresa, "flota") && { id: "flota", label: "🚚 Flota" },
     oficina && usa(empresa, "maquinaria") && { id: "maquinaria", label: "⚙️ Maquinaria" },
     usuario?.rol === "gerencial" && usa(empresa, "finanzas") && { id: "plata", label: "💰 Plata" },
-  ].filter(Boolean);
+  ].filter(Boolean)
+    // Modo "Lo esencial" (29/12): solo el informe de Producción
+    .filter((a) => !usuario?.esencial || REPORTES_ESENCIALES.has(a.id));
 }
 
 /** Los informes de Finanzas, con el nombre de su pantalla. */
