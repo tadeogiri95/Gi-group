@@ -11,6 +11,11 @@
 //      cerrados (fijos ÷ % de margen de contribución).
 //   F2 Margen de contribución del mes: (entregas − variables) ÷ entregas del
 //      último mes cerrado. Lo empujan los variables más grandes.
+//   EBITDA (29/12, pedido de Tadeo, va antes del neto): resultado neto +
+//      impuesto a las ganancias + resultados financieros (intereses y gastos
+//      de banco, neto de lo ganado en plazos fijos) + amortizaciones (la
+//      línea CMV_CIF_DEP, "Amortizaciones del Ejercicio"), sobre las
+//      entregas, del último mes cerrado.
 //   F3 Resultado neto: después del impuesto a las ganancias, sobre las
 //      entregas, del último mes cerrado.
 //   F8 Gastos fijos contra lo esperado: los fijos del último mes cerrado
@@ -19,7 +24,7 @@
 //      subieron.
 // Solo meses cerrados para F2, F3 y F8: un mes a medias no dice nada.
 import { equilibrio, partidasPresupuesto, partidasReales } from "./finanzasEquilibrio";
-import { avanceDelMes } from "./finanzasPresupuesto";
+import { avanceDelMes, itemsPresupuesto } from "./finanzasPresupuesto";
 import { comportamientoDe, RUBROS_COSTO, VARIABLE } from "./finanzasComportamiento";
 import { INDICADORES, metasDe, METAS_BASE } from "./indicadores";
 import { mesesHasta } from "./margenContribucion";
@@ -51,6 +56,29 @@ function rubrosPorMes(partidas, n) {
   return out;
 }
 
+/** Amortizaciones: la línea CMV_CIF_DEP (en el presupuesto, el código). */
+const esAmortizacion = (codigo) => /^CMV_CIF_DEP/i.test(String(codigo || ""));
+
+/** Por mes, lo que se suma al resultado antes de ganancias para el EBITDA: financieros y amortizaciones. */
+function sumandosEbitda(lineas, n) {
+  const fin = Array.from({ length: n }, () => 0);
+  const amo = Array.from({ length: n }, () => 0);
+  for (const l of lineas) {
+    const dest = l.niif === "FIN" ? fin : esAmortizacion(l.codigo) ? amo : null;
+    if (!dest) continue;
+    (l.valores || []).forEach((v, i) => { if (i < n) dest[i] += Number(v) || 0; });
+  }
+  return { fin, amo };
+}
+const lineasReales = (res) => (res?.filas || []).filter((f) => f.tipo === "linea").map((f) => ({ niif: f.seccion, codigo: f.linea, valores: f.valores }));
+function lineasPresupuesto(meses, renglones, n) {
+  return itemsPresupuesto(meses, renglones).filter((x) => x.niif === "FIN" || esAmortizacion(x.codigo)).map((x) => {
+    const valores = Array.from({ length: n }, () => 0);
+    valores[x.i] = x.v;
+    return { niif: x.niif, codigo: x.codigo, valores };
+  });
+}
+
 const tarjeta = (id, metas, serieCompleta, i, extra) => {
   const m = metas[id];
   const serie = serieCompleta.slice(-MESES_VISTOS);
@@ -66,7 +94,7 @@ const tarjeta = (id, metas, serieCompleta, i, extra) => {
 /**
  * @param {{ res: { meses: string[], filas: object[], config?: object }, renglones?: object[], metas?: object, hoy: string }} d
  *   res = la respuesta de /api/finanzas/resultados; renglones = fin_presupuesto de esos meses
- * @returns {object[]} las 4 tarjetas (las que tienen con qué calcularse)
+ * @returns {object[]} las 5 tarjetas (las que tienen con qué calcularse)
  */
 export function indicadoresFinanzas({ res, renglones = [], metas = METAS_BASE, hoy }) {
   const meses = res?.meses || [];
@@ -132,6 +160,23 @@ export function indicadoresFinanzas({ res, renglones = [], metas = METAS_BASE, h
     periodoTexto,
     base: `Entregas ${millones(eq[u].entregas)} menos costos variables ${millones(eq[u].variables)}, sobre las entregas${conPpto(u) && eqP[u].mc_pct != null ? `. Presupuesto: ${eqP[u].mc_pct.toLocaleString("es-AR")} %` : ""}`,
     culpables: variables.map(([r, v]) => ({ texto: NOMBRE_RUBRO.get(r), detalle: deVentas(v) })),
+  }));
+
+  // EBITDA: el resultado antes de ganancias + financieros + amortizaciones
+  const se = sumandosEbitda(lineasReales(res), n);
+  const ebitdaDe = (e, i, s) => e[i].rai + s.fin[i] + s.amo[i];
+  const pctDe = (v, ent) => (hay(ent) ? r1((v / ent) * 100) : null);
+  const serieEbitda = meses.map((mes, i) => ({ desde: mes, valor: cerrado(i) ? pctDe(ebitdaDe(eq, i, se), eq[i].entregas) : null }));
+  const ebitdaU = ebitdaDe(eq, u, se);
+  const ebitdaP = conPpto(u) ? pctDe(ebitdaDe(eqP, u, sumandosEbitda(lineasPresupuesto(meses, renglones, n), n)), eqP[u].entregas) : null;
+  out.push(tarjeta("ebitda", m, serieEbitda, u, {
+    periodoTexto,
+    base: `Resultado neto ${millones(eq[u].neto)} más impuesto a las ganancias, intereses y amortizaciones: ${millones(ebitdaU)}, sobre las entregas${ebitdaP != null ? `. Presupuesto: ${ebitdaP.toLocaleString("es-AR")} %` : ""}`,
+    culpables: [
+      ...(hay(se.amo[u]) ? [{ texto: "Amortizaciones", detalle: deVentas(se.amo[u]) }] : []),
+      ...(hay(se.fin[u]) ? [{ texto: se.fin[u] > 0 ? "Intereses y gastos financieros" : "Ganancia financiera (resta)", detalle: deVentas(Math.abs(se.fin[u])) }] : []),
+      ...(hay(eq[u].ganancias) ? [{ texto: "Impuesto a las ganancias", detalle: deVentas(eq[u].ganancias) }] : []),
+    ],
   }));
 
   // F3

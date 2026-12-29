@@ -31,6 +31,8 @@ export const METAS_BASE = {
   // K4 (Finanzas; indicadoresFinanzas.js). tope: hasta cuánto se puede poner
   equilibrio: { bien: 110, atencion: 100, tope: 300 },
   mc: { bien: 53.3, atencion: 45 },
+  // 29/12: EBITDA = el neto (14,7 / 7) antes de ganancias, intereses y amortizaciones
+  ebitda: { bien: 25, atencion: 14 },
   neto: { bien: 14.7, atencion: 7 },
   fijos: { bien: 105, atencion: 115, menor: true },
   // K5 (indicadoresCaja.js), en días
@@ -48,6 +50,7 @@ export const INDICADORES = {
   horas: { titulo: "Horas reales contra presupuestadas", pregunta: "¿La gente tarda lo que presupuestamos? 100 % es justo lo presupuestado.", unidad: "%", destino: "proyectos:reportes" },
   equilibrio: { titulo: "Avance contra el punto de equilibrio", pregunta: "¿Este mes vamos a entregar lo que hace falta para no perder? 100 % es justo el equilibrio.", unidad: "%", destino: "finanzas:fin-resultados" },
   mc: { titulo: "Margen de contribución del mes", pregunta: "¿Cuánto deja cada peso entregado para pagar los gastos fijos?", unidad: "%", destino: "finanzas:fin-resultados" },
+  ebitda: { titulo: "EBITDA", pregunta: "¿Cuánto deja la operación sobre lo entregado, antes de intereses, impuesto a las ganancias y amortizaciones?", unidad: "%", destino: "finanzas:fin-resultados" },
   neto: { titulo: "Resultado neto", pregunta: "¿Cuánto ganamos sobre lo entregado, después de todo?", unidad: "%", destino: "finanzas:fin-resultados" },
   caja: { titulo: "Días de caja", pregunta: "¿Cuántos días aguanta la plata en caja y bancos sin cobrar nada, al ritmo de gasto de los últimos meses?", unidad: "días", destino: "finanzas:fin-flujo" },
   cobro: { titulo: "Días de cobro", pregunta: "¿Cuántos días tardan los clientes en pagar lo entregado?", unidad: "días", destino: "finanzas:fin-cuentas" },
@@ -58,7 +61,7 @@ export const INDICADORES = {
 };
 
 /** Los indicadores de cada sección del Inicio. */
-export const GRUPO_FINANZAS = ["equilibrio", "mc", "neto", "fijos", "caja", "cobro", "pago", "stock", "ciclo"];
+export const GRUPO_FINANZAS = ["equilibrio", "mc", "ebitda", "neto", "fijos", "caja", "cobro", "pago", "stock", "ciclo"];
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const redondear = (n, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
