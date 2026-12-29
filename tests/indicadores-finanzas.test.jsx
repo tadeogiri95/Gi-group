@@ -101,7 +101,14 @@ test("días — saldos a cada fin de mes contra el mes promedio; primera semana 
   const rubros = { "01.01.01": 70 * M, "01.01.02": 100 * M, "02.01.02": -40 * M, "01.01.04": 60 * M };
   const pat = cortes.map((hasta) => ({ hasta, rubros }));
   const previsto = { semanas: ["2026-12-14", "2026-12-21", "2026-12-28"], saldo: [50 * M, -5 * M, 10 * M] };
-  const t = indicadoresCaja({ res: RES, cortes: pat, previsto, hoy: HOY });
+  // 29/12: el cobro sale de las cuentas corrientes por OT: A tiene 3 OT
+  // entregadas de 200 M (sep, oct, nov) y pagó 500 M → debe 100 M; B pagó una
+  // seña de 30 M de una OT sin entregar (no resta)
+  const clientes = [
+    { nombre: "A", ots: ["2026-09-10", "2026-10-10", "2026-11-10"].map((fecha) => ({ fecha, valor: 200 * M, entregada: true, lleva_iva: false })), cobros: [{ fecha: "2026-11-20", importe: 500 * M }] },
+    { nombre: "B", ots: [{ fecha: "2026-12-01", valor: 90 * M, entregada: false }], cobros: [{ fecha: "2026-12-02", importe: 30 * M }] },
+  ];
+  const t = indicadoresCaja({ res: RES, cortes: pat, clientes, previsto, hoy: HOY });
   assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "stock", "ciclo"]);
   const [caja, cobro, pago, stock, ciclo] = t;
   // Mes promedio sep–nov: entregas 200, variables 80, gastos (80 + 70) = 150
@@ -110,6 +117,11 @@ test("días — saldos a cada fin de mes contra el mes promedio; primera semana 
   assert.deepEqual(caja.culpables[1], { texto: "Primera semana en rojo", detalle: "la del 21/12 ($ -5 M)" });
   assert.equal(cobro.valor, 15);
   assert.equal(cobro.color, "bien");
+  assert.deepEqual(cobro.culpables[0], { texto: "Los clientes deben de lo entregado", detalle: "$ 100 M" });
+  assert.match(cobro.culpables.at(-1).texto, /Adelantaron/);
+  assert.match(cobro.base, /\$ 200 M entregados por mes/);
+  // El saldo del libro ya no cuenta: sin las cuentas por OT no hay días de cobro
+  assert.ok(!indicadoresCaja({ res: RES, cortes: pat, hoy: HOY }).some((x) => x.id === "cobro"));
   assert.equal(pago.valor, 15);
   assert.equal(pago.color, "mal");
   assert.equal(stock.valor, 23);
@@ -127,7 +139,7 @@ test("días — la tarjeta dice días, no puntos", async () => {
   assert.equal(textoCambio(-3, METAS_BASE.cobro, "mes", "días").mejor, true);
   const rubros = { "01.01.01": 300 * M, "01.01.02": 100 * M, "02.01.02": -40 * M };
   const t = indicadoresCaja({ res: RES, cortes: [{ hasta: "2026-12-15", rubros }], hoy: HOY });
-  assert.deepEqual(t.map((x) => x.id), ["caja", "cobro", "pago", "ciclo"], "sin stock valuado no hay días de stock");
+  assert.deepEqual(t.map((x) => x.id), ["caja", "pago"], "sin stock valuado no hay días de stock; sin cuentas por OT, ni cobro ni ciclo");
   render(<ul><IndicadorTarjeta ind={t[0]} /></ul>);
   assert.ok(screen.getByText(/60 días/));
 });
