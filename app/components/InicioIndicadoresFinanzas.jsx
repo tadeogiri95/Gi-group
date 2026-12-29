@@ -37,7 +37,7 @@ export default function InicioIndicadoresFinanzas({ goto, vuelta = 0 }) {
     const metas = m?.metas;
     setD({ metas, tarjetas: [
       ...indicadoresFinanzas({ res, renglones: ppto?.renglones || [], metas, hoy }),
-      ...indicadoresCaja({ res, cortes: pat?.cortes || [], clientes: cc?.clientes || null, inventario: inv?.cortes || [], previsto: flujo?.previsto || null, metas, hoy }),
+      ...indicadoresCaja({ res, cortes: pat?.cortes || [], compras: pat?.compras_por_mes || {}, clientes: cc?.clientes || null, inventario: inv?.cortes || [], previsto: flujo?.previsto || null, metas, hoy }),
     ] });
   }, []);
   useEffect(() => { cargar(); }, [cargar, vuelta]);
