@@ -11,7 +11,8 @@
 //       con una sola lectura: para los días de caja, cobro, pago y stock.
 //       29/12: también, a cada fecha, la deuda con proveedores uno por uno
 //       (proveedores: deudaProveedoresAl) y lo comprado por mes
-//       (compras_por_mes), para los días de pago.
+//       (compras_por_mes), para los días de pago; y la plata en caja y
+//       bancos (disponible: cajaYBancos), para los días de caja.
 //
 // Solo el rol Dueño, con el pase del usuario (la base también lo exige).
 import { NextResponse } from "next/server";
@@ -22,7 +23,7 @@ import { listasFinanzas } from "../../../lib/finanzasListas";
 import { diaAnterior } from "../../../lib/finanzasMayor";
 import { filaCajasCc, leerCajasCc } from "../../../lib/finanzasCajasCc";
 import { comprasPorMes, cuentasProveedores, deudaProveedoresAl } from "../../../lib/finanzasProveedores";
-import { origenesAplicaciones, posicionLiquidez, saldosHasta, situacionPatrimonial } from "../../../lib/finanzasPatrimonio";
+import { cajaYBancos, origenesAplicaciones, posicionLiquidez, saldosHasta, situacionPatrimonial } from "../../../lib/finanzasPatrimonio";
 
 export const maxDuration = 60;
 
@@ -51,11 +52,15 @@ export async function GET(request) {
       return NextResponse.json({
         truncado: !!ops.truncado,
         compras_por_mes: comprasPorMes(filas, prov),
-        cortes: cortes.map((c) => ({
-          hasta: c,
-          rubros: Object.fromEntries(situacionPatrimonial(saldosHasta(filas, c, ctx), cajasCc).secciones.flatMap((x) => (x.rubros || []).map((r) => [r.codigo, r.saldo]))),
-          proveedores: deudaProveedoresAl(filas, prov, listas.proveedores || [], c),
-        })),
+        cortes: cortes.map((c) => {
+          const saldos = saldosHasta(filas, c, ctx);
+          return {
+            hasta: c,
+            rubros: Object.fromEntries(situacionPatrimonial(saldos, cajasCc).secciones.flatMap((x) => (x.rubros || []).map((r) => [r.codigo, r.saldo]))),
+            disponible: cajaYBancos(saldos, listas.tesoreria || [], cajasCc),
+            proveedores: deudaProveedoresAl(filas, prov, listas.proveedores || [], c),
+          };
+        }),
       });
     }
     const fin = saldosHasta(filas, hasta, ctx);
