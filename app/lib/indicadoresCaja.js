@@ -4,7 +4,10 @@
 // un mes promedio del Estado de Resultados (los 3 últimos meses cerrados).
 //
 //   F4 Días de caja   caja y bancos ÷ (variables + fijos del mes promedio) × 30,
-//                     y la primera semana en rojo del flujo previsto.
+//                     y la primera semana en rojo del flujo previsto. 29/12
+//                     (pedido de Tadeo): solo las cajas y cuentas de banco de
+//                     Tesorería, sin títulos, FCI, plazos fijos ni cheques, y
+//                     la tarjeta lo dice.
 //   F5 Días de cobro  lo que los clientes deben de lo YA ENTREGADO ÷ lo
 //                     entregado en un mes promedio × 30 (29/12, pedido de
 //                     Tadeo: con las entregas, no con las ventas del libro).
@@ -112,8 +115,7 @@ export function indicadoresCaja({ res, cortes = [], compras = {}, clientes = nul
     const c = porMes.get(mes);
     const pr = promedio(i);
     if (!c || !pr) return { mes, c, pr, v: {} };
-    const r = (cod) => Number(c.rubros?.[cod]) || 0;
-    const caja = dias(r(CAJA), pr.gastos);
+    const caja = c.disponible ? dias(c.disponible.total, pr.gastos) : null;
     // Días de cobro: de las cuentas corrientes por OT, no del libro
     const entregado = clientes ? entregasPorMes(clientes, pr.cuales) : 0;
     const deuda = clientes ? deudaDeEntregas(clientes, c.hasta) : null;
@@ -130,6 +132,8 @@ export function indicadoresCaja({ res, cortes = [], compras = {}, clientes = nul
   if (i < 0) return [];
   const u = puntos[i];
   const r = (cod) => Number(u.c.rubros?.[cod]) || 0;
+  const disp = u.c.disponible;
+  const fuera = r(CAJA) - (disp?.total || 0);
   const periodoTexto = u.mes === actual ? `Hoy, ${corta(u.c.hasta)}` : `Fin de ${nombreMes(u.mes)}`;
   const base = `Contra un mes promedio de ${u.pr.meses === 1 ? "el último mes cerrado" : `los últimos ${u.pr.meses} meses cerrados`}`;
 
@@ -150,9 +154,14 @@ export function indicadoresCaja({ res, cortes = [], compras = {}, clientes = nul
     : null;
 
   return [
-    tarjeta("caja", {
-      base: `${base}: ${millones(u.pr.gastos)} de gastos por mes (variables y fijos)${roja >= 0 ? ". En rojo porque el flujo previsto tiene una semana con saldo negativo" : ""}`,
-      culpables: [{ texto: "En caja y bancos", detalle: millones(r(CAJA)) }, ...(semanaRoja ? [semanaRoja] : [])],
+    disp && tarjeta("caja", {
+      base: `Solo la plata en caja y bancos (pesos y dólares), sin títulos, FCI, plazos fijos ni cheques. ${base}: ${millones(u.pr.gastos)} de gastos por mes (variables y fijos)${roja >= 0 ? ". En rojo porque el flujo previsto tiene una semana con saldo negativo" : ""}`,
+      culpables: [
+        { texto: "En cajas", detalle: millones(disp.cajas) },
+        { texto: "En bancos", detalle: millones(disp.bancos) },
+        ...(hay(fuera) ? [{ texto: "Inversiones y cheques (no cuentan)", detalle: millones(fuera) }] : []),
+        ...(semanaRoja ? [semanaRoja] : []),
+      ],
       ...(roja >= 0 ? { color: "mal" } : {}),
     }),
     u.deuda && tarjeta("cobro", {

@@ -120,6 +120,7 @@ test("/api/finanzas/patrimonio — solo el Dueño; situación, liquidez y oríge
   // 29/12: la deuda real con proveedores a cada fecha y lo comprado por mes, para los días de pago
   assert.deepEqual(Object.keys(c.cortes[1].proveedores).sort(), ["a_favor", "debemos", "favor", "sin_proveedor"]);
   assert.equal(typeof c.compras_por_mes, "object");
+  assert.deepEqual(Object.keys(c.cortes[1].disponible).sort(), ["bancos", "cajas", "total"]);
   assert.match(p2[0], /proveedor_id,entidad/);
 });
 
