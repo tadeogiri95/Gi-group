@@ -162,20 +162,24 @@ export function indicadoresFinanzas({ res, renglones = [], metas = METAS_BASE, h
     culpables: variables.map(([r, v]) => ({ texto: NOMBRE_RUBRO.get(r), detalle: deVentas(v) })),
   }));
 
-  // EBITDA: el resultado antes de ganancias + financieros + amortizaciones
+  // EBITDA: al resultado antes de ganancias se le devuelven financieros y amortizaciones (quedan afuera)
   const se = sumandosEbitda(lineasReales(res), n);
   const ebitdaDe = (e, i, s) => e[i].rai + s.fin[i] + s.amo[i];
   const pctDe = (v, ent) => (hay(ent) ? r1((v / ent) * 100) : null);
   const serieEbitda = meses.map((mes, i) => ({ desde: mes, valor: cerrado(i) ? pctDe(ebitdaDe(eq, i, se), eq[i].entregas) : null }));
   const ebitdaU = ebitdaDe(eq, u, se);
+  const conPct = (v) => `${millones(v)} (${deVentas(v)})`;
   const ebitdaP = conPpto(u) ? pctDe(ebitdaDe(eqP, u, sumandosEbitda(lineasPresupuesto(meses, renglones, n), n)), eqP[u].entregas) : null;
   out.push(tarjeta("ebitda", m, serieEbitda, u, {
     periodoTexto,
-    base: `Resultado neto ${millones(eq[u].neto)} más impuesto a las ganancias, intereses y amortizaciones: ${millones(ebitdaU)}, sobre las entregas${ebitdaP != null ? `. Presupuesto: ${ebitdaP.toLocaleString("es-AR")} %` : ""}`,
+    // 30/12: es el Resultado operativo (EBIT) del Estado de Resultados más las amortizaciones
+    base: `Resultado operativo del Estado de Resultados ${millones(ebitdaU - se.amo[u])} más amortizaciones ${millones(se.amo[u])} = ${millones(ebitdaU)}, sobre las entregas. No cuenta el resultado financiero (ganancia o pérdida) ni el impuesto a las ganancias. Resultado neto: ${millones(eq[u].neto)}${ebitdaP != null ? `. Presupuesto: ${ebitdaP.toLocaleString("es-AR")} %` : ""}`,
+    // 30/12 (Tadeo): no "lo empujan": es lo que queda afuera del EBITDA
+    tituloCulpables: "Lo que no se cuenta (sí está en el resultado neto)",
     culpables: [
-      ...(hay(se.amo[u]) ? [{ texto: "Amortizaciones", detalle: deVentas(se.amo[u]) }] : []),
-      ...(hay(se.fin[u]) ? [{ texto: se.fin[u] > 0 ? "Intereses y gastos financieros" : "Ganancia financiera (resta)", detalle: deVentas(Math.abs(se.fin[u])) }] : []),
-      ...(hay(eq[u].ganancias) ? [{ texto: "Impuesto a las ganancias", detalle: deVentas(eq[u].ganancias) }] : []),
+      ...(hay(se.amo[u]) ? [{ texto: "Amortizaciones", detalle: conPct(se.amo[u]) }] : []),
+      ...(hay(se.fin[u]) ? [{ texto: se.fin[u] > 0 ? "Pérdida financiera (intereses y gastos de banco, menos lo ganado)" : "Ganancia financiera (plazos fijos y FCI, menos intereses y gastos de banco)", detalle: conPct(Math.abs(se.fin[u])) }] : []),
+      ...(hay(eq[u].ganancias) ? [{ texto: "Impuesto a las ganancias", detalle: conPct(eq[u].ganancias) }] : []),
     ],
   }));
 

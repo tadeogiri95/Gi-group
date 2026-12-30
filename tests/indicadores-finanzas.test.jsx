@@ -183,8 +183,18 @@ test("EBITDA — antes del neto: neto + ganancias + financieros + amortizaciones
   assert.equal(ebitda.valor, 15);
   assert.equal(ebitda.color, "atencion");
   assert.equal(ebitda.periodoTexto, "Noviembre 2026");
-  assert.deepEqual(ebitda.culpables.map((c) => c.texto), ["Amortizaciones", "Intereses y gastos financieros", "Impuesto a las ganancias"]);
-  assert.equal(ebitda.culpables[0].detalle, "2,5 % de lo entregado");
+  assert.deepEqual(ebitda.culpables.map((c) => c.texto), ["Amortizaciones", "Pérdida financiera (intereses y gastos de banco, menos lo ganado)", "Impuesto a las ganancias"]);
+  assert.equal(ebitda.culpables[0].detalle, "$ 5 M (2,5 % de lo entregado)");
+  assert.match(ebitda.tituloCulpables, /no se cuenta/);
+  // Operativo de noviembre: 200 − 80 − 5 − 90 = 25; + 5 de amortizaciones = 30
+  assert.match(ebitda.base, /Resultado operativo del Estado de Resultados \$ 25 M más amortizaciones \$ 5 M = \$ 30 M/);
+  assert.match(ebitda.base, /No cuenta el resultado financiero/);
+  // Una ganancia financiera también queda afuera: se le resta al neto
+  const conGanancia = { ...res, filas: res.filas.map((f) => (f.linea === "FIN_INT" ? { ...f, valores: Array(9).fill(-4 * M) } : f)) };
+  const e2 = indicadoresFinanzas({ res: conGanancia, hoy: HOY }).find((x) => x.id === "ebitda");
+  // Noviembre: 200 − 80 − 5 − 90 + 4 = 29 antes de ganancias; EBITDA 29 − 4 + 5 = 30 (15 %), igual que con pérdida
+  assert.equal(e2.valor, 15);
+  assert.match(e2.culpables[1].texto, /^Ganancia financiera/);
   // Con presupuesto: 250 − 100 − 75 − 10 (amortizaciones) = 65 antes de ganancias; EBITDA 75 ÷ 250 = 30 %
   const renglones = meses.flatMap((mes) => [
     { mes, codigo: "ING_ENT", concepto: "Entregas", monto: 250 * M },

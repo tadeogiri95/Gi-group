@@ -54,7 +54,7 @@ export default function IndicadorTarjeta({ ind, goto }) {
           <p className="m-0 mb-1 text-gypi-dim">{ind.pregunta} {ind.base}.</p>
           {ind.culpables?.length > 0 && (
             <>
-              <p className="m-0 font-bold">Lo que más lo empuja</p>
+              <p className="m-0 font-bold">{ind.tituloCulpables || "Lo que más lo empuja"}</p>
               <ul className="m-0 mb-1.5 pl-4">
                 {ind.culpables.map((c, i) => <li key={i}>{c.texto} · <b>{c.detalle}</b></li>)}
               </ul>
