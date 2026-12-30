@@ -7,6 +7,7 @@
 // apagó en Más → Módulos no aparece; lo que no contrató se ve con 🔒.
 // "Reportes" son los de producción (Del día, Indicadores, Lead time, Obra);
 // los del personal están en Equipo (revisión de la interfaz, 2026-10).
+import AyudaPantalla from "../AyudaPantalla";
 import { claseModulo } from "../../lib/identidadModulos";
 import { useState } from "react";
 import dynamic from "next/dynamic";
@@ -198,6 +199,8 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
         {/* Cada pestaña con su propio aviso de error (13/11): si una falla, las
             pestañas de arriba siguen a la vista y al cambiar de pestaña se va */}
         <ErrorBoundary key={actual.id} name={actual.label}>
+        {/* Ayuda corta (29/12): para qué sirve y qué mirar primero. OT lleva una por vista */}
+        {!bloqueado && actual.id !== "ot" && <AyudaPantalla id={actual.id} className="mx-[18px] mt-3 shrink-0" />}
         {bloqueado && <ModuloBloqueado modulo={actual.modulo} empresa={empresa} rol={usuario?.rol} onVerPlanes={onVerPlanes} />}
         {!bloqueado && actual.id === "vivo" && <GerenciaActividadScreen empresaId={empresaId} />}
         {!bloqueado && actual.id === "ot" && <ProyectosScreen empresaId={empresaId} onPlanillas={onPlanillas} />}
