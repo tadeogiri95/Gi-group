@@ -224,7 +224,7 @@ export function comoDueno(usuario) {
 // soloTitular: solo el titular de la cuenta.
 // sinFichaje (N14, auditoría 25/12): cómo se llama la sección cuando la empresa
 // apagó el Fichaje; adentro queda solo lo que no es de fichar.
-const SECCIONES = [
+export const SECCIONES_MAS = [
   { id: "equipo", pantalla: "equipo", grupo: "personas", icono: "👥", label: "Equipo y horarios", detalle: "Personas, turnos, calendario, reportes y documentos" },
   { id: "permisos", pantalla: "solicitudes", grupo: "personas", icono: "📨", label: "Permisos", detalle: "Vacaciones, faltas y avisos del personal", conPendientes: true },
   // N1 (auditoría 12/12): Mantenimiento es un apoyo y salió de la barra de
@@ -264,7 +264,7 @@ export const GRUPOS = [
 export function seccionesMas({ empresa, usuario } = {}) {
   const proyectos = conBoton("proyectos", empresa);
   const configura = puedeConfigurar(empresa, usuario);
-  return SECCIONES
+  return SECCIONES_MAS
     .filter((s) => !(s.soloSinProyectos && proyectos))
     .filter((s) => !(s.conProyectos && !proyectos))
     .filter((s) => !s.conMantenimiento || conBoton("mantenimiento", empresa, usuario))

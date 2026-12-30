@@ -4,12 +4,15 @@
 // achica a "ⓘ Para qué sirve" y queda así en este aparato; tocándolo vuelve.
 import { useEffect, useState } from "react";
 import { AYUDA_PANTALLAS, ayudasCerradas, marcarAyuda } from "../lib/ayudaPantallas";
+import { anotarPantalla } from "../lib/usoPantallas";
 
 export default function AyudaPantalla({ id, className = "" }) {
   const ayuda = AYUDA_PANTALLAS[id];
   // Arranca abierta (igual que en el servidor) y se acomoda al montar
   const [cerrada, setCerrada] = useState(false);
   useEffect(() => { setCerrada(ayudasCerradas().includes(id)); }, [id]);
+  // Uso de pantallas (29/12, migración 268): las vistas de OT se anotan acá
+  useEffect(() => { if (id?.startsWith("ot-")) anotarPantalla(`ot:${id.slice(3)}`); }, [id]);
   if (!ayuda) return null;
 
   if (cerrada) {
