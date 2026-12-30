@@ -9,7 +9,8 @@
 // los del personal están en Equipo (revisión de la interfaz, 2026-10).
 import AyudaPantalla from "../AyudaPantalla";
 import { claseModulo } from "../../lib/identidadModulos";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { anotarPantalla } from "../../lib/usoPantallas";
 import dynamic from "next/dynamic";
 import { tieneModulo } from "../../lib/modulos";
 import { BOTONES_GESTION, opcionesBoton, renglonDe, RENGLONES_JUNTOS } from "../../lib/menuGestion";
@@ -164,6 +165,10 @@ export default function BotonGestionScreen({ boton, empresa, usuario, onVerPlane
     setOpcion(id);
     return true;
   };
+  // Uso de pantallas (29/12, migración 268): qué pestaña abre la oficina
+  const idAbierta = (OPCIONES.find((o) => o.id === opcion) || primera)?.id;
+  const deOficina = usuario?.rol === "gerencial" || usuario?.rol === "administrativo";
+  useEffect(() => { if (idAbierta && deOficina) anotarPantalla(`${boton}:${idAbierta}`); }, [boton, idAbierta, deOficina]);
   // Con todo apagado el botón no aparece en la barra; por las dudas, nada
   if (!primera) return null;
   const actual = OPCIONES.find((o) => o.id === opcion) || primera;

@@ -11,6 +11,7 @@ import { imprimirTarjetas, linkPersonal } from "../lib/tarjetasQR";
 import { ESTADOS_USO, PASOS_CELULAR, PERIODOS, porArea, textoUltimo, tipoUso } from "../lib/usoEquipo";
 import { useApagado } from "../hooks/useApagado";
 import { Chip, Spinner } from "./ui";
+import UsoPantallas from "./UsoPantallas";
 
 const miles = (n) => Number(n || 0).toLocaleString("es-AR");
 const NOMBRE_SIN_DATO = { vacaciones: "Vacaciones", ingresos: "Ingresos a Gypi" };
@@ -264,6 +265,9 @@ export default function UsoEquipo() {
           </ul>
           {sinUso.length > 0 && <p className="m-0 mt-2 text-[13px] text-gypi-dim">Nadie lo usó: {sinUso.map((u) => tipoUso(u.tipo).label).join(", ")}.</p>}
         </section>
+
+        {/* Punto 4 del plan para simplificar Gypi (29/12): qué pantallas abre la oficina */}
+        <UsoPantallas dias={dias} />
 
         <p className="m-0 text-[12px] text-gypi-dim">No cuenta lo que Gypi hace solo ni las vacaciones que cargó gerencia. Solo ve esta pantalla gerencia.</p>
       </div>

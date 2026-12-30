@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import CuentaDatos from "../CuentaDatos";
@@ -28,6 +28,7 @@ const ParametrosPlanificacion = perezosa(() => import("../PlanificacionScreen").
 import CerrarSesion from "../CerrarSesion";
 import { BotonInstalar } from "../InstalarApp";
 import MisColores from "../MisColores";
+import { anotarPantalla } from "../../lib/usoPantallas";
 import ModoEsencial from "../ModoEsencial";
 
 // Gypi no muestra publicidad (D20): solo usa lo necesario para la sesión.
@@ -77,6 +78,8 @@ export default function ConfigScreen({ ctx, reload, usuario, empresa, onUpdateEm
   const empresaId = usuario?.empresa_id || empresa?.id;
   const secciones = seccionesMas({ empresa, usuario });
   const seccion = secciones.find((x) => x.id === seccionId) || null;
+  // Uso de pantallas (29/12, migración 268): qué renglón de Más se abre
+  useEffect(() => { if (seccion?.id) anotarPantalla(`config:${seccion.id}`); }, [seccion?.id]);
 
   if (!seccion) {
     // N4 (auditoría 12/12): arriba lo del día a día; todo lo que se configura

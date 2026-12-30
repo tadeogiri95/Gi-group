@@ -14,6 +14,7 @@ import dynamic from "next/dynamic";
 import { sb, sbGetAll } from "../lib/supabase";
 import { hoyArg, lunesDeLaSemana } from "../lib/dates";
 import { useAuth } from "../context/AuthContext";
+import { anotarPantalla, PANTALLAS_SUELTAS } from "../lib/usoPantallas";
 import { useActividad } from "../hooks/useActividad";
 import { useRealtimeSync } from "../hooks/useRealtimeSync";
 import { useRefrescoVisible } from "../hooks/useRefrescoVisible";
@@ -310,6 +311,8 @@ export default function HomeContent() {
   const uIsGer = isDemo ? (u?.rol === "gerencial" || u?.rol === "administrativo") : isGer;
   // Modo "Lo esencial" (29/12): el menú y las pestañas leen usuario.esencial.
   // Los datos, el buscador y lo demás siguen con el usuario de siempre.
+  // Uso de pantallas (29/12, migración 268): Inicio, Equipo y Permisos (las pestañas se anotan en su pantalla)
+  useEffect(() => { if (uIsGer && !isDemo && PANTALLAS_SUELTAS[screen]) anotarPantalla(screen); }, [uIsGer, isDemo, screen]);
   const uMenu = useMemo(() => (esencial && u && !isDemo ? { ...u, esencial: true } : u), [esencial, u, isDemo]);
   const demoActividad = isDemo && demoMod ? demoMod.getDemoActividades() : null;
 
