@@ -20,6 +20,7 @@ import { puedeVerPrecios, leerPrecios, textoValorOt } from "./lib/valorizacion";
 import { fmtPesos } from "./lib/costo";
 import TableroOt from "./components/TableroOt";
 import GanttOt from "./components/GanttOt";
+import AyudaPantalla from "./components/AyudaPantalla";
 import TableroEtapas from "./components/TableroEtapas";
 import { coincideBusquedaOt } from "./lib/buscarOt";
 import ReportesObra from "./components/ReportesObra";
@@ -729,6 +730,7 @@ export default function ProyectosScreen({ empresaId, onPlanillas = null, vistaIn
         {tieneModulo(empresa, "obra") && <Chip active={vista === "obra"} onClick={() => setVista("obra")}>🏗️ Reportes de obra</Chip>}
       </div>
 
+      <AyudaPantalla id={`ot-${vista}`} className="mb-3" />{/* Ayuda corta (29/12) */}
       {vista === "obra" ? (
         <ReportesObra empresaId={empresaId} />
       ) : vista === "etapas" && !loading ? (
