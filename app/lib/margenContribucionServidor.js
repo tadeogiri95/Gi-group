@@ -1,15 +1,10 @@
-// app/lib/margenContribucionServidor.js — Lee lo que necesita el margen de
-// contribución por OT (K2, 28/12; reglas en margenContribucion.js): las OT
-// cerradas de los últimos meses, su precio y sus costos variables reales.
-// Con la clave del servidor, como el reporte de costo por OT.
+// app/lib/margenContribucionServidor.js — Las OT cerradas de los últimos
+// meses, para las horas reales contra presupuestadas (K3). Hasta el 31/12 la
+// usaba también el margen por OT; ahora el margen sale del Estado de
+// Resultados (margenContribucion.js). Con la clave del servidor.
 import { sbGetAll } from "./sbHelpers";
 import { logger } from "./logger";
-import { costoMaterialesDeOts } from "./costoMaterialesServidor";
-import { extrasDeOts, preciosYMinimo } from "./costoRealServidor";
-import { configMateriales } from "./finanzasPctMateriales";
-import { necesidadesYPrecios } from "./finanzasMaterialesOt";
-import { materialesOtEnMes, tieneNecesidades } from "./finanzasMaterialesNecesidades";
-import { MARGEN_NECESIDADES, MARGEN_REAL, costosVariables, margenPorMes, materialesDelMargen, mesesHasta, metodoMargen } from "./margenContribucion";
+import { mesesHasta } from "./margenContribucion";
 
 const lista = (vals) => vals.map((v) => `%22${encodeURIComponent(String(v))}%22`).join(",");
 const trozos = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
@@ -18,7 +13,7 @@ const mesArg = (ts) => new Date(Date.parse(ts) - 3 * 3600000).toISOString().slic
 
 /**
  * Las OT cerradas en los últimos n meses (el último cierre de cada una) y el
- * mes de cierre de cada una. Lo usan el margen (K2) y las horas (K3).
+ * mes de cierre de cada una. La usan las horas (K3).
  * @returns {Promise<{ meses: string[], mesDe: Map<string, string>, proyectos: object[] }>}
  */
 export async function otsCerradas(e, hoy, { meses: n = 6 } = {}) {
@@ -35,40 +30,4 @@ export async function otsCerradas(e, hoy, { meses: n = 6 } = {}) {
     proyectos.push(...(data || []));
   }
   return { meses, mesDe, proyectos };
-}
-
-/**
- * Los materiales salen con el método del Estado de Resultados (metodoMargen).
- * Con necesidades hace falta la sesión (lee como el Estado de Resultados).
- * @returns {Promise<{ meses: ReturnType<typeof margenPorMes>, metodo: ReturnType<typeof metodoMargen> }>} los últimos 6 meses
- */
-export async function margenDeEmpresa(e, hoy, { meses: n = 6, cerradas = null, sesion = null } = {}) {
-  const [{ meses, mesDe, proyectos }, config] = await Promise.all([
-    cerradas || otsCerradas(e, hoy, { meses: n }),
-    configMateriales(e).catch(() => ({})),
-  ]);
-  const metodo = metodoMargen(config);
-  if (!proyectos.length) return { meses: margenPorMes([], meses), metodo };
-  const necesitaReal = metodo.metodo === MARGEN_REAL;
-  const [materiales, { precios }, nec] = await Promise.all([
-    necesitaReal ? costoMaterialesDeOts(e, proyectos) : new Map(),
-    preciosYMinimo(e, proyectos.map((p) => String(p.ot))),
-    metodo.metodo === MARGEN_NECESIDADES && sesion ? necesidadesYPrecios(sesion, proyectos) : null,
-  ]);
-  const extras = await extrasDeOts(e, proyectos, materiales);
-  const filas = proyectos.map((p) => {
-    const ot = String(p.ot);
-    const mes = mesDe.get(ot);
-    const precio = precios.get(ot) ?? null;
-    const propias = nec?.necesidades.get(Number(p.id)) || [];
-    const necesidades = nec && tieneNecesidades(propias) ? materialesOtEnMes(propias, nec.precios, mes) : null;
-    const mat = materialesDelMargen(metodo, { precio, real: materiales.get(ot)?.total || 0, necesidades });
-    // Con el % o las necesidades, eso ya son todos los materiales: lo retirado
-    // de más y las compras sin stock no se suman aparte (como el Estado de
-    // Resultados); los terceros y los gastos de la OT sí.
-    const x = extras.get(ot) || {};
-    const ext = necesitaReal ? x : { lustrado: x.lustrado, gastos: x.gastos };
-    return { ot, cliente: p.cliente || null, mes, precio, porPct: mat.porPct, variables: costosVariables({ materiales: mat.total, extras: ext }) };
-  });
-  return { meses: margenPorMes(filas, meses), metodo };
 }

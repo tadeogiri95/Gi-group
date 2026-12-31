@@ -310,11 +310,18 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   const porCompras = materialesMetodo === METODO_COMPRAS;
   const porNecesidades = materialesMetodo === METODO_NECESIDADES;
   const otDe = new Map(proyectos.map((p) => [Number(p.id), String(p.ot || p.id)]));
+  const clienteDe = new Map(proyectos.map((p) => [Number(p.id), String(p.cliente || "").trim()]));
   const sinPrecioArt = new Map();
   const sinNecesidadesOt = new Map();
   let comprasMat = 0;
   // Entregas de cada OT por mes (para el costo real de materiales)
   const entregaOt = new Map();
+  // 31/12 (margen por OT coherente con el del mes): los materiales y los
+  // costos cargados a cada OT, por mes, para abrir el resultado por OT
+  const matOt = new Map();
+  const sumarMat = (pid, i, v) => { if (!matOt.has(pid)) matOt.set(pid, cero()); matOt.get(pid)[i] += v; };
+  const costoOt = new Map();
+  const estimadaOt = new Set();
   let paraRevisar = 0;
 
   const sumar = (codigo, op, signo, f) => {
@@ -359,6 +366,14 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     }
     // Ingresos: haber − debe; el resto: debe − haber
     l.valores[i] += secNiif.ingreso ? -v : v;
+    // Un costo cargado a una OT (no los materiales: esos van por el método)
+    if (op.proyecto_id && niif !== "ING" && !(ubic.seccion.id === "CMV" && ubic.grupo === "MAT")) {
+      const pid = Number(op.proyecto_id);
+      if (!costoOt.has(pid)) costoOt.set(pid, new Map());
+      const m = costoOt.get(pid);
+      if (!m.has(k)) m.set(k, cero());
+      m.get(k)[i] += secNiif.ingreso ? -v : v;
+    }
     if (ubic.seccion.id === "ING" && ubic.grupo === "ENT" && op.proyecto_id) {
       const pid = Number(op.proyecto_id);
       if (!entregaOt.has(pid)) entregaOt.set(pid, cero());
@@ -429,6 +444,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
     l.valores[i] += valor * f;
     if (!entregaOt.has(pid)) entregaOt.set(pid, cero());
     entregaOt.get(pid)[i] += valor * f;
+    estimadaOt.add(pid);
     estimadasOt += 1;
   }
 
@@ -454,7 +470,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
       const necesidades = necesidadesOt?.necesidades?.get(pid) || [];
       const ot = otDe.get(pid) || String(pid);
       if (!tieneNecesidades(necesidades) || tot <= 0.01) {
-        vals.forEach((v, i) => { porPct[i] += v * pct / 100; });
+        vals.forEach((v, i) => { porPct[i] += v * pct / 100; sumarMat(pid, i, v * pct / 100); });
         if (Math.abs(tot) >= 0.01) {
           const x = sinNecesidadesOt.get(ot) || { ot, entregas: 0 };
           x.entregas += tot;
@@ -468,6 +484,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
         if (Math.abs(v) < 0.01) return;
         const r = materialesOtEnMes(necesidades, necesidadesOt?.precios || new Map(), meses[i]);
         nec[i] += r.total * (v / tot) * f;
+        sumarMat(pid, i, r.total * (v / tot) * f);
         for (const a of r.sinPrecio) {
           const x = sinPrecioArt.get(a.sku) || { sku: a.sku, nombre: a.nombre || "", ots: new Set() };
           if (!x.nombre && a.nombre) x.nombre = a.nombre;
@@ -516,8 +533,15 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
           const mat = Number(materialesOt.get(pid)) || 0;
           const tot = vals.reduce((a, b) => a + b, 0);
           if (mat <= 0 || tot <= 0.01) continue;
-          vals.forEach((v, i) => { real[i] += mat * (v / tot); conReal[i] += v; });
+          vals.forEach((v, i) => { real[i] += mat * (v / tot); conReal[i] += v; sumarMat(pid, i, mat * (v / tot)); });
         }
+      }
+      // Por OT: la del asiento de consumo, su consumo; la del costo real, el
+      // suyo (arriba); las demás, el %
+      for (const [pid, vals] of entregaOt) {
+        if (consumoOt.has(pid)) { consumoOt.get(pid).forEach((v, i) => sumarMat(pid, i, v)); continue; }
+        if (matOt.has(pid)) continue;
+        vals.forEach((v, i) => sumarMat(pid, i, v * pct / 100));
       }
       const porPct = entregas.map((v, i) => (v - conReal[i]) * pct / 100);
       if (materialesOt && real.some((v) => Math.abs(v) >= 0.01)) {
@@ -602,6 +626,25 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   const entregasMes = cero();
   for (const l of lineas.values()) if (l.origen === "ING" && l.grupo === "ENT") l.valores.forEach((v, i) => { entregasMes[i] += v; });
   const entregasLapso = total(entregasMes);
+  // Con el promedio de compras, cada OT lleva su parte según lo que entregó
+  if (porCompras && meses.length) {
+    const porMes = comprasMat / meses.length;
+    for (const [pid, vals] of entregaOt) vals.forEach((v, i) => { if (Math.abs(entregasMes[i]) >= 0.01) sumarMat(pid, i, porMes * (v / entregasMes[i])); });
+  }
+  // 31/12: el resultado abierto por OT (las entregas de cada una, sus
+  // materiales con el mismo método y lo cargado a ella; sin las excluidas)
+  const porOt = [...entregaOt].filter(([, vals]) => vals.some((v) => Math.abs(v) >= 0.01)).map(([pid, vals]) => ({
+    proyecto_id: pid,
+    ot: otDe.get(pid) || String(pid),
+    ...(clienteDe.get(pid) ? { cliente: clienteDe.get(pid) } : {}),
+    ...(estimadaOt.has(pid) ? { estimada: true } : {}),
+    entregas: redondear(vals),
+    materiales: redondear(matOt.get(pid) || cero()),
+    costos: [...(costoOt.get(pid) || new Map())].filter(([k]) => lineas.has(k)).map(([k, v]) => {
+      const l = lineas.get(k);
+      return { rubro: `${l.origen}_${l.grupo}`, niif: l.seccion, valores: redondear(v) };
+    }),
+  }));
   for (const f of filas) {
     if (f.tipo === "pct") continue;
     f.pct_entregas = f.valores.map((v, i) => pctSobreEntregas(importeVisible(f, v), entregasMes[i]));
@@ -610,6 +653,7 @@ export function estadoResultados({ ops = [], cuentas = [], proyectos = [], centr
   return {
     meses, filas,
     entregas_mes: redondear(entregasMes),
+    por_ot: porOt,
     excluidas: [...excluidasInfo.values()].sort((a, b) => a.nombre.localeCompare(b.nombre)),
     sin_linea: [...sinLinea.values()].filter((s) => Math.abs(s.total) >= 0.01).sort((a, b) => a.codigo.localeCompare(b.codigo)),
     para_revisar: paraRevisar,

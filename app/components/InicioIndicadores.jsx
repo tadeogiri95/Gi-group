@@ -36,7 +36,7 @@ export default function InicioIndicadores({ goto, puedeMetas = false, vuelta = 0
       </div>
       <p className="m-0 mb-2.5 text-[12px] text-gypi-dim">La línea muestra cómo viene cada uno. Tocá uno para ver qué lo empuja.</p>
       {editando ? (
-        <EditorMetas metas={d.metas} ids={d.produccion.map((x) => x.id)} onCerrar={() => setEditando(false)} onGuardado={async () => { setEditando(false); await cargar(); }} />
+        <EditorMetas metas={d.metas} ids={d.produccion.map((x) => x.id).filter((id) => id !== "margen")} onCerrar={() => setEditando(false)} onGuardado={async () => { setEditando(false); await cargar(); }} />
       ) : (
         <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-2 gap-2">
           {d.produccion.map((ind) => <IndicadorTarjeta key={ind.id} ind={ind} goto={goto} />)}
