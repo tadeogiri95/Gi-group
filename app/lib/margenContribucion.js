@@ -1,89 +1,29 @@
-// app/lib/margenContribucion.js — P1, margen de contribución por OT (K2,
-// 28/12; Tadeo: "el margen de contribución se calcula restando solo los
-// costos variables").
+// app/lib/margenContribucion.js — P1, margen de contribución por OT.
 //
-//   Margen de contribución = (precio − costos variables) ÷ precio
-//   Costos variables = materiales reales (MRP + retirado de más + compras sin
-//     stock) + lustrado tercerizado + gastos de Finanzas con la OT (fletes,
-//     terceros…) + impuestos y comisiones sobre la venta (3,2 % del precio,
-//     como el Budget 2027: débitos 1,6 %, internos 1,2 %, comisiones 0,4 %).
-//   La mano de obra NO se resta: es costo fijo (Tadeo, 13/12).
+// 31/12 (Tadeo: "todos los indicadores deben ser coherentes y consistentes
+// entre sí para no confundir"): es el MISMO margen de contribución del mes de
+// Finanzas (F2, indicadoresFinanzas.js), abierto por OT. Antes miraba las OT
+// cerradas en Gypi del mes en curso y restaba solo lo cargado a cada OT y un
+// 3,2 % fijo: los terceros y los costos de fábrica, que se cargan sin OT,
+// quedaban afuera y daba 70 % contra 45 % del mes.
 //
-// Materiales (28/12, Tadeo eligió seguir al Estado de Resultados): con el
-// método que el Dueño eligió en Finanzas → Configuración (metodoMargen):
-//   - % de entregas → el % sobre el precio de la OT;
-//   - % con "costo real de materiales" tildado → el costo real de la OT;
-//   - necesidades → las necesidades del MRP × el precio del mes de cierre
-//     (finanzasMaterialesNecesidades.js); la OT sin necesidades, con el %;
-//   - promedio de compras → no se reparte por OT: el costo real de la OT.
-//
-// Solo OT cerradas (costos_finales_ot.cerrada_at) con PRECIO del Plan
-// (precios_ot): sin precio no hay margen. Por mes de cierre, ponderado por el
-// precio (la contribución total ÷ la venta total), como el Estado de
-// Resultados.
-
-/** Impuestos y comisiones sobre la venta (% del precio). */
-export const PCT_VENTAS = 3.2;
+// Ahora, para cada mes (sale de estadoResultados → por_ot):
+//   - Las OT son las ENTREGADAS en el mes, como en el Estado de Resultados (a
+//     precio del Plan o con valor estimado).
+//   - A cada OT se le restan sus materiales, con el método del Estado de
+//     Resultados, y los costos variables cargados a ella.
+//   - Los demás costos variables del mes (terceros, costos de fábrica,
+//     impuestos y comisiones… lo marcado como Variable) se reparten entre las
+//     OT según lo que entregó cada una.
+//   - La mano de obra NO se resta si está marcada como fija (Tadeo, 13/12).
+// La suma de todas las OT da exactamente el margen del mes de Finanzas.
+// Se muestran los meses ya terminados, como en Finanzas.
+import { VARIABLE, comportamientoDe } from "./finanzasComportamiento";
+import { INGRESO, equilibrio, partidasReales } from "./finanzasEquilibrio";
 
 const r1 = (n) => Math.round(n * 10) / 10;
 const r2 = (n) => Math.round(n * 100) / 100;
-const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-
-export const MARGEN_REAL = "real";
-export const MARGEN_PCT = "pct";
-export const MARGEN_NECESIDADES = "necesidades";
-
-/**
- * Cómo saca los materiales el margen según la configuración del Estado de
- * Resultados ({ materiales_pct, materiales_real?, materiales_metodo? }).
- * @returns {{ metodo: string, pct: number, compras: boolean }}
- */
-export function metodoMargen(config = {}) {
-  const pct = Number(config?.materiales_pct);
-  const p = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : 30;
-  if (config?.materiales_metodo === "necesidades") return { metodo: MARGEN_NECESIDADES, pct: p, compras: false };
-  if (config?.materiales_metodo === "compras") return { metodo: MARGEN_REAL, pct: p, compras: true };
-  return { metodo: config?.materiales_real === true ? MARGEN_REAL : MARGEN_PCT, pct: p, compras: false };
-}
-
-const pctTxt = (n) => `${String(n).replace(".", ",")} %`;
-/** Una frase para la tarjeta: de dónde salen los materiales. */
-export function textoMetodo({ metodo, pct, compras } = metodoMargen()) {
-  if (metodo === MARGEN_PCT) return `Materiales: ${pctTxt(pct)} del precio, como el Estado de Resultados`;
-  if (metodo === MARGEN_NECESIDADES) return `Materiales: necesidades del MRP con el precio del mes de cierre, como el Estado de Resultados (sin necesidades, el ${pctTxt(pct)})`;
-  if (compras) return "Materiales: costo real de cada OT (el promedio de compras del Estado de Resultados no se reparte por OT)";
-  return "Materiales: costo real de cada OT, como el Estado de Resultados";
-}
-
-/**
- * Los materiales de una OT para el margen.
- * @param {{ metodo, pct }} m de metodoMargen
- * @param {{ precio: number|null, real: number, necesidades?: { total: number }|null }} ot
- * @returns {{ total: number, porPct: boolean }}
- */
-export function materialesDelMargen(m, { precio, real, necesidades = null }) {
-  const p = num(precio) || 0;
-  if (m.metodo === MARGEN_PCT) return { total: r2((p * m.pct) / 100), porPct: true };
-  if (m.metodo === MARGEN_NECESIDADES) return necesidades ? { total: r2(num(necesidades.total) || 0), porPct: false } : { total: r2((p * m.pct) / 100), porPct: true };
-  return { total: r2(num(real) || 0), porPct: false };
-}
-
-/** Los costos variables reales de una OT, sin la mano de obra. */
-export function costosVariables({ materiales = 0, extras = {} } = {}) {
-  return r2((num(materiales) || 0) + (extras.fuera?.total || 0) + (extras.compras?.total || 0) + (extras.lustrado?.total || 0) + (extras.gastos?.total || 0));
-}
-
-/**
- * @param {{ precio: number|null, variables: number, pctVentas?: number }} d
- * @returns {{ precio, variables, ventas, contribucion, pct } | null} null sin precio
- */
-export function margenDeOt({ precio, variables, pctVentas = PCT_VENTAS }) {
-  const p = num(precio);
-  if (p == null || p <= 0) return null;
-  const ventas = r2((p * pctVentas) / 100);
-  const contribucion = r2(p - (num(variables) || 0) - ventas);
-  return { precio: p, variables: r2(num(variables) || 0), ventas, contribucion, pct: r1((contribucion / p) * 100) };
-}
+const hay = (n) => Math.abs(Number(n) || 0) >= 0.01;
 
 /** Los últimos n meses hasta el de hoy, "AAAA-MM", el más viejo primero. */
 export function mesesHasta(hoy, n = 6) {
@@ -94,25 +34,65 @@ export function mesesHasta(hoy, n = 6) {
   });
 }
 
+const pctTxt = (n) => `${String(n).replace(".", ",")} %`;
+/** Una frase para la tarjeta: de dónde salen los materiales (el método del Estado de Resultados). */
+export function textoMetodo({ metodo, pct } = {}) {
+  if (metodo === "necesidades") return `Materiales: necesidades del MRP con el precio del mes (sin necesidades, el ${pctTxt(pct)})`;
+  if (metodo === "compras") return "Materiales: el promedio de compras, repartido según lo entregado";
+  return `Materiales: ${pctTxt(pct)} de lo entregado`;
+}
+
+/** El costo de una partida como lo cuenta el equilibrio (los ingresos restan). */
+const costoDe = (niif, v) => (INGRESO.has(niif) ? -v : v);
+
 /**
- * Por mes de cierre: margen ponderado, OT con precio y sin precio, y las 3
- * OT del mes más lejos de la meta (las de margen más bajo).
- * @param {{ ot, cliente?, mes: string, precio: number|null, variables: number }[]} ots
+ * El margen de contribución de cada mes del Estado de Resultados, abierto por
+ * OT.
+ * @param {{ meses: string[], filas: object[], por_ot?: object[], materiales_sin_precio?: { sku: string, ots: string[] }[] }} estado
+ * @param {{ marcas?: object, hoy: string }} o marcas = config.comportamiento
+ * @returns {{ mes, cerrado, valor, ots, estimadas, venta, otrosPct, sinPrecioArt, peores }[]}
  */
-export function margenPorMes(ots = [], meses = [], { pctVentas = PCT_VENTAS } = {}) {
-  return meses.map((mes) => {
-    const delMes = ots.filter((o) => o.mes === mes);
-    const con = delMes.map((o) => ({ ...o, m: margenDeOt({ precio: o.precio, variables: o.variables, pctVentas }) })).filter((o) => o.m);
-    const venta = con.reduce((s, o) => s + o.m.precio, 0);
-    const contribucion = con.reduce((s, o) => s + o.m.contribucion, 0);
+export function margenPorOtDelEstado(estado, { marcas = {}, hoy } = {}) {
+  const meses = estado?.meses || [];
+  const n = meses.length;
+  if (!n) return [];
+  const eq = equilibrio(partidasReales(estado), n, marcas).meses;
+  const variable = (rubro) => comportamientoDe(rubro, marcas) === VARIABLE;
+  const matVariable = variable("CMV_MAT");
+  const actual = String(hoy || "").slice(0, 7);
+  const porOt = estado?.por_ot || [];
+  const sinPrecio = estado?.materiales_sin_precio || [];
+  return meses.map((mes, i) => {
+    const ots = porOt.filter((o) => hay(o.entregas?.[i])).map((o) => {
+      const entregas = Number(o.entregas[i]) || 0;
+      const materiales = matVariable ? Number(o.materiales?.[i]) || 0 : 0;
+      const propios = (o.costos || []).reduce((s, c) => (c.niif !== "GAN" && variable(c.rubro) ? s + costoDe(c.niif, Number(c.valores?.[i]) || 0) : s), 0);
+      return { ot: o.ot, cliente: o.cliente || null, estimada: !!o.estimada, entregas, materiales, propios };
+    });
+    const entregasMes = eq[i].entregas;
+    // Lo variable del mes que no es de ninguna de estas OT: se reparte según lo entregado
+    const deLasOt = ots.reduce((s, o) => s + o.materiales + o.propios, 0);
+    const otros = eq[i].variables - deLasOt;
+    const tasa = hay(entregasMes) ? otros / entregasMes : 0;
+    const con = ots.map((o) => {
+      const contribucion = o.entregas - o.materiales - o.propios - o.entregas * tasa;
+      return { ...o, contribucion, pct: o.entregas > 0 ? r1((contribucion / o.entregas) * 100) : null };
+    });
+    const venta = con.reduce((s, o) => s + o.entregas, 0);
+    const contribucion = con.reduce((s, o) => s + o.contribucion, 0);
+    const cerrado = !!actual && mes < actual;
+    const codigos = new Set(con.map((o) => String(o.ot)));
     return {
       mes,
-      porPct: con.filter((o) => o.porPct).length,
-      valor: venta > 0 ? r1((contribucion / venta) * 100) : null,
-      conPrecio: con.length,
-      sinPrecio: delMes.length - con.length,
+      cerrado,
+      // Como en Finanzas: el mes en curso todavía no cuenta
+      valor: cerrado && hay(venta) ? r1((contribucion / venta) * 100) : null,
+      ots: con.filter((o) => !o.estimada).length,
+      estimadas: con.filter((o) => o.estimada).length,
       venta: r2(venta),
-      peores: [...con].sort((a, b) => a.m.pct - b.m.pct).slice(0, 3).map((o) => ({ ot: o.ot, cliente: o.cliente || null, pct: o.m.pct })),
+      otrosPct: hay(entregasMes) ? r1(tasa * 100) : null,
+      sinPrecioArt: sinPrecio.filter((a) => (a.ots || []).some((ot) => codigos.has(String(ot)))).length,
+      peores: con.filter((o) => o.pct != null).sort((a, b) => a.pct - b.pct).slice(0, 3).map((o) => ({ ot: o.ot, cliente: o.cliente, pct: o.pct, estimada: o.estimada })),
     };
   });
 }

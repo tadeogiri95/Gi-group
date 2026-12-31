@@ -35,7 +35,7 @@ import { BONOS_DE_ENTRADA } from "./finanzasBonos";
 
 export const SEMANAS_POR_MES = 52 / 12;
 
-const INGRESO = new Set(SECCIONES_NIIF.filter((s) => s.ingreso).map((s) => s.id));
+export const INGRESO = new Set(SECCIONES_NIIF.filter((s) => s.ingreso).map((s) => s.id));
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const r1 = (n) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 1000) / 10);
 

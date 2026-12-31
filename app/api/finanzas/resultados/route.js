@@ -46,40 +46,20 @@ import { rechazarSiSinPlan } from "../../../lib/planEnforcement";
 import { sesionDueno, errorFinanzas } from "../../../lib/finanzasApi";
 import { hoyAr } from "../../../lib/finanzasOperaciones";
 import { logger } from "../../../lib/logger";
-import { materialesRealesDeOts } from "../../../lib/costoRealServidor";
-import { entregasEstimadas, MOTIVOS_NO_ESTIMADA } from "../../../lib/finanzasEntregasEstimadas";
-import { entregasDelPlan, detalleEntregas } from "../../../lib/finanzasEntregasPlan";
+import { MOTIVOS_NO_ESTIMADA } from "../../../lib/finanzasEntregasEstimadas";
+import { detalleEntregas } from "../../../lib/finanzasEntregasPlan";
+import { baseResultados, leerConfigResultados } from "../../../lib/finanzasResultadosServidor";
 import { plazosSinInteres } from "../../../lib/finanzasPlazosFijosServidor";
-import { necesidadesDeEntregas } from "../../../lib/finanzasMaterialesOt";
 import { validarComportamiento } from "../../../lib/finanzasComportamiento";
 import { validarBonos } from "../../../lib/finanzasBonos";
 import { validarExcluidas } from "../../../lib/finanzasExcluidas";
-import { CLAVE_RESULTADOS, METODO_NECESIDADES, METODOS_MATERIALES, configResultados, estadoResultados, finDeMes, mesesEntre, resumenDivisiones, validarPonderador } from "../../../lib/finanzasResultados";
+import { CLAVE_RESULTADOS, METODOS_MATERIALES, estadoResultados, finDeMes, mesesEntre, resumenDivisiones, validarPonderador } from "../../../lib/finanzasResultados";
 
 export const maxDuration = 60;
 
 const FALTA_179 = "Para el estado de resultados falta correr la migración 179 en Supabase.";
 const falta179 = (err) => /linea_eerr|atribucion/.test(String(err?.message)) && /does not exist|42703|PGRST20[045]|schema cache/.test(String(err?.message));
-const COLUMNAS = "id,fecha,cuenta_debe,cuenta_haber,neto,total,total_ars,proyecto_id,centro_costo,estado,origen,anulada_at";
-
 const leer = (sesion, path, maxFilas = 5000) => sbGetAll(path, { sesion, maxFilas }).then((r) => r.data);
-
-/** Materiales reales (MRP + de más + compras sin stock) de las OT con entregas en la ventana, por id de OT. */
-async function materialesDeEntregas(sesion, ops, cuentas, otrasIds = []) {
-  const ent = new Set(cuentas.filter((c) => /^ING_ENT/i.test(String(c.linea_eerr || ""))).map((c) => c.codigo));
-  const ids = [...new Set([...ops.filter((o) => o.proyecto_id && (ent.has(o.cuenta_haber) || ent.has(o.cuenta_debe))).map((o) => Number(o.proyecto_id)), ...otrasIds])].slice(0, 400);
-  if (!ids.length) return new Map();
-  try {
-    const proyectos = [];
-    for (let i = 0; i < ids.length; i += 150) proyectos.push(...((await sbGetAll(`proyectos?empresa_id=eq.${sesion.empresa_id}&id=in.(${ids.slice(i, i + 150).join(",")})&select=*`, { sesion, maxFilas: 1000 })).data || []));
-    const reales = await materialesRealesDeOts(sesion.empresa_id, proyectos);
-    return new Map(proyectos.map((p) => [Number(p.id), reales.get(String(p.ot)) || 0]));
-  } catch (err) {
-    // Sin las migraciones del costo o la base no respondió: queda el %
-    logger.warn(`[finanzas] resultados: materiales reales ${err?.message}`);
-    return null;
-  }
-}
 
 /** Cada entrega de la ventana (24/11); si algo falla, la lista vacía (el estado se arma igual). */
 async function entregasDelMes(sesion, e, cuentas, meses, hasta, proyectos, entregasPlan, estimadas) {
@@ -95,10 +75,7 @@ async function entregasDelMes(sesion, e, cuentas, meses, hasta, proyectos, entre
   }
 }
 
-async function leerConfig(sesion) {
-  const cfg = await sbGet(`config_sistema?empresa_id=eq.${sesion.empresa_id}&clave=eq.${CLAVE_RESULTADOS}&select=valor&limit=1`, { sesion, silent: true, fallback: [] });
-  return configResultados(cfg?.[0]?.valor);
-}
+const leerConfig = leerConfigResultados;
 
 export async function GET(request) {
   const { sesion, response } = await sesionDueno(request);
@@ -114,31 +91,12 @@ export async function GET(request) {
   // El "desde" que de verdad se usa (si vino mal o muy largo, son 12 meses)
   const desde = meses[0];
   try {
-    const [cuentas, ops, proyectos, config, centros] = await Promise.all([
-      leer(sesion, `fin_cuentas?empresa_id=eq.${e}&select=codigo,nombre,rubro,linea_eerr,atribucion&order=codigo.asc`),
-      leer(sesion, `fin_operaciones?empresa_id=eq.${e}&anulada_at=is.null&fecha=gte.${meses[0]}-01&fecha=lte.${finDeMes(hasta)}&select=${COLUMNAS}&order=fecha.asc,id.asc`, 200000),
-      leer(sesion, `proyectos?empresa_id=eq.${e}&select=id,ot,cliente,obra,descripcion,division&order=id.asc`, 20000),
-      leerConfig(sesion),
-      leer(sesion, `fin_centros_costo?empresa_id=eq.${e}&select=codigo,division`).catch(() => []),
-    ]);
-    // Las OT terminadas sin precio en el Plan, con su valor estimado (13/11)
-    const [{ estimadas, noEstimadas }, plan] = await Promise.all([
-      entregasEstimadas(sesion, `${meses[0]}-01`, finDeMes(hasta)),
-      // Las OT terminadas con precio sin entrega anotada (24/11)
-      entregasDelPlan(sesion, `${meses[0]}-01`, finDeMes(hasta)),
-    ]);
-    // Costo real de materiales de cada OT entregada (auditoría 12/11, parte 4), si el Dueño lo eligió
-    const materialesOt = config.materiales_real && !config.materiales_metodo ? await materialesDeEntregas(sesion, ops || [], cuentas || [], [...estimadas, ...plan.entregas].map((x) => x.proyecto_id)) : null;
-    const otrasIds = [...estimadas, ...plan.entregas].map((x) => x.proyecto_id);
-    const necesidadesOt = config.materiales_metodo === METODO_NECESIDADES ? await necesidadesDeEntregas(sesion, ops || [], cuentas || [], otrasIds, proyectos || []).catch((err) => {
-      // Sin las necesidades, todas las entregas van con el %
-      logger.warn(`[finanzas] resultados: necesidades de las OT ${err?.message}`);
-      return null;
-    }) : null;
-    const base = { ops: ops || [], cuentas: cuentas || [], proyectos: proyectos || [], centros: centros || [], hasta, desde, materialesPct: config.materiales_pct, materialesMetodo: config.materiales_metodo, ponderador: config.ponderador, materialesOt, necesidadesOt, entregasEstimadas: estimadas, entregasPlan: plan.entregas, excluidas: config.excluidas || [] };
+    const { base, config, cuentas, proyectos, estimadas, noEstimadas, plan } = await baseResultados(sesion, meses);
     const pedida = q.get("division") || "";
     const division = Object.keys(config.ponderador).includes(pedida) ? pedida : "";
     const estado = estadoResultados({ ...base, division });
+    // El resultado abierto por OT es para el margen por OT del Inicio, no para la pantalla
+    delete estado.por_ot;
     // Las divisiones de las OT, para armar el ponderador
     const divisiones = [...new Set([...(proyectos || []).map((p) => String(p.division || "").trim()).filter(Boolean), ...Object.keys(config.ponderador)])].sort((a, b) => a.localeCompare(b));
     const por_division = Object.keys(config.ponderador).length ? resumenDivisiones(base) : [];

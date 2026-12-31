@@ -14,10 +14,10 @@
 //   P4 Plan cumplido         lo planificado que se hizo.
 // (Tadeo, 28/12: sin P5 a P8.)
 // K2 suma P1, margen de contribución por OT, por mes (margenContribucion.js;
-// solo Dueño y Supervisor, que ven costos y precios). K3 suma P3, horas
+// 31/12: el mismo del mes de Finanzas abierto por OT, solo para el Dueño). K3 suma P3, horas
 // reales contra presupuestadas de las OT cerradas, por mes (rendimientoHoras.js).
 import { semaforo } from "./panelProduccion";
-import { MARGEN_NECESIDADES, textoMetodo } from "./margenContribucion";
+import { textoMetodo } from "./margenContribucion";
 
 export const CLAVE_METAS = "indicadores_metas";
 
@@ -138,8 +138,7 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 const nombreMes = (m) => MESES[Number(m.slice(5, 7)) - 1] || m;
 
 /**
- * P1 (K2): la tarjeta del margen de contribución desde margenPorMes. Se
- * muestra el último mes con OT cerradas con precio.
+ * Una tarjeta mensual: se muestra el último mes con dato.
  */
 function mensual(id, meses, metas) {
   const m = metasDe(metas)[id];
@@ -159,15 +158,27 @@ function mensual(id, meses, metas) {
   };
 }
 
+/**
+ * P1: la tarjeta del margen de contribución por OT desde margenPorOtDelEstado
+ * (31/12: el mismo margen del mes de Finanzas, abierto por OT; misma meta que
+ * el de Finanzas, "mc"). Se muestra el último mes terminado.
+ */
 export function indicadorMargen(meses = [], metas = METAS_BASE, metodo = null) {
   if (!meses.length) return null;
-  const { ultimo, tarjeta } = mensual("margen", meses, metas);
-  const afuera = ultimo.sinPrecio ? ` · ${ultimo.sinPrecio} sin PRECIO en el Plan quedan afuera` : "";
+  const m = metasDe(metas);
+  const { ultimo, tarjeta } = mensual("margen", meses, { ...m, margen: m.mc });
+  const estimadas = ultimo.estimadas ? ` (${ultimo.estimadas} con valor estimado)` : "";
+  const otros = ultimo.otrosPct != null ? ` (${ultimo.otrosPct.toLocaleString("es-AR")} % de lo entregado)` : "";
+  const sinPrecio = ultimo.sinPrecioArt ? ` · Ojo: ${ultimo.sinPrecioArt} artículo${ultimo.sinPrecioArt === 1 ? "" : "s"} de estas OT no tiene${ultimo.sinPrecioArt === 1 ? "" : "n"} precio y cuenta${ultimo.sinPrecioArt === 1 ? "" : "n"} $ 0` : "";
+  const cuantas = ultimo.ots + ultimo.estimadas;
   return {
     ...tarjeta,
-    base: (ultimo.conPrecio ? `${ultimo.conPrecio} OT cerradas con precio${afuera}. Se restan materiales, terceros, gastos de la OT y 3,2 % de impuestos y comisiones; la mano de obra no` : `Ninguna OT cerrada con precio${afuera}`)
-      + (metodo ? `. ${textoMetodo(metodo)}${metodo.metodo === MARGEN_NECESIDADES && ultimo.porPct ? ` · ${ultimo.porPct} sin necesidades` : ""}` : ""),
-    culpables: ultimo.peores.map((o) => ({ texto: `OT ${o.ot}${o.cliente ? ` · ${o.cliente}` : ""}`, detalle: `${o.pct.toLocaleString("es-AR")} %` })),
+    base: (cuantas
+      ? `Es el mismo margen del mes de Finanzas, abierto por OT: ${cuantas} OT entregadas${estimadas}. A cada una se le restan sus materiales y lo cargado a ella; los demás costos variables del mes (terceros, costos de fábrica, impuestos y comisiones${otros}) se reparten según lo que entregó cada una. La mano de obra no`
+      : "Ninguna OT entregada en el mes")
+      + (metodo ? `. ${textoMetodo(metodo)}` : "") + sinPrecio,
+    tituloCulpables: "Las OT con menor margen (las que lo bajan)",
+    culpables: ultimo.peores.map((o) => ({ texto: `OT ${o.ot}${o.cliente ? ` · ${o.cliente}` : ""}`, detalle: `${o.pct.toLocaleString("es-AR")} %${o.estimada ? " (valor estimado)" : ""}` })),
   };
 }
 
