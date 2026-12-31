@@ -36,6 +36,19 @@ test("cambioSemana — guarda la semana, su fecha y queda pendiente para la plan
   assert.equal(cambioSemana({}, 82, { modo, hoy }).fecha_objetivo, "2027-07-25");
 });
 
+test("opcionesSemana / cambioSemana — en diciembre, la semana 2 de la OT es la de enero que viene (31/12/2026)", () => {
+  const modo = "semana_domingo";
+  const ops = opcionesSemana("2026-12-31", modo, 2);
+  assert.equal(ops[0].texto, "S2 · 3/1 al 9/1");
+  assert.equal(ops[1].semana, 45); // sin las del medio
+  assert.equal(ops.find((o) => o.texto.endsWith("(esta)")).semana, 53);
+  assert.equal(cambioSemana({}, 2, { modo, hoy: "2026-12-31" }).fecha_objetivo, "2027-01-09");
+  assert.equal(cambioSemana({}, 54, { modo, hoy: "2026-12-31" }).fecha_objetivo, "2027-01-09");
+  // Desde el 1/1 se cuenta 1, 2, 3 de 2027
+  assert.equal(opcionesSemana("2027-01-01", modo)[0].texto, "S1 · 27/12 al 2/1 (esta)");
+  assert.equal(cambioSemana({}, 2, { modo, hoy: "2027-01-01" }).fecha_objetivo, "2027-01-09");
+});
+
 test("resolverSemana — gana el cambio más reciente", () => {
   const sync = "2026-10-29T12:00:00Z";
   // Sin cambio en Gypi: manda la planilla

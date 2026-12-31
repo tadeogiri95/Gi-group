@@ -59,6 +59,11 @@ export function semanaPlanilla(texto) {
   return t !== "" && Number.isInteger(n) && n >= 1 && n <= 160 ? n : null;
 }
 
+/** Hasta cuánto adelante se mira el año que viene y desde cuánto atrás una fecha ya no sirve (31/12/2026). */
+const ADELANTE_MAX = 16 * 7; // unas 16 semanas: lo que se planifica por adelantado
+const ATRAS_RECIENTE = 8 * 7; // y hasta 8 atrás, por si se sincroniza tarde en enero
+const ATRAS_VIEJA = 26 * 7;  // medio año: más atrás, la semana es la del año que viene
+
 /**
  * Fecha objetivo de una OT ("AAAA-MM-DD" o null).
  * Con semana: el último día de esa semana. El año no está en la planilla:
@@ -66,6 +71,10 @@ export function semanaPlanilla(texto) {
  * enero, la semana 49 es la de diciembre pasado). Si la OT ya tenía una
  * fecha que corresponde a la misma semana, se queda con esa, así no cambia
  * de año sola con el paso del tiempo.
+ * Pero si esa fecha quedó más de medio año atrás y la misma semana cae
+ * cerca de hoy (de 8 semanas atrás a 16 adelante), es la del año que viene (31/12/2026: en
+ * diciembre las OT de enero de 2027 se cargan con 1, 2, 3… y Gypi las
+ * tomaba como de enero de 2026, todas "pasaron su semana").
  * @param {{ semana_objetivo?: number|null, fecha_entrega?: string|null }} ot
  * @param {{ modo?: string, hoy: string, previa?: string|null }} opciones
  */
@@ -74,12 +83,17 @@ export function fechaObjetivo(ot, { modo = MODO_POR_DEFECTO, hoy, previa = null 
   const semana = ot?.semana_objetivo;
   if (!semana) return null;
   const anio = Number(String(hoy).slice(0, 4));
-  const candidatas = [anio - 1, anio].map((a) => rangoSemana(semana, a, modo).fin);
-  if (previa && [anio - 2, anio - 1, anio].some((a) => rangoSemana(semana, a, modo).fin === String(previa).slice(0, 10))) {
-    return String(previa).slice(0, 10);
-  }
   const hoyMs = ms(hoy);
-  return candidatas.reduce((mejor, f) => (Math.abs(ms(f) - hoyMs) < Math.abs(ms(mejor) - hoyMs) ? f : mejor));
+  const dias = (f) => Math.round((ms(f) - hoyMs) / DIA);
+  // La misma semana cerca de hoy (este año o el que viene)
+  const proxima = [anio, anio + 1].map((a) => rangoSemana(semana, a, modo).fin).find((f) => dias(f) >= -ATRAS_RECIENTE && dias(f) <= ADELANTE_MAX);
+  const ajustar = (f) => (proxima && dias(f) < -ATRAS_VIEJA ? proxima : f);
+  const anterior = String(previa || "").slice(0, 10);
+  if (anterior && [anio - 2, anio - 1, anio, anio + 1].some((a) => rangoSemana(semana, a, modo).fin === anterior)) {
+    return ajustar(anterior);
+  }
+  const candidatas = [anio - 1, anio].map((a) => rangoSemana(semana, a, modo).fin);
+  return ajustar(candidatas.reduce((mejor, f) => (Math.abs(dias(f)) < Math.abs(dias(mejor)) ? f : mejor)));
 }
 
 /** Días entre dos fechas "AAAA-MM-DD" (b − a). */
