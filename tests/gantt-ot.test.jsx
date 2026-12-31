@@ -56,8 +56,9 @@ test("fechaObjetivo — último día de la semana, del año que queda más cerca
   // En enero, la semana 49 es la de diciembre pasado
   assert.equal(fechaObjetivo({ semana_objetivo: 49 }, { hoy: "2027-01-10" }), "2026-12-05");
   // Si ya tenía la fecha de esa misma semana, no cambia de año sola
-  assert.equal(fechaObjetivo({ semana_objetivo: 2 }, { hoy, previa: "2026-01-10" }), "2026-01-10");
-  assert.equal(fechaObjetivo({ semana_objetivo: 3 }, { hoy, previa: "2026-01-10" }), "2026-01-17");
+  assert.equal(fechaObjetivo({ semana_objetivo: 40 }, { hoy, previa: "2026-10-03" }), "2026-10-03");
+  assert.equal(fechaObjetivo({ semana_objetivo: 49 }, { hoy: "2027-01-20", previa: "2026-12-05" }), "2026-12-05");
+  assert.equal(fechaObjetivo({ semana_objetivo: 3 }, { hoy: "2026-05-10", previa: "2026-01-10" }), "2026-01-17");
   // Sin semana no hay fecha, aunque tenga entrega
   assert.equal(fechaObjetivo({ semana_objetivo: null, fecha_entrega: "2026-10-01" }, { hoy }), null);
   // La empresa que eligió "Fecha de entrega"
@@ -65,6 +66,30 @@ test("fechaObjetivo — último día de la semana, del año que queda más cerca
   assert.equal(normalizarModo("cualquiera"), "semana_domingo");
   assert.equal(textoObjetivo({ semana_objetivo: 44, fecha_objetivo: "2026-10-31" }), "S44 (31/10)");
   assert.equal(textoObjetivo({ semana_objetivo: 44, fecha_objetivo: "2026-11-15" }, "entrega"), "entrega 15/11/2026");
+});
+
+test("fechaObjetivo — cambio de año: en diciembre las semanas 1, 2, 3… son de enero que viene (31/12/2026)", () => {
+  const r = (s, a) => rangoSemana(s, a).fin;
+  for (const hoy of ["2026-12-20", "2026-12-31", "2027-01-01", "2027-01-05", "2027-01-20"]) {
+    for (const s of [1, 2, 7, 13]) {
+      // Sin fecha guardada, con la de 2026 que quedó mal y con la ya corregida
+      for (const previa of [null, r(s, 2026), r(s, 2027)]) {
+        assert.equal(fechaObjetivo({ semana_objetivo: s }, { hoy, previa }), r(s, 2027), `S${s} hoy ${hoy} previa ${previa}`);
+      }
+    }
+    // Las de fin de 2026 siguen en 2026 (atrasadas de verdad)
+    for (const s of [47, 50]) assert.equal(fechaObjetivo({ semana_objetivo: s }, { hoy, previa: r(s, 2026) }), r(s, 2026), `S${s} hoy ${hoy}`);
+    // La 53 y la 54 (contando desde 2026) son la primera y segunda de enero de 2027
+    assert.equal(fechaObjetivo({ semana_objetivo: 53 }, { hoy, previa: hoy < "2027" ? null : r(53, 2026) }), "2027-01-02");
+    assert.equal(fechaObjetivo({ semana_objetivo: 54 }, { hoy, previa: hoy < "2027" ? null : r(54, 2026) }), "2027-01-09");
+  }
+  // El próximo cambio de año, igual
+  assert.equal(fechaObjetivo({ semana_objetivo: 2 }, { hoy: "2027-12-31", previa: r(2, 2027) }), r(2, 2028));
+  assert.equal(fechaObjetivo({ semana_objetivo: 2 }, { hoy: "2028-01-03", previa: r(2, 2027) }), r(2, 2028));
+  assert.equal(fechaObjetivo({ semana_objetivo: 50 }, { hoy: "2028-01-03", previa: r(50, 2027) }), r(50, 2027));
+  assert.equal(fechaObjetivo({ semana_objetivo: 53 }, { hoy: "2027-12-31" }), r(53, 2027));
+  // Una semana de este año ya pasada hace poco no salta al que viene
+  assert.equal(fechaObjetivo({ semana_objetivo: 30 }, { hoy: "2026-10-26", previa: r(30, 2026) }), r(30, 2026));
 });
 
 test("planilla — guarda la SEMANA, la más tardía de los renglones de la OT", () => {
