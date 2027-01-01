@@ -10,7 +10,7 @@ import { sbGet, sbGetAll } from "../../../lib/sbHelpers";
 import { safeErrorMessage } from "../../../lib/validate";
 import { logger } from "../../../lib/logger";
 import { hoyArg } from "../../../lib/dates";
-import { FERIADOS_BANCARIOS } from "../../../lib/finanzasDiasHabiles";
+import { FERIADOS_NACIONALES } from "../../../lib/feriadosNacionales";
 import { CLAVE_PLANIFICACION, normalizarFeriados } from "../../../lib/planificacion";
 import { indicadoresMes, mesesHasta } from "../../../lib/indicadoresPersonal";
 import { buscarDivision } from "../../../lib/rutas";
@@ -38,7 +38,7 @@ export async function GET(request) {
     ]);
     // Feriados nacionales (sin los días solo bancarios) y los que cargó la empresa
     const feriados = new Set([
-      ...FERIADOS_BANCARIOS.filter((f) => !/bancario/i.test(f.nombre)),
+      ...FERIADOS_NACIONALES,
       ...normalizarFeriados(config?.[0]?.valor?.feriados),
     ].map((f) => f.fecha));
     const nombreDivision = (id) => (id ? buscarDivision(divs || [], id)?.label || String(id) : "Sin división");

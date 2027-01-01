@@ -633,7 +633,8 @@ test("planHorizonte — según capacidad: sigue hasta que termina y marca la que
   // Más de 2 meses: no corta en 62 días
   const largo = planHorizonte({ trabajos: [trabajo(1, "A", { armado: 8 * 5 * 12 })], dias: ANIO, params: P100, base: "capacidad" });
   assert.equal(largo.pendientes.length, 0);
-  assert.equal(largo.hasta, "2027-01-15");
+  // 60 días hábiles desde el 26/10: con los feriados nacionales (23/11, 7/12, 8/12, 25/12 y 1/1) termina el 22/01
+  assert.equal(largo.hasta, "2027-01-22");
   assert.deepEqual(largo.tarde, []);
 });
 

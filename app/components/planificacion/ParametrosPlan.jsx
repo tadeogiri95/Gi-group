@@ -16,6 +16,7 @@ import { CLASES_DT, errorDisenoTecnica } from "../../lib/disenoTecnicaPlan";
 import { conComa, Cargando, FueraDelCalculo } from "./comun";
 import { usePuestosCatalogo } from "../../lib/usePuestosCatalogo";
 import { conProcesos, resumenPlanEtapa } from "../../lib/etapasProduccion";
+import { anioConFeriados } from "../../lib/feriadosNacionales";
 
 /** Con etapas configuradas (09/12) esto se carga en cada etapa de Configuración → Etapas. */
 const EN_CADA_ETAPA = new Set(["min_placa", "min_metro_canto", "min_mecanizado", "min_armado_gabinete", "min_panel_corte", "min_panel_canto",
@@ -456,12 +457,14 @@ function FeriadosPlan({ feriados, onChange }) {
     <section className="g-card mb-3.5" aria-label="Feriados">
       <div className="g-label mb-2">📅 Feriados</div>
       <div className="text-xs text-gypi-dim mb-2">El plan sigue la grilla de horarios. Un feriado no se trabaja aunque la grilla tenga horas, salvo que el plan le ponga horas extra.</div>
+      {!anioConFeriados(new Date().getFullYear()) && <div role="alert" className="text-xs text-gypi-red mb-2">⚠ Gypi todavía no tiene los feriados nacionales de {new Date().getFullYear()}: cargalos acá abajo o avisale a soporte.</div>}
+      <div className="text-xs text-gypi-dim mb-2">Los feriados nacionales (Carnaval, Semana Santa, 24/3, 9/7…) ya están incluidos solos. Acá cargá solo los días propios de la empresa, como un cierre de planta o un feriado provincial.</div>
       <div className="flex flex-wrap gap-2 mb-2">
         <input type="date" aria-label="Fecha del feriado" className="g-input flex-1 min-w-0" value={fecha} onChange={(e) => setFecha(e.target.value)} />
         <input aria-label="Nombre del feriado" className="g-input flex-1 min-w-0" placeholder="Nombre (opcional)" value={nombre} onChange={(e) => setNombre(e.target.value)} />
         <button type="button" className="g-btn" onClick={agregar} disabled={!fecha}>Agregar</button>
       </div>
-      {feriados.length === 0 ? <div className="text-xs text-gypi-dim">No hay feriados cargados.</div> : (
+      {feriados.length === 0 ? <div className="text-xs text-gypi-dim">No hay días propios cargados.</div> : (
         <ul className="list-none m-0 p-0">
           {feriados.map((f) => (
             <li key={f.fecha} className="flex items-center justify-between border-t border-gypi-border py-1 text-[13px]">

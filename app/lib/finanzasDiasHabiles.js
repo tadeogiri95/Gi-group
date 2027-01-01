@@ -13,25 +13,15 @@
 // nacionales, los días no laborables y el Día del Bancario, 6/11).
 import { esDiaHabil, diaHabilSiguiente } from "./planInstalacion";
 import { normalizarFeriados } from "./planificacion";
+import { FERIADOS_NACIONALES } from "./feriadosNacionales";
 
-/** Feriados y días sin bancos (BCRA). Revisar cada año: los puentes los fija el Gobierno. */
+/** Feriados y días sin bancos (BCRA): los nacionales (feriadosNacionales.js,
+ *  la misma lista que usa Producción) más el Día del Bancario. */
 export const FERIADOS_BANCARIOS = [
-  // 2026
-  ["2026-01-01", "Año Nuevo"], ["2026-02-16", "Carnaval"], ["2026-02-17", "Carnaval"],
-  ["2026-03-23", "Día no laborable"], ["2026-03-24", "Día de la Memoria"], ["2026-04-02", "Malvinas / Jueves Santo"],
-  ["2026-04-03", "Viernes Santo"], ["2026-05-01", "Día del Trabajador"], ["2026-05-25", "Revolución de Mayo"],
-  ["2026-06-15", "Paso a la Inmortalidad de Güemes"], ["2026-06-20", "Día de la Bandera"], ["2026-07-09", "Día de la Independencia"],
-  ["2026-07-10", "Día no laborable"], ["2026-08-17", "Paso a la Inmortalidad de San Martín"], ["2026-10-12", "Diversidad Cultural"],
-  ["2026-11-06", "Día del Bancario"], ["2026-11-23", "Soberanía Nacional"], ["2026-12-07", "Día no laborable"],
-  ["2026-12-08", "Inmaculada Concepción"], ["2026-12-25", "Navidad"],
-  // 2027
-  ["2027-01-01", "Año Nuevo"], ["2027-02-08", "Carnaval"], ["2027-02-09", "Carnaval"],
-  ["2027-03-24", "Día de la Memoria"], ["2027-03-25", "Jueves Santo"], ["2027-03-26", "Viernes Santo"],
-  ["2027-04-02", "Malvinas"], ["2027-05-01", "Día del Trabajador"], ["2027-05-25", "Revolución de Mayo"],
-  ["2027-06-21", "Paso a la Inmortalidad de Güemes"], ["2027-06-20", "Día de la Bandera"], ["2027-07-09", "Día de la Independencia"],
-  ["2027-08-16", "Paso a la Inmortalidad de San Martín"], ["2027-10-11", "Diversidad Cultural"], ["2027-11-06", "Día del Bancario"],
-  ["2027-11-22", "Soberanía Nacional"], ["2027-12-08", "Inmaculada Concepción"], ["2027-12-25", "Navidad"],
-].map(([fecha, nombre]) => ({ fecha, nombre }));
+  ...FERIADOS_NACIONALES,
+  { fecha: "2026-11-06", nombre: "Día del Bancario" },
+  { fecha: "2027-11-06", nombre: "Día del Bancario" },
+].sort((x, y) => x.fecha.localeCompare(y.fecha));
 
 /**
  * Los días sin bancos: los bancarios más los que cargó la empresa.

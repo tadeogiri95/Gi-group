@@ -24,6 +24,7 @@ const sumarDias = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DIA_
 const diaSemana = (iso) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 
 import { procesosDe, factorDosPersonas } from "./etapasProduccion";
+import { FECHAS_NACIONALES } from "./feriadosNacionales";
 
 export const MAQUINAS_PLAN = ["corte", "canteado", "mecanizado"];
 export const ETAPAS_SECUENCIA = [...MAQUINAS_PLAN, "armado"];
@@ -40,8 +41,9 @@ export function diaLaborable(horasSemana, extras = null, feriados = null) {
   return (fecha) => !!extras?.has(fecha) || (hs[diaSemana(fecha)] > 0 && !feriados?.has(fecha));
 }
 
-/** Los feriados cargados en ⚙ Parámetros (Tadeo, 01/11), como Set de "AAAA-MM-DD". */
-export const feriadosDe = (params) => new Set((params?.feriados || []).map((f) => f.fecha));
+/** Los feriados nacionales (feriadosNacionales.js, auditoría 01/01/2027) más
+ *  los cargados en ⚙ Parámetros (Tadeo, 01/11), como Set de "AAAA-MM-DD". */
+export const feriadosDe = (params) => new Set([...FECHAS_NACIONALES, ...(params?.feriados || []).map((f) => f.fecha)]);
 
 /**
  * Calendario de trabajo desde `base` con las horas de cada día de la semana.

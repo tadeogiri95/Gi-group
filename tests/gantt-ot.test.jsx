@@ -707,7 +707,7 @@ test("📅 Gantt — con 1 semana o 1 día elegido, eso llena el ancho visible",
     assert.ok(Math.abs(Number(svg().getAttribute("width")) - (682 + 56)) < 0.001);
     fireEvent.click(screen.getByRole("button", { name: "1 día" }));
     assert.ok(Math.abs(Number(svg().getAttribute("width")) - (682 + 56)) < 0.001, "1 día también llena el ancho");
-    assert.match(svg().textContent, /(Dom|Lun|Mar|Mié|Jue|Vie|Sáb) \d+\/\d+/, "con lugar, el nombre del día y la fecha");
+    assert.match(svg().textContent, /(Dom|Lun|Mar|Mié|Jue|Vie|Sáb|Feriado) \d+\/\d+/, "con lugar, el nombre del día (o Feriado) y la fecha");
   } finally {
     globalThis.ResizeObserver = original;
     if (ancho) Object.defineProperty(HTMLElement.prototype, "clientWidth", ancho);
