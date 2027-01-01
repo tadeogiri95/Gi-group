@@ -62,6 +62,7 @@ function Fila({ f, guardar, total = false }) {
           {textoHoras(f.detalle.horas)} de proceso{f.detalle.terminado ? "" : " (sigue)"} × {f.detalle.personas === 1 ? "1 persona" : `${f.detalle.personas} personas`}{f.detalle.tareas ? ` + ${textoHoras(f.detalle.tareas)} de tareas` : ""}
         </div>
       )}
+      {f.sinDato && <div className="text-xs text-gypi-dim">Sin escaneos: sin dato (no cuenta en el indicador de horas)</div>}
       {f.cambiadoPor && (f.presupuestadas.aMano || f.reales.aMano) && <div className="text-xs text-gypi-dim">✏ por {f.cambiadoPor}</div>}
     </li>
   );

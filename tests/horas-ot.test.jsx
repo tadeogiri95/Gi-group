@@ -77,16 +77,17 @@ test("migración 166 — un bloque, por OT y proceso, solo el servidor escribe",
 
 // ─── Servidor ───
 
-function mockServidor({ manuales = [] } = {}) {
+function mockServidor({ manuales = [], proyecto = PROYECTO, piezasExtra = [], cierres = null } = {}) {
   const escrito = [];
   global.fetch = createFetchMock([
     ...authPassHandlers(),
-    { match: (u) => u.includes("/rest/v1/proyectos?"), respond: () => ({ status: 200, body: [PROYECTO] }) },
+    { match: (u) => u.includes("/rest/v1/proyectos?"), respond: () => ({ status: 200, body: [proyecto] }) },
+    { match: (u) => u.includes("/rest/v1/costos_finales_ot?"), respond: () => { if (!cierres) throw new Error("no debía pedir cierres"); return { status: 200, body: cierres }; } },
     { match: (u) => u.includes("/rest/v1/etapas?"), respond: () => ({ status: 200, body: [1, 2, 3, 4].map((c) => ({ codigo: c, nombre: ["Corte", "Canteado", "Mecanizado", "Armado"][c - 1] })) }) },
     { match: (u) => u.includes("/rest/v1/config_sistema?"), respond: () => ({ status: 200, body: [{ valor: CFG }] }) },
     {
       match: (u) => u.includes("/rest/v1/v_avance_piezas?"),
-      respond: () => ({ status: 200, body: [{ ot: "M-1", etapa: 1, total: 10, pasaron: 10, primer_paso: "2026-11-02T11:00:00Z", ultimo_paso: "2026-11-02T14:00:00Z" }] }),
+      respond: () => ({ status: 200, body: [{ ot: "M-1", etapa: 1, total: 10, pasaron: 10, primer_paso: "2026-11-02T11:00:00Z", ultimo_paso: "2026-11-02T14:00:00Z" }, ...piezasExtra] }),
     },
     // Pausa de 9 a 10 (hora argentina): no cuenta
     { match: (u) => u.includes("/rest/v1/pausas_ot?"), respond: () => ({ status: 200, body: [{ ot: "M-1", desde: "2026-11-02T12:00:00Z", hasta: "2026-11-02T13:00:00Z" }] }) },
@@ -111,6 +112,26 @@ test("horas de la OT — presupuesto del Gantt contra escaneos sin la pausa, por
   assert.equal(corte.reales.valor, 4);
   assert.equal(corte.presupuestadas.valor, 1.3);
   assert.equal(d.sinGantt, false);
+});
+
+test("cambio 4 — etapa sin escaneos = sin dato; OT cerrada corta las horas en el cierre", async () => {
+  mockServidor();
+  const d = await horasDeOt(E, "M-1", { ahora: new Date("2026-11-05T12:00:00Z") });
+  const f = Object.fromEntries(d.filas.map((x) => [x.etapa, x]));
+  assert.equal(f.corte.sinDato, false);
+  assert.equal(f.armado.sinDato, true, "nadie escaneó Armado");
+  assert.equal(f.armado.reales.valor, 0);
+
+  // Canteado empezó el 02/11 a las 14 h (11 h argentina) y quedó a medias
+  const canteado = { ot: "M-1", etapa: 2, total: 10, pasaron: 5, primer_paso: "2026-11-02T14:00:00Z", ultimo_paso: "2026-11-02T15:00:00Z" };
+  mockServidor({ piezasExtra: [canteado] });
+  const abierta = await horasDeOt(E, "M-1", { ahora: new Date("2026-11-20T12:00:00Z") });
+  mockServidor({ piezasExtra: [canteado], proyecto: { ...PROYECTO, estado: "cerrado" }, cierres: [{ ot: "M-1", cerrada_at: "2026-11-03T20:00:00Z" }, { ot: "M-1", cerrada_at: "2026-11-01T20:00:00Z" }] });
+  const cerrada = await horasDeOt(E, "M-1", { ahora: new Date("2026-11-20T12:00:00Z") });
+  const hA = abierta.filas.find((x) => x.etapa === "canteado").detalle.horas;
+  const hC = cerrada.filas.find((x) => x.etapa === "canteado").detalle.horas;
+  assert.ok(hC > 0 && hC < hA, `cerrada ${hC} h < abierta ${hA} h: sin el cierre sumaba hasta hoy`);
+  assert.ok(hC <= 16, "del 02/11 11 h al 03/11 17 h: menos de dos jornadas");
 });
 
 async function token(rol) {

@@ -88,7 +88,9 @@ export function tablaHoras({ presupuesto = null, reales = {}, manuales = [], pro
     const r = lado(autoR, m?.reales);
     const diferencia = p.valor != null && r.valor != null ? r1(r.valor - p.valor) : null;
     const pct = p.valor > 0 && r.valor != null ? Math.round((r.valor / p.valor) * 100) : null;
-    return { etapa: id, nombre, presupuestadas: p, reales: r, diferencia, pct, cambiadoPor: m?.cambiado_por_nombre || null, detalle };
+    // Cambio 4 (01/01): sin escaneos ni tareas ni número a mano no hay dato (no es 0 h)
+    const sinDato = !!detalle && !r.aMano && detalle.horas == null && !(detalle.tareas > 0);
+    return { etapa: id, nombre, presupuestadas: p, reales: r, diferencia, pct, cambiadoPor: m?.cambiado_por_nombre || null, detalle, sinDato };
   };
   const filas = lineaDe(procesos).map(({ id, nombre }) => fila(id, nombre, presupuesto?.[id] ?? null, reales[id]?.total ?? null, reales[id] || null));
   const suma = (lado) => {

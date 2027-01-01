@@ -56,7 +56,9 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date(), ses
     const grupo = proyectos.slice(i, i + MAX_LOTE);
     const ots = grupo.map((p) => String(p.ot));
     const l = lote(ots);
-    const [piezas, avance, manual, pausas, pasos, tareas, manuales] = await Promise.all([
+    // Cambio 4 (01/01): las OT cerradas cortan en su último cierre
+    const cerradas = grupo.filter((p) => p.estado === "cerrado").map((p) => String(p.ot));
+    const [piezas, avance, manual, pausas, pasos, tareas, manuales, cierres] = await Promise.all([
       sbGetAll(`v_avance_piezas?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,total,pasaron,primer_paso,ultimo_paso`, { sesion }).catch(vacio),
       sbGetAll(`avance_etapas?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,estado,terminada_at,aprobada_at`, { sesion }).catch(vacio),
       sbGetAll(`avance_manual_historial?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,pct,creado_por,created_at&order=created_at.asc`, { sesion }).catch(vacio),
@@ -65,10 +67,15 @@ export async function horasDeOts(empresaId, proyectos, { ahora = new Date(), ses
       sbGetAll(`pasos_pieza?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,empleado_id&order=id.asc`, { maxFilas: 200000, sesion }).catch(vacio),
       sbGetAll(`registro_actividades?empresa_id=eq.${e}&codigo_proyecto=in.(${l})&select=id,empleado_id,legajo,fecha,hora_inicio,hora_fin,etapa,tipo,causa,cantidad,duracion_min,codigo_proyecto&order=hora_inicio.asc`, { sesion }).catch(vacio),
       sbGetAll(`horas_ot?empresa_id=eq.${e}&ot=in.(${l})&select=ot,etapa,presupuestadas,reales,cambiado_por_nombre,updated_at`, { sesion }),
+      cerradas.length
+        ? sbGetAll(`costos_finales_ot?empresa_id=eq.${e}&ot=in.(${lote(cerradas)})&estado=neq.anulado&select=ot,cerrada_at&order=cerrada_at.desc`, { sesion }).catch(vacio)
+        : vacio(),
     ]);
+    const corte = new Map();
+    for (const c of cierres.data || []) if (c.cerrada_at && !corte.has(String(c.ot))) corte.set(String(c.ot), c.cerrada_at);
     const lt = leadTimeProcesos({
       ots, etapasCodigo, piezas: piezas.data, manual: manual.data, avance: avance.data,
-      proyectos: grupo, ventanas, pausas: pausas.data, ahora, procesos,
+      proyectos: grupo, ventanas, pausas: pausas.data, ahora, corte, procesos,
     });
     const pasosDe = porOt(pasos.data), manualDe = porOt(manual.data), tareasDe = porOt(tareas.data, "codigo_proyecto"), manualesDe = porOt(manuales.data);
     for (const proyecto of grupo) {
