@@ -86,7 +86,10 @@ function mockPost() {
   return pedidos;
 }
 
-test("pantalla: avisa, propone el concepto del proveedor y devenga antes de pagar", async () => {
+test("pantalla: avisa, propone el concepto del proveedor y devenga antes de pagar", async (t) => {
+  // Fecha fija: los datos son de diciembre 2026 a febrero 2027 y la pantalla
+  // arranca en el mes de hoy (sin esto la prueba se rompió el 01/01/2027).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-17T15:00:00Z") });
   const pedidos = mockPost();
   let hecho = 0;
   render(<PagosVarios datos={DATOS} proveedorId={5} onCerrar={() => {}} onHecho={() => { hecho++; }} />);

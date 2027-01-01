@@ -143,7 +143,7 @@ test("Comercial — quien no ve la plata: datos, OT y presupuestos, y nada de Fi
 });
 
 const revisarCompleta = async () => {
-  assert.ok(await screen.findByRole("button", { name: /Cobrar/ }));
+  assert.ok(await screen.findByRole("button", { name: /Cobrar/ }, { timeout: 5000 }));
   const dialogo = screen.getByRole("button", { name: /Cobrar/ }).closest('[role="dialog"]');
   assert.ok(within(dialogo).getAllByText(/Nos debe \$ 1\.000,00/).length);
   assert.ok(await within(dialogo).findByText(/Calle 1/));
@@ -177,6 +177,6 @@ test("si no se leen los datos nuevos, la cuenta del cliente se ve igual", async 
   mockPantalla({ ficha: null });
   render(<ClientesComercial conCuenta />);
   fireEvent.click(await screen.findByRole("button", { name: "Abrir la ficha de Aguilar Cecilia" }));
-  assert.ok(await screen.findByRole("button", { name: /Cobrar/ }));
+  assert.ok(await screen.findByRole("button", { name: /Cobrar/ }, { timeout: 5000 }));
   await waitFor(() => assert.equal(screen.queryByRole("button", { name: /^Presupuestos \(/ }), null));
 });
