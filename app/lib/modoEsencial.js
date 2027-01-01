@@ -23,7 +23,7 @@ export const OPCIONES_ESENCIALES = new Set([
 export const SECCIONES_ESENCIALES = new Set(["equipo", "permisos", "mantenimiento", "minuta", "privacidad"]);
 
 /** Pestañas de Reportes que quedan a la vista. */
-export const REPORTES_ESENCIALES = new Set(["produccion"]);
+export const REPORTES_ESENCIALES = new Set(["hoy", "semana", "produccion"]);
 
 /** Clave de config_sistema de cada persona. */
 export const claveModoEsencial = (empleadoId) => `modo_esencial_${empleadoId}`;

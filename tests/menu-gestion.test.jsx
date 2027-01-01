@@ -49,7 +49,7 @@ test("barra de gestión — orden de la cadena de valor (auditoría 12/12): Inic
 
 test("botones — Proyectos: Órdenes de trabajo y Reportes; Inventario: Stock y Compras; Mantenimiento: Flota vehicular", () => {
   const labels = (boton, empresa = PLANTA) => opcionesBoton(boton, empresa).map((o) => o.label);
-  assert.deepEqual(labels("proyectos"), ["Órdenes de trabajo", "Reportes"]);
+  assert.deepEqual(labels("proyectos"), ["Órdenes de trabajo", "¿Cómo vamos?"]);
   // 17/11: Movimientos con lugar propio; Inventario (valorizado) solo para la oficina
   assert.deepEqual(labels("inventario"), ["Stock", "Movimientos", "Compras"]);
   assert.deepEqual(opcionesBoton("inventario", PLANTA, { rol: "gerencial" }).map((o) => o.label), ["Stock", "Inventario valorizado", "Movimientos", "Canto usado", "Stock a revisar", "Placas por asignar", "Cerrado sin consumo", "Compras"]);
@@ -214,7 +214,7 @@ test("Proyectos — sin el registro de tareas no hay 'En vivo'; lo que no está 
   assert.equal(screen.queryByRole("tab", { name: /En vivo/ }), null);
   assert.ok(screen.getByRole("tab", { name: "Órdenes de trabajo 🔒" }));
   // Abre en lo primero que sí tiene: los reportes de producción
-  assert.equal(screen.getByRole("tab", { name: "Reportes" }).getAttribute("aria-selected"), "true");
+  assert.equal(screen.getByRole("tab", { name: "¿Cómo vamos?" }).getAttribute("aria-selected"), "true");
 });
 
 test("Equipo — Personas, Horarios, Calendario, Reportes y Documentos; abre en la pestaña pedida", async () => {
@@ -241,7 +241,7 @@ test("Reportes — Equipo muestra los del personal y Proyectos los de producció
   assert.equal(screen.queryAllByRole("button").length, 0);
   assert.ok(screen.getByText(/OT → 🗂️ Trello/));
   const menu = readFileSync(new URL("../app/lib/menuGestion.js", import.meta.url), "utf8");
-  assert.match(menu, /\{ id: "reportes", label: "Reportes", modulo: "actividad" \}/);
+  assert.match(menu, /\{ id: "reportes", label: "¿Cómo vamos\?", modulo: "actividad" \}/);
   const pantalla = readFileSync(new URL("../app/components/screens/BotonGestionScreen.jsx", import.meta.url), "utf8");
   // N2 (28/11): Reportes de Producción junta las demás áreas; Producción sigue primero
   assert.match(pantalla, /<ReportesGerencia empresa=\{empresa\} usuario=\{usuario\} \/>/);

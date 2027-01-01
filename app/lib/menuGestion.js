@@ -28,12 +28,15 @@ export const BOTONES_GESTION = {
       { id: "ot", label: "Órdenes de trabajo", modulo: "proyectos" },
       // Panel de control de la producción (Tadeo, 23/11): indicadores con
       // semáforo, la semana contra las 4 anteriores. Dueño y supervisores
-      { id: "panel", label: "Panel de control", modulo: "proyectos", soloGerencia: true },
+      // Cambio 6 (auditoría 01/01): el Panel es la pestaña "Semana" de ¿Cómo vamos?;
+      // sale del menú y sigue acá para los enlaces (tarjetas del Inicio)
+      { id: "panel", label: "Panel de control", modulo: "proyectos", soloGerencia: true, enMenu: false },
+      // Cambio 6 (01/01): Reportes pasa a ser el único "¿Cómo vamos?" (Hoy, Semana, Mes e informes)
+      { id: "reportes", label: "¿Cómo vamos?", modulo: "actividad" },
       // Planificación de la producción (parte 38): la arman el Dueño y los supervisores
       { id: "planificacion", label: "Planificación", modulo: "proyectos", soloGerencia: true },
       // Simulador de balanceo de línea (Tadeo, 03/12): probar puestos y tiempos sin tocar el plan
       { id: "balanceo", label: "Balanceo", modulo: "proyectos", soloGerencia: true },
-      { id: "reportes", label: "Reportes", modulo: "actividad" },
       // Minuta de la reunión de Buenos Días (Minuta, parte M1, 150): Dueño y supervisores
       // N3 (auditoría 12/12): la Minuta es una reunión, no producción: se abre
       // desde Más → Personas. Sigue acá (enMenu: false) para enlaces y avisos.

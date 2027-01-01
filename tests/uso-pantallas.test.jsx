@@ -19,7 +19,9 @@ test("nombres legibles de cada tipo de pantalla", () => {
 
 test("el catálogo trae pestañas, vistas de OT y renglones de Más, sin repetidos", () => {
   const c = catalogoPantallas(EMPRESA);
-  for (const id of ["home", "proyectos:panel", "proyectos:balanceo", "inventario:stock", "ot:gantt"]) assert.ok(c.includes(id), id);
+  // Cambio 6 (01/01): el Panel salió del menú (es Semana de ¿Cómo vamos?)
+  assert.ok(!c.includes("proyectos:panel"));
+  for (const id of ["home", "proyectos:reportes", "proyectos:balanceo", "inventario:stock", "ot:gantt"]) assert.ok(c.includes(id), id);
   assert.equal(new Set(c).size, c.length);
   assert.ok(!c.includes("config:facturacion"));
 });

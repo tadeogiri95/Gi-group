@@ -8,7 +8,7 @@ export const AYUDA_PANTALLAS = {
   // Producción
   panel: { para: "La foto de la semana, con semáforo, contra las 4 semanas anteriores.", mira: "Empezá por lo rojo. Si un número no te cierra, tocá «¿Cómo se calcula?»." },
   planificacion: { para: "Acá se arma el plan de la semana: qué OT entran, en qué orden y cuánta carga tiene cada proceso.", mira: "Seguí los pasos 1 a 4. La planta ve el plan nuevo recién cuando tocás Confirmar." },
-  reportes: { para: "Cómo nos fue: el informe del día, de la semana o del mes.", mira: "Mirá la nota sobre 10 y las primeras OT de la lista: son las más atrasadas." },
+  reportes: { para: "Cómo vamos: hoy, esta semana y este mes, y los informes de cada área.", mira: "Empezá por Semana y lo que esté en rojo. En Producción, la nota sobre 10 y las OT más atrasadas." },
   "ot-lista": { para: "Todas las OT con su estado.", mira: "Buscá una OT y tocá la fila: ves el avance de cada etapa y si está en pausa." },
   "ot-tablero": { para: "El plan de producción que ve la planta: qué toca hoy en cada etapa.", mira: "Fijate que esté el material de lo que toca hoy." },
   "ot-etapas": { para: "En qué etapa está cada OT hoy.", mira: "Mirá primero las que dicen ⏳ esperando: el problema está en la etapa siguiente, no en la OT." },

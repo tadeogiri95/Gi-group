@@ -6,7 +6,11 @@
 // presupuestado contra real por OT (Dueño y Supervisor). Cada pestaña muestra el mismo
 // reporte que sigue estando en su pantalla de siempre: no hay dos versiones.
 // Quien no es de la oficina ve lo de antes (solo Producción, sin pestañas).
-import { useState } from "react";
+// Cambio 6 (auditoría 01/01): es el único "¿Cómo vamos?". Arriba, Hoy (los
+// escaneos del día), Semana (el Panel de control, que sale del menú) y Mes
+// (el Tablero del mes); después, los informes de siempre.
+import { useContext, useState } from "react";
+import { AuthContext } from "../context/AuthContext";
 import dynamic from "next/dynamic";
 import { tieneModulo, moduloApagado } from "../lib/modulos";
 import { BOTONES_GESTION, comoDueno, RENGLONES_JUNTOS } from "../lib/menuGestion";
@@ -20,6 +24,8 @@ const ReportesCompras = dynamic(() => import("./ReportesCompras"), { ssr: false,
 const FlotaScreen = dynamic(() => import("./FlotaScreen"), { ssr: false, loading: cargando });
 const TableroMes = dynamic(() => import("./TableroMes"), { ssr: false, loading: cargando });
 const PresupuestadoVsReal = dynamic(() => import("./PresupuestadoVsReal"), { ssr: false, loading: cargando });
+const PanelProduccion = dynamic(() => import("./PanelProduccion"), { ssr: false, loading: cargando });
+const EscaneosEnVivo = dynamic(() => import("./EscaneosEnVivo"), { ssr: false, loading: cargando });
 const MaquinariaScreen = dynamic(() => import("./MaquinariaScreen"), { ssr: false, loading: cargando });
 // N11 (24/12): Resultados, Situación patrimonial y Flujo traen adentro las pestañas de los otros 3 informes
 const FinanzasInformeJunto = dynamic(() => import("./FinanzasInformeJunto"), { ssr: false, loading: cargando });
@@ -37,10 +43,14 @@ const usa = (empresa, modulo) => tieneModulo(empresa, modulo) && !moduloApagado(
 export function areasReportes(empresa, usuario) {
   const oficina = usuario?.rol === "gerencial" || usuario?.rol === "administrativo";
   const gerencia = comoDueno(usuario);
+  const conOt = gerencia && usa(empresa, "proyectos");
   return [
-    { id: "produccion", label: "🏭 Producción" },
+    // Cambio 6 (01/01): primero cómo vamos hoy, esta semana y este mes
+    conOt && { id: "hoy", label: "🟢 Hoy" },
+    conOt && { id: "semana", label: "📈 Semana" },
     // Sugerencia A5 del manual (20/12): los 8 números de la reunión mensual (usa Finanzas: solo el Dueño)
-    usuario?.rol === "gerencial" && usa(empresa, "finanzas") && { id: "tablero", label: "🎯 Tablero del mes" },
+    usuario?.rol === "gerencial" && usa(empresa, "finanzas") && { id: "tablero", label: "🎯 Mes" },
+    { id: "produccion", label: "🏭 Producción" },
     // Sugerencia A6 del manual (20/12): costo previsto contra real por OT
     gerencia && usa(empresa, "proyectos") && { id: "costo-ot", label: "📐 Presupuestado vs real" },
     // Salen de las órdenes de compra: sin ellas no hay nada que mostrar
@@ -75,17 +85,22 @@ function Plata() {
 
 export default function ReportesGerencia({ empresa, usuario }) {
   const areas = areasReportes(empresa, usuario);
-  const [area, setArea] = useState("produccion");
+  // Sin el proveedor (pruebas) no hay etapas: la tarjeta de hoy igual anda
+  const etapas = useContext(AuthContext)?.etapas || [];
+  const [area, setArea] = useState(null);
   const empresaId = usuario?.empresa_id || empresa?.id;
   // Sin otras áreas, igual que antes
   if (areas.length < 2) return <ReportesScreen grupo="produccion" />;
-  const actual = areas.some((a) => a.id === area) ? area : "produccion";
+  // Arranca en la semana (el Panel) si la ve; si no, en Producción
+  const actual = areas.some((a) => a.id === area) ? area : areas.some((a) => a.id === "semana") ? "semana" : "produccion";
   return (
     <div className="flex-1 overflow-hidden flex flex-col">
       <FilaDeslizable role="group" aria-label="Reportes de" activa={actual} className="gap-1.5 mx-[18px] mt-1 mb-3 shrink-0">
         {areas.map((a) => <Chip key={a.id} active={actual === a.id} onClick={() => setArea(a.id)}>{a.label}</Chip>)}
       </FilaDeslizable>
       <div className="flex-1 overflow-hidden flex flex-col">
+        {actual === "hoy" && <div className="flex-1 overflow-y-auto px-[18px] pb-6"><EscaneosEnVivo empresaId={empresaId} etapas={etapas} /></div>}
+        {actual === "semana" && <PanelProduccion />}
         {actual === "produccion" && <ReportesScreen grupo="produccion" />}
         {actual === "compras" && <div className="flex-1 overflow-y-auto px-[18px] pb-6"><ReportesCompras empresaId={empresaId} /></div>}
         {actual === "flota" && <FlotaScreen empresaId={empresaId} empresa={empresa} usuario={usuario} vistaInicial="costos" soloReporte />}

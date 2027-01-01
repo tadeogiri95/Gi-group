@@ -63,8 +63,8 @@ test("un enlace a una pantalla escondida la muestra igual (y un botón escondido
   assert.deepEqual(ids(opcionesConPedida("finanzas", EMPRESA, ESENCIAL, "fin-pagos")), ids(opcionesBoton("finanzas", EMPRESA, DUENO)));
 });
 
-test("Reportes: solo Producción", () => {
-  assert.deepEqual(ids(areasReportes(EMPRESA, ESENCIAL)), ["produccion"]);
+test("¿Cómo vamos?: Hoy, Semana y Producción", () => {
+  assert.deepEqual(ids(areasReportes(EMPRESA, ESENCIAL)), ["hoy", "semana", "produccion"]);
   assert.ok(areasReportes(EMPRESA, DUENO).length > 1);
 });
 
