@@ -25,6 +25,7 @@ import { AvisosOficina } from "./components/AvisosEmpresa";
 import ParaDecidirHoy from "./components/ParaDecidirHoy";
 import TarjetaCadena from "./components/TarjetaCadena";
 import TermometroUso from "./components/TermometroUso";
+import PuestaEnMarcha from "./components/PuestaEnMarcha";
 import EscaneosEnVivo from "./components/EscaneosEnVivo";
 import SectorDelMes from "./components/SectorDelMes";
 import { otAtrasadas } from "./lib/paraDecidirHoy";
@@ -271,6 +272,8 @@ export default function DashboardGerencia({ goto, onBuscar, ctx, reload, empresa
       {!supervisor && <TrialBanner onUpgrade={() => setShowBilling(true)} reload={reload} />}
       {!isDemo && !supervisor && <ChecklistActivacion empresa={empresa} goto={goto} />}
       {!isDemo && usuario?.rol === "gerencial" && <AvisoMigraciones />}
+      {/* 01/01/2027 (auditoría, cambio 3): lo hecho que falta prender, solo para el titular */}
+      {!isDemo && <PuestaEnMarcha empresa={empresa} usuario={usuario} goto={goto} vuelta={vuelta} />}
       {/* ─── 🔔 La campana (cambio 10): lo que espera a la oficina, en un solo lugar ─── */}
       {!isDemo && (
         <section id="inicio-campana" aria-label="Avisos" hidden={!campana} className="mb-4 p-3 rounded-[14px] border-2 border-gypi-amber bg-gypi-surf-hi">
