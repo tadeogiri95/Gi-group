@@ -76,7 +76,7 @@ test("está en Reportes, solo para el Dueño con Finanzas", () => {
   const empresa = { modulos: ["finanzas", "proyectos"], plan_activo: "pro" };
   const ids = (rol) => areasReportes(empresa, { rol }).map((a) => a.id);
   const src = readFileSync(new URL("../app/components/ReportesGerencia.jsx", import.meta.url), "utf8");
-  assert.match(src, /\{ id: "tablero", label: "🎯 Tablero del mes" \}/);
+  assert.match(src, /\{ id: "tablero", label: "🎯 Mes" \}/);
   assert.ok(!ids("administrativo").includes("tablero"));
   if (ids("gerencial").includes("plata")) assert.ok(ids("gerencial").includes("tablero"));
 });
