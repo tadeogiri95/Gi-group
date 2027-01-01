@@ -426,7 +426,10 @@ test("desvioPct y divisionComparable", () => {
   assert.equal(divisionComparable("Aluminio"), "ALUMINIO");
 });
 
-test("FinanzasResultados — Real vs Presupuesto muestra presupuesto, desvío y entregas por división", async () => {
+test("FinanzasResultados — Real vs Presupuesto muestra presupuesto, desvío y entregas por división", async (t) => {
+  // Fecha fija: los datos son de diciembre 2026 a febrero 2027 y la pantalla
+  // arranca en el mes de hoy (sin esto la prueba se rompió el 01/01/2027).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-17T15:00:00Z") });
   const { default: FinanzasResultados } = await import("../app/components/FinanzasResultados.jsx");
   const pedidos = [];
   global.fetch = async (url, opts = {}) => {

@@ -81,7 +81,10 @@ test("partidasPresupuesto — mismo signo que el real", () => {
   assert.equal(e.ganancias, 60);
 });
 
-test("FinanzasResultados — Equilibrio y márgenes con real y presupuesto", async () => {
+test("FinanzasResultados — Equilibrio y márgenes con real y presupuesto", async (t) => {
+  // Fecha fija: los datos son de diciembre 2026 a febrero 2027 y la pantalla
+  // arranca en el mes de hoy (sin esto la prueba se rompió el 01/01/2027).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-17T15:00:00Z") });
   const { default: FinanzasResultados } = await import("../app/components/FinanzasResultados.jsx");
   const datos = { ...ESTADO, filas: [...ESTADO.filas.map((f, k) => ({ ...f, id: `f${k}`, total: 0 }))], clasificado: true, sin_linea: [], hay_entregas: true, para_revisar: 0 };
   const PPTO = [
