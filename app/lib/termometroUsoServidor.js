@@ -8,7 +8,7 @@ import { requireModuloSesion } from "./accesosServidor";
 import { getModulosEmpresa } from "./planEnforcement";
 import { enviarPushLegajos } from "./pushGerencia";
 import { legajosConCelular } from "./recordatorioUsoServidor";
-import { feriadosFinanzas } from "./finanzasDiasHabiles";
+import { feriadosDe } from "./secuencia";
 import { ausenciasDe } from "./capacidadReal";
 import { inicioDelDiaArg } from "./inicioGerencia";
 import { logger } from "./logger";
@@ -81,7 +81,7 @@ export async function avisarSinEscaneo(empresa, hoy, { messaging } = {}) {
   const conCelular = await legajosConCelular(e);
   if (!conCelular.size) return { etapas: 0, push: 0 };
   const [plan] = (await sbGet(`config_sistema?empresa_id=eq.${e}&clave=eq.planificacion&select=valor&limit=1`)) || [];
-  if (feriadosFinanzas(plan?.valor).has(hoy)) return { etapas: 0, push: 0 };
+  if (feriadosDe(plan?.valor).has(hoy)) return { etapas: 0, push: 0 };
 
   const desde = encodeURIComponent(inicioDelDiaArg(hoy));
   const etapas = etapasDeEscaneo((await leerEtapas(e)) || []);
