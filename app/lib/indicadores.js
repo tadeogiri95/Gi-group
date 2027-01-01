@@ -188,7 +188,8 @@ const horasTxt = (h) => `${Number(h).toLocaleString("es-AR", { maximumFractionDi
 export function indicadorHoras(meses = [], metas = METAS_BASE) {
   if (!meses.length) return null;
   const { ultimo, tarjeta } = mensual("horas", meses, metas);
-  const afuera = ultimo.sinHoras ? ` · ${ultimo.sinHoras} sin horas presupuestadas o reales quedan afuera` : "";
+  const sinDato = ultimo.etapasSinDato ? ` · ${ultimo.etapasSinDato} ${ultimo.etapasSinDato === 1 ? "etapa" : "etapas"} sin escaneos quedan aparte (sin dato)` : "";
+  const afuera = `${ultimo.sinHoras ? ` · ${ultimo.sinHoras} sin horas presupuestadas o reales quedan afuera` : ""}${sinDato}`;
   const etapa = ultimo.etapas.find((x) => x.demas > 0);
   return {
     ...tarjeta,

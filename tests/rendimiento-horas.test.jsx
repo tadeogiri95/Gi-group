@@ -48,3 +48,23 @@ test("tarjeta de horas — más es peor: meta hasta 110 %, color, etapa que más
   assert.ok(screen.getByText(/▲ 17 puntos contra el mes anterior/));
   assert.ok(screen.getByText("Cerca de la meta"));
 });
+
+test("cambio 4 — una etapa sin escaneos queda aparte como sin dato, no como 0 h reales", () => {
+  const fila = (etapa, nombre, p, r, sinDato = false) => ({ etapa, nombre, presupuestadas: lado(p), reales: lado(r), sinDato });
+  const ots = [
+    // Corte escaneado (45 de 40); Armado sin escaneos: antes daba 45 ÷ 100 = 45 %
+    { ot: "F", mes: "2026-12", horas: { total: { presupuestadas: lado(100), reales: lado(45) }, filas: [fila("corte", "Corte", 40, 45), fila("armado", "Armado", 60, 0, true)] } },
+    // Ninguna etapa escaneada: la OT entera sin dato
+    { ot: "G", mes: "2026-12", horas: { total: { presupuestadas: lado(30), reales: lado(0) }, filas: [fila("corte", "Corte", 30, 0, true)] } },
+    // Total puesto a mano: vale el total
+    { ot: "H", mes: "2026-12", horas: { total: { presupuestadas: lado(20), reales: { valor: 30, aMano: true } }, filas: [fila("corte", "Corte", 20, 0, true)] } },
+  ];
+  const [dic] = rendimientoPorMes(ots, ["2026-12"]);
+  assert.equal(dic.valor, Math.round((75 / 60) * 100), "(45 + 30) ÷ (40 + 20)");
+  assert.equal(dic.conHoras, 2);
+  assert.equal(dic.sinHoras, 1, "G no tiene ninguna etapa con dato");
+  assert.equal(dic.etapasSinDato, 2, "Armado de F y Corte de G (H vale por el total)");
+  assert.deepEqual(dic.etapas.map((x) => [x.etapa, x.pres, x.real]), [["corte", 40, 45]]);
+  const ind = indicadorHoras([dic], METAS_BASE);
+  assert.match(ind.base, /2 etapas sin escaneos quedan aparte \(sin dato\)/);
+});

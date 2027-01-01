@@ -84,10 +84,12 @@ const primero = (ts) => ts.filter((t) => Number.isFinite(ms(t))).sort((x, y) => 
  *   proyectos: su avance_manual cubre a las OT sin historial (antes de la 146)
  *   pausas: pausas_ot (151); las horas en pausa no cuentan
  *   feriados: Set de "AAAA-MM-DD" que no cuentan
+ *   corte: Map ot → fecha (ISO) de cierre de la OT: un proceso sin terminar
+ *     deja de sumar ahí y no hasta hoy (auditoría 01/01, cambio 4)
  * @returns {Map<string, { ot, inicio, fin, horas, lleva, procesos: { etapa, nombre, inicio, fin, horas, lleva }[] }>}
  *   horas: de inicio a fin (null si no terminó); lleva: de inicio a ahora si no terminó
  */
-export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], manual = [], avance = [], proyectos = [], ventanas, pausas = [], feriados = null, ahora = new Date(), procesos: linea = null }) {
+export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], manual = [], avance = [], proyectos = [], ventanas, pausas = [], feriados = null, ahora = new Date(), corte = null, procesos: linea = null }) {
   // Los procesos de la línea (Configuración → Etapas) o las 4 de siempre; la OT termina con el último
   const etapasLinea = (linea || procesosDe({})).map(({ id, nombre }) => ({ id, nombre }));
   const ultimo = etapasLinea[etapasLinea.length - 1]?.id;
@@ -125,6 +127,9 @@ export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], m
   for (const ot of lista) {
     const tramos = intervalosPausa(pausas, ot, ahora);
     const hs = (a, b) => horasSinPausa(a, b, ventanas, tramos, feriados);
+    const cierre = corte?.get(ot);
+    const hasta = cierre && ms(cierre) < ms(ahoraIso) ? cierre : ahoraIso;
+    const lleva = (a) => (ms(a) < ms(hasta) ? hs(a, hasta) : 0);
     const procesos = [];
     for (const { id, nombre } of etapasLinea) {
       const codigo = etapasCodigo?.[id];
@@ -134,14 +139,14 @@ export function leadTimeProcesos({ ots = null, etapasCodigo = {}, piezas = [], m
       const f = fin.get(k(ot, codigo));
       const termino = f && ms(f) >= ms(i) ? f : null;
       procesos.push({ etapa: id, nombre, inicio: i, fin: termino,
-        horas: termino ? hs(i, termino) : null, lleva: termino ? null : hs(i, ahoraIso) });
+        horas: termino ? hs(i, termino) : null, lleva: termino ? null : lleva(i) });
     }
     if (!procesos.length) continue;
     const inicio = primero(procesos.map((q) => q.inicio));
     const armado = procesos.find((q) => q.etapa === ultimo);
     const terminada = armado?.fin || null;
     out.set(ot, { ot, inicio, fin: terminada, procesos,
-      horas: terminada ? hs(inicio, terminada) : null, lleva: terminada ? null : hs(inicio, ahoraIso) });
+      horas: terminada ? hs(inicio, terminada) : null, lleva: terminada ? null : lleva(inicio) });
   }
   return out;
 }

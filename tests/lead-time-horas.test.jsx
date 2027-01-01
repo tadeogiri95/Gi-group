@@ -97,3 +97,18 @@ test("informe — el lead time sale en la pantalla, el PDF y el email", () => {
   render(<VistaInforme informe={{ ...r, leadTime: undefined }} />);
   assert.ok(!screen.queryByRole("region", { name: "Lead time" }));
 });
+
+test("leadTimeProcesos — cambio 4: una OT cerrada deja de sumar horas en el cierre, no hasta hoy", () => {
+  const ahora = new Date(arg("10-28", "16:00"));
+  const corte = new Map([["7200", arg("10-27", "12:00")]]);
+  const lt = leadTimeProcesos({ ...DATOS, ahora, corte });
+  const b = lt.get("7200");
+  assert.equal(b.procesos[0].lleva, horasTrabajo(arg("10-27", "08:00"), arg("10-27", "12:00")), "del primer escaneo al cierre");
+  assert.ok(b.procesos[0].lleva < 16);
+  // Cerrada antes del primer escaneo: no suma nada
+  const antes = leadTimeProcesos({ ...DATOS, ahora, corte: new Map([["7200", arg("10-26", "12:00")]]) });
+  assert.equal(antes.get("7200").procesos[0].lleva, 0);
+  // Un cierre en el futuro no alarga nada
+  const futuro = leadTimeProcesos({ ...DATOS, ahora, corte: new Map([["7200", arg("11-30", "12:00")]]) });
+  assert.equal(futuro.get("7200").procesos[0].lleva, 16);
+});
