@@ -169,6 +169,7 @@ export const MIGRACIONES = [
   { n: 266, archivo: "266_permisos_especiales.sql", nombre: "Permisos especiales por persona", tablas: { accesos_personas: ["permisos"] } },
   { n: 267, archivo: "267_tema_persona.sql", nombre: "Tema de colores por persona", tablas: { empleados: ["tema"] } },
   { n: 268, archivo: "268_uso_pantallas.sql", nombre: "Qué pantallas abre cada persona", tablas: { uso_pantallas: ["empresa_id", "empleado_id", "fecha", "pantalla"] } },
+  { n: 269, archivo: "269_podar_fotos_stock.sql", nombre: "Límite a la foto diaria del stock (90 días y después una por semana)", funciones: ["gypi_podar_fotos_stock"] },
 ];
 
 /** Lo que pide una migración, como lista de { tabla, columnas } y funciones. */

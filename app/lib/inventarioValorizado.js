@@ -6,6 +6,8 @@
 //   - un día pasado con foto (stock_fotos, una por noche): la primera foto
 //     de ese día o posterior, deshaciendo los movimientos de Gypi cargados
 //     entre el día elegido y la foto;
+//     desde la 269 (01/01/2027) quedan todas las de los últimos 90 días y,
+//     de antes, la del domingo y la del último día de cada mes;
 //   - un día pasado sin foto: el stock de hoy, deshaciendo los movimientos
 //     de Gypi cargados después del día elegido. Lo que se cargó solo en la
 //     planilla no se puede deshacer (se avisa).
