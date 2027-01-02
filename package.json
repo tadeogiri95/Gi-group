@@ -24,7 +24,7 @@
     "bcryptjs": "^3.0.3",
     "fflate": "^0.8.2",
     "firebase": "^12.13.0",
-    "firebase-admin": "^14.5.0",
+    "firebase-admin": "^14.7.0",
     "html2canvas-pro": "2.5.2",
     "jose": "^6.2.3",
     "jspdf": "^4.2.1",
@@ -58,6 +58,7 @@
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.14.6"
+    "@grpc/grpc-js": "^1.14.6",
+    "glob": "^15.0.21"
   }
 }
