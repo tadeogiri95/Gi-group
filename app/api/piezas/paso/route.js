@@ -43,7 +43,8 @@ import { requireModuloSesion } from "../../../lib/accesosServidor";
 import { leerQrPieza, leerQrModulo, etapasSalteadas, etapaPorLados, columnasDeTexto, escaneosPorPieza } from "../../../lib/piezas";
 import { falta209, falta210 } from "../../../lib/piezasServidor";
 import { usaCantos, ladoParaEscaneo, avanceTipo, tiposDe, falta214 } from "../../../lib/cantoLados";
-import { filtroOt, leerBarrasPiezaNumero } from "../../../lib/codigoBarras";
+import { filtroOt, leerBarrasPieza, leerBarrasPiezaNumero, numeroOt } from "../../../lib/codigoBarras";
+import { textoDeQr } from "../../../lib/linkQr";
 import { buscarOtReal } from "../../../lib/otReal";
 import { normalizarOt } from "../../../lib/escaneoCarga";
 import { logger } from "../../../lib/logger";
@@ -254,11 +255,31 @@ async function escanearModulo(sesion, datos, lectura) {
   return NextResponse.json({ ok: true, ya: false, modulo, etapa: datos.etapa, etapaNombre: etapa.nombre, progreso, etapaTerminada, ...(await avisosOt(sesion, ot, opts)) });
 }
 
+/**
+ * Si el código es la etiqueta de una OT de Gypi ("M-7932", "M-7932_232",
+ * "OT M-7932"), la respuesta que se lo dice al operario (02/01, auditoría para
+ * empleados: antes decía "no es de una pieza ni de un módulo"). Null si no.
+ */
+async function respuestaEtiquetaDeOt(sesion, codigo, opts) {
+  const texto = textoDeQr(codigo).replace(/^OT\s+/i, "").trim();
+  if (!numeroOt(texto)) return null;
+  const ot = await buscarOtReal(sesion.empresa_id, texto, opts);
+  if (!ot) return null;
+  return NextResponse.json({ error: `Esa es la etiqueta de la OT ${ot}. Acá se escanea la etiqueta de la pieza o del módulo.`, etiquetaDeOt: ot }, { status: 400 });
+}
+
 async function escanear(sesion, datos) {
   const e = sesion.empresa_id;
   const opts = { sesion };
   const deModulo = leerQrModulo(datos.codigo);
   if (deModulo) return escanearModulo(sesion, datos, deModulo);
+  // El operario eligió "es el módulo" en la pregunta pieza o módulo (02/01)
+  if (datos.como === "modulo") {
+    for (const l of leerBarrasPieza(textoDeQr(datos.codigo)) || []) {
+      const otGypi = await buscarOtReal(e, l.ot, opts);
+      if (otGypi && (await piezasDelModulo(sesion, otGypi, l.nombre, opts)).length) return escanearModulo(sesion, datos, { ot: otGypi, modulo: l.nombre });
+    }
+  }
   // El QR de la etiqueta, o el número de pieza escrito a mano ("N° 1234")
   const lectura = leerQrPieza(datos.codigo) || (/^\d{1,15}$/.test(datos.codigo) ? { ot: null, id: Number(datos.codigo) } : null);
   if (!lectura) {
@@ -269,8 +290,19 @@ async function escanear(sesion, datos) {
     if (numero) {
       const renglon = await unidadesDelRenglon(sesion, numero.ot, numero.nombre, opts);
       if (renglon.piezas.length) return escanearRenglon(sesion, datos, numero, renglon);
+      // Módulo que se llama solo con un número (02/01, auditoría para
+      // empleados: piezas "1-FONDO" → módulo "1"): su etiqueta "M-7659-1" se
+      // escribe igual que una OT hija
+      const otGypi = await buscarOtReal(e, numero.ot, opts);
+      if (otGypi && (await piezasDelModulo(sesion, otGypi, numero.nombre, opts)).length) {
+        return escanearModulo(sesion, datos, { ot: otGypi, modulo: numero.nombre });
+      }
+      const deOt = await respuestaEtiquetaDeOt(sesion, datos.codigo, opts);
+      if (deOt) return deOt;
       return NextResponse.json({ error: `Ese código no es de una pieza ni de un módulo. Si es la pieza ${numero.nombre} de la OT ${numero.ot}, revisá que la planilla esté pegada en 🧩 Piezas.` }, { status: 404 });
     }
+    const deOt = await respuestaEtiquetaDeOt(sesion, datos.codigo, opts);
+    if (deOt) return deOt;
     return NextResponse.json({ error: "Ese código no es de una pieza ni de un módulo. Escaneá la etiqueta de la pieza o del módulo." }, { status: 400 });
   }
   if (lectura.nombre && !lectura.unidad) return escanearRenglon(sesion, datos, lectura);
@@ -290,6 +322,23 @@ async function escanear(sesion, datos) {
     return NextResponse.json({ error: "Esa pieza ya no está en la OT (puede que se haya vuelto a pegar la planilla). Reimprimí su etiqueta." }, { status: 404 });
   }
   return anotarPieza(sesion, datos, pieza);
+}
+
+/**
+ * Si el código es de barras (OT-nombre, no el QR "OT X - PIEZA - …") y la OT
+ * tiene además un módulo con ese nombre, la respuesta que pregunta si es la
+ * pieza o el módulo; la pantalla vuelve a mandar el escaneo con como. Null si
+ * no hay duda.
+ */
+async function preguntaPiezaOModulo(sesion, datos, ot, pieza, opts) {
+  if (!leerBarrasPieza(textoDeQr(datos.codigo))) return null;
+  const delModulo = (await piezasDelModulo(sesion, ot, pieza.nombre, opts)).filter((p) => Number(p.id) !== Number(pieza.id));
+  if (!delModulo.length) return null;
+  return NextResponse.json({
+    ok: false,
+    elegirTipo: { pieza: pieza.nombre, modulo: pieza.nombre, piezas: delModulo.length },
+    pieza: { id: pieza.id, ot: pieza.ot, nombre: pieza.nombre, unidad: pieza.unidad, de: pieza.de },
+  });
 }
 
 /** Las unidades de un renglón de la OT (mismo nombre), en orden: { ot, piezas }. */
@@ -328,6 +377,11 @@ async function escanearRenglon(sesion, datos, lectura, renglon = null) {
   if (!piezas.length) {
     return NextResponse.json({ error: `La OT ${ot} no tiene la pieza ${lectura.nombre}. Revisá que la planilla esté pegada en 🧩 Piezas y que la OT y el nombre estén escritos igual.` }, { status: 404 });
   }
+  // Código de barras de una pieza que se llama igual que un módulo de la OT
+  // (02/01, auditoría para empleados: M-7895 tiene la pieza "PUERTA" y el
+  // módulo "PUERTA"): las dos etiquetas dicen "M-7895-PUERTA", se pregunta
+  const pregunta = datos.como === "pieza" ? null : await preguntaPiezaOModulo(sesion, datos, ot, piezas[0], opts);
+  if (pregunta) return pregunta;
   const ids = piezas.map((p) => p.id);
   const hechos = new Set(((await sbGet(`pasos_pieza?empresa_id=eq.${e}&etapa=eq.${datos.etapa}&pieza_id=in.(${ids.join(",")})&select=pieza_id`, opts)) || []).map((p) => Number(p.pieza_id)));
   const siguiente = piezas.find((p) => !hechos.has(Number(p.id)));

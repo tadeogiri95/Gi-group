@@ -389,6 +389,8 @@ export const pasoPiezaBody = z.discriminatedUnion("accion", [
     momento: z.string().datetime({ offset: true }).optional(),
     // Canto por espesor y color (27/11, 214): el canto que el operario tiene en la máquina ("2|GRAFITO")
     canto: z.string().trim().max(80).regex(/^\d+(\.\d+)?\|[^|]{1,60}$/, "Canto inválido").nullable().optional(),
+    // 02/01: la etiqueta dice lo mismo para una pieza y un módulo de igual nombre; el operario eligió
+    como: z.enum(["pieza", "modulo"]).optional(),
   }).strict(),
   z.object({ accion: z.literal("deshacer"), pieza_id: z.number().int().positive(), etapa: etapaPieza }).strict(),
   // Deshacer el escaneo de una etiqueta de módulo: todas sus piezas en esa etapa

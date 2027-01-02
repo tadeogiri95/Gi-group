@@ -146,7 +146,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
     setResultados((prev) => [{ ...r, key: ++contador.current }, ...prev].slice(0, MAX_RESULTADOS));
   };
 
-  const anotar = async (codigo, { forzar = false, canto: cantoElegido = null } = {}) => {
+  const anotar = async (codigo, { forzar = false, canto: cantoElegido = null, como = null } = {}) => {
     const texto = String(codigo || "").trim();
     if (!texto || !etapa) return;
     // La cámara lee el QR ~3 veces por segundo mientras está a la vista: se
@@ -171,7 +171,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
     try {
       const r = await enviarOEncolar({
         empleadoId: quien, tipo: "paso_pieza", url: "/api/piezas/paso",
-        body: { ...dePuesto, accion: "escanear", codigo: texto, etapa, ...(porLados && (cantoElegido || canto) ? { canto: cantoElegido || canto } : {}) },
+        body: { ...dePuesto, accion: "escanear", codigo: texto, etapa, ...(porLados && (cantoElegido || canto) ? { canto: cantoElegido || canto } : {}), ...(como ? { como } : {}) },
       });
       if (r.encolado) {
         agregar({ tono: "pendiente", texto: "Sin señal: la pieza quedó guardada y se manda sola cuando vuelva la conexión.", detalle: null });
@@ -194,6 +194,18 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
             ? `${p.nombre}${p.de > 1 ? ` (${p.de} unidades)` : ""} no tiene lados pendientes de canto ${textoTipoCanto(ec.elegido)}. ¿Qué canto pegaste?`
             : `${p.nombre} lleva más de un canto. ¿Cuál pegaste?`,
           detalle: "Tocá el canto y se anota. Si fue sin querer, tocá No anotar.",
+        }, ...prev].slice(0, MAX_RESULTADOS));
+        return;
+      }
+      // 02/01: la OT tiene una pieza y un módulo con el mismo nombre (la etiqueta dice lo mismo): ¿cuál es?
+      if (data.elegirTipo) {
+        const et = data.elegirTipo;
+        sonarResultado("amarillo");
+        setResultados((prev) => [{
+          tono: "amarillo", tipo: { codigo: texto, canto: cantoElegido }, key: ++contador.current, ot: data.pieza?.ot || null,
+          texto: `En la OT ${data.pieza?.ot || ""} hay una pieza y un módulo que se llaman ${et.pieza}. ¿Qué escaneaste?`,
+          detalle: `Las etiquetas de módulo dicen MÓDULO arriba. El módulo tiene ${et.piezas === 1 ? "1 pieza" : `${et.piezas} piezas`}.`,
+          piezasModulo: et.piezas,
         }, ...prev].slice(0, MAX_RESULTADOS));
         return;
       }
@@ -241,6 +253,12 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
     setCanto(tipo);
     vistos.current.delete(`${etapa}|${item.elegir.codigo}`);
     anotar(item.elegir.codigo, { forzar: true, canto: tipo });
+  };
+  // "Es el módulo" / "Es la pieza" (02/01)
+  const elegirTipo = (item, como) => {
+    setResultados((prev) => prev.filter((x) => x.key !== item.key));
+    vistos.current.delete(`${etapa}|${item.tipo.codigo}`);
+    anotar(item.tipo.codigo, { forzar: true, como, canto: item.tipo.canto });
   };
   const descartar = (item) => setResultados((prev) => prev.filter((x) => x.key !== item.key));
 
@@ -366,6 +384,13 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
                       {r.elegir.opciones.map((t) => (
                         <button key={t} onClick={() => elegirCanto(r, t)} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">Anotar {textoTipoCanto(t)}</button>
                       ))}
+                      <button onClick={() => descartar(r)} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">No anotar</button>
+                    </div>
+                  )}
+                  {r.tipo && (
+                    <div className="flex flex-wrap items-center">
+                      <button onClick={() => elegirTipo(r, "pieza")} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">Es la pieza</button>
+                      <button onClick={() => elegirTipo(r, "modulo")} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">Es el módulo ({r.piezasModulo === 1 ? "1 pieza" : `${r.piezasModulo} piezas`})</button>
                       <button onClick={() => descartar(r)} className="min-h-[44px] px-2 bg-transparent border-none text-[13px] font-semibold cursor-pointer text-current underline">No anotar</button>
                     </div>
                   )}
