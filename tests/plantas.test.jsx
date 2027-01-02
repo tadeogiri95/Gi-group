@@ -235,5 +235,7 @@ test("Personal y Ubicaciones — la pregunta de planta aparece solo con más de 
   assert.match(personal, /plantas\.length > 1 && \(\s*<div className="mb-3">\s*<label htmlFor="empleado-planta"/);
   const ubic = readFileSync(new URL("../app/geolocalizacion_screen.jsx", import.meta.url), "utf8");
   assert.match(ubic, /<PlantasPanel \/>/);
-  assert.match(ubic, /plantas\.length > 1 && \(\s*<div className="mb-3">\s*<label htmlFor="ubicacion-planta"/);
+  // Cambio 9 (01/01/2027): la ventana de la ubicación salió a ModalUbicacion.jsx
+  const modal = readFileSync(new URL("../app/components/ModalUbicacion.jsx", import.meta.url), "utf8");
+  assert.match(modal, /plantas\.length > 1 && \(\s*<div className="mb-3">\s*<label htmlFor="ubicacion-planta"/);
 });
