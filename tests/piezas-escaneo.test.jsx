@@ -50,9 +50,9 @@ test("etapas — se escanean por pieza las que la empresa marcó, en su orden y 
   // Otra empresa, otros nombres
   const otra = [{ codigo: 7, nombre: "Plegado", por_pieza: true }, { codigo: 8, nombre: "Pintura", por_pieza: true }];
   assert.equal(mensajeEscaneo({ ok: true, requerida: true, pieza: { nombre: "P", ot: "1", de: 1 }, etapa: 8, faltan: [7], progreso: null }, nombresEtapas(otra)).texto,
-    "P pasó por Pintura, pero no tiene escaneo de Plegado.");
+    "Pieza P pasó por Pintura, pero no tiene escaneo de Plegado.");
   // Sin los nombres, usa el que manda el servidor
-  assert.equal(mensajeEscaneo({ ok: true, requerida: true, pieza: { nombre: "P", ot: "1", de: 1 }, etapa: 8, etapaNombre: "Pintura", faltan: [], progreso: null }).texto, "P pasó por Pintura.");
+  assert.equal(mensajeEscaneo({ ok: true, requerida: true, pieza: { nombre: "P", ot: "1", de: 1 }, etapa: 8, etapaNombre: "Pintura", faltan: [], progreso: null }).texto, "Pieza P pasó por Pintura.");
 });
 
 test("migración 112 — etapas por pieza de cada empresa; los tipos viejos pasan a códigos", () => {
@@ -86,12 +86,12 @@ test("avance — etapas salteadas, piezas que faltan por etapa y texto", () => {
 
 test("mensaje — verde, ya estaba, salteó una etapa, no le toca, etapa terminada y error", () => {
   const base = { ok: true, pieza: { id: 7, ot: "M-7495", nombre: "M.izq-11", unidad: 2, de: 2 }, etapa: 2, requerida: true, faltan: [], progreso: { pasaron: 38, total: 51 } };
-  assert.deepEqual(mensajeEscaneo(base, NOMBRES), { tono: "verde", texto: "M.izq-11 (2 de 2) pasó por Canto.", detalle: "Canto: 38 de 51 piezas de la OT M-7495." });
-  assert.equal(mensajeEscaneo({ ...base, pieza: { ...base.pieza, de: 1 } }, NOMBRES).texto, "M.izq-11 pasó por Canto.");
-  assert.equal(mensajeEscaneo({ ...base, ya: true, progreso: null }, NOMBRES).texto, "M.izq-11 (2 de 2) ya estaba escaneada en Canto.");
+  assert.deepEqual(mensajeEscaneo(base, NOMBRES), { tono: "verde", texto: "Pieza M.izq-11 del módulo M.izq (2 de 2) pasó por Canto.", detalle: "Canto: 38 de 51 piezas de la OT M-7495." });
+  assert.equal(mensajeEscaneo({ ...base, pieza: { ...base.pieza, de: 1 } }, NOMBRES).texto, "Pieza M.izq-11 del módulo M.izq pasó por Canto.");
+  assert.equal(mensajeEscaneo({ ...base, ya: true, progreso: null }, NOMBRES).texto, "Pieza M.izq-11 del módulo M.izq (2 de 2) ya estaba escaneada en Canto.");
   const salteo = mensajeEscaneo({ ...base, etapa: 3, faltan: [1, 2] }, NOMBRES);
   assert.equal(salteo.tono, "amarillo");
-  assert.equal(salteo.texto, "M.izq-11 (2 de 2) pasó por Procesos, pero no tiene escaneo de Corte ni Canto.");
+  assert.equal(salteo.texto, "Pieza M.izq-11 del módulo M.izq (2 de 2) pasó por Procesos, pero no tiene escaneo de Corte ni Canto.");
   const noToca = mensajeEscaneo({ ...base, etapa: 4, requerida: false, progreso: null }, NOMBRES);
   assert.match(noToca.texto, /no pasa por esa etapa/);
   assert.equal(noToca.detalle, null);
@@ -260,8 +260,8 @@ test("/api/piezas/paso — el mismo QR para las 7 unidades: cada escaneo anota l
   const busqueda = leidas.find((u) => u.includes("order=unidad.asc"));
   assert.match(busqueda, /ot=eq\.M-7495/);
   assert.match(busqueda, /nombre=eq\.LAT-1/);
-  assert.equal(mensajeEscaneo(data, NOMBRES).texto, "LAT-1: 2 de 3 en Canto, pero no tiene escaneo de Corte.");
-  assert.equal(mensajeEscaneo({ ...data, faltan: [] }, NOMBRES).texto, "LAT-1: 2 de 3 en Canto.");
+  assert.equal(mensajeEscaneo(data, NOMBRES).texto, "Pieza LAT-1 del módulo LAT: 2 de 3 en Canto, pero no tiene escaneo de Corte.");
+  assert.equal(mensajeEscaneo({ ...data, faltan: [] }, NOMBRES).texto, "Pieza LAT-1 del módulo LAT: 2 de 3 en Canto.");
 
   // Con las 3 anotadas avisa y no escribe nada
   escrito = mock({ renglon, hechos: [21, 22, 23] });
@@ -269,7 +269,7 @@ test("/api/piezas/paso — el mismo QR para las 7 unidades: cada escaneo anota l
   assert.equal(data.ya, true);
   assert.deepEqual(data.conteo, { pasaron: 3, de: 3 });
   assert.equal(escrito.length, 0);
-  assert.equal(mensajeEscaneo(data, NOMBRES).texto, "LAT-1: ya pasaron las 3 por Canto.");
+  assert.equal(mensajeEscaneo(data, NOMBRES).texto, "Pieza LAT-1 del módulo LAT: ya pasaron las 3 por Canto.");
 
   // Un nombre que es solo un número ("11"): si no hay pieza N° 11 en la OT, se busca por nombre
   const once = [1, 2].map((u) => ({ ...PIEZA, id: 30 + u, nombre: "11", unidad: u, de: 2 }));
@@ -434,7 +434,7 @@ test("operario — con una tarea de Canto en curso, la etapa ya viene elegida; a
   assert.equal(screen.getByRole("button", { name: "Canto" }).getAttribute("aria-pressed"), "true");
   fireEvent.change(screen.getByLabelText("Número de la pieza"), { target: { value: "N° 7" } });
   fireEvent.click(screen.getByText("Anotar"));
-  await waitFor(() => assert.ok(screen.getByText("M.izq-11 (1 de 2) pasó por Canto.")));
+  await waitFor(() => assert.ok(screen.getByText("Pieza M.izq-11 del módulo M.izq (1 de 2) pasó por Canto.")));
   assert.ok(screen.getByText("Canto: 3 de 51 piezas de la OT M-7495."));
   assert.equal(pedidos[0].accion, "escanear");
   assert.equal(pedidos[0].codigo, "7");
@@ -442,7 +442,7 @@ test("operario — con una tarea de Canto en curso, la etapa ya viene elegida; a
   assert.ok(pedidos[0].op_id, "lleva op_id por si se manda desde la cola");
 
   fireEvent.click(screen.getByText("Deshacer"));
-  await waitFor(() => assert.ok(screen.getByText("Deshecho: M.izq-11 (1 de 2) pasó por Canto.")));
+  await waitFor(() => assert.ok(screen.getByText("Deshecho: Pieza M.izq-11 del módulo M.izq (1 de 2) pasó por Canto.")));
   assert.deepEqual(pedidos[1], { accion: "deshacer", pieza_id: 7, etapa: 2 });
 });
 
@@ -461,7 +461,7 @@ test("operario — ve los botones con los nombres de su empresa", async () => {
   assert.equal(screen.queryByRole("button", { name: "Armado" }), null);
   fireEvent.change(screen.getByLabelText("Número de la pieza"), { target: { value: "7" } });
   fireEvent.click(screen.getByText("Anotar"));
-  await waitFor(() => assert.ok(screen.getByText("M.izq-11 pasó por Canteado.")));
+  await waitFor(() => assert.ok(screen.getByText("Pieza M.izq-11 del módulo M.izq pasó por Canteado.")));
   assert.equal(pedidos[0].etapa, 8);
 });
 
@@ -475,8 +475,8 @@ test("operario — sin etapa elegida pide elegirla; avisos en amarillo y errores
   fireEvent.click(screen.getByRole("button", { name: "Procesos" }));
   fireEvent.change(screen.getByLabelText("Número de la pieza"), { target: { value: "7" } });
   fireEvent.click(screen.getByText("Anotar"));
-  await waitFor(() => assert.ok(screen.getByText("11 ya estaba escaneada en Procesos.")));
-  assert.match(screen.getByText("11 ya estaba escaneada en Procesos.").closest("li").className, /amber/);
+  await waitFor(() => assert.ok(screen.getByText("Pieza 11 ya estaba escaneada en Procesos.")));
+  assert.match(screen.getByText("Pieza 11 ya estaba escaneada en Procesos.").closest("li").className, /amber/);
   assert.equal(screen.queryAllByText("Deshacer").length, 0);
   fireEvent.change(screen.getByLabelText("Número de la pieza"), { target: { value: "8" } });
   fireEvent.click(screen.getByText("Anotar"));
@@ -561,7 +561,7 @@ test("canto por lados — 4 piezas de 3 lados: cada escaneo es un lado y la piez
   assert.deepEqual([escrito[0].body.pieza_id, escrito[0].body.etapa, escrito[0].body.empleado_id], [21, 2, EMP]);
   let m = mensajeEscaneo({ ...data, faltan: [] }, NOMBRES);
   assert.equal(m.tono, "verde");
-  assert.equal(m.texto, "A-1: pieza 1 de 4, lado 1 de 3 en Canto.");
+  assert.equal(m.texto, "Pieza A-1 del módulo A: unidad 1 de 4, lado 1 de 3 en Canto.");
   assert.equal(m.detalle, "Van 1 de 12 lados (0 de 4 piezas completas).");
 
   // Tercer lado: la pieza queda pegada (pasos_pieza) y cuenta para el avance
@@ -573,7 +573,7 @@ test("canto por lados — 4 piezas de 3 lados: cada escaneo es un lado y la piez
   assert.deepEqual(escrito.map((x) => x.url.replace(/.*\/rest\/v1\//, "")), ["lados_pieza", "pasos_pieza?on_conflict=pieza_id,etapa"]);
   assert.equal(escrito[1].body.pieza_id, 21);
   m = mensajeEscaneo({ ...data, faltan: [] }, NOMBRES);
-  assert.equal(m.texto, "A-1: pieza 1 de 4, lado 3 de 3 en Canto.");
+  assert.equal(m.texto, "Pieza A-1 del módulo A: unidad 1 de 4, lado 3 de 3 en Canto.");
   assert.match(m.detalle, /^✔ Pieza completa\. Van 3 de 12 lados \(1 de 4 piezas completas\)\. Canto: 38 de 51 piezas/);
 
   // Con la primera pegada sigue con la segunda: 3 + 1 lados hechos y este
@@ -717,7 +717,7 @@ test("otra OT — 'Sí, anotar' la anota y pasa a ser la OT en curso; dos etique
     await waitFor(() => assert.ok(screen.getByText("Sí, anotar")), { timeout: 2000 });
     assert.equal(pedidos.length, 0);
     fireEvent.click(screen.getByText("Sí, anotar"));
-    await waitFor(() => assert.ok(screen.getByText("LAT-1 pasó por Canto.")));
+    await waitFor(() => assert.ok(screen.getByText("Pieza LAT-1 del módulo LAT pasó por Canto.")));
     assert.equal(pedidos.length, 1);
     assert.equal(pedidos[0].codigo, "OT M-7900 - PIEZA - LAT-1");
     assert.ok(screen.getByText("OT M-7900"), "ahora trabaja con la M-7900");

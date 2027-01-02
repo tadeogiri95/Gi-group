@@ -184,7 +184,7 @@ test("/api/piezas/paso — con 2 mm elegido, cada unidad recibe sus dos lados de
   assert.deepEqual(data.lados.canto, { tipo: DOS, total: 10, hechos: 1 });
   assert.equal(data.lados.nombre, "l2a");
   const m = mensajeEscaneo({ ...data, faltan: [] }, NOMBRES);
-  assert.equal(m.texto, "LAT-1: pieza 1 de 5, lado L2 A (2 mm GRAFITO), 1 de 3 en Canto.");
+  assert.equal(m.texto, "Pieza LAT-1 del módulo LAT: unidad 1 de 5, lado L2 A (2 mm GRAFITO), 1 de 3 en Canto.");
   assert.match(m.detalle, /Canto 2 mm GRAFITO: 1 de 10 lados\. Van 1 de 15 lados/);
 
   // La 31 ya tiene sus dos de 2 mm: el tercer escaneo de 2 mm va a la 32 (antes iba al L1 de la 31)
@@ -264,7 +264,7 @@ test("operario — en Canto elige el canto de la máquina; se manda en cada esca
   assert.equal(pedidos[0].canto, DOS);
 
   fireEvent.click(screen.getByText("Anotar 0,45 mm GRAFITO"));
-  await waitFor(() => assert.ok(screen.getByText("LAT-1: pieza 1 de 5, lado L1 A (0,45 mm GRAFITO), 3 de 3 en Canto.")));
+  await waitFor(() => assert.ok(screen.getByText("Pieza LAT-1 del módulo LAT: unidad 1 de 5, lado L1 A (0,45 mm GRAFITO), 3 de 3 en Canto.")));
   assert.equal(pedidos[1].canto, FINO);
   assert.equal(screen.getByRole("button", { name: "0,45 mm GRAFITO" }).getAttribute("aria-pressed"), "true", "queda como el canto de la máquina");
 });
