@@ -244,6 +244,9 @@ test("el botón está donde se elige un proveedor o un cliente", () => {
   assert.match(leer("MiCaja.jsx"), /BotonNuevaPersona rol="proveedor"/, "Mi caja");
   assert.match(leer("MiCaja.jsx"), /nuevo=\{\{ etiqueta: "Nuevo cliente"/, "Mi caja: el cliente de un cobro (19/11)");
   assert.match(leer("AComprar.jsx"), /OPCION_NUEVA/, "Compras: A comprar");
-  assert.equal((leer("OrdenesCompra.jsx").match(/<option value=\{OPCION_NUEVA\}>/g) || []).length, 2, "Compras: otra factura y cotizaciones");
+  // Cambio 9 (01/01/2027): las cotizaciones salieron a CotizacionesOrden.jsx
+  const opcionNueva = (f) => (leer(f).match(/<option value=\{OPCION_NUEVA\}>/g) || []).length;
+  assert.equal(opcionNueva("OrdenesCompra.jsx"), 1, "Compras: otra factura");
+  assert.equal(opcionNueva("CotizacionesOrden.jsx"), 1, "Compras: cotizaciones");
   assert.match(leer("MovimientosStock.jsx"), /BotonNuevaPersona rol="proveedor"/, "Stock: ingreso");
 });
