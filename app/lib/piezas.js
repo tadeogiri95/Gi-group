@@ -739,7 +739,11 @@ function mensajeBase(r, nombres = {}, porOt = null) {
     return { tono: "verde", texto: `Módulo ${m.nombre} listo en ${etapa}: ${m.nuevas === 1 ? "1 pieza" : `${m.nuevas} piezas`}.`, detalle };
   }
   const p = r.pieza || {};
-  const cual = `${p.nombre}${p.de > 1 ? ` (${p.unidad} de ${p.de})` : ""}`;
+  // 02/01 (auditoría para empleados): que diga que es una pieza y de qué módulo,
+  // como el módulo dice "Módulo GB2P…"
+  const modulo = moduloDe(p.nombre);
+  const laPieza = `Pieza ${p.nombre}${modulo ? ` del módulo ${modulo}` : ""}`;
+  const cual = `${laPieza}${p.de > 1 ? ` (${p.unidad} de ${p.de})` : ""}`;
   const etapa = nombreEtapa(r.etapa);
   const progreso = r.progreso ? `${etapa}: ${r.progreso.pasaron} de ${r.progreso.total} piezas de la ${deLaOt(p.ot)}.` : null;
   const terminada = r.etapaTerminada ? ` ✅ Pasaron todas: la etapa ${r.etapaTerminada.nombre} quedó terminada.` : "";
@@ -749,7 +753,7 @@ function mensajeBase(r, nombres = {}, porOt = null) {
     const l = r.lados;
     // Con el canto de la máquina (27/11, 214): qué lado y qué canto se pegó
     const cual = l.nombre ? ` ${textoLado(l.nombre)}${l.canto ? ` (${textoTipoCanto(l.canto.tipo)})` : ""},` : "";
-    const cuenta = `${p.nombre}: ${p.de > 1 ? `pieza ${p.unidad} de ${p.de}, ` : ""}lado${cual} ${l.lado} de ${l.de} en ${etapa}`;
+    const cuenta = `${laPieza}: ${p.de > 1 ? `unidad ${p.unidad} de ${p.de}, ` : ""}lado${cual} ${l.lado} de ${l.de} en ${etapa}`;
     const deCanto = l.canto && l.canto.total ? ` Canto ${textoTipoCanto(l.canto.tipo)}: ${l.canto.hechos} de ${l.canto.total} lados.` : "";
     const van = `${deCanto}${l.total > l.de ? ` Van ${l.hechos} de ${l.total} lados${r.conteo ? ` (${r.conteo.pasaron} de ${r.conteo.de} piezas completas)` : ""}.` : ""}`;
     const lista = l.lado >= l.de ? " ✔ Pieza completa." : "";
@@ -761,8 +765,8 @@ function mensajeBase(r, nombres = {}, porOt = null) {
   // QR del renglón: cuántas de la cantidad van en esta etapa
   if (r.conteo) {
     const c = r.conteo;
-    if (r.ya) return { tono: "amarillo", texto: `${p.nombre}: ya pasaron las ${c.de} por ${etapa}.`, detalle };
-    const cuenta = `${p.nombre}: ${c.pasaron} de ${c.de} en ${etapa}`;
+    if (r.ya) return { tono: "amarillo", texto: `${laPieza}: ya pasaron las ${c.de} por ${etapa}.`, detalle };
+    const cuenta = `${laPieza}: ${c.pasaron} de ${c.de} en ${etapa}`;
     if (!r.requerida) return { tono: "amarillo", texto: `${cuenta}, pero según la planilla no pasa por esa etapa.`, detalle };
     if (r.faltan?.length) return { tono: "amarillo", texto: `${cuenta}, pero no tiene escaneo de ${r.faltan.map(nombreEtapa).join(" ni ")}.`, detalle };
     return { tono: "verde", texto: `${cuenta}.`, detalle };

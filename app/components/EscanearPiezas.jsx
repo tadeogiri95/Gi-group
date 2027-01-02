@@ -244,9 +244,13 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
   };
   const descartar = (item) => setResultados((prev) => prev.filter((x) => x.key !== item.key));
 
+  // El N° de la etiqueta de Gypi ("N° 7") o, desde el 02/01, el código
+  // completo de la etiqueta de la máquina ("M-7932-GB2P-31"), por si la
+  // etiqueta está rota o la cámara no anda
   const escribir = (e) => {
     e.preventDefault();
-    const n = numero.replace(/\D/g, "");
+    const texto = numero.trim();
+    const n = /^(n\s*[°º.]?\s*)?[\d\s]+$/i.test(texto) ? texto.replace(/\D/g, "") : texto;
     if (!n) return;
     vistos.current.delete(`${etapa}|${n}`);
     anotar(n);
@@ -323,7 +327,7 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
                 )}
               </div>
             ) : (
-              <div className="text-[13px] text-gypi-dim mb-2">Este celular no deja usar la cámara para escanear. Escribí el número de la etiqueta (N°).</div>
+              <div className="text-[13px] text-gypi-dim mb-2">Este celular no deja usar la cámara para escanear. Escribí el código de la etiqueta (o su N°).</div>
             )}
             {leido && (
               <div className="rounded-xl p-3 mb-3 bg-gypi-amber/10 border border-gypi-amber">
@@ -335,8 +339,8 @@ export default function EscanearPiezas({ usuario, etapas = [], tareaActiva = nul
               </div>
             )}
             <form onSubmit={escribir} className="flex gap-2 mb-3">
-              <input className="g-input flex-1" inputMode="numeric" value={numero} onChange={(e) => setNumero(e.target.value)}
-                aria-label="Número de la pieza" placeholder="O escribí el N° de la etiqueta" />
+              <input className="g-input flex-1" value={numero} onChange={(e) => setNumero(e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                aria-label="Número de la pieza" placeholder="O escribí el código o el N° de la etiqueta" />
               <button type="submit" disabled={!numero.trim()} className="g-btn g-btn-secondary">Anotar</button>
             </form>
           </>

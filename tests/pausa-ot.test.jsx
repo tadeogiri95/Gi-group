@@ -110,7 +110,7 @@ test("escaneo — se anota igual, con aviso amarillo", () => {
   assert.equal(mensajeEscaneo(r).tono, "verde");
   const m = mensajeEscaneo({ ...r, pausa: { motivo: "falta_pago" } });
   assert.equal(m.tono, "amarillo");
-  assert.equal(m.texto, "Lateral pasó por Corte.");
+  assert.equal(m.texto, "Pieza Lateral pasó por Corte.");
   assert.match(m.detalle, /⏸ La OT 7100 está en pausa \(Falta de pago\)/);
   assert.equal(mensajeEscaneo({ ok: false, error: "x", pausa: { motivo: "falta_pago" } }).tono, "rojo");
   const ruta = readFileSync(new URL("../app/api/piezas/paso/route.js", import.meta.url), "utf8");
